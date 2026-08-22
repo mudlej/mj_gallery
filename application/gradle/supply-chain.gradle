@@ -1,0 +1,361 @@
+// SPDX-FileCopyrightText: 2026 Mudlej
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+
+final File repositoryRoot = rootProject.projectDir
+final Project supplyAppProject = project(':app')
+final File reportDirectory = new File(repositoryRoot, 'build/reports/supply-chain')
+final File generatedLicenseAssetsDirectory = new File(repositoryRoot, 'build/generated/mjGalleryLicenses')
+
+String sha256(File file) {
+    MessageDigest digest = MessageDigest.getInstance('SHA-256')
+    file.withInputStream { input ->
+        byte[] buffer = new byte[64 * 1024]
+        int count
+        while ((count = input.read(buffer)) >= 0) {
+            if (count > 0) digest.update(buffer, 0, count)
+        }
+    }
+    return digest.digest().collect { String.format('%02x', it) }.join()
+}
+
+List<Map<String, String>> reviewedLicenses(File repositoryRoot) {
+    File policyFile = new File(repositoryRoot, 'supply-chain/license-policy.tsv')
+    if (!policyFile.isFile()) throw new GradleException("Missing reviewed license policy: ${policyFile}")
+    return policyFile.readLines('UTF-8')
+        .findAll { it && !it.startsWith('#') }
+        .collect { line ->
+            List<String> fields = line.split('\t', -1) as List<String>
+            if (fields.size() != 5 || fields.any { it.isBlank() }) {
+                throw new GradleException("Invalid reviewed license row: ${line}")
+            }
+            [group: fields[0], license: fields[1], copyright: fields[2], source: fields[3], text: fields[4]]
+        }
+        .sort { left, right -> right.group.length() <=> left.group.length() ?: left.group <=> right.group }
+}
+
+Map<String, String> attributionFor(
+    String group,
+    List<Map<String, String>> policy,
+    File repositoryRoot
+) {
+    Map<String, String> match = policy.find { row -> group == row.group || group.startsWith(row.group + '.') }
+    if (match == null) throw new GradleException("No reviewed GPL-compatible attribution for resolved group '${group}'")
+    File licenseText = new File(repositoryRoot, match.text)
+    if (!licenseText.isFile()) throw new GradleException("Missing reviewed license text ${match.text} for ${group}")
+    return match
+}
+
+List<Map<String, String>> releaseComponents(Project owner, File repositoryRoot) {
+    def configuration = owner.configurations.getByName('releaseRuntimeClasspath')
+    List<Map<String, String>> policy = reviewedLicenses(repositoryRoot)
+    Map<String, File> artifactByCoordinate = [:]
+    configuration.incoming.artifactView {
+        componentFilter { componentId -> componentId instanceof ModuleComponentIdentifier }
+    }.artifacts.artifacts.each { artifact ->
+        ModuleComponentIdentifier id = artifact.id.componentIdentifier as ModuleComponentIdentifier
+        String coordinate = "${id.group}:${id.module}:${id.version}"
+        File current = artifactByCoordinate[coordinate]
+        if (current == null || artifact.file.name < current.name) artifactByCoordinate[coordinate] = artifact.file
+    }
+    return configuration.incoming.resolutionResult.allComponents
+        .collect { it.id }
+        .findAll { it instanceof ModuleComponentIdentifier }
+        .collect { ModuleComponentIdentifier id ->
+            Map<String, String> attribution = attributionFor(id.group, policy, repositoryRoot)
+            String coordinate = "${id.group}:${id.module}:${id.version}"
+            File artifact = artifactByCoordinate[coordinate]
+            [
+                group: id.group,
+                name: id.module,
+                version: id.version,
+                coordinate: coordinate,
+                license: attribution.license,
+                copyright: attribution.copyright,
+                source: attribution.source,
+                licenseText: attribution.text,
+                sha256: artifact == null ? '' : sha256(artifact),
+            ]
+        }
+        .unique { it.coordinate }
+        .sort { left, right -> left.coordinate <=> right.coordinate }
+}
+List<Map<String, Object>> releaseDependencyEdges(Project owner, String appRef) {
+    def resolution = owner.configurations.getByName('releaseRuntimeClasspath').incoming.resolutionResult
+    Closure<String> refFor = { ModuleComponentIdentifier id ->
+        "pkg:maven/${id.group}/${id.module}@${id.version}"
+    }
+    Closure<List<String>> externalChildren
+    externalChildren = { component, Set<Object> visited ->
+        if (!visited.add(component.id)) return []
+        component.dependencies
+            .findAll { it instanceof ResolvedDependencyResult }
+            .collectMany { ResolvedDependencyResult dependency ->
+                def selected = dependency.selected
+                selected.id instanceof ModuleComponentIdentifier
+                    ? [refFor(selected.id as ModuleComponentIdentifier)]
+                    : externalChildren(selected, visited)
+            }
+            .unique()
+            .sort()
+    }
+    List<Map<String, Object>> edges = [[
+        ref: appRef,
+        dependsOn: externalChildren(resolution.root, new LinkedHashSet<Object>()),
+    ]]
+    resolution.allComponents
+        .findAll { it.id instanceof ModuleComponentIdentifier }
+        .each { component ->
+            edges << [
+                ref: refFor(component.id as ModuleComponentIdentifier),
+                dependsOn: externalChildren(component, new LinkedHashSet<Object>()),
+            ]
+        }
+    edges.sort { left, right -> left.ref <=> right.ref }
+}
+
+String prettyJson(Object value) {
+    return JsonOutput.prettyPrint(JsonOutput.toJson(value)) + '\n'
+}
+
+tasks.register('verifySupplyChainPolicy', Exec) {
+    group = 'verification'
+    description = 'Checks repository, selector, wrapper, verification, lock, licensing, and source-input policy.'
+    commandLine('python3', rootProject.file('scripts/check-supply-chain-policy.py'))
+}
+
+tasks.register('supplyChainPolicyMutationTests', Exec) {
+    group = 'verification'
+    description = 'Runs controlled negative mutations against the supply-chain and manifest/APK policy gates.'
+    commandLine('python3', rootProject.file('scripts/test-supply-chain-policy.py'))
+}
+
+def appReleaseDependencyInventory = supplyAppProject.tasks.register('generateReleaseDependencyInventoryData') {
+    notCompatibleWithConfigurationCache('The report intentionally resolves and inventories the app release runtime graph.')
+    group = 'reporting'
+    description = 'App-owned resolver for the deterministic sorted release-runtime dependency inventory.'
+    outputs.file(new File(reportDirectory, 'release-dependencies.tsv'))
+    outputs.upToDateWhen { false }
+    doLast { executingTask ->
+        reportDirectory.mkdirs()
+        File output = new File(reportDirectory, 'release-dependencies.tsv')
+        List<String> lines = ['coordinate\tartifactSha256\tlicense\tcopyright\tsource']
+        releaseComponents(executingTask.project, repositoryRoot).each { row ->
+            lines << [row.coordinate, row.sha256, row.license, row.copyright, row.source].join('\t')
+        }
+        output.setText(lines.join('\n') + '\n', 'UTF-8')
+    }
+}
+
+tasks.register('generateReleaseDependencyInventory') {
+    group = 'reporting'
+    description = 'Aggregates the app-owned deterministic release-runtime dependency inventory.'
+    dependsOn(appReleaseDependencyInventory)
+}
+
+def appReleaseLicenseInventory = supplyAppProject.tasks.register('generateReleaseLicenseInventoryData') {
+    group = 'reporting'
+    notCompatibleWithConfigurationCache('The report intentionally resolves and inventories the app release runtime graph.')
+    description = 'App-owned resolver for exact release-runtime attributions and reviewed full license text.'
+    outputs.files(
+        new File(reportDirectory, 'release-licenses.tsv'),
+        new File(reportDirectory, 'THIRD_PARTY_NOTICES.txt'),
+        new File(generatedLicenseAssetsDirectory, 'release-licenses.tsv'),
+        new File(generatedLicenseAssetsDirectory, 'THIRD_PARTY_NOTICES.txt'),
+    )
+    outputs.upToDateWhen { false }
+    doLast { executingTask ->
+        reportDirectory.mkdirs()
+        generatedLicenseAssetsDirectory.mkdirs()
+        List<Map<String, String>> components = releaseComponents(executingTask.project, repositoryRoot)
+        String indexContent =
+            'coordinate\tlicense\tcopyright\tsource\tlicenseText\n' +
+                components.collect { row ->
+                    [row.coordinate, row.license, row.copyright, row.source, row.licenseText].join('\t')
+                }.join('\n') + '\n'
+        List<String> notices = ['MJ Gallery release-runtime third-party notices', '']
+        components.each { row ->
+            notices.addAll([row.coordinate, "License: ${row.license}", "Copyright: ${row.copyright}", "Source: ${row.source}", ''])
+        }
+        components.collect { it.licenseText }.unique().sort().each { path ->
+            notices.addAll(["===== ${path} =====", '', new File(repositoryRoot, path).getText('UTF-8').stripTrailing(), ''])
+        }
+        String noticesContent = notices.join('\n') + '\n'
+        new File(reportDirectory, 'release-licenses.tsv').setText(indexContent, 'UTF-8')
+        new File(reportDirectory, 'THIRD_PARTY_NOTICES.txt').setText(noticesContent, 'UTF-8')
+        new File(generatedLicenseAssetsDirectory, 'release-licenses.tsv').setText(indexContent, 'UTF-8')
+        new File(generatedLicenseAssetsDirectory, 'THIRD_PARTY_NOTICES.txt').setText(noticesContent, 'UTF-8')
+    }
+}
+
+tasks.register('generateReleaseLicenseInventory') {
+    group = 'reporting'
+    description = 'Aggregates app-owned release attributions and packaged license assets.'
+    dependsOn(appReleaseLicenseInventory)
+}
+
+def appCycloneDxBom = supplyAppProject.tasks.register('generateCycloneDxBomData') {
+    group = 'reporting'
+    description = 'App-owned resolver for deterministic CycloneDX 1.6 JSON.'
+    notCompatibleWithConfigurationCache('The report intentionally resolves and inventories the app release runtime graph.')
+    outputs.file(new File(reportDirectory, 'mj-gallery.cdx.json'))
+    outputs.upToDateWhen { false }
+    doLast { executingTask ->
+        reportDirectory.mkdirs()
+        List<Map<String, String>> rows = releaseComponents(executingTask.project, repositoryRoot)
+        List<Map<String, Object>> components = rows.collect { row ->
+            String purl = "pkg:maven/${row.group}/${row.name}@${row.version}"
+            Map<String, Object> component = [
+                type: 'library',
+                'bom-ref': purl,
+                group: row.group,
+                name: row.name,
+                version: row.version,
+                licenses: [[license: [id: row.license]]],
+                purl: purl,
+            ]
+            if (row.sha256) component.hashes = [[alg: 'SHA-256', content: row.sha256]]
+            component
+        }.sort { it['bom-ref'] }
+        String appRef = 'pkg:apk/com.mudlej.mjgallery@0.1.0'
+        Map<String, Object> bom = [
+            bomFormat: 'CycloneDX',
+            specVersion: '1.6',
+            version: 1,
+            metadata: [component: [type: 'application', 'bom-ref': appRef, group: 'com.mudlej', name: 'mj-gallery', version: '0.1.0', licenses: [[license: [id: 'GPL-3.0-or-later']]]]],
+            components: components,
+            dependencies: releaseDependencyEdges(executingTask.project, appRef),
+        ]
+        new File(reportDirectory, 'mj-gallery.cdx.json').setText(prettyJson(bom), 'UTF-8')
+    }
+}
+
+tasks.register('generateCycloneDxBom') {
+    group = 'reporting'
+    description = 'Aggregates the app-owned deterministic CycloneDX 1.6 SBOM.'
+    dependsOn(appCycloneDxBom)
+}
+
+tasks.register('generateReleaseNativeInventory', Exec) {
+    group = 'reporting'
+    description = 'Inventories native entries from assembled release APKs and reconciles them with the reviewed allowlist.'
+    dependsOn(':app:assembleRelease')
+    doFirst { reportDirectory.mkdirs() }
+    outputs.file(new File(reportDirectory, 'release-native.tsv'))
+    outputs.upToDateWhen { false }
+    commandLine(
+        'python3', rootProject.file('scripts/check-apk-policy.py'),
+        '--search-root', project(':app').layout.buildDirectory.dir('outputs/apk/release').get().asFile,
+        '--inventory', new File(reportDirectory, 'release-native.tsv'),
+    )
+}
+
+tasks.register('verifyMergedManifestPolicy', Exec) {
+    group = 'verification'
+    description = 'Checks merged debug, benchmark, and release manifests for forbidden permission/component/backup policy.'
+    dependsOn(':app:processDebugMainManifest', ':app:processBenchmarkMainManifest', ':app:processReleaseMainManifest')
+    commandLine(
+        'python3', rootProject.file('scripts/check_merged_manifest_policy.py'),
+        '--search-root', project(':app').layout.buildDirectory.dir('intermediates').get().asFile,
+        '--variants', 'debug,benchmark,release',
+    )
+}
+
+tasks.register('verifyReleaseApkPolicy', Exec) {
+    group = 'verification'
+    description = 'Checks release APK package, manifest, native, network, and license/SBOM reconciliation policy.'
+    dependsOn(
+        ':app:assembleRelease',
+        'generateReleaseDependencyInventory',
+        'generateReleaseLicenseInventory',
+        'generateCycloneDxBom',
+        'generateReleaseNativeInventory',
+    )
+    commandLine(
+        'python3', rootProject.file('scripts/check-apk-policy.py'),
+        '--search-root', project(':app').layout.buildDirectory.dir('outputs/apk/release').get().asFile,
+        '--dependency-inventory', new File(reportDirectory, 'release-dependencies.tsv'),
+        '--license-inventory', new File(reportDirectory, 'release-licenses.tsv'),
+        '--native-inventory', new File(reportDirectory, 'release-native.tsv'),
+        '--sbom', new File(reportDirectory, 'mj-gallery.cdx.json'),
+    )
+}
+
+def verifyReleaseBaselineProfileConsumption = tasks.register('verifyReleaseBaselineProfileConsumption', Exec) {
+    group = 'verification'
+    description = 'Checks the committed baseline profile through release merge, R8, compilation, and APK packaging.'
+    dependsOn(':app:assembleRelease')
+    commandLine(
+        'python3', rootProject.file('scripts/check-baseline-profile.py'),
+        '--source', rootProject.file('src/app/src/main/baseline-prof.txt'),
+        '--intermediates-root', project(':app').layout.buildDirectory.dir('intermediates').get().asFile,
+        '--search-root', project(':app').layout.buildDirectory.dir('outputs/apk/release').get().asFile,
+        '--variant', 'release',
+    )
+}
+
+def verifyBenchmarkBaselineProfileConsumption = tasks.register('verifyBenchmarkBaselineProfileConsumption', Exec) {
+    group = 'verification'
+    description = 'Checks the committed baseline profile through benchmark merge, R8, compilation, and APK packaging.'
+    dependsOn(':app:assembleBenchmark')
+    commandLine(
+        'python3', rootProject.file('scripts/check-baseline-profile.py'),
+        '--source', rootProject.file('src/app/src/main/baseline-prof.txt'),
+        '--intermediates-root', project(':app').layout.buildDirectory.dir('intermediates').get().asFile,
+        '--search-root', project(':app').layout.buildDirectory.dir('outputs/apk/benchmark').get().asFile,
+        '--variant', 'benchmark',
+    )
+}
+
+tasks.register('verifyBaselineProfileConsumption') {
+    group = 'verification'
+    description = 'Checks release and benchmark baseline-profile source, intermediates, R8 output, and APK consumption.'
+    dependsOn(
+        verifyReleaseBaselineProfileConsumption,
+        verifyBenchmarkBaselineProfileConsumption,
+    )
+}
+
+def appDependencyUpgradeEvidence = supplyAppProject.tasks.register('generateDependencyUpgradeEvidenceData') {
+    group = 'reporting'
+    description = 'App-owned resolver for deterministic catalog and release-runtime upgrade evidence.'
+    notCompatibleWithConfigurationCache('The report intentionally resolves and inventories the app release runtime graph.')
+    outputs.file(new File(reportDirectory, 'dependency-upgrade-evidence.json'))
+    outputs.upToDateWhen { false }
+    doLast { Task executingTask ->
+        reportDirectory.mkdirs()
+        File catalog = new File(repositoryRoot, 'gradle/libs.versions.toml')
+        Map<String, Object> evidence = [
+            schemaVersion: 1,
+            catalogSha256: sha256(catalog),
+            catalog: catalog.readLines('UTF-8').findAll { it && !it.startsWith('#') },
+            releaseRuntime: releaseComponents(executingTask.project, repositoryRoot).collect { it.coordinate },
+        ]
+        new File(reportDirectory, 'dependency-upgrade-evidence.json').setText(prettyJson(evidence), 'UTF-8')
+    }
+}
+
+tasks.register('generateDependencyUpgradeEvidence') {
+    group = 'reporting'
+    description = 'Aggregates app-owned deterministic dependency upgrade evidence.'
+    dependsOn(appDependencyUpgradeEvidence)
+}
+
+tasks.register('releaseSupplyChainEvidence') {
+    group = 'verification'
+    description = 'Generates and verifies all release dependency, native, license, SBOM, manifest, APK, and profile evidence.'
+    dependsOn(
+        'verifySupplyChainPolicy',
+        'generateReleaseDependencyInventory',
+        'generateReleaseLicenseInventory',
+        'generateCycloneDxBom',
+        'generateReleaseNativeInventory',
+        'verifyMergedManifestPolicy',
+        'verifyReleaseApkPolicy',
+        'verifyBaselineProfileConsumption',
+    )
+}

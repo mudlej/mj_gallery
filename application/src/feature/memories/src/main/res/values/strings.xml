@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memories_title">Memories</string>
+    <string name="memories_empty_title">No milestones today</string>
+    <string name="memories_empty_message">Memories appear only when your accessible library has media from an exact 3, 6, or 9 month milestone or a yearly anniversary.</string>
+    <string name="memories_seen">Seen</string>
+    <string name="memories_not_seen">Not seen</string>
+    <string name="memories_open">Open memory</string>
+    <string name="memories_preview_unavailable">Memory previews unavailable</string>
+</resources>

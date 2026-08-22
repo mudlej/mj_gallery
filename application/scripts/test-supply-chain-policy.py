@@ -1,0 +1,930 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mudlej
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import textwrap
+import zipfile
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+
+def load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+supply = load("supply_policy", ROOT / "scripts/check-supply-chain-policy.py")
+manifest = load("manifest_policy", ROOT / "scripts/check_merged_manifest_policy.py")
+apk_policy = load("apk_policy", ROOT / "scripts/check-apk-policy.py")
+profile = load("profile_policy", ROOT / "scripts/check-baseline-profile.py")
+release_verifier = load("isolated_release_policy", ROOT / "scripts/verify-isolated-release.py")
+toolchain = load("toolchain_manifest", ROOT / "scripts/update-toolchain-manifest.py")
+
+
+def must_fail(label: str, action, expected, message: str | None = None) -> None:
+    try:
+        action()
+    except expected as error:
+        if message is not None and message not in str(error):
+            raise AssertionError(f"{label} failed with wrong policy error: {error}") from error
+        return
+    raise AssertionError(f"controlled mutation unexpectedly passed: {label}")
+
+DEPENDENCY_INPUT_TASKS = (
+    ":app:assembleDebug",
+    ":app:assembleDebugAndroidTest",
+    ":app:assembleBenchmark",
+    ":app:assembleRelease",
+    ":benchmark:assembleBenchmark",
+    ":app:testDebugUnitTest",
+    ":domain:testDebugUnitTest",
+    ":library:testDebugUnitTest",
+    ":media:testDebugUnitTest",
+    ":design:testDebugUnitTest",
+    ":feature:browse:testDebugUnitTest",
+    ":feature:viewer:testDebugUnitTest",
+    ":feature:memories:testDebugUnitTest",
+    ":feature:editor:testDebugUnitTest",
+    ":feature:settings:testDebugUnitTest",
+    ":app:lintDebug",
+    ":domain:lintDebug",
+    ":library:lintDebug",
+    ":media:lintDebug",
+    ":design:lintDebug",
+    ":feature:browse:lintDebug",
+    ":feature:viewer:lintDebug",
+    ":feature:memories:lintDebug",
+    ":feature:editor:lintDebug",
+    ":feature:settings:lintDebug",
+)
+
+
+def run_strict_lifecycle(project_root: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            str(project_root / "gradlew"),
+            "-p",
+            str(project_root),
+            *DEPENDENCY_INPUT_TASKS,
+            "--dependency-verification",
+            "strict",
+            "--no-daemon",
+            "--console=plain",
+        ],
+        cwd=project_root,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+def require_process_passed(label: str, result: subprocess.CompletedProcess[str]) -> None:
+    if result.returncode != 0:
+        output = result.stdout + result.stderr
+        raise AssertionError(f"{label} failed unexpectedly:\n{output[-8000:]}")
+
+
+def require_process_failed(
+    label: str,
+    result: subprocess.CompletedProcess[str],
+    expected_messages: tuple[str, ...],
+) -> None:
+    output = result.stdout + result.stderr
+    if result.returncode == 0:
+        raise AssertionError(f"controlled mutation unexpectedly passed: {label}")
+    lowered = output.lower()
+    missing = [message for message in expected_messages if message.lower() not in lowered]
+    if missing:
+        raise AssertionError(
+            f"{label} failed for the wrong reason; missing {missing}:\n{output[-8000:]}"
+        )
+
+
+def copy_project_for_resolution(destination: Path) -> None:
+    ignored = shutil.ignore_patterns(".git", ".gradle", "build", "archived", "__pycache__")
+    shutil.copytree(ROOT, destination, ignore=ignored)
+
+
+def mutate_kgp_verification_metadata(path: Path, *, remove_hashes: bool) -> None:
+    text = path.read_text(encoding="utf-8")
+    component_pattern = re.compile(
+        r'(?P<indent>[ \t]*)<component group="org\.jetbrains\.kotlin" '
+        r'name="kotlin-gradle-plugin" version="2\.4\.0">.*?'
+        r'(?P=indent)</component>',
+        re.DOTALL,
+    )
+    matches = list(component_pattern.finditer(text))
+    if len(matches) != 1:
+        raise AssertionError("real verification metadata lacks one exact KGP component")
+    match = matches[0]
+    block = match.group(0)
+    checksum_pattern = re.compile(r'[ \t]*<sha256 value="[0-9a-f]{64}"[^>]*/>\n')
+    checksums = checksum_pattern.findall(block)
+    if not checksums:
+        raise AssertionError("real KGP verification metadata has no SHA-256 rows")
+    if remove_hashes:
+        mutated = checksum_pattern.sub("", block)
+    else:
+        mutated = re.sub(
+            r'(<sha256 value=")[0-9a-f]{64}(")',
+            lambda checksum: f'{checksum.group(1)}{"0" * 64}{checksum.group(2)}',
+            block,
+        )
+    if mutated == block:
+        raise AssertionError("KGP verification metadata mutation made no change")
+    path.write_text(text[: match.start()] + mutated + text[match.end() :], encoding="utf-8")
+
+
+PROVIDER = '<provider android:name="com.mudlej.mjgallery.diagnostics.DiagnosticFileProvider" android:authorities="com.mudlej.mjgallery.diagnostics" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/mj_diagnostic_file_paths"/></provider>'
+
+
+def valid_manifest() -> str:
+    return f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.mudlej.mjgallery"><application android:allowBackup="false" android:fullBackupContent="@xml/mj_backup_rules" android:dataExtractionRules="@xml/mj_data_extraction_rules"><activity android:name="com.mudlej.mjgallery.MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>{PROVIDER}</application></manifest>'''
+
+BACKUP_RULES = """<full-backup-content>
+<exclude domain="root" path="."/><exclude domain="file" path="."/>
+<exclude domain="database" path="."/><exclude domain="sharedpref" path="."/>
+<exclude domain="external" path="."/><exclude domain="device_root" path="."/>
+<exclude domain="device_file" path="."/><exclude domain="device_database" path="."/>
+<exclude domain="device_sharedpref" path="."/>
+</full-backup-content>"""
+
+EXTRACTION_RULES = """<data-extraction-rules><cloud-backup>
+<exclude domain="root" path="."/><exclude domain="file" path="."/>
+<exclude domain="database" path="."/><exclude domain="sharedpref" path="."/>
+<exclude domain="external" path="."/><exclude domain="device_root" path="."/>
+<exclude domain="device_file" path="."/><exclude domain="device_database" path="."/>
+<exclude domain="device_sharedpref" path="."/>
+</cloud-backup><device-transfer>
+<exclude domain="root" path="."/><exclude domain="file" path="."/>
+<exclude domain="database" path="."/><exclude domain="sharedpref" path="."/>
+<exclude domain="external" path="."/><exclude domain="device_root" path="."/>
+<exclude domain="device_file" path="."/><exclude domain="device_database" path="."/>
+<exclude domain="device_sharedpref" path="."/>
+</device-transfer></data-extraction-rules>"""
+
+
+def insert_after_nth(text: str, needle: str, insertion: str, occurrence: int) -> str:
+    index = -1
+    for _ in range(occurrence):
+        index = text.index(needle, index + 1)
+    return text[:index + len(needle)] + insertion + text[index + len(needle):]
+
+
+
+
+def synthetic_arm64_elf(*, machine: int = 183, alignment: int = 16 * 1024) -> bytes:
+    data = bytearray(128)
+    data[:7] = b"\x7fELF\x02\x01\x01"
+    struct.pack_into("<H", data, 18, machine)
+    struct.pack_into("<Q", data, 32, 64)
+    struct.pack_into("<H", data, 54, 56)
+    struct.pack_into("<H", data, 56, 1)
+    struct.pack_into("<I", data, 64, 1)
+    struct.pack_into("<Q", data, 72, 0)
+    struct.pack_into("<Q", data, 80, 0)
+    struct.pack_into("<Q", data, 112, alignment)
+    return bytes(data)
+
+
+def check_toolchain_manifest_mutations(root: Path) -> None:
+    content_root = root / "toolchain-content"
+    content_root.mkdir()
+    used_tool = content_root / "used-tool"
+    used_tool.write_bytes(b"reviewed tool bytes")
+    roots = {"synthetic-toolchain": content_root}
+    entries = {"synthetic-toolchain": toolchain.walk_root(content_root)}
+    externals = toolchain.external_entries(roots)
+    manifest_path = root / "toolchain.sha256"
+    manifest_path.write_text(toolchain.render_manifest(roots, entries, externals), encoding="utf-8")
+    toolchain.verify_manifest(manifest_path, roots)
+
+    used_tool.write_bytes(b"tampered tool bytes")
+    must_fail(
+        "tampered used tool file",
+        lambda: toolchain.verify_manifest(manifest_path, roots),
+        toolchain.ToolchainManifestError,
+        "SHA-256 mismatch",
+    )
+    used_tool.write_bytes(b"reviewed tool bytes")
+
+    missing_entries = {"synthetic-toolchain": dict(entries["synthetic-toolchain"])}
+    del missing_entries["synthetic-toolchain"][("file", "used-tool")]
+    manifest_path.write_text(toolchain.render_manifest(roots, missing_entries, externals), encoding="utf-8")
+    must_fail(
+        "missing toolchain manifest row",
+        lambda: toolchain.verify_manifest(manifest_path, roots),
+        toolchain.ToolchainManifestError,
+        "entry set mismatch",
+    )
+
+    extra_entries = {"synthetic-toolchain": dict(entries["synthetic-toolchain"])}
+    extra_entries["synthetic-toolchain"][("file", "unused-extra")] = "0" * 64
+    manifest_path.write_text(toolchain.render_manifest(roots, extra_entries, externals), encoding="utf-8")
+    must_fail(
+        "extra toolchain manifest row",
+        lambda: toolchain.verify_manifest(manifest_path, roots),
+        toolchain.ToolchainManifestError,
+        "entry set mismatch",
+    )
+
+    sdk = root / "alternate-analyzer-sdk"
+    reviewed_analyzer = sdk / "cmdline-tools/latest/bin/apkanalyzer"
+    alternate_analyzer = sdk / "cmdline-tools/99.0/bin/apkanalyzer"
+    reviewed_analyzer.parent.mkdir(parents=True)
+    alternate_analyzer.parent.mkdir(parents=True)
+    reviewed_analyzer.write_text("#!/bin/sh\n", encoding="utf-8")
+    alternate_analyzer.write_text("#!/bin/sh\n", encoding="utf-8")
+    reviewed_analyzer.chmod(0o755)
+    alternate_analyzer.chmod(0o755)
+    old_sdk = os.environ.get("ANDROID_SDK_ROOT")
+    old_home = os.environ.get("ANDROID_HOME")
+    try:
+        os.environ["ANDROID_SDK_ROOT"] = str(sdk)
+        os.environ["ANDROID_HOME"] = str(sdk)
+        if apk_policy.find_apkanalyzer() != reviewed_analyzer:
+            raise AssertionError("exact reviewed apkanalyzer was not selected")
+        reviewed_analyzer.unlink()
+        must_fail(
+            "alternate apkanalyzer selection",
+            apk_policy.find_apkanalyzer,
+            apk_policy.ApkPolicyError,
+            "exact reviewed apkanalyzer",
+        )
+    finally:
+        if old_sdk is None:
+            os.environ.pop("ANDROID_SDK_ROOT", None)
+        else:
+            os.environ["ANDROID_SDK_ROOT"] = old_sdk
+        if old_home is None:
+            os.environ.pop("ANDROID_HOME", None)
+        else:
+            os.environ["ANDROID_HOME"] = old_home
+
+
+def main() -> None:
+    require_process_passed(
+        "AndroidJUnitRunner release evidence mutations",
+        subprocess.run(
+            ["/usr/bin/python3.11", str(ROOT / "scripts/test-android-junit-output.py")],
+            check=False,
+            capture_output=True,
+            text=True,
+        ),
+    )
+    with tempfile.TemporaryDirectory(prefix="mj-policy-mutations-") as temporary:
+        root = Path(temporary)
+        check_toolchain_manifest_mutations(root)
+        native_header = "entry\tsha256\tcompressedBytes\tuncompressedBytes\n"
+        native_row = "lib/arm64-v8a/libfixture.so\t" + ("a" * 64) + "\t128\t128\n"
+        expected_native = root / "release-native.tsv"
+        observed_native = root / "release-native-observed.tsv"
+        expected_native.write_text(native_header + native_row, encoding="utf-8")
+        observed_native.write_text(native_header + native_row, encoding="utf-8")
+        expected_digest = release_verifier.sha256(expected_native)
+        release_verifier.reconcile_native_inventories(
+            expected_native,
+            observed_native,
+            expected_digest,
+        )
+        must_fail(
+            "native inventory self-overwrite",
+            lambda: release_verifier.reconcile_native_inventories(
+                expected_native,
+                expected_native,
+                expected_digest,
+            ),
+            release_verifier.ReleaseProofError,
+            "distinct paths",
+        )
+        for label, mutated_expected in (
+            ("missing Gradle native row", native_header),
+            (
+                "wrong Gradle native row",
+                native_header + native_row.replace("a" * 64, "b" * 64),
+            ),
+        ):
+            expected_native.write_text(mutated_expected, encoding="utf-8")
+            must_fail(
+                label,
+                lambda: release_verifier.reconcile_native_inventories(
+                    expected_native,
+                    observed_native,
+                    release_verifier.sha256(expected_native),
+                ),
+                release_verifier.ReleaseProofError,
+                "native inventory mismatch",
+            )
+        expected_native.write_text(native_header + native_row, encoding="utf-8")
+        immutable_digest = release_verifier.sha256(expected_native)
+        expected_native.write_text(native_header, encoding="utf-8")
+        must_fail(
+            "Gradle native inventory overwrite",
+            lambda: release_verifier.reconcile_native_inventories(
+                expected_native,
+                observed_native,
+                immutable_digest,
+            ),
+            release_verifier.ReleaseProofError,
+            "changed during APK inspection",
+        )
+
+        first_build_hashes = {
+            name: release_verifier.sha256(expected_native)
+            for name in release_verifier.HANDOFF_FILES
+        }
+        second_build_hashes = dict(first_build_hashes)
+        release_verifier.require_identical_builds(first_build_hashes, second_build_hashes)
+        second_build_hashes["release-androidTest.apk"] = "b" * 64
+        must_fail(
+            "second independent build divergence",
+            lambda: release_verifier.require_identical_builds(
+                first_build_hashes,
+                second_build_hashes,
+            ),
+            release_verifier.ReleaseProofError,
+            "second independent build diverged",
+        )
+
+        staged_handoff = root / "staged-handoff"
+        staged_handoff.mkdir(mode=0o700)
+        staged_hashes = {}
+        for index, name in enumerate(release_verifier.HANDOFF_FILES):
+            artifact = staged_handoff / name
+            artifact.write_bytes(f"proven-build-one:{index}:{name}\n".encode("ascii"))
+            staged_hashes[name] = release_verifier.sha256(artifact)
+        published_handoff = root / "published-handoff"
+        release_verifier.publish_handoff(staged_handoff, published_handoff, staged_hashes)
+        if release_verifier.verify_handoff(published_handoff) != staged_hashes:
+            raise AssertionError("valid protected release handoff did not preserve exact hashes")
+        substituted_apk = published_handoff / "release-unsigned.apk"
+        substituted_apk.chmod(0o600)
+        substituted_apk.write_bytes(b"substituted release bytes\n")
+        substituted_apk.chmod(0o400)
+        must_fail(
+            "protected handoff APK substitution",
+            lambda: release_verifier.verify_handoff(published_handoff),
+            release_verifier.ReleaseProofError,
+            "hash mismatch",
+        )
+        published_handoff.chmod(0o700)
+
+        source_root = root / "source-manifest"
+        source_root.mkdir()
+        source_input = source_root / "settings.gradle.kts"
+        source_input.write_bytes(b'rootProject.name = "reviewed"\n')
+        signed_manifest = release_verifier.enumerate_source_manifest(source_root)
+        untracked_input = source_root / "untracked.gradle.kts"
+        untracked_input.write_bytes(b'rootProject.name = "unreviewed"\n')
+        observed_with_untracked = release_verifier.enumerate_source_manifest(source_root)
+        if observed_with_untracked.sha256 == signed_manifest.sha256:
+            raise AssertionError("untracked source path did not change the canonical source manifest")
+        git_metadata = source_root / ".git"
+        git_metadata.mkdir()
+        revision = "a" * 40
+        tree = "b" * 40
+
+        def reviewed_git_output(_root: Path, arguments: list[str], _label: str) -> bytes:
+            if arguments[0] == "rev-parse":
+                return f"{revision}\n".encode("ascii")
+            if arguments[0] == "show" and "--format=%T" in arguments:
+                return f"{tree}\n".encode("ascii")
+            if arguments[0] == "show" and "--format=%ct" in arguments:
+                return b"123\n"
+            raise AssertionError(f"unexpected Git proof command: {arguments}")
+
+        with (
+            mock.patch.dict(
+                os.environ,
+                {
+                    "RELEASE_SOURCE_REVISION": revision,
+                    "RELEASE_SOURCE_TREE": tree,
+                    "REVIEWED_WORKTREE_SOURCE": "0",
+                },
+            ),
+            mock.patch.object(
+                release_verifier,
+                "require_git_output",
+                side_effect=reviewed_git_output,
+            ),
+            mock.patch.object(
+                release_verifier,
+                "git_command",
+                return_value=subprocess.CompletedProcess([], 0, b"", b""),
+            ),
+            mock.patch.object(
+                release_verifier,
+                "signed_git_manifest",
+                return_value=signed_manifest,
+            ),
+        ):
+            must_fail(
+                "untracked source inheriting signed revision identity",
+                lambda: release_verifier.verify_source_identity(
+                    source_root,
+                    123,
+                    release_verifier.Evidence(root / "source-evidence.txt"),
+                ),
+                release_verifier.ReleaseProofError,
+                "added=['untracked.gradle.kts']",
+            )
+        shutil.rmtree(git_metadata)
+        untracked_input.unlink()
+        source_input.write_bytes(b'rootProject.name = "changed-after-manifest"\n')
+        must_fail(
+            "source byte changed after manifest",
+            lambda: release_verifier.copy_repository(
+                source_root,
+                root / "source-checkout",
+                signed_manifest,
+            ),
+            release_verifier.ReleaseProofError,
+            "changed after its manifest was bound",
+        )
+
+        catalog_root = root / "catalog-policy"
+        (catalog_root / "gradle").mkdir(parents=True)
+        catalog = (ROOT / "gradle/libs.versions.toml").read_text(encoding="utf-8")
+        catalog_path = catalog_root / "gradle/libs.versions.toml"
+        for label, replacement in (
+            ("dynamic selector", 'core = "1.+"'),
+            ("prerelease selector", 'core = "1.18.0-beta01"'),
+            ("changed Core pin", 'core = "1.19.0"'),
+        ):
+            catalog_path.write_text(catalog.replace('core = "1.18.0"', replacement), encoding="utf-8")
+            must_fail(label, lambda: supply.check_catalog(catalog_root), supply.PolicyError)
+        catalog_path.write_text(catalog, encoding="utf-8")
+        root_build = catalog_root / "build.gradle.kts"
+        reviewed_root_build = (ROOT / "build.gradle.kts").read_text(encoding="utf-8")
+        root_build.write_text(reviewed_root_build, encoding="utf-8")
+        supply.check_catalog(catalog_root)
+        direct_dependency = catalog_root / "src/app/build.gradle.kts"
+        direct_dependency.parent.mkdir(parents=True)
+        for label, path, text in (
+            (
+                "fixed direct dependency",
+                direct_dependency,
+                'dependencies { implementation("androidx.core:core-ktx:1.18.0") }',
+            ),
+            (
+                "versionless direct dependency",
+                direct_dependency,
+                'dependencies { implementation("androidx.compose.ui:ui") }',
+            ),
+            (
+                "root KGP coordinate mutation",
+                root_build,
+                reviewed_root_build.replace(
+                    "org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.0",
+                    "org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.1",
+                ),
+            ),
+            (
+                "KGP exception outside root buildscript",
+                direct_dependency,
+                'dependencies { implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.0") }',
+            ),
+        ):
+            root_build.write_text(
+                text if path == root_build else reviewed_root_build,
+                encoding="utf-8",
+            )
+            if path != root_build:
+                path.write_text(text, encoding="utf-8")
+            must_fail(
+                label,
+                lambda: supply.check_catalog(catalog_root),
+                supply.PolicyError,
+                "literal direct Gradle dependency coordinate is prohibited",
+            )
+            if direct_dependency.exists():
+                direct_dependency.unlink()
+        root_build.write_text(reviewed_root_build, encoding="utf-8")
+
+        lock = root / "gradle.lockfile"
+        for label, row in (
+            ("runtime prerelease", "com.google.testing.platform:core:0.0.9-alpha04=debugRuntimeClasspath\n"),
+            ("wrong prerelease version", "com.google.testing.platform:core:0.0.9-alpha03=_internal-unified-test-platformDebug\n"),
+        ):
+            lock.write_text(row, encoding="utf-8")
+            must_fail(label, lambda: supply.check_locked_prerelease_scopes([lock]), supply.PolicyError)
+        lock.unlink()
+
+
+        repository_root = root / "repositories"
+        repository_root.mkdir()
+        settings = (ROOT / "settings.gradle.kts").read_text(encoding="utf-8")
+        settings_path = repository_root / "settings.gradle.kts"
+        settings_path.write_text(settings, encoding="utf-8")
+        supply.check_repositories(repository_root)
+        settings_path.write_text(settings.replace('com\\\\.google\\\\.android\\\\..*', 'com\\\\.google\\\\.android(?:\\\\..*)?'), encoding="utf-8")
+        must_fail("locked annotations routed to Google", lambda: supply.check_repositories(repository_root), supply.PolicyError)
+        settings_path.write_text(settings.replace("content {", 'content {\n includeGroupByRegex("com\\\\.google\\\\.dagger(?:\\\\..*)?")', 1), encoding="utf-8")
+        must_fail("Hilt routed to Google", lambda: supply.check_repositories(repository_root), supply.PolicyError)
+        repository_mutations = (
+            ("plugin maven(url)", 1, 'maven(url = uri("https://example.invalid"))', "pluginManagement repositories"),
+            ("plugin maven block", 1, 'maven { url = uri("https://example.invalid") }', "pluginManagement repositories"),
+            ("plugin flatDir", 1, 'flatDir { dirs("repo") }', "pluginManagement repositories"),
+            ("dependency maven(url)", 2, 'maven(url = uri("https://example.invalid"))', "dependencyResolutionManagement repositories"),
+            ("dependency maven block", 2, 'maven { url = uri("https://example.invalid") }', "dependencyResolutionManagement repositories"),
+            ("dependency flatDir", 2, 'flatDir { dirs("repo") }', "dependencyResolutionManagement repositories"),
+        )
+        for label, occurrence, declaration, error in repository_mutations:
+            settings_path.write_text(
+                insert_after_nth(settings, "repositories {", f"\n        {declaration}", occurrence),
+                encoding="utf-8",
+            )
+            must_fail(label, lambda: supply.check_repositories(repository_root), supply.PolicyError, error)
+        settings_path.write_text(settings, encoding="utf-8")
+        project_repositories = repository_root / "build.gradle.kts"
+        for label, declaration in (
+            ("project generic maven", 'repositories { maven(url = uri("https://example.invalid")) }'),
+            ("project maven block", 'repositories { maven { url = uri("https://example.invalid") } }'),
+            ("project flatDir", 'repositories { flatDir { dirs("repo") } }'),
+        ):
+            project_repositories.write_text(declaration, encoding="utf-8")
+            must_fail(
+                label,
+                lambda: supply.check_repositories(repository_root),
+                supply.PolicyError,
+                "project/buildscript repository declaration is prohibited",
+            )
+        project_repositories.unlink()
+
+
+
+        bootstrap = root / "bootstrap"
+        bootstrap.mkdir()
+        shutil.copy2(ROOT / "build.gradle.kts", bootstrap / "build.gradle.kts")
+        shutil.copy2(ROOT / "justfile", bootstrap / "justfile")
+        supply.check_dependency_bootstrap(bootstrap)
+        (bootstrap / "justfile").write_text((bootstrap / "justfile").read_text(encoding="utf-8").replace(":app:assembleDebugAndroidTest ", ""), encoding="utf-8")
+        must_fail("missing connected compile input", lambda: supply.check_dependency_bootstrap(bootstrap), supply.PolicyError)
+
+        merged = root / "AndroidManifest.xml"
+        manifest_mutations = [
+            *[(f"permission {permission}", lambda text, permission=permission: text.replace("<application", f'<uses-permission android:name="{permission}"/><application', 1)) for permission in sorted(manifest.FORBIDDEN_PERMISSIONS)],
+            ("backup enabled", lambda text: text.replace('allowBackup="false"', 'allowBackup="true"')),
+            ("wrong backup ref", lambda text: text.replace("@xml/mj_backup_rules", "@xml/wrong")),
+            ("wrong extraction ref", lambda text: text.replace("@xml/mj_data_extraction_rules", "@xml/wrong")),
+            ("backup agent", lambda text: text.replace("<application ", '<application android:backupAgent=".Agent" ', 1)),
+            ("exported provider", lambda text: text.replace('exported="false"', 'exported="true"', 1)),
+            ("wrong authority", lambda text: text.replace('authorities="com.mudlej.mjgallery.diagnostics"', 'authorities="wrong"')),
+            ("wrong provider class", lambda text: text.replace("com.mudlej.mjgallery.diagnostics.DiagnosticFileProvider", "wrong.Provider")),
+            ("wrong grant", lambda text: text.replace('grantUriPermissions="true"', 'grantUriPermissions="false"')),
+            ("wrong metadata", lambda text: text.replace("@xml/mj_diagnostic_file_paths", "@xml/wrong")),
+            ("duplicate provider", lambda text: text.replace("</application>", PROVIDER + "</application>")),
+            ("exported service", lambda text: text.replace("</application>", '<service android:name=".S" android:exported="true"/></application>')),
+            ("exported receiver", lambda text: text.replace("</application>", '<receiver android:name=".R" android:exported="true"/></application>')),
+            ("exported activity", lambda text: text.replace("</application>", '<activity android:name=".A" android:exported="true"/></application>')),
+        ]
+        for label, mutation in manifest_mutations:
+            merged.write_text(mutation(valid_manifest()), encoding="utf-8")
+            must_fail(label, lambda: manifest.check_manifest(merged), manifest.ManifestPolicyError)
+
+        compiled = valid_manifest().replace("@xml/mj_backup_rules", "@ref/0x7f100001").replace("@xml/mj_data_extraction_rules", "@ref/0x7f100002").replace("@xml/mj_diagnostic_file_paths", "@ref/0x7f100003")
+        wrong = apk_policy.resolve_compiled_references(compiled, {"0x7f100001": "wrong", "0x7f100002": "mj_data_extraction_rules", "0x7f100003": "mj_diagnostic_file_paths"})
+        merged.write_text(wrong, encoding="utf-8")
+        must_fail("wrong compiled XML resolution", lambda: manifest.check_manifest(merged), manifest.ManifestPolicyError)
+
+        valid_paths = '<paths><cache-path name="diagnostic_exports" path="diagnostic-exports/"/></paths>'
+        for label, xml in (
+            ("root path", '<paths><root-path name="all" path="."/></paths>'),
+            ("extra path", valid_paths.replace("</paths>", '<cache-path name="extra" path="."/></paths>')),
+            ("broad path", valid_paths.replace('path="diagnostic-exports/"', 'path="."')),
+        ):
+            must_fail(label, lambda xml=xml: apk_policy.check_diagnostic_paths_xml(xml, label), apk_policy.ApkPolicyError)
+
+        resource_root = root / "resources"
+        resource = resource_root / "src/app/src/main/res/xml/mj_diagnostic_file_paths.xml"
+        resource.parent.mkdir(parents=True)
+        resource.write_text(valid_paths, encoding="utf-8")
+        supply.check_diagnostic_paths_resource(resource_root)
+        overlay = resource_root / "src/app/src/debug/res/xml/mj_diagnostic_file_paths.xml"
+        overlay.parent.mkdir(parents=True)
+        overlay.write_text(valid_paths, encoding="utf-8")
+        must_fail("provider overlay", lambda: supply.check_diagnostic_paths_resource(resource_root), supply.PolicyError)
+
+        backup_root = root / "backup-resources"
+        backup_path = backup_root / "src/app/src/main/res/xml/mj_backup_rules.xml"
+        extraction_path = backup_root / "src/app/src/main/res/xml/mj_data_extraction_rules.xml"
+        backup_path.parent.mkdir(parents=True)
+        backup_path.write_text(BACKUP_RULES, encoding="utf-8")
+        extraction_path.write_text(EXTRACTION_RULES, encoding="utf-8")
+        supply.check_backup_resources(backup_root)
+        for name, source, error in (
+            ("mj_backup_rules.xml", BACKUP_RULES, "mj_backup_rules.xml variant overlays are prohibited"),
+            ("mj_data_extraction_rules.xml", EXTRACTION_RULES, "mj_data_extraction_rules.xml variant overlays are prohibited"),
+        ):
+            release_overlay = backup_root / f"src/app/src/release/res/xml/{name}"
+            release_overlay.parent.mkdir(parents=True, exist_ok=True)
+            release_overlay.write_text(source, encoding="utf-8")
+            must_fail(
+                f"release {name} overlay",
+                lambda: supply.check_backup_resources(backup_root),
+                supply.PolicyError,
+                error,
+            )
+            release_overlay.unlink()
+        backup_path.write_text(
+            BACKUP_RULES.replace("</full-backup-content>", '<include domain="root" path="."/></full-backup-content>'),
+            encoding="utf-8",
+        )
+        must_fail(
+            "inclusive full-backup rule",
+            lambda: supply.check_backup_resources(backup_root),
+            supply.PolicyError,
+            "full-backup rules must contain only exact deny-all exclusions",
+        )
+        backup_path.write_text(BACKUP_RULES, encoding="utf-8")
+        extraction_path.write_text(
+            EXTRACTION_RULES.replace("</cloud-backup>", '<include domain="root" path="."/></cloud-backup>'),
+            encoding="utf-8",
+        )
+        must_fail(
+            "inclusive extraction rule",
+            lambda: supply.check_backup_resources(backup_root),
+            supply.PolicyError,
+            "cloud-backup must contain only exact deny-all exclusions",
+        )
+        extraction_path.write_text(EXTRACTION_RULES, encoding="utf-8")
+        supply.check_backup_resources(backup_root)
+
+        apk_policy.check_backup_rules_xml(BACKUP_RULES, "compiled backup")
+        apk_policy.check_data_extraction_rules_xml(EXTRACTION_RULES, "compiled extraction")
+        must_fail(
+            "compiled inclusive backup rule",
+            lambda: apk_policy.check_backup_rules_xml(
+                BACKUP_RULES.replace("</full-backup-content>", '<include domain="root" path="."/></full-backup-content>'),
+                "compiled backup",
+            ),
+            apk_policy.ApkPolicyError,
+            "exact deny-all full-backup exclusions",
+        )
+        must_fail(
+            "compiled inclusive extraction rule",
+            lambda: apk_policy.check_data_extraction_rules_xml(
+                EXTRACTION_RULES.replace("</device-transfer>", '<include domain="root" path="."/></device-transfer>'),
+                "compiled extraction",
+            ),
+            apk_policy.ApkPolicyError,
+            "exact deny-all cloud-backup and device-transfer exclusions",
+        )
+
+
+        apk_policy.inspect_elf("lib/arm64-v8a/libfixture.so", synthetic_arm64_elf())
+        for label, elf in (("machine", synthetic_arm64_elf(machine=62)), ("alignment", synthetic_arm64_elf(alignment=4096)), ("class", b"bad")):
+            must_fail(label, lambda elf=elf: apk_policy.inspect_elf("lib/arm64-v8a/libfixture.so", elf), apk_policy.ApkPolicyError)
+        must_fail("debuggable release", lambda: apk_policy.check_release_security("true", 1), apk_policy.ApkPolicyError)
+        must_fail("signed release", lambda: apk_policy.check_release_security("false", 0), apk_policy.ApkPolicyError)
+
+        allowed_name = next(iter(apk_policy.native_allowlist()))
+        for label, entries in (
+            ("missing native", []),
+            ("unsafe entry", [("../escape", b"x")]),
+            ("unreviewed native", [("lib/arm64-v8a/libunreviewed.so", b"x")]),
+            ("same-name changed bytes", [(allowed_name, b"mutated")]),
+        ):
+            apk = root / (label.replace(" ", "-") + ".apk")
+            with zipfile.ZipFile(apk, "w") as archive:
+                for name, data in entries:
+                    archive.writestr(name, data)
+            must_fail(label, lambda apk=apk: apk_policy.inspect_apk(apk), apk_policy.ApkPolicyError)
+        duplicate = root / "duplicate.apk"
+        with zipfile.ZipFile(duplicate, "w") as archive:
+            archive.writestr("same", b"1")
+            archive.writestr("same", b"2")
+        must_fail("duplicate entry", lambda: apk_policy.inspect_apk(duplicate), apk_policy.ApkPolicyError)
+
+        reviewed_name = "lib/arm64-v8a/libfixture.so"
+        reviewed_data = synthetic_arm64_elf()
+        reviewed_digest = apk_policy.sha256_bytes(reviewed_data)
+        original_allowlist = apk_policy.native_allowlist
+        original_manifest_inspection = apk_policy.inspect_manifest
+        try:
+            apk_policy.native_allowlist = lambda: {reviewed_name: reviewed_digest}
+            apk_policy.inspect_manifest = lambda _: None
+            reviewed_apk = root / "reviewed-native.apk"
+            with zipfile.ZipFile(reviewed_apk, "w") as archive:
+                archive.writestr("assets/plain.txt", b"not native")
+                archive.writestr(reviewed_name, reviewed_data)
+            rows = apk_policy.inspect_apk(reviewed_apk)
+            if [row[:2] for row in rows] != [(reviewed_name, reviewed_digest)]:
+                raise AssertionError(f"reviewed native inventory mismatch: {rows}")
+            changed_data = bytearray(reviewed_data)
+            changed_data[-1] = 1
+            changed_hash_apk = root / "changed-reviewed-native.apk"
+            with zipfile.ZipFile(changed_hash_apk, "w") as archive:
+                archive.writestr(reviewed_name, changed_data)
+            must_fail(
+                "reviewed ELF hash",
+                lambda: apk_policy.inspect_apk(changed_hash_apk),
+                apk_policy.ApkPolicyError,
+                "reviewed native APK entry checksum mismatch",
+            )
+            for label, name, data, error in (
+                ("asset ELF", "assets/payload.dat", reviewed_data, "unreviewed ELF APK entry"),
+                ("renamed ELF", "lib/arm64-v8a/renamed.bin", reviewed_data, "unreviewed ELF APK entry"),
+                ("invalid native-looking asset", "assets/payload.so", b"not ELF", "native-looking APK entry is not ELF"),
+                ("non-normalized ELF path", "lib/arm64-v8a//libfixture.so", reviewed_data, "unsafe or non-normalized APK entry"),
+            ):
+                mutated_apk = root / f"{label.replace(' ', '-')}.apk"
+                with zipfile.ZipFile(mutated_apk, "w") as archive:
+                    archive.writestr(reviewed_name, reviewed_data)
+                    archive.writestr(name, data)
+                must_fail(
+                    label,
+                    lambda apk=mutated_apk: apk_policy.inspect_apk(apk),
+                    apk_policy.ApkPolicyError,
+                    error,
+                )
+        finally:
+            apk_policy.native_allowlist = original_allowlist
+            apk_policy.inspect_manifest = original_manifest_inspection
+
+        dependency = root / "dependencies.tsv"
+        licenses = root / "licenses.tsv"
+        sbom = root / "bom.json"
+        dependency.write_text("coordinate\tartifactSha256\tlicense\tcopyright\tsource\ng:n:1\t\tMIT\tc\ts\n", encoding="utf-8")
+        licenses.write_text("coordinate\tlicense\tcopyright\tsource\tlicenseText\ng:n:1\tMIT\tc\ts\tt\n", encoding="utf-8")
+        component_ref = "pkg:maven/g/n@1"
+        app_ref = "pkg:apk/com.mudlej.mjgallery@0.1.0"
+        bom = {"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1, "metadata": {"component": {"bom-ref": app_ref}}, "components": [{"type": "library", "bom-ref": component_ref, "group": "g", "name": "n", "version": "1"}], "dependencies": [{"ref": app_ref, "dependsOn": [component_ref]}, {"ref": component_ref, "dependsOn": []}]}
+        for label, edges in (
+            ("unknown edge", [{"ref": app_ref, "dependsOn": ["unknown"]}, {"ref": component_ref, "dependsOn": []}]),
+            ("self edge", [{"ref": app_ref, "dependsOn": [app_ref]}, {"ref": component_ref, "dependsOn": []}]),
+            ("duplicate target", [{"ref": app_ref, "dependsOn": [component_ref, component_ref]}, {"ref": component_ref, "dependsOn": []}]),
+            ("missing edge", [{"ref": app_ref, "dependsOn": [component_ref]}]),
+        ):
+            bom["dependencies"] = edges
+            sbom.write_text(json.dumps(bom), encoding="utf-8")
+            must_fail(label, lambda: apk_policy.check_reconciliation(dependency, licenses, sbom), apk_policy.ApkPolicyError)
+
+        profile_root = root / "profile"
+        source = profile_root / "baseline-prof.txt"
+        source.parent.mkdir(parents=True)
+        source.write_text("Lcom/mudlej/mjgallery/MjGalleryApplication;\nLcom/mudlej/mjgallery/MainActivity;\n", encoding="utf-8")
+        for variant in ("release", "benchmark"):
+            for stage in ("merged_art_profile", "combined_art_profile", "r8_art_profile"):
+                path = profile_root / "intermediates" / stage / variant / "task/baseline-prof.txt"
+                path.parent.mkdir(parents=True)
+                path.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+            for stage, name in (("binary_art_profile", "baseline.prof"), ("binary_art_profile_metadata", "baseline.profm")):
+                path = profile_root / "intermediates" / stage / variant / "task" / name
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"compiled")
+            output_root = profile_root / "outputs/apk" / variant
+            output_root.mkdir(parents=True)
+            with zipfile.ZipFile(output_root / f"{variant}.apk", "w") as archive:
+                archive.writestr("assets/dexopt/baseline.prof", b"compiled")
+                archive.writestr("assets/dexopt/baseline.profm", b"compiled metadata")
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "scripts/check-baseline-profile.py"),
+                    "--source",
+                    str(source),
+                    "--intermediates-root",
+                    str(profile_root / "intermediates"),
+                    "--search-root",
+                    str(output_root),
+                    "--variant",
+                    variant,
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            require_process_passed(f"{variant} profile source/intermediate/R8/APK consumption", result)
+
+        release_merged = profile_root / "intermediates/merged_art_profile/release/task/baseline-prof.txt"
+        release_merged.unlink()
+        must_fail(
+            "release profile missing merged input",
+            lambda: profile.check_profile_inputs(source, profile_root / "intermediates", "release"),
+            ValueError,
+            "committed profile did not reach merged_art_profile for release",
+        )
+        release_merged.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+        benchmark_r8 = profile_root / "intermediates/r8_art_profile/benchmark/task/baseline-prof.txt"
+        benchmark_r8.unlink()
+        must_fail(
+            "benchmark profile missing R8 input",
+            lambda: profile.check_profile_inputs(source, profile_root / "intermediates", "benchmark"),
+            ValueError,
+            "committed profile did not reach r8_art_profile for benchmark",
+        )
+        benchmark_r8.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+
+        benchmark_apk = profile_root / "outputs/apk/benchmark/benchmark.apk"
+        with zipfile.ZipFile(benchmark_apk, "w") as archive:
+            archive.writestr("assets/dexopt/baseline.prof", b"compiled")
+        missing_benchmark_profile = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts/check-baseline-profile.py"),
+                "--source",
+                str(source),
+                "--intermediates-root",
+                str(profile_root / "intermediates"),
+                "--search-root",
+                str(benchmark_apk.parent),
+                "--variant",
+                "benchmark",
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        require_process_failed(
+            "benchmark APK missing compiled profile metadata",
+            missing_benchmark_profile,
+            ("native AGP profile artifacts are absent", "benchmark.apk"),
+        )
+
+        resolution_root = root / "strict-lifecycle-resolution"
+        copy_project_for_resolution(resolution_root)
+        metadata_path = resolution_root / "gradle/verification-metadata.xml"
+        buildscript_lock_path = resolution_root / "buildscript-gradle.lockfile"
+        app_lock_path = resolution_root / "src/app/gradle.lockfile"
+        real_metadata = (ROOT / "gradle/verification-metadata.xml").read_bytes()
+        real_buildscript_lock = (ROOT / "buildscript-gradle.lockfile").read_bytes()
+        real_app_lock = (ROOT / "src/app/gradle.lockfile").read_bytes()
+
+        require_process_passed(
+            "real checksum and lock metadata strict lifecycle baseline",
+            run_strict_lifecycle(resolution_root),
+        )
+        for label, remove_hashes in (
+            ("wrong real KGP SHA-256", False),
+            ("missing real KGP SHA-256", True),
+        ):
+            metadata_path.write_bytes(real_metadata)
+            buildscript_lock_path.write_bytes(real_buildscript_lock)
+            app_lock_path.write_bytes(real_app_lock)
+            mutate_kgp_verification_metadata(metadata_path, remove_hashes=remove_hashes)
+            require_process_failed(
+                label,
+                run_strict_lifecycle(resolution_root),
+                ("dependency verification failed", "kotlin-gradle-plugin"),
+            )
+
+        metadata_path.write_bytes(real_metadata)
+        buildscript_lock_path.write_bytes(real_buildscript_lock)
+        app_lock_path.write_bytes(real_app_lock)
+        kgp_lock_row = "org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.0=classpath\n"
+        buildscript_lock = buildscript_lock_path.read_text(encoding="utf-8")
+        if buildscript_lock.count(kgp_lock_row) != 1:
+            raise AssertionError("real buildscript lock lacks the exact reviewed KGP coordinate row")
+        buildscript_lock_path.write_text(buildscript_lock.replace(kgp_lock_row, ""), encoding="utf-8")
+        require_process_failed(
+            "missing real KGP lock coordinate row",
+            run_strict_lifecycle(resolution_root),
+            ("dependency lock", "org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.0"),
+        )
+
+        metadata_path.write_bytes(real_metadata)
+        buildscript_lock_path.write_bytes(real_buildscript_lock)
+        app_lock_path.write_bytes(real_app_lock)
+        app_lock = app_lock_path.read_text(encoding="utf-8")
+        activity_prefix = "androidx.activity:activity-compose:1.13.0="
+        activity_rows = [line for line in app_lock.splitlines() if line.startswith(activity_prefix)]
+        if len(activity_rows) != 1:
+            raise AssertionError("real app lock lacks the exact activity-compose coordinate row")
+        activity_row = activity_rows[0]
+        coordinate, scopes_text = activity_row.split("=", 1)
+        scopes = scopes_text.split(",")
+        if scopes.count("releaseRuntimeClasspath") != 1:
+            raise AssertionError("real activity-compose lock row lacks releaseRuntimeClasspath")
+        scopes.remove("releaseRuntimeClasspath")
+        mutated_activity_row = f"{coordinate}={','.join(scopes)}"
+        app_lock_path.write_text(app_lock.replace(activity_row, mutated_activity_row), encoding="utf-8")
+        require_process_failed(
+            "missing real releaseRuntimeClasspath lock row",
+            run_strict_lifecycle(resolution_root),
+            ("dependency lock", "androidx.activity:activity-compose:1.13.0"),
+        )
+
+    print("all controlled supply-chain policy mutations failed as required")
+
+
+if __name__ == "__main__":
+    main()

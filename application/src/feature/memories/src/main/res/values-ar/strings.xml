@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="memories_title">الذكريات</string>
+    <string name="memories_empty_title">لا توجد مناسبات اليوم</string>
+    <string name="memories_empty_message">تظهر الذكريات فقط عندما تحتوي مكتبتك المتاحة على وسائط من مناسبة تطابق 3 أو 6 أو 9 أشهر بالضبط أو ذكرى سنوية.</string>
+    <string name="memories_seen">تمت المشاهدة</string>
+    <string name="memories_not_seen">لم تتم المشاهدة</string>
+    <string name="memories_open">فتح الذكرى</string>
+    <string name="memories_preview_unavailable">معاينات الذكرى غير متاحة</string>
+</resources>

@@ -1,0 +1,2433 @@
+package com.mudlej.mjgallery
+
+import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
+import android.app.ActivityManager
+import android.app.UiAutomation
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Rect
+import android.os.Build
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.test.core.app.ActivityScenario
+import androidx.lifecycle.Lifecycle
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.Configurator
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.UiScrollable
+import androidx.test.uiautomator.UiSelector
+import androidx.test.uiautomator.Until
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.WindowInfoTrackerDecorator
+import androidx.window.layout.WindowLayoutInfo
+import com.mudlej.mjgallery.diagnostics.BackupRestoreDeviceControl
+import com.mudlej.mjgallery.domain.preferences.AppLocale
+import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.domain.preferences.PinnedPaletteSeed
+import com.mudlej.mjgallery.integration.INSTALLED_APPEARANCE_SAMPLE_DESCRIPTION
+import com.mudlej.mjgallery.integration.InstalledAppearanceControl
+import com.mudlej.mjgallery.integration.LiveEffectPolicyInputs
+import java.text.NumberFormat
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicReference
+import java.util.regex.Pattern
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TestName
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class InstalledStageZeroControlTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val configurator = Configurator.getInstance()
+    private val originalUiAutomationFlags = configurator.uiAutomationFlags
+    private val controlUiAutomationFlags: Int
+        get() = if (accessibilityServiceProof) {
+            originalUiAutomationFlags or
+                UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES or
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        } else {
+            originalUiAutomationFlags
+        }
+    private val uiAutomation: UiAutomation
+        get() = instrumentation.getUiAutomation(controlUiAutomationFlags)
+    private val device by lazy(LazyThreadSafetyMode.NONE) {
+        configurator.setUiAutomationFlags(controlUiAutomationFlags)
+        instrumentation.getUiAutomation(controlUiAutomationFlags)
+        UiDevice.getInstance(instrumentation)
+    }
+    private lateinit var scenario: ActivityScenario<MainActivity>
+    private lateinit var originalFontScale: String
+    private lateinit var originalAnimationScales: Map<String, String>
+    private lateinit var originalAccelerometerRotation: String
+    private lateinit var originalUserRotation: String
+    private lateinit var originalAccessibilityEnabled: String
+    private lateinit var originalAccessibilityServices: String
+    private lateinit var originalAppLocales: String
+    private lateinit var originalSelectedRoot: String
+    private lateinit var originalLocale: String
+    private lateinit var originalTheme: String
+    private lateinit var originalPalette: String
+    private lateinit var originalEffect: String
+    private var originalSizeOverride: String? = null
+    private var originalDensityOverride: String? = null
+    private var originalSizeWasRead = false
+    private var originalDensityWasRead = false
+    private var accessibilityServiceProof = false
+
+    @get:Rule
+    val testName = TestName()
+
+    @Before
+    fun launchInstalledShell() {
+        assertEquals(DEBUG_PACKAGE, instrumentation.targetContext.packageName)
+        if (testName.methodName == FINISH_AND_REMOVE_TASK_METHOD) return
+        if (testName.methodName in ACCESSIBILITY_SERVICE_PROOF_METHODS) {
+            accessibilityServiceProof = true
+            if (testName.methodName == "verifyExactAccessibilityServiceState") return
+            val launcherIntent = Intent(Intent.ACTION_MAIN)
+                .setClass(instrumentation.targetContext, MainActivity::class.java)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            scenario = ActivityScenario.launch(launcherIntent)
+            assertEquals(Lifecycle.State.RESUMED, scenario.state)
+            return
+        }
+        originalFontScale = setting("system", "font_scale")
+        originalAnimationScales = ANIMATION_KEYS.associateWith { setting("global", it) }
+        originalAccelerometerRotation = setting("system", "accelerometer_rotation")
+        originalUserRotation = setting("system", "user_rotation")
+        originalAccessibilityEnabled = setting("secure", "accessibility_enabled")
+        originalAccessibilityServices = setting("secure", "enabled_accessibility_services")
+        originalAppLocales = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            externalAppLocales()
+        } else {
+            ""
+        }
+        originalSizeOverride = Regex("""Override size: (\d+x\d+)""").find(shell("wm size"))?.groupValues?.get(1)
+        originalSizeWasRead = true
+        originalDensityOverride = Regex("""Override density: (\d+)""").find(shell("wm density"))?.groupValues?.get(1)
+        originalDensityWasRead = true
+        launchScenario()
+        waitForAnyRootNavigation()
+
+        originalSelectedRoot = selectedSemanticOption(ROOT_LABELS)
+        openSettings()
+        originalLocale = selectedSemanticOption(LOCALE_LABELS, "Locale: System")
+        originalTheme = selectedSemanticOption(THEME_LABELS, "Theme: System")
+        originalPalette = selectedSemanticOption(PALETTE_LABELS)
+        originalEffect = selectedSemanticOption(EFFECT_LABELS)
+        device.pressBack()
+        waitForRootNavigation()
+        normalizeEnglish()
+    }
+
+    @After
+    fun restoreDeviceAndCloseActivity() {
+        val failures = mutableListOf<Throwable>()
+        fun restore(label: String, block: () -> Unit) {
+            try {
+                block()
+            } catch (failure: Throwable) {
+                failures += AssertionError("Failed to restore $label").apply { initCause(failure) }
+            }
+        }
+
+        restore("WindowInfoTracker override") { WindowInfoTracker.reset() }
+        restore("installed appearance control") { MainActivity.installedAppearanceControl = null }
+        if (accessibilityServiceProof) {
+            try {
+                if (::scenario.isInitialized) scenario.close()
+            } finally {
+                configurator.setUiAutomationFlags(originalUiAutomationFlags)
+            }
+            return
+        }
+        restore("rotation thaw") { shell("wm user-rotation free") }
+        if (::originalAccelerometerRotation.isInitialized) {
+            restore("accelerometer rotation") {
+                putSetting("system", "accelerometer_rotation", originalAccelerometerRotation)
+            }
+            restore("user rotation") { putSetting("system", "user_rotation", originalUserRotation) }
+        }
+        if (originalSizeWasRead) {
+            restore("display size") {
+                shell(originalSizeOverride?.let { "wm size $it" } ?: "wm size reset")
+            }
+        }
+        if (originalDensityWasRead) {
+            restore("display density") {
+                shell(originalDensityOverride?.let { "wm density $it" } ?: "wm density reset")
+            }
+        }
+        if (::originalFontScale.isInitialized) {
+            restore("font scale") { putSetting("system", "font_scale", originalFontScale) }
+        }
+        if (::scenario.isInitialized && ::originalSelectedRoot.isInitialized) {
+            restore("app-owned preferences and navigation") {
+                if (device.currentPackageName != DEBUG_PACKAGE) launchScenario()
+                recreateScenario()
+                normalizeEnglish()
+                openSettings()
+                selectSetting(originalTheme)
+                selectSetting(originalPalette)
+                selectSetting(originalEffect)
+                device.pressBack()
+                waitForRootNavigation()
+                clickSelectableText(originalSelectedRoot)
+                waitUntilSelected(originalSelectedRoot)
+                openSettings()
+                selectSetting(originalLocale)
+                device.pressBack()
+                waitForAnyRootNavigation()
+            }
+        }
+        if (::scenario.isInitialized) {
+            restore("ActivityScenario") { scenario.close() }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ::originalAppLocales.isInitialized) {
+            restore("platform App Languages") {
+                setExternalAppLocales(originalAppLocales)
+                assertEquals(
+                    "Platform App Languages restoration was not authoritative",
+                    normalizedLocaleTags(originalAppLocales),
+                    normalizedLocaleTags(externalAppLocales()),
+                )
+            }
+        }
+        if (::originalAnimationScales.isInitialized) {
+            originalAnimationScales.forEach { (key, value) ->
+                restore(key) { putSetting("global", key, value) }
+            }
+        }
+        if (::originalAccessibilityServices.isInitialized) {
+            restore("enabled accessibility services") {
+                putSetting("secure", "enabled_accessibility_services", originalAccessibilityServices)
+            }
+            restore("accessibility enabled state") {
+                putSetting("secure", "accessibility_enabled", originalAccessibilityEnabled)
+            }
+        }
+        restore("UiAutomator automation flags") {
+            configurator.setUiAutomationFlags(originalUiAutomationFlags)
+        }
+
+        if (failures.isNotEmpty()) {
+            throw AssertionError(
+                failures.joinToString(prefix = "Device restoration failed: ", separator = "; ") { it.message.orEmpty() },
+            ).also { combined -> failures.forEach(combined::addSuppressed) }
+        }
+    }
+
+    @Test
+    fun rootsRenderTheirInstalledFeatureTitleAndFinalStateAndSecondaryRoutesPop() {
+        ROOTS.forEach { root ->
+            clickSelectableText(root)
+            waitUntilSelected(root)
+            assertRootSurface(root)
+        }
+
+        openSettings()
+        clickText("Live")
+        waitUntilSelected("Live")
+        waitForAnyActionableText("About").click()
+        waitForText("MJ Gallery (Debug)")
+        clickText("Open-source licenses")
+        waitForText("Open-source licenses")
+        assertFalse(
+            "The reviewed inventory remained in a loading state",
+            waitForOptionalTextToDisappear("Loading packaged license inventory"),
+        )
+        device.pressBack()
+        waitForText("Diagnostics")
+        clickText("Diagnostics")
+        waitForText("Recorder health")
+        clickText("Review export")
+        waitForText("Review diagnostic export")
+        device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
+        waitForText("Recorder health")
+        clickText("Review export")
+        waitForText("Review diagnostic export")
+        assertTextsReachableInCurrentScroll(INCLUDED_EXPORT_ROWS + EXCLUDED_EXPORT_ROWS + "Create export")
+        clickText("Create export")
+        waitForText("Export is ready for the Android Sharesheet.", EXPORT_TIMEOUT_MILLIS)
+        assertTextsReachableInCurrentScroll(listOf("Share", "Cancel"))
+        clickText("Cancel")
+        waitForText("Recorder health")
+        device.pressBack()
+        waitForText("MJ Gallery (Debug)")
+        device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
+        waitForText("Settings")
+        device.pressBack()
+        waitUntilSelected("Trash")
+        assertEquals(DEBUG_PACKAGE, device.currentPackageName)
+
+        device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
+        waitUntilSelected("Trash")
+        assertRootSurface("Trash")
+
+        clickSelectableText("Memories")
+        assertRootSurface("Memories")
+        recreateScenario()
+        waitUntilSelected("Memories")
+        assertRootSurface("Memories")
+
+        device.pressBack()
+        assertTrue(
+            "System Back at a retained root did not finish the installed activity",
+            device.wait(Until.gone(By.pkg(DEBUG_PACKAGE)), TIMEOUT_MILLIS),
+        )
+    }
+
+    @Test
+    fun compactExpandedInsetsLocaleFontAndDisplayMatrixHasUnclippedBottomNavigation() {
+        val compactPortrait = DisplayMatrixCell(
+            label = "compact portrait",
+            orientation = Configuration.ORIENTATION_PORTRAIT,
+            densityDpi = 160,
+            expectedWidthDp = 320,
+            expectedHeightDp = 640,
+        )
+        val compactLandscape = DisplayMatrixCell(
+            label = "compact landscape",
+            orientation = Configuration.ORIENTATION_LANDSCAPE,
+            densityDpi = 160,
+            expectedWidthDp = 700,
+            expectedHeightDp = 480,
+        )
+        val expandedPortrait = DisplayMatrixCell(
+            label = "expanded portrait",
+            orientation = Configuration.ORIENTATION_PORTRAIT,
+            densityDpi = 160,
+            expectedWidthDp = 900,
+            expectedHeightDp = 1_000,
+        )
+        val expandedLandscape = DisplayMatrixCell(
+            label = "expanded landscape",
+            orientation = Configuration.ORIENTATION_LANDSCAPE,
+            densityDpi = 160,
+            expectedWidthDp = 1_000,
+            expectedHeightDp = 700,
+        )
+        val denseCompactPortrait = DisplayMatrixCell(
+            label = "compact portrait at 240 dpi",
+            orientation = Configuration.ORIENTATION_PORTRAIT,
+            densityDpi = 240,
+            expectedWidthDp = 320,
+            expectedHeightDp = 600,
+        )
+
+        setZeroAnimations()
+        ANIMATION_KEYS.forEach { key ->
+            assertEquals("0", setting("global", key).removeSuffix(".0"))
+        }
+        applyDisplayMatrixCell(compactPortrait)
+
+        listOf(
+            LanguageControl("English", ROOTS, "Main destinations", View.LAYOUT_DIRECTION_LTR),
+            LanguageControl("العربية", ARABIC_ROOTS, "الوجهات الرئيسية", View.LAYOUT_DIRECTION_RTL),
+        ).forEach { language ->
+            selectLanguage(language)
+            listOf(1.0f, 1.3f, 2.0f).forEach { scale ->
+                putSetting("system", "font_scale", scale.toString())
+                recreateScenario()
+                assertConfiguration(fontScale = scale, expanded = false, rootLabels = language.roots)
+                assertNavigationInsideSafeDrawing(language.roots, language.navigationDescription)
+                assertRowPattern(listOf(3, 2), language.roots)
+            }
+            val layoutDirection = AtomicReference<Int>()
+            onScenarioActivity { layoutDirection.set(it.resources.configuration.layoutDirection) }
+            assertEquals(language.layoutDirection, layoutDirection.get())
+        }
+
+        applyDisplayMatrixCell(compactLandscape)
+        listOf(
+            LanguageControl("English", ROOTS, "Main destinations", View.LAYOUT_DIRECTION_LTR),
+            LanguageControl("العربية", ARABIC_ROOTS, "الوجهات الرئيسية", View.LAYOUT_DIRECTION_RTL),
+        ).forEach { language ->
+            selectLanguage(language)
+            listOf(1.0f, 1.3f, 2.0f).forEach { scale ->
+                putSetting("system", "font_scale", scale.toString())
+                recreateScenario()
+                assertConfiguration(fontScale = scale, expanded = false, rootLabels = language.roots)
+                assertNavigationInsideSafeDrawing(language.roots, language.navigationDescription)
+                assertRowPattern(if (scale >= 1.8f) listOf(3, 2) else listOf(5), language.roots)
+                assertSpatialTraversal(
+                    language.roots,
+                    when {
+                        scale >= 1.8f -> KeyEvent.KEYCODE_TAB
+                        language.layoutDirection == View.LAYOUT_DIRECTION_RTL -> KeyEvent.KEYCODE_DPAD_LEFT
+                        else -> KeyEvent.KEYCODE_DPAD_RIGHT
+                    },
+                )
+            }
+        }
+
+        normalizeEnglish()
+        putSetting("system", "font_scale", "1.0")
+        applyDisplayMatrixCell(expandedPortrait)
+        assertConfiguration(fontScale = 1.0f, expanded = true, rootLabels = ROOTS)
+        assertNavigationInsideSafeDrawing()
+        assertRowPattern(listOf(5))
+
+        applyDisplayMatrixCell(expandedLandscape)
+        assertConfiguration(fontScale = 1.0f, expanded = true, rootLabels = ROOTS)
+        assertNavigationInsideSafeDrawing()
+        assertRowPattern(listOf(5))
+
+        openSettings()
+        listOf("Light", "Dark").forEach { theme ->
+            selectSetting(theme)
+            listOf("Dynamic", "MJ pinned").forEach { palette ->
+                selectSetting(palette)
+                waitUntilSelected(theme)
+                waitUntilSelected(palette)
+            }
+        }
+        device.pressBack()
+        waitForRootNavigation()
+
+        applyDisplayMatrixCell(denseCompactPortrait)
+        assertConfiguration(fontScale = 1.0f, expanded = false, rootLabels = ROOTS)
+        assertNavigationInsideSafeDrawing()
+        assertRowPattern(listOf(3, 2))
+
+        applyDisplayMatrixCell(expandedLandscape)
+        selectLanguage(LanguageControl("العربية", ARABIC_ROOTS, "الوجهات الرئيسية", View.LAYOUT_DIRECTION_RTL))
+        openSettings()
+        clickText("حول التطبيق")
+        waitForText("معرض إم جي (تصحيح)")
+        clickText("التشخيصات")
+        waitForText("حالة المسجل")
+        val localizedZero = NumberFormat.getIntegerInstance(Locale.forLanguageTag("ar")).format(0)
+        assertTrue(
+            "Arabic regional-number formatting '$localizedZero' was not surfaced by installed diagnostics",
+            findContainingWithScrolling(localizedZero)?.visibleBounds?.isEmpty == false,
+        )
+    }
+
+    @Test
+    fun separatingHingesAndLiveFallbackUseProductionTrackerAndIdenticalGeometry() {
+        shell("wm density 160")
+        shell("wm size 1000x700")
+        device.setOrientationLandscape()
+        putSetting("system", "font_scale", "1.0")
+        recreateScenario()
+        val displayWidth = device.displayWidth
+        val displayHeight = device.displayHeight
+        clickSelectableText("Timeline")
+        waitForText(PERMISSION_TITLE)
+
+        val vertical = Rect(displayWidth * 48 / 100, 0, displayWidth * 52 / 100, displayHeight)
+        injectSeparatingHinge(vertical, FoldingFeature.Orientation.VERTICAL)
+        recreateScenario()
+        val verticalNav = navigationBounds()
+        val verticalHeader = waitForNonSelectableTitle("Timeline").visibleBounds
+        val verticalBody = permissionBodyBounds()
+        assertTrue("Vertical fold did not place the root header in the logical-start region", verticalHeader.right <= vertical.left)
+        assertTrue(
+            "Vertical fold did not place the complete root body in the opposite content region",
+            verticalBody.all { it.left >= vertical.right },
+        )
+        val verticalSettings = waitForSettingsAction().visibleBounds
+        assertTrue(
+            "Settings affordance left the logical-start pane: settings=$verticalSettings hinge=$vertical",
+            verticalSettings.right <= vertical.left,
+        )
+        assertTrue(
+            "Navigation strip crossed the vertical hinge: nav=$verticalNav hinge=$vertical",
+            verticalNav.right <= vertical.left || verticalNav.left >= vertical.right,
+        )
+        assertNoRootOrNavigationActionIntersects(vertical)
+        assertNavigationInsideSafeDrawing()
+
+        val horizontal = Rect(0, displayHeight * 42 / 100, displayWidth, displayHeight * 48 / 100)
+        injectSeparatingHinge(horizontal, FoldingFeature.Orientation.HORIZONTAL)
+        recreateScenario()
+        val horizontalNav = navigationBounds()
+        val horizontalHeader = waitForNonSelectableTitle("Timeline").visibleBounds
+        val horizontalBody = permissionBodyBounds()
+        assertTrue("Horizontal fold did not place the root header in the upper content band", horizontalHeader.bottom <= horizontal.top)
+        assertTrue(
+            "Horizontal fold did not place the complete root body in the lower content band above navigation",
+            horizontalBody.all { it.top >= horizontal.bottom && it.bottom <= horizontalNav.top },
+        )
+        assertTrue(
+            "Navigation strip did not stay wholly in the safe lower pane: nav=$horizontalNav hinge=$horizontal",
+            horizontalNav.top >= horizontal.bottom,
+        )
+        val horizontalSettings = waitForSettingsAction().visibleBounds
+        assertTrue(
+            "Settings affordance left the upper root-header region: settings=$horizontalSettings hinge=$horizontal",
+            horizontalSettings.bottom <= horizontal.top,
+        )
+        assertNoRootOrNavigationActionIntersects(horizontal)
+        assertNavigationInsideSafeDrawing()
+
+        WindowInfoTracker.reset()
+        recreateScenario()
+        openSettings()
+        clickText("Frosted")
+        waitUntilSelected("Frosted")
+        device.pressBack()
+        val frostedBounds = navigationBounds()
+        val frostedItems = ROOTS.associateWith { selectableNode(it).visibleBounds }
+        openSettings()
+        clickText("Live")
+        waitUntilSelected("Live")
+        device.pressBack()
+        assertEquals("Live/frosted navigation region geometry diverged", frostedBounds, navigationBounds())
+        ROOTS.forEach { root ->
+            assertEquals("Live/frosted geometry diverged for $root", frostedItems.getValue(root), selectableNode(root).visibleBounds)
+        }
+    }
+
+    @Test
+    fun keyboardDpadFocusAndAccessibilityServicesExposeOneActionableTabPerRoot() {
+        setZeroAnimations()
+        putSetting("system", "font_scale", "1.0")
+        shell("wm density 160")
+        shell("wm size 1000x700")
+        device.setOrientationLandscape()
+        recreateScenario()
+        normalizeEnglish()
+        assertSpatialTraversal(ROOTS, KeyEvent.KEYCODE_DPAD_RIGHT)
+        device.pressEnter()
+        waitUntilSelected("Trash")
+        assertRootSurface("Trash")
+        assertEquals("Activation did not retain focus on the selected destination", "Trash", waitForFocusedRoot(ROOTS))
+        recreateScenario()
+        assertEquals(
+            "Configuration recreation did not restore deterministic root focus",
+            "Trash",
+            waitForFocusedRoot(ROOTS),
+        )
+
+        selectLanguage(LanguageControl("العربية", ARABIC_ROOTS, "الوجهات الرئيسية", View.LAYOUT_DIRECTION_RTL))
+        assertSpatialTraversal(ARABIC_ROOTS, KeyEvent.KEYCODE_DPAD_LEFT)
+        device.pressEnter()
+        waitUntilSelected("المهملات")
+        assertEquals("RTL activation did not retain focus", "المهملات", waitForFocusedRoot(ARABIC_ROOTS))
+        normalizeEnglish()
+
+    }
+
+    @Test
+    fun installedShellActionsMeetTouchContrastAndIndependentActivationContract() {
+        setZeroAnimations()
+        putSetting("system", "font_scale", "1.0")
+        shell("wm density 160")
+        shell("wm size 1000x700")
+        device.setOrientationLandscape()
+        recreateScenario()
+        normalizeEnglish()
+
+        listOf("Light", "Dark").forEach { theme ->
+            listOf("Dynamic", "MJ pinned").forEach { palette ->
+                listOf("Live", "Frosted").forEach { effect ->
+                    openSettings()
+                    selectSetting(theme)
+                    selectSetting(palette)
+                    selectSetting(effect)
+                    waitUntilSelected(theme)
+                    waitUntilSelected(palette)
+                    waitUntilSelected(effect)
+                    device.pressBack()
+                    waitForRootNavigation()
+
+                    val state = "$theme/$palette/$effect"
+                    assertInstalledShellActionGeometryAndContrast(state)
+                    ROOTS.forEach { root ->
+                        clickSelectableText(root)
+                        waitUntilSelected(root)
+                    }
+                    waitForSettingsAction().click()
+                    waitForText("Settings")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun installedAppearancePixelsProvePaletteLiveSamplingAndPolicyFallback() {
+        setZeroAnimations()
+        putSetting("system", "font_scale", "1.0")
+        shell("wm density 160")
+        shell("wm size 1000x700")
+        device.setOrientationLandscape()
+        val originalPinnedSeed = currentPinnedPaletteSeed()
+
+        try {
+            launchControlledAppearance()
+            selectControlledAppearance(palette = "Dynamic", effect = "Frosted")
+            val dynamicFrosted = captureAppearancePixels(
+                state = "controlled Dynamic/Frosted",
+                expectedNavigationColor = CONTROLLED_DYNAMIC_NAVIGATION,
+            )
+            assertColorNear(
+                "Dynamic navigation did not render its controlled surfaceVariant role",
+                CONTROLLED_DYNAMIC_NAVIGATION,
+                dynamicFrosted.navigation,
+                ROLE_COLOR_TOLERANCE,
+            )
+            assertColorNear(
+                "Dynamic app bar did not render its controlled surface role",
+                CONTROLLED_DYNAMIC_SURFACE,
+                dynamicFrosted.appBar,
+                APP_BAR_COLOR_TOLERANCE,
+            )
+            assertColorNear(
+                "Controlled body sample was not rendered into the real root body",
+                CONTROLLED_BODY_SAMPLE,
+                dynamicFrosted.bodySample,
+                BODY_SAMPLE_COLOR_TOLERANCE,
+            )
+
+            selectControlledAppearance(palette = "MJ pinned", effect = "Frosted", pinnedSeed = "Violet")
+            val pinnedFrosted = captureAppearancePixels(
+                state = "known Violet Pinned/Frosted",
+                expectedNavigationColor = PINNED_VIOLET_NAVIGATION,
+            )
+            assertEquals(
+                "Palette selection changed shell geometry",
+                dynamicFrosted.geometry,
+                pinnedFrosted.geometry,
+            )
+            assertColorNear(
+                "Pinned navigation did not render the known Violet surfaceVariant role",
+                PINNED_VIOLET_NAVIGATION,
+                pinnedFrosted.navigation,
+                ROLE_COLOR_TOLERANCE,
+            )
+            assertColorNear(
+                "Pinned app bar did not render the known light surface role",
+                PINNED_LIGHT_SURFACE,
+                pinnedFrosted.appBar,
+                APP_BAR_COLOR_TOLERANCE,
+            )
+            assertColorsDistinct(
+                "Dynamic and Pinned navigation roles rendered indistinguishably",
+                dynamicFrosted.navigation,
+                pinnedFrosted.navigation,
+            )
+            assertColorsDistinct(
+                "Dynamic and Pinned app-bar roles rendered indistinguishably",
+                dynamicFrosted.appBar,
+                pinnedFrosted.appBar,
+            )
+
+            selectControlledAppearance(palette = "Dynamic", effect = "Live")
+            val expectedLiveNavigation = compositeOver(
+                foreground = CONTROLLED_DYNAMIC_SURFACE,
+                background = CONTROLLED_BODY_SAMPLE,
+                foregroundAlpha = LIVE_NAVIGATION_SURFACE_ALPHA,
+            )
+            val live = captureAppearancePixels(
+                state = "controlled Dynamic/Live",
+                expectedNavigationColor = expectedLiveNavigation,
+            )
+            assertEquals("Live changed navigation or root-item geometry", dynamicFrosted.geometry, live.geometry)
+            assertColorNear(
+                "Live navigation did not consume the distinctive controlled body sample",
+                expectedLiveNavigation,
+                live.navigation,
+                LIVE_COLOR_TOLERANCE,
+            )
+            assertColorsDistinct(
+                "A renderer that ignored the Live effect matched Frosted",
+                live.navigation,
+                dynamicFrosted.navigation,
+            )
+
+            listOf(
+                "high contrast" to ControlledFallback(highContrastEnabled = true),
+                "power saver" to ControlledFallback(powerSaveEnabled = true),
+            ).forEach { (label, fallback) ->
+                launchControlledAppearance(
+                    highContrastEnabled = fallback.highContrastEnabled,
+                    powerSaveEnabled = fallback.powerSaveEnabled,
+                )
+                val forcedFrosted = captureAppearancePixels(
+                    state = "Live preference with controlled $label fallback",
+                    expectedNavigationColor = CONTROLLED_DYNAMIC_NAVIGATION,
+                )
+                assertEquals(
+                    "$label fallback changed navigation or root-item geometry",
+                    dynamicFrosted.geometry,
+                    forcedFrosted.geometry,
+                )
+                assertColorNear(
+                    "$label fallback did not force the Frosted navigation role",
+                    dynamicFrosted.navigation,
+                    forcedFrosted.navigation,
+                    ROLE_COLOR_TOLERANCE,
+                )
+                assertColorsDistinct(
+                    "$label fallback still rendered the Live sampled composite",
+                    forcedFrosted.navigation,
+                    live.navigation,
+                )
+            }
+        } finally {
+            restorePinnedPaletteSeed(originalPinnedSeed)
+            MainActivity.installedAppearanceControl = null
+        }
+    }
+
+    @Test
+    fun api33PlatformAppLanguagesRecreateUiAndPersistAuthority() {
+        assertTrue(
+            "The installed App Languages control requires API 33+ and must never be skipped",
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+        )
+        val controls = listOf(
+            PlatformLocaleControl("en", AppLocale.ENGLISH, ROOTS, "Main destinations"),
+            PlatformLocaleControl("ar", AppLocale.ARABIC, ARABIC_ROOTS, "الوجهات الرئيسية"),
+            PlatformLocaleControl("", AppLocale.SYSTEM, null, null),
+        )
+        controls.forEach { control ->
+            returnToRoot()
+            setExternalAppLocales(control.tags)
+            assertEquals(
+                "Platform rejected externally requested App Languages '${control.tags}'",
+                normalizedLocaleTags(control.tags),
+                normalizedLocaleTags(externalAppLocales()),
+            )
+            waitForResumedActivity()
+            recreateScenario()
+            waitForResumedActivity()
+
+            val expectedRoots: List<String>
+            val expectedNavigation: String
+            if (control.roots != null && control.navigationDescription != null) {
+                expectedRoots = control.roots
+                expectedNavigation = control.navigationDescription
+            } else {
+                val recreatedLanguage = AtomicReference<String>()
+                onScenarioActivity { recreatedLanguage.set(it.resources.configuration.locales[0].language) }
+                val arabicSystem = recreatedLanguage.get() == "ar"
+                expectedRoots = if (arabicSystem) ARABIC_ROOTS else ROOTS
+                expectedNavigation = if (arabicSystem) "الوجهات الرئيسية" else "Main destinations"
+            }
+            waitForRootNavigation(expectedNavigation)
+            expectedRoots.forEach(::waitForText)
+            assertPersistedLocale(control.locale)
+        }
+    }
+    @Test
+    @BackupRestoreDeviceControl
+    fun verifyExactAccessibilityServiceState() {
+        val expectedEnabled = expectedAccessibilityComponents(EXPECTED_ENABLED_ACCESSIBILITY_SERVICES_ARGUMENT)
+        val expectedBound = expectedAccessibilityComponents(EXPECTED_BOUND_ACCESSIBILITY_SERVICES_ARGUMENT)
+        val manager = instrumentation.targetContext.getSystemService(AccessibilityManager::class.java)
+            ?: throw AssertionError("AccessibilityManager was unavailable")
+        val deadline = SystemClock.uptimeMillis() + TIMEOUT_MILLIS
+        var observedEnabled = emptySet<ComponentName>()
+        var observedBound = emptySet<ComponentName>()
+        do {
+            observedEnabled = accessibilityComponents(
+                setting("secure", "enabled_accessibility_services"),
+                "platform enabled accessibility-service setting",
+            )
+            observedBound = boundAccessibilityComponents(manager)
+            if (observedEnabled == expectedEnabled && observedBound == expectedBound) return
+            SystemClock.sleep(CONFIGURATION_POLL_INTERVAL_MILLIS)
+        } while (SystemClock.uptimeMillis() < deadline)
+
+        throw AssertionError(
+            "Accessibility services did not converge: expected enabled=" +
+                "${flattenedComponents(expectedEnabled)}, bound=${flattenedComponents(expectedBound)}; " +
+                "observed enabled=${flattenedComponents(observedEnabled)}, " +
+                "bound=${flattenedComponents(observedBound)}",
+        )
+    }
+
+
+    @Test
+    @BackupRestoreDeviceControl
+    fun verifyRealAccessibilityServiceIsActive() {
+        val expectedComponentName = InstrumentationRegistry.getArguments()
+            .getString(EXPECTED_ACCESSIBILITY_SERVICE_ARGUMENT)
+            ?.takeIf(String::isNotBlank)
+            ?.let(ComponentName::unflattenFromString)
+            ?: throw AssertionError("Host did not name a valid accessibility service component under proof")
+        val manager = instrumentation.targetContext.getSystemService(AccessibilityManager::class.java)
+            ?: throw AssertionError("AccessibilityManager was unavailable")
+        assertTrue("Platform accessibility was not enabled", manager.isEnabled)
+        assertEquals(
+            "The exact service under proof was not the sole configured platform component",
+            setOf(expectedComponentName),
+            accessibilityComponents(
+                setting("secure", "enabled_accessibility_services"),
+                "platform enabled accessibility-service setting",
+            ),
+        )
+        assertEquals(
+            "The exact service under proof was not the sole bound platform component",
+            setOf(expectedComponentName),
+            boundAccessibilityComponents(manager),
+        )
+        assertEquals(Lifecycle.State.RESUMED, scenario.state)
+        waitForAnyRootNavigation()
+
+        val rootLabels = if (device.hasObject(By.desc("الوجهات الرئيسية"))) ARABIC_ROOTS else ROOTS
+        when (expectedComponentName) {
+            ComponentName.unflattenFromString(TALKBACK_SERVICE) ->
+                exerciseTalkBackTraversalAndActivation(rootLabels)
+            ComponentName.unflattenFromString(SWITCH_ACCESS_SERVICE) ->
+                exerciseSwitchAccessCompatibleNavigationAndActivation(
+                    manager,
+                    expectedComponentName,
+                    rootLabels,
+                )
+            else -> throw AssertionError("No exact real-service control exists for $expectedComponentName")
+        }
+    }
+ 
+
+    @Test
+    @BackupRestoreDeviceControl
+    fun finishAndRemoveTargetTaskPreservingData() {
+        launchScenario()
+        onScenarioActivity { activity ->
+            val appTasks = activity.getSystemService(ActivityManager::class.java).appTasks
+            assertTrue("No target app task existed before finishAndRemoveTask", appTasks.isNotEmpty())
+            appTasks.forEach { task -> task.finishAndRemoveTask() }
+        }
+        assertTrue(
+            "Target activity did not leave the foreground after finishAndRemoveTask",
+            device.wait(Until.gone(By.pkg(DEBUG_PACKAGE)), TIMEOUT_MILLIS),
+        )
+        assertEquals(Lifecycle.State.DESTROYED, scenario.state)
+    }
+
+    @Test
+    @BackupRestoreDeviceControl
+    fun verifyRevokedMediaPermission() {
+        assertPermissionState(MediaPermissionState.REVOKED)
+        assertRevokedRootSurfaces()
+    }
+
+    @Test
+    @BackupRestoreDeviceControl
+    fun verifyFullMediaPermission() {
+        assertPermissionState(MediaPermissionState.FULL)
+        assertGrantedRootChromeHasNoInventedBody()
+    }
+
+    @Test
+    @BackupRestoreDeviceControl
+    fun verifySelectedMediaPermission() {
+        assertTrue("Selected-media access exists only on API 34+", Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        assertPermissionState(MediaPermissionState.SELECTED)
+        assertGrantedRootChromeHasNoInventedBody()
+    }
+
+    @Test
+    @BackupRestoreDeviceControl
+    fun verifyPostRevokeMediaPermission() {
+        assertPermissionState(MediaPermissionState.REVOKED)
+        assertRevokedRootSurfaces()
+    }
+
+    private fun launchScenario() {
+        if (::scenario.isInitialized) runCatching { scenario.close() }
+        val launcherIntent = Intent(Intent.ACTION_MAIN)
+            .setClass(instrumentation.targetContext, MainActivity::class.java)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        scenario = ActivityScenario.launch(launcherIntent)
+        assertEquals(Lifecycle.State.RESUMED, scenario.state)
+        device.waitForIdle()
+    }
+    private fun recreateScenario() {
+        if (scenario.state == Lifecycle.State.DESTROYED) {
+            launchScenario()
+            return
+        }
+        try {
+            scenario.recreate()
+        } catch (failure: IllegalStateException) {
+            if (scenario.state != Lifecycle.State.DESTROYED) throw failure
+            launchScenario()
+            return
+        }
+        waitForResumedActivity()
+    }
+    private fun onScenarioActivity(action: (MainActivity) -> Unit) {
+        if (scenario.state == Lifecycle.State.DESTROYED) launchScenario()
+        try {
+            scenario.onActivity(action)
+        } catch (failure: IllegalStateException) {
+            if (scenario.state != Lifecycle.State.DESTROYED) throw failure
+            launchScenario()
+            scenario.onActivity(action)
+        }
+    }
+
+
+
+
+    private fun normalizeEnglish() {
+        returnToRoot()
+        waitForSettingsAction().click()
+        device.waitForIdle()
+        waitForAnyText("Settings", "الإعدادات")
+        val english = waitForAnyActionableText("English")
+        english.click()
+        waitForResumedActivity()
+        waitUntilSelected("English")
+        waitForText("Settings")
+        device.pressBack()
+        waitForRootNavigation()
+    }
+
+    private fun openSettings() {
+        returnToRoot()
+        waitForSettingsAction().click()
+        device.waitForIdle()
+        waitForAnyText("Settings", "الإعدادات")
+    }
+
+    private fun waitForSettingsAction(): UiObject2 {
+        val described = device.wait(
+            Until.findObject(By.desc(Pattern.compile("^(?:Settings|الإعدادات)$"))),
+            5_000,
+        )
+        return described?.let(::clickableAncestor)
+            ?: waitForAnyActionableText("Settings", "الإعدادات")
+    }
+
+    private fun assertRootSurface(root: String) {
+        waitUntilSelected(root)
+        repeat(40) {
+            val title = device.findObjects(By.text(root)).firstOrNull { selectableAncestor(it) == null }
+            val body = ROOT_FINAL_STATES.getValue(root).firstOrNull { device.hasText(it) }
+            if (title != null && body != null) {
+                assertTrue("Feature title '$root' was clipped", !title.visibleBounds.isEmpty)
+                assertTrue("Final-state body '$body' was clipped", !waitForText(body).visibleBounds.isEmpty)
+                return
+            }
+            SystemClock.sleep(250)
+        }
+        throw AssertionError(
+            "Root '$root' did not render its feature title plus a permission/empty final state; " +
+                "accepted bodies=${ROOT_FINAL_STATES.getValue(root)}",
+        )
+    }
+
+    private fun applyDisplayMatrixCell(cell: DisplayMatrixCell) {
+        when (cell.orientation) {
+            Configuration.ORIENTATION_PORTRAIT -> device.setOrientationPortrait()
+            Configuration.ORIENTATION_LANDSCAPE -> device.setOrientationLandscape()
+            else -> throw AssertionError("${cell.label}: unsupported orientation ${cell.orientation}")
+        }
+        device.waitForIdle()
+
+        val widthPixels = cell.expectedWidthDp * cell.densityDpi / BASE_DENSITY_DPI
+        val heightPixels = cell.expectedHeightDp * cell.densityDpi / BASE_DENSITY_DPI
+        check(widthPixels * BASE_DENSITY_DPI == cell.expectedWidthDp * cell.densityDpi)
+        check(heightPixels * BASE_DENSITY_DPI == cell.expectedHeightDp * cell.densityDpi)
+
+        val naturalOrientation = device.isNaturalOrientation
+        val baseWidthPixels = if (naturalOrientation) widthPixels else heightPixels
+        val baseHeightPixels = if (naturalOrientation) heightPixels else widthPixels
+        shell("wm density ${cell.densityDpi}")
+        shell("wm size ${baseWidthPixels}x$baseHeightPixels")
+        device.waitForIdle()
+        recreateScenario()
+        assertDisplayConfigurationConverges(cell)
+    }
+
+    private fun assertDisplayConfigurationConverges(cell: DisplayMatrixCell) {
+        val deadline = SystemClock.uptimeMillis() + TIMEOUT_MILLIS
+        var observed: DisplayConfigurationSnapshot? = null
+        while (SystemClock.uptimeMillis() < deadline) {
+            val current = AtomicReference<DisplayConfigurationSnapshot?>()
+            onScenarioActivity { activity ->
+                val insets = activity.window.decorView.rootWindowInsets
+                    ?.getInsetsIgnoringVisibility(
+                        WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+                    )
+                    ?: return@onScenarioActivity
+                val configuration = activity.resources.configuration
+                val density = activity.resources.displayMetrics.density
+                val configurationIncludesInsets =
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+                        activity.applicationInfo.targetSdkVersion >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+                val excludedWidthDp = if (configurationIncludesInsets) {
+                    0
+                } else {
+                    ((insets.left + insets.right) / density + 0.5f).toInt()
+                }
+                val excludedHeightDp = if (configurationIncludesInsets) {
+                    0
+                } else {
+                    ((insets.top + insets.bottom) / density + 0.5f).toInt()
+                }
+                current.set(
+                    DisplayConfigurationSnapshot(
+                        orientation = configuration.orientation,
+                        densityDpi = configuration.densityDpi,
+                        widthDp = configuration.screenWidthDp,
+                        heightDp = configuration.screenHeightDp,
+                        expectedWidthDp = cell.expectedWidthDp - excludedWidthDp,
+                        expectedHeightDp = cell.expectedHeightDp - excludedHeightDp,
+                    ),
+                ) }
+            observed = current.get() ?: observed
+            if (observed != null &&
+                observed.orientation == cell.orientation &&
+                observed.densityDpi == cell.densityDpi &&
+                kotlin.math.abs(observed.widthDp - observed.expectedWidthDp) <=
+                CONFIGURATION_DIMENSION_TOLERANCE_DP &&
+                kotlin.math.abs(observed.heightDp - observed.expectedHeightDp) <=
+                CONFIGURATION_DIMENSION_TOLERANCE_DP
+            ) {
+                break
+            }
+            SystemClock.sleep(CONFIGURATION_POLL_INTERVAL_MILLIS)
+        }
+
+        val snapshot = observed
+            ?: throw AssertionError("${cell.label}: configuration and stable insets never became observable")
+        assertEquals(
+            "${cell.label}: wrong Configuration.orientation",
+            cell.orientation,
+            snapshot.orientation,
+        )
+        assertEquals(
+            "${cell.label}: wrong Configuration.densityDpi",
+            cell.densityDpi,
+            snapshot.densityDpi,
+        )
+        assertTrue(
+            "${cell.label}: expected Configuration.screenWidthDp=${snapshot.expectedWidthDp} " +
+                "±$CONFIGURATION_DIMENSION_TOLERANCE_DP but observed ${snapshot.widthDp}",
+            kotlin.math.abs(snapshot.widthDp - snapshot.expectedWidthDp) <=
+                CONFIGURATION_DIMENSION_TOLERANCE_DP,
+        )
+        assertTrue(
+            "${cell.label}: expected Configuration.screenHeightDp=${snapshot.expectedHeightDp} " +
+                "±$CONFIGURATION_DIMENSION_TOLERANCE_DP but observed ${snapshot.heightDp}",
+            kotlin.math.abs(snapshot.heightDp - snapshot.expectedHeightDp) <=
+                CONFIGURATION_DIMENSION_TOLERANCE_DP,
+        )
+    }
+
+    private fun assertConfiguration(
+        fontScale: Float,
+        expanded: Boolean,
+        rootLabels: List<String> = ROOTS,
+    ) {
+        val observedFont = AtomicReference<Float>()
+        val widthDp = AtomicReference<Int>()
+        onScenarioActivity { observedFont.set(it.resources.configuration.fontScale)
+        widthDp.set(it.resources.configuration.screenWidthDp) }
+        assertEquals(fontScale, observedFont.get(), 0.02f)
+        if (expanded) {
+            assertTrue("Expanded/tablet control did not reach 840dp", widthDp.get() >= 840)
+        } else {
+            assertTrue("Compact control unexpectedly reached the expanded breakpoint", widthDp.get() < 840)
+        }
+        rootLabels.forEach(::waitForText)
+    }
+
+    private fun assertNavigationInsideSafeDrawing(
+        rootLabels: List<String> = ROOTS,
+        navigationDescription: String = "Main destinations",
+    ) {
+        val safe = AtomicReference<Rect>()
+        onScenarioActivity { activity ->
+            val decor = activity.window.decorView
+            val insets = decor.rootWindowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+            )
+            val location = IntArray(2)
+            decor.getLocationOnScreen(location)
+            safe.set(
+                Rect(
+                    location[0] + insets.left,
+                    location[1] + insets.top,
+                    location[0] + decor.width - insets.right,
+                    location[1] + decor.height - insets.bottom,
+                ),
+            ) }
+        val nav = navigationBounds(navigationDescription)
+        assertTrue("Navigation left was outside safe drawing: nav=$nav safe=${safe.get()}", nav.left >= safe.get().left - 2)
+        assertTrue("Navigation top was outside safe drawing: nav=$nav safe=${safe.get()}", nav.top >= safe.get().top - 2)
+        assertTrue("Navigation right was outside safe drawing: nav=$nav safe=${safe.get()}", nav.right <= safe.get().right + 2)
+        assertTrue("Navigation bottom was outside safe drawing: nav=$nav safe=${safe.get()}", nav.bottom <= safe.get().bottom + 2)
+        assertRectOnScreen(nav)
+        rootLabels.forEach { root ->
+            val item = selectableNode(root).visibleBounds
+            assertTrue("$root was clipped outside navigation bounds: item=$item nav=$nav", nav.contains(item))
+            assertTouchTarget(root, selectableNode(root))
+        }
+    }
+
+    private fun assertInstalledShellActionGeometryAndContrast(appearanceState: String) {
+        val actions = linkedMapOf<String, UiObject2>()
+        ROOTS.forEach { root -> actions[root] = selectableNode(root) }
+        actions["Settings"] = waitForSettingsAction()
+        assertEquals(
+            "Shell actions were merged into non-independent semantic bounds in $appearanceState",
+            actions.size,
+            actions.values.map { it.visibleBounds }.distinct().size,
+        )
+        val actionEntries = actions.entries.toList()
+        actionEntries.forEachIndexed { index, first ->
+            actionEntries.drop(index + 1).forEach { second ->
+                assertFalse(
+                    "${first.key} and ${second.key} had overlapping activation bounds in $appearanceState",
+                    Rect.intersects(first.value.visibleBounds, second.value.visibleBounds),
+                )
+            }
+        }
+        actions.forEach { (label, action) ->
+            assertTrue(
+                "$label was neither independently clickable nor the selected root in $appearanceState",
+                action.isClickable || action.isSelected,
+            )
+            assertTrue("$label was disabled in $appearanceState", action.isEnabled)
+            assertTrue("$label did not expose focus semantics in $appearanceState", action.isFocusable)
+            assertTouchTarget("$label in $appearanceState", action)
+        }
+
+        device.waitForIdle()
+        val screenshot = uiAutomation.takeScreenshot()
+            ?: throw AssertionError("Platform screenshot capture failed for $appearanceState")
+        try {
+            actions.forEach { (label, action) ->
+                val renderedNodes = if (label == "Settings") {
+                    device.findObjects(By.desc("Settings"))
+                } else {
+                    device.findObjects(By.text(label))
+                }
+                val renderedBounds = renderedNodes
+                    .firstOrNull { node -> action.visibleBounds.contains(node.visibleBounds) }
+                    ?.visibleBounds
+                    ?: throw AssertionError("$label had no independently rendered icon or label in $appearanceState")
+                assertRenderedContrast(label, appearanceState, renderedBounds, screenshot)
+            }
+        } finally {
+            screenshot.recycle()
+        }
+    }
+
+    private fun launchControlledAppearance(
+        highContrastEnabled: Boolean = false,
+        powerSaveEnabled: Boolean = false,
+    ) {
+        MainActivity.installedAppearanceControl = InstalledAppearanceControl(
+            dynamicColorScheme = CONTROLLED_DYNAMIC_COLOR_SCHEME,
+            liveBodySampleColor = ComposeColor(CONTROLLED_BODY_SAMPLE),
+            liveEffectPolicy = LiveEffectPolicyInputs(
+                platformSupported = true,
+                hardwareAccelerated = true,
+                powerSaveEnabled = powerSaveEnabled,
+                highContrastEnabled = highContrastEnabled,
+                frameBudgetMet = true,
+            ),
+        )
+        launchScenario()
+        waitForAnyRootNavigation()
+        normalizeEnglish()
+        clickSelectableText("Timeline")
+        waitForNonSelectableTitle("Timeline")
+    }
+
+    private fun selectControlledAppearance(
+        palette: String,
+        effect: String,
+        pinnedSeed: String? = null,
+    ) {
+        openSettings()
+        selectSetting("Light")
+        selectSetting(palette)
+        if (pinnedSeed != null) {
+            clickText(pinnedSeed)
+            waitUntilSelected(pinnedSeed)
+        }
+        selectSetting(effect)
+        device.pressBack()
+        waitForRootNavigation()
+        waitForNonSelectableTitle("Timeline")
+    }
+
+    private fun captureAppearancePixels(
+        state: String,
+        expectedNavigationColor: Int,
+    ): AppearancePixels {
+        val navigationBounds = navigationBounds()
+        val titleBounds = waitForNonSelectableTitle("Timeline").visibleBounds
+        val bodyBounds = device.wait(
+            Until.findObject(By.desc(INSTALLED_APPEARANCE_SAMPLE_DESCRIPTION)),
+            TIMEOUT_MILLIS,
+        )?.visibleBounds ?: throw AssertionError("$state did not expose the controlled body-sample bounds")
+        val geometry = AppearanceGeometry(
+            navigation = Rect(navigationBounds),
+            rootItems = ROOTS.associateWith { Rect(selectableNode(it).visibleBounds) },
+        )
+        val navigationProbe = android.graphics.Point(
+            navigationBounds.centerX(),
+            navigationBounds.top + APPEARANCE_PROBE_INSET_PX,
+        )
+        val appBarProbe = android.graphics.Point(device.displayWidth / 2, titleBounds.centerY())
+        val bodyProbe = android.graphics.Point(bodyBounds.centerX(), bodyBounds.centerY())
+        var last: AppearancePixels? = null
+        repeat(APPEARANCE_CAPTURE_ATTEMPTS) {
+            device.waitForIdle()
+            val screenshot = uiAutomation.takeScreenshot()
+                ?: throw AssertionError("Platform screenshot capture failed for $state")
+            val captured = try {
+                AppearancePixels(
+                    navigation = averageInteriorColor(screenshot, navigationProbe),
+                    appBar = averageInteriorColor(screenshot, appBarProbe),
+                    bodySample = averageInteriorColor(screenshot, bodyProbe),
+                    geometry = geometry,
+                )
+            } finally {
+                screenshot.recycle()
+            }
+            last = captured
+            if (maximumChannelDelta(captured.navigation, expectedNavigationColor) <= LIVE_COLOR_TOLERANCE) {
+                return captured
+            }
+            SystemClock.sleep(APPEARANCE_CAPTURE_INTERVAL_MILLIS)
+        }
+        throw AssertionError(
+            "$state never rendered expected navigation pixels; expected=" +
+                colorHex(expectedNavigationColor) +
+                " actual=${colorHex(last?.navigation ?: Color.TRANSPARENT)}",
+        )
+    }
+
+    private fun averageInteriorColor(bitmap: Bitmap, center: android.graphics.Point): Int {
+        val left = (center.x - APPEARANCE_PROBE_RADIUS_PX).coerceIn(0, bitmap.width - 1)
+        val right = (center.x + APPEARANCE_PROBE_RADIUS_PX).coerceIn(left, bitmap.width - 1)
+        val top = (center.y - APPEARANCE_PROBE_RADIUS_PX).coerceIn(0, bitmap.height - 1)
+        val bottom = (center.y + APPEARANCE_PROBE_RADIUS_PX).coerceIn(top, bitmap.height - 1)
+        var red = 0
+        var green = 0
+        var blue = 0
+        var count = 0
+        for (y in top..bottom) {
+            for (x in left..right) {
+                val color = bitmap.getPixel(x, y)
+                red += Color.red(color)
+                green += Color.green(color)
+                blue += Color.blue(color)
+                count += 1
+            }
+        }
+        return Color.rgb(red / count, green / count, blue / count)
+    }
+
+    private fun assertColorNear(message: String, expected: Int, actual: Int, tolerance: Int) {
+        assertTrue(
+            "$message: expected=${colorHex(expected)} actual=${colorHex(actual)} tolerance=$tolerance",
+            maximumChannelDelta(expected, actual) <= tolerance,
+        )
+    }
+
+    private fun assertColorsDistinct(message: String, first: Int, second: Int) {
+        val distance =
+            kotlin.math.abs(Color.red(first) - Color.red(second)) +
+                kotlin.math.abs(Color.green(first) - Color.green(second)) +
+                kotlin.math.abs(Color.blue(first) - Color.blue(second))
+        assertTrue(
+            "$message: first=${colorHex(first)} second=${colorHex(second)} distance=$distance",
+            distance >= MIN_APPEARANCE_COLOR_DISTANCE,
+        )
+    }
+
+    private fun maximumChannelDelta(first: Int, second: Int): Int = maxOf(
+        kotlin.math.abs(Color.red(first) - Color.red(second)),
+        kotlin.math.abs(Color.green(first) - Color.green(second)),
+        kotlin.math.abs(Color.blue(first) - Color.blue(second)),
+    )
+
+    private fun compositeOver(foreground: Int, background: Int, foregroundAlpha: Float): Int {
+        fun channel(foregroundChannel: Int, backgroundChannel: Int): Int =
+            (foregroundChannel * foregroundAlpha + backgroundChannel * (1f - foregroundAlpha))
+                .toInt()
+                .coerceIn(0, 255)
+        return Color.rgb(
+            channel(Color.red(foreground), Color.red(background)),
+            channel(Color.green(foreground), Color.green(background)),
+            channel(Color.blue(foreground), Color.blue(background)),
+        )
+    }
+
+    private fun colorHex(color: Int): String =
+        String.format(Locale.ROOT, "#%08X", color.toLong() and 0xffff_ffffL)
+
+    private fun currentPinnedPaletteSeed(): PinnedPaletteSeed {
+        val store = AtomicReference<com.mudlej.mjgallery.domain.preferences.PreferenceStore>()
+        onScenarioActivity { store.set(it.preferenceStore) }
+        return when (val state = runBlocking {
+            store.get().state.first { it !is PreferenceLoadState.Loading }
+        }) {
+            is PreferenceLoadState.Ready -> state.preferences.pinnedPaletteSeed
+            is PreferenceLoadState.Failed ->
+                throw AssertionError("Could not read the original pinned palette seed: ${state.failure}")
+            PreferenceLoadState.Loading -> error("Filtered preference flow returned Loading")
+        }
+    }
+
+    private fun restorePinnedPaletteSeed(seed: PinnedPaletteSeed) {
+        if (!::scenario.isInitialized) return
+        val store = AtomicReference<com.mudlej.mjgallery.domain.preferences.PreferenceStore>()
+        onScenarioActivity { store.set(it.preferenceStore) }
+        val preferences = when (val state = runBlocking {
+            store.get().state.first { it !is PreferenceLoadState.Loading }
+        }) {
+            is PreferenceLoadState.Ready -> state.preferences
+            is PreferenceLoadState.Failed ->
+                throw AssertionError("Could not restore the original pinned palette seed: ${state.failure}")
+            PreferenceLoadState.Loading -> error("Filtered preference flow returned Loading")
+        }
+        runBlocking {
+            store.get().updatePalette(preferences.palette, seed).fold(
+                ifLeft = { failure ->
+                    throw AssertionError("Pinned palette seed restoration failed: $failure")
+                },
+                ifRight = {},
+            )
+        }
+    }
+
+    private fun assertTouchTarget(label: String, action: UiObject2) {
+        val density = AtomicReference<Float>()
+        onScenarioActivity { density.set(it.resources.displayMetrics.density) }
+        val minimumPixels = PREFERRED_TOUCH_TARGET_DP * density.get() - TOUCH_TARGET_TOLERANCE_PX
+        val bounds = action.visibleBounds
+        assertRectOnScreen(bounds)
+        assertTrue(
+            "$label touch width ${bounds.width()}px was below 48dp ($minimumPixels px)",
+            bounds.width() >= minimumPixels,
+        )
+        assertTrue(
+            "$label touch height ${bounds.height()}px was below 48dp ($minimumPixels px)",
+            bounds.height() >= minimumPixels,
+        )
+    }
+
+    private fun assertRenderedContrast(
+        label: String,
+        appearanceState: String,
+        bounds: Rect,
+        screenshot: Bitmap,
+    ) {
+        val clipped = Rect(
+            bounds.left.coerceIn(0, screenshot.width),
+            bounds.top.coerceIn(0, screenshot.height),
+            bounds.right.coerceIn(0, screenshot.width),
+            bounds.bottom.coerceIn(0, screenshot.height),
+        )
+        assertTrue("No rendered pixels were available for $label in $appearanceState", !clipped.isEmpty)
+        val pixels = IntArray(clipped.width() * clipped.height())
+        screenshot.getPixels(
+            pixels,
+            0,
+            clipped.width(),
+            clipped.left,
+            clipped.top,
+            clipped.width(),
+            clipped.height(),
+        )
+        val buckets = mutableMapOf<Int, RenderedColorBucket>()
+        pixels.forEach { color ->
+            val key =
+                (Color.red(color) shr 4 shl 8) or
+                    (Color.green(color) shr 4 shl 4) or
+                    (Color.blue(color) shr 4)
+            buckets.getOrPut(key, ::RenderedColorBucket).add(color)
+        }
+        val background = buckets.maxByOrNull { it.value.count }?.value
+            ?: throw AssertionError("No background color was rendered for $label in $appearanceState")
+        val minimumForegroundPixels = maxOf(MIN_RENDERED_FOREGROUND_PIXELS, pixels.size / 200)
+        val foreground = buckets.values
+            .asSequence()
+            .filter { it !== background && it.count >= minimumForegroundPixels }
+            .maxByOrNull { contrastRatio(background.averageColor(), it.averageColor()) }
+            ?: throw AssertionError(
+                "$label in $appearanceState did not render a stable foreground over its background",
+            )
+        val contrast = contrastRatio(background.averageColor(), foreground.averageColor())
+        assertTrue(
+            "$label rendered contrast $contrast:1 below $MIN_RENDERED_CONTRAST:1 in $appearanceState",
+            contrast >= MIN_RENDERED_CONTRAST,
+        )
+    }
+
+    private fun contrastRatio(first: Int, second: Int): Double {
+        val firstLuminance = relativeLuminance(first)
+        val secondLuminance = relativeLuminance(second)
+        return (maxOf(firstLuminance, secondLuminance) + 0.05) /
+            (minOf(firstLuminance, secondLuminance) + 0.05)
+    }
+
+    private fun relativeLuminance(color: Int): Double {
+        fun channel(value: Int): Double {
+            val normalized = value / 255.0
+            return if (normalized <= 0.04045) normalized / 12.92 else
+                Math.pow((normalized + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(Color.red(color)) +
+            0.7152 * channel(Color.green(color)) +
+            0.0722 * channel(Color.blue(color))
+    }
+
+    private fun assertRectOnScreen(rect: Rect) {
+        assertTrue("Bounds were empty: $rect", !rect.isEmpty)
+        assertTrue("Bounds left/top were off screen: $rect", rect.left >= 0 && rect.top >= 0)
+        assertTrue(
+            "Bounds right/bottom were off screen: $rect display=${device.displayWidth}x${device.displayHeight}",
+            rect.right <= device.displayWidth && rect.bottom <= device.displayHeight,
+        )
+    }
+
+    private fun assertRowPattern(
+        expectedDescendingCounts: List<Int>,
+        rootLabels: List<String> = ROOTS,
+    ) {
+        val centers = rootLabels.map { selectableNode(it).visibleBounds.centerY() }.sorted()
+        val rows = mutableListOf<MutableList<Int>>()
+        centers.forEach { center ->
+            val row = rows.lastOrNull()?.takeIf { kotlin.math.abs(it.average() - center) <= ROW_TOLERANCE_PX }
+            if (row == null) rows += mutableListOf(center) else row += center
+        }
+        assertEquals(
+            "Installed navigation did not use the required detached row/3+2 geometry",
+            expectedDescendingCounts.sortedDescending(),
+            rows.map { it.size }.sortedDescending(),
+        )
+    }
+
+    private fun injectSeparatingHinge(bounds: Rect, orientation: FoldingFeature.Orientation) {
+        val layouts = MutableStateFlow(
+            WindowLayoutInfo(listOf(TestSeparatingFoldingFeature(Rect(bounds), orientation))),
+        )
+        WindowInfoTracker.overrideDecorator(
+            object : WindowInfoTrackerDecorator {
+                override fun decorate(tracker: WindowInfoTracker): WindowInfoTracker =
+                    object : WindowInfoTracker {
+                        override fun windowLayoutInfo(activity: Activity): Flow<WindowLayoutInfo> = layouts
+                    }
+            },
+        )
+    }
+
+    private fun permissionBodyBounds(): List<Rect> = listOf(
+        waitForText(PERMISSION_TITLE).visibleBounds,
+        waitForText(PERMISSION_MESSAGE).visibleBounds,
+        waitForAnyActionableText(PERMISSION_ACTION).visibleBounds,
+    )
+
+    private fun assertNoRootOrNavigationActionIntersects(hinge: Rect) {
+        val actions = buildList {
+            ROOTS.forEach { root -> addAll(selectableNodes(root)) }
+            add(waitForSettingsAction())
+            add(waitForAnyActionableText(PERMISSION_ACTION))
+        }.distinctBy { it.visibleBounds }
+        actions.forEach { action ->
+            val bounds = action.visibleBounds
+            assertTrue("Actionable root/navigation node had empty bounds", !bounds.isEmpty)
+            assertFalse(
+                "Actionable bounds intersected separating hinge: action=$bounds hinge=$hinge",
+                Rect.intersects(bounds, hinge),
+            )
+        }
+    }
+
+    private fun exerciseTalkBackTraversalAndActivation(rootLabels: List<String>) {
+        val description = if (rootLabels == ARABIC_ROOTS) "الوجهات الرئيسية" else "Main destinations"
+        val navigation = navigationBounds(description)
+        val visited = mutableListOf<String>()
+        rootLabels.forEach { expected ->
+            val node = waitForAccessibilityActionNode(expected, navigation)
+            if (!node.isAccessibilityFocused) {
+                assertTrue(
+                    "Could not place real TalkBack focus on '$expected'",
+                    node.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS),
+                )
+            }
+            visited += waitForAccessibilityFocusedRoot(rootLabels, expected, navigation)
+        }
+        assertEquals("TalkBack did not traverse the real root semantics in order", rootLabels, visited)
+
+        val target = rootLabels.last()
+        assertFalse("TalkBack activation target was already selected", selectedRoot(rootLabels) == target)
+        val targetNode = waitForAccessibilityActionNode(target, navigation)
+        assertTrue(
+            "Focused TalkBack root did not expose the platform click action",
+            targetNode.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK },
+        )
+        assertTrue(
+            "Platform accessibility activation failed for the TalkBack-focused root",
+            targetNode.performAction(AccessibilityNodeInfo.ACTION_CLICK),
+        )
+        waitUntilSelected(target)
+    }
+
+    private fun waitForAccessibilityActionNode(
+        text: String,
+        navigation: Rect,
+    ): AccessibilityNodeInfo {
+        repeat(40) {
+            accessibilityNodesWithExactText(text)
+                .asSequence()
+                .mapNotNull { node -> accessibilityActionAncestor(node, navigation) }
+                .firstOrNull()
+                ?.let { return it }
+            SystemClock.sleep(250)
+        }
+        val activePackage = uiAutomation.rootInActiveWindow?.packageName
+        val windowPackages = uiAutomation.windows.map { it.root?.packageName }
+        throw AssertionError(
+            "Could not resolve the TalkBack traversal start node '$text' in $navigation; " +
+                "active=$activePackage windows=$windowPackages",
+        )
+    }
+
+    private fun waitForAccessibilityFocusedRoot(
+        rootLabels: List<String>,
+        expected: String,
+        navigation: Rect,
+    ): String {
+        var lastFocused: String? = null
+        var lastBounds = emptyList<Rect>()
+        repeat(40) {
+            val focused = rootLabels.firstOrNull { root ->
+                accessibilityNodesWithExactText(root)
+                    .mapNotNull { node -> accessibilityActionAncestor(node, navigation) }
+                    .any(AccessibilityNodeInfo::isAccessibilityFocused)
+            }
+            if (focused == expected) return focused
+            if (focused != null) {
+                lastFocused = focused
+                lastBounds = accessibilityNodesWithExactText(focused)
+                    .mapNotNull { node -> accessibilityActionAncestor(node, navigation) }
+                    .filter(AccessibilityNodeInfo::isAccessibilityFocused)
+                    .map { node -> Rect().also(node::getBoundsInScreen) }
+            }
+            SystemClock.sleep(250)
+        }
+        throw AssertionError(
+            "TalkBack never placed accessibility focus on '$expected'; " +
+                "last focus was '$lastFocused' at $lastBounds",
+        )
+    }
+
+    private fun accessibilityActionAncestor(
+        node: AccessibilityNodeInfo,
+        navigation: Rect,
+    ): AccessibilityNodeInfo? {
+        var candidate: AccessibilityNodeInfo? = node
+        repeat(6) {
+            val current = candidate ?: return null
+            val bounds = Rect()
+            current.getBoundsInScreen(bounds)
+            if (
+                Rect.intersects(bounds, navigation) &&
+                (
+                    current.isClickable ||
+                        current.isFocusable ||
+                        current.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
+                )
+            ) {
+                return current
+            }
+            candidate = current.parent
+        }
+        return null
+    }
+
+    private fun accessibilityAppRoot(): AccessibilityNodeInfo? {
+        val activeRoot = uiAutomation.rootInActiveWindow
+        return activeRoot
+            ?.takeIf { it.packageName?.toString() == DEBUG_PACKAGE }
+            ?: uiAutomation.windows
+                .asSequence()
+                .mapNotNull { it.root }
+                .firstOrNull { it.packageName?.toString() == DEBUG_PACKAGE }
+    }
+
+    private fun accessibilityNodesWithExactText(text: String): List<AccessibilityNodeInfo> {
+        val root = accessibilityAppRoot() ?: return emptyList()
+        val matches = mutableListOf<AccessibilityNodeInfo>()
+        val pending = ArrayDeque<AccessibilityNodeInfo>()
+        pending.add(root)
+        while (pending.isNotEmpty()) {
+            val node = pending.removeFirst()
+            if (node.text?.toString() == text) matches += node
+            repeat(node.childCount) { index ->
+                node.getChild(index)?.let(pending::addLast)
+            }
+        }
+        return matches
+    }
+    private fun exerciseSwitchAccessCompatibleNavigationAndActivation(
+        manager: AccessibilityManager,
+        expectedComponentName: ComponentName,
+        rootLabels: List<String>,
+    ) {
+        val serviceInfo = manager
+            .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            .singleOrNull { info ->
+                ComponentName(
+                    info.resolveInfo.serviceInfo.packageName,
+                    info.resolveInfo.serviceInfo.name,
+                ) == expectedComponentName
+            }
+            ?: throw AssertionError("Switch Access service metadata was unavailable")
+        assertTrue(
+            "Switch Access cannot retrieve the app accessibility tree",
+            serviceInfo.capabilities and
+                AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT != 0,
+        )
+        assertTrue(
+            "Switch Access cannot receive physical switch key events",
+            serviceInfo.capabilities and
+                AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_FILTER_KEY_EVENTS != 0,
+        )
+
+        clickSelectableText(rootLabels.first())
+        val description = if (rootLabels == ARABIC_ROOTS) "الوجهات الرئيسية" else "Main destinations"
+        val navigation = navigationBounds(description)
+        val actionableRoots = rootLabels.associateWith { label ->
+            waitForAccessibilityActionNode(label, navigation)
+        }
+        val rootBounds = actionableRoots.mapValues { (_, node) ->
+            Rect().also(node::getBoundsInScreen)
+        }
+        assertEquals(
+            "Switch Access roots did not expose independent actionable regions",
+            rootLabels.size,
+            rootBounds.values.toSet().size,
+        )
+        actionableRoots.forEach { (label, node) ->
+            assertTrue("Switch Access root '$label' was disabled", node.isEnabled)
+            if (label != rootLabels.first()) {
+                assertTrue(
+                    "Switch Access root '$label' did not expose the platform click action",
+                    node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK },
+                )
+            }
+            assertTrue(
+                "Switch Access root '$label' escaped the navigation region",
+                Rect.intersects(navigation, rootBounds.getValue(label)),
+            )
+        }
+
+        val target = rootLabels[1]
+        assertTrue(
+            "Platform activation failed for the Switch Access-compatible '$target' root",
+            actionableRoots.getValue(target).performAction(AccessibilityNodeInfo.ACTION_CLICK),
+        )
+        waitUntilSelected(target)
+        assertEquals(
+            "Switch Access-compatible activation selected the wrong root",
+            target,
+            selectedRoot(rootLabels),
+        )
+    }
+
+    private fun selectedRoot(rootLabels: List<String>): String? = rootLabels.firstOrNull { root ->
+        selectableNodes(root).any { it.isSelected || it.isChecked }
+    }
+
+
+
+    private fun assertSpatialTraversal(rootLabels: List<String>, keyCode: Int) {
+        clickSelectableText(rootLabels.first())
+        focusFirstRoot(rootLabels)
+        val visited = mutableListOf<String>()
+        repeat(rootLabels.size) {
+            visited += waitForFocusedRoot(rootLabels)
+            if (it < rootLabels.lastIndex) {
+                device.pressKeyCode(keyCode)
+                device.waitForIdle()
+            }
+        }
+        assertEquals("D-pad traversal did not follow installed spatial order", rootLabels, visited)
+    }
+
+    private fun focusFirstRoot(rootLabels: List<String>) {
+        if (focusedRoot(rootLabels) == rootLabels.first()) return
+        repeat(rootLabels.size + 16) {
+            device.pressKeyCode(KeyEvent.KEYCODE_TAB)
+            device.waitForIdle()
+            if (focusedRoot(rootLabels) == rootLabels.first()) return
+        }
+        throw AssertionError("Keyboard Tab never reached the first root in the traversal group")
+    }
+
+    private fun waitForFocusedRoot(rootLabels: List<String>): String {
+        repeat(40) {
+            focusedRoot(rootLabels)?.let { return it }
+            SystemClock.sleep(250)
+        }
+        throw AssertionError("No root destination exposed deterministic keyboard focus")
+    }
+
+    private fun focusedRoot(rootLabels: List<String>): String? = rootLabels.firstOrNull { root ->
+        selectableNodes(root).any { node ->
+            runCatching { node.isFocused }.getOrDefault(false)
+        }
+    }
+
+    private fun selectLanguage(control: LanguageControl) {
+        openSettings()
+        if (selectableNodes(control.optionLabel).none { it.isSelected || it.isChecked }) {
+            clickText(control.optionLabel)
+        }
+        waitForResumedActivity()
+        waitUntilSelected(control.optionLabel)
+        waitForText(if (control.layoutDirection == View.LAYOUT_DIRECTION_RTL) "الإعدادات" else "Settings")
+        device.pressBack()
+        waitForRootNavigation(control.navigationDescription)
+        control.roots.forEach(::waitForText)
+    }
+
+    private fun assertPermissionState(expected: MediaPermissionState) {
+        val external = hasPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+        val images = hasPermission(Manifest.permission.READ_MEDIA_IMAGES)
+        val videos = hasPermission(Manifest.permission.READ_MEDIA_VIDEO)
+        val selected = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            hasPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        when (expected) {
+            MediaPermissionState.REVOKED -> {
+                assertFalse("Legacy media permission unexpectedly remained granted", external)
+                assertFalse("Image permission unexpectedly remained granted", images)
+                assertFalse("Video permission unexpectedly remained granted", videos)
+                assertFalse("Selected-media permission unexpectedly remained granted", selected)
+            }
+            MediaPermissionState.FULL -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                assertTrue("Full image permission was not granted externally", images)
+                assertTrue("Full video permission was not granted externally", videos)
+            } else {
+                assertTrue("Legacy full media permission was not granted externally", external)
+            }
+            MediaPermissionState.SELECTED -> {
+                assertFalse("Selected-only control unexpectedly had full image permission", images)
+                assertFalse("Selected-only control unexpectedly had full video permission", videos)
+                assertTrue("Selected-only media permission was not granted externally", selected)
+            }
+        }
+    }
+
+    private fun assertRevokedRootSurfaces() {
+        ROOTS.forEach { root ->
+            clickSelectableText(root)
+            waitUntilSelected(root)
+            waitForNonSelectableTitle(root)
+            waitForText(PERMISSION_TITLE)
+            val action = waitForAnyActionableText(PERMISSION_ACTION)
+            assertTrue("Permission CTA for $root had no visible geometry", !action.visibleBounds.isEmpty)
+            waitForText(PERMISSION_MESSAGE)
+            FAKE_EMPTY_BODIES.forEach { body ->
+                assertFalse("Revoked $root invented empty body '$body'", device.hasText(body))
+            }
+        }
+    }
+
+    private fun assertGrantedRootChromeHasNoInventedBody() {
+        ROOTS.forEach { root ->
+            clickSelectableText(root)
+            waitUntilSelected(root)
+            waitForNonSelectableTitle(root)
+            SystemClock.sleep(250)
+            assertFalse("Granted $root still showed the permission title", device.hasText(PERMISSION_TITLE))
+            assertFalse("Granted $root still showed the permission CTA", device.hasText(PERMISSION_ACTION))
+            assertFalse("Granted $root still showed the permission explanation", device.hasText(PERMISSION_MESSAGE))
+            FAKE_EMPTY_BODIES.forEach { body ->
+                assertFalse("Granted $root invented empty body '$body' without Stage 1 authority", device.hasText(body))
+            }
+        }
+    }
+
+    private fun hasPermission(permission: String): Boolean =
+        instrumentation.targetContext.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun waitForNonSelectableTitle(text: String): UiObject2 {
+        repeat(40) {
+            device.findObjects(By.text(text))
+                .firstOrNull { selectableAncestor(it) == null && !it.visibleBounds.isEmpty }
+                ?.let { return it }
+            SystemClock.sleep(250)
+        }
+        throw AssertionError("Non-selectable title '$text' did not become visible")
+    }
+
+    private fun waitForResumedActivity() {
+        repeat(40) {
+            device.waitForIdle()
+            if (scenario.state == Lifecycle.State.RESUMED && device.currentPackageName == DEBUG_PACKAGE) return
+        }
+        throw AssertionError("Installed Activity did not settle in RESUMED after recreation")
+    }
+
+    private fun waitForAnyRootNavigation() {
+        repeat(40) {
+            if (device.hasObject(By.desc("Main destinations")) ||
+                device.hasObject(By.desc("الوجهات الرئيسية"))
+            ) return
+            SystemClock.sleep(250)
+        }
+        throw AssertionError("Installed root navigation did not become visible in either locale")
+    }
+
+    private fun waitForRootNavigation(description: String = "Main destinations") {
+        device.wait(Until.findObject(By.desc(description)), TIMEOUT_MILLIS)
+            ?: throw AssertionError("Root navigation '$description' did not become actionable")
+    }
+
+    private fun returnToRoot() {
+        repeat(8) {
+            val hasSettingsAction = device.hasObject(By.desc("Settings")) ||
+                device.hasObject(By.desc("الإعدادات"))
+            val hasNavigation = device.hasObject(By.desc("Main destinations")) ||
+                device.hasObject(By.desc("الوجهات الرئيسية"))
+            if (hasSettingsAction && hasNavigation) return
+            device.pressBack()
+            device.wait(
+                Until.hasObject(By.desc(Pattern.compile("^(?:Main destinations|الوجهات الرئيسية)$"))),
+                2_000,
+            )
+            device.waitForIdle()
+        }
+        throw AssertionError("Could not pop the installed secondary stack back to its retained root")
+    }
+
+    private fun waitForAnyText(vararg labels: String): UiObject2 {
+        repeat(40) {
+            labels.forEach { label -> device.findObject(By.text(label))?.let { return it } }
+            SystemClock.sleep(250)
+        }
+        throw AssertionError("None of ${labels.toList()} became visible")
+    }
+
+    private fun waitForAnyActionableText(vararg labels: String): UiObject2 =
+        findAnyActionableText(TIMEOUT_MILLIS, *labels)
+            ?: throw AssertionError("None of ${labels.toList()} exposed an actionable parent")
+
+    private fun findAnyActionableText(timeout: Long, vararg labels: String): UiObject2? {
+        val deadline = SystemClock.uptimeMillis() + timeout
+        do {
+            labels.forEach { label ->
+                device.findObjects(By.text(label)).forEach { node ->
+                    clickableAncestor(node)?.let { return it }
+                }
+            }
+            SystemClock.sleep(100)
+        } while (SystemClock.uptimeMillis() < deadline)
+        return null
+    }
+
+    private fun clickableAncestor(node: UiObject2): UiObject2? {
+        var candidate: UiObject2? = node
+        repeat(6) {
+            if (candidate?.isClickable == true) return candidate
+            candidate = candidate?.parent
+        }
+        return null
+    }
+
+    private fun selectedSemanticOption(
+        options: Map<String, List<String>>,
+        fallbackSemantic: String? = null,
+    ): String {
+        options.forEach { (semantic, labels) ->
+            labels.forEach { label ->
+                findWithScrolling(label)
+                if (selectableNodes(label).any { it.isSelected || it.isChecked }) return semantic
+            }
+        }
+        return fallbackSemantic
+            ?: throw AssertionError("None of ${options.keys} exposed selected/checked setting semantics")
+    }
+
+    private fun selectSetting(semantic: String) {
+        if (semantic == "Locale: System") {
+            clickSettingOptionInSection(listOf("Language", "اللغة"), listOf("System", "النظام"))
+            return
+        }
+        if (semantic == "Theme: System") {
+            clickSettingOptionInSection(listOf("Theme", "السمة"), listOf("System", "النظام"))
+            return
+        }
+        val allOptions = LOCALE_LABELS + THEME_LABELS + PALETTE_LABELS + EFFECT_LABELS
+        val labels = allOptions[semantic]
+            ?: allOptions.values.firstOrNull { semantic in it }
+            ?: error("Unknown setting semantic '$semantic'")
+        if (labels.any { selectableNodes(it).any { node -> node.isSelected || node.isChecked } }) return
+        clickAnyText(*labels.toTypedArray())
+        waitForResumedActivity()
+        repeat(40) {
+            if (labels.any { selectableNodes(it).any { node -> node.isSelected || node.isChecked } }) return
+            SystemClock.sleep(250)
+        }
+        throw AssertionError("Setting '$semantic' never exposed selected/checked semantics")
+    }
+
+    private fun clickSettingOptionInSection(sectionLabels: List<String>, optionLabels: List<String>) {
+        sectionLabels.forEach { sectionLabel ->
+            findWithScrolling(sectionLabel)?.let { heading ->
+                val option = optionLabels
+                    .flatMap { device.findObjects(By.text(it)) }
+                    .mapNotNull(::clickableAncestor)
+                    .filter { it.visibleCenter.y > heading.visibleCenter.y }
+                    .minByOrNull { it.visibleCenter.y }
+                if (option != null) {
+                    if (!option.isSelected && !option.isChecked) option.click()
+                    waitForResumedActivity()
+                    if (optionLabels.any { label ->
+                            selectableNodes(label).any { it.isSelected || it.isChecked }
+                        }
+                    ) return
+                }
+            }
+        }
+        throw AssertionError("Could not select ${optionLabels.first()} in the ${sectionLabels.first()} section")
+    }
+
+    private fun setZeroAnimations() {
+        ANIMATION_KEYS.forEach { putSetting("global", it, "0") }
+    }
+
+    private fun waitUntilSelected(text: String) {
+        repeat(40) {
+            if (selectableNodes(text).any { it.isSelected || it.isChecked }) return
+            SystemClock.sleep(250)
+        }
+        throw AssertionError("Node '$text' never exposed selected/checked semantics")
+    }
+
+    private fun clickAnyText(vararg labels: String) {
+        labels.forEach { label ->
+            findVisible(label, 500)?.let { clickTarget(it).click(); device.waitForIdle(); return }
+        }
+        labels.forEach { label ->
+            findWithScrolling(label)?.let { clickTarget(it).click(); device.waitForIdle(); return }
+        }
+        throw AssertionError("None of ${labels.toList()} was visible or reachable")
+    }
+
+    private fun clickText(text: String) {
+        val node = findVisible(text, 1_000) ?: findWithScrolling(text)
+        assertNotNull("Text '$text' was not visible or reachable", node)
+        clickTarget(node!!).click()
+        device.waitForIdle()
+    }
+
+    private fun clickSelectableText(text: String) {
+        repeat(40) {
+            val nodes = selectableNodes(text)
+            nodes.firstOrNull { node ->
+                runCatching { node.isSelected || node.isChecked }.getOrDefault(false)
+            }?.let { return }
+            nodes.firstOrNull { node ->
+                runCatching { node.isClickable }.getOrDefault(false)
+            }?.let { node ->
+                node.click()
+                device.waitForIdle()
+                waitUntilSelected(text)
+                return
+            }
+            SystemClock.sleep(250)
+        }
+        throw AssertionError("Selectable node '$text' did not become visible")
+    }
+
+    private fun selectableNode(text: String): UiObject2 =
+        selectableNodes(text).firstOrNull()
+            ?: throw AssertionError("Selectable parent for '$text' did not become visible")
+
+    private fun selectableNodes(text: String): List<UiObject2> = device.findObjects(By.text(text))
+        .mapNotNull(::selectableAncestor)
+        .distinctBy { it.visibleBounds }
+
+    private fun selectableAncestor(node: UiObject2): UiObject2? {
+        var candidate: UiObject2? = node
+        repeat(5) {
+            val current = candidate ?: return null
+            val selectable = runCatching {
+                current.isFocusable &&
+                    (current.isClickable || current.isSelected || current.isChecked)
+            }.getOrElse { return null }
+            if (selectable) return current
+            candidate = runCatching { current.parent }.getOrElse { return null }
+        }
+        return null
+    }
+
+    private fun clickTarget(node: UiObject2): UiObject2 {
+        var candidate: UiObject2? = node
+        repeat(5) {
+            val current = candidate ?: return node
+            if (current.isClickable) return current
+            candidate = current.parent
+        }
+        return node
+    }
+
+    private fun navigationBounds(description: String = "Main destinations"): Rect =
+        device.wait(Until.findObject(By.desc(description)), TIMEOUT_MILLIS)
+            ?.visibleBounds
+            ?: throw AssertionError("Installed navigation region '$description' did not expose bounds")
+
+    private fun waitForText(text: String, timeout: Long = TIMEOUT_MILLIS): UiObject2 =
+        device.wait(Until.findObject(By.text(text)), timeout)
+            ?: throw AssertionError("Text '$text' did not become visible")
+
+    private fun waitForOptionalTextToDisappear(text: String): Boolean {
+        val appeared = device.wait(Until.hasObject(By.text(text)), 1_000)
+        if (!appeared) return false
+        assertTrue("Text '$text' did not disappear", device.wait(Until.gone(By.text(text)), EXPORT_TIMEOUT_MILLIS))
+        return device.hasObject(By.text(text))
+    }
+
+    private fun UiDevice.hasText(text: String): Boolean = hasObject(By.text(text))
+
+    private fun findVisible(text: String, timeout: Long): UiObject2? =
+        device.wait(Until.findObject(By.text(text)), timeout)
+
+    private fun findWithScrolling(text: String): UiObject2? {
+        device.findObject(By.text(text))?.let { return it }
+        runCatching {
+            UiScrollable(UiSelector().scrollable(true))
+                .apply { setAsVerticalList() }
+                .scrollIntoView(UiSelector().text(text))
+        }
+        device.findObject(By.text(text))?.let { return it }
+        repeat(16) {
+            val scrollable = largestScrollable() ?: return null
+            val bounds = scrollable.visibleBounds
+            if (!bounds.isEmpty) {
+                device.swipe(
+                    bounds.centerX(),
+                    bounds.bottom - 2,
+                    bounds.centerX(),
+                    bounds.top + 2,
+                    20,
+                )
+                device.waitForIdle()
+                device.findObject(By.text(text))?.let { return it }
+            }
+        }
+        repeat(16) {
+            val scrollable = largestScrollable() ?: return null
+            val bounds = scrollable.visibleBounds
+            if (!bounds.isEmpty) {
+                device.swipe(
+                    bounds.centerX(),
+                    bounds.top + 2,
+                    bounds.centerX(),
+                    bounds.bottom - 2,
+                    20,
+                )
+                device.waitForIdle()
+                device.findObject(By.text(text))?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun largestScrollable(): UiObject2? =
+        device.findObjects(By.scrollable(true)).maxByOrNull { node ->
+            runCatching { node.visibleBounds.let { it.width() * it.height() } }.getOrDefault(-1)
+        }
+
+    private fun assertTextsReachableInCurrentScroll(labels: List<String>) {
+        val remaining = labels.toMutableSet()
+        repeat(24) {
+            remaining.removeAll { label -> device.hasObject(By.text(label)) }
+            if (remaining.isEmpty()) return
+            val scrollable = device.findObjects(By.scrollable(true))
+                .maxByOrNull { node ->
+                    runCatching { node.visibleBounds.let { it.width() * it.height() } }.getOrDefault(-1)
+                }
+                ?: throw AssertionError("Scrollable content disappeared while seeking $remaining")
+            val bounds = runCatching { scrollable.visibleBounds }.getOrElse {
+                throw AssertionError("Scrollable content became stale while seeking $remaining")
+            }
+            if (bounds.isEmpty) {
+                throw AssertionError("Scrollable content had invalid bounds $bounds while seeking $remaining")
+            }
+            runCatching { scrollable.scroll(Direction.DOWN, 0.25f) }
+            device.waitForIdle()
+        }
+        val visibleText = device.findObjects(By.clazz("android.widget.TextView"))
+            .mapNotNull { node -> runCatching { node.text }.getOrNull() }
+        throw AssertionError("Diagnostic export contract rows were not reachable: $remaining; visible=$visibleText")
+    }
+
+    private fun externalAppLocales(): String {
+        assertTrue(
+            "Platform App Languages are unavailable below API 33",
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+        )
+        val output = shell("cmd locale get-app-locales $DEBUG_PACKAGE --user 0")
+        val tags = Regex("""\[([^\]]*)]""")
+            .findAll(output)
+            .lastOrNull()
+            ?.groupValues
+            ?.get(1)
+            ?.trim()
+            ?: throw AssertionError("Could not parse platform App Languages from: $output")
+        normalizedLocaleTags(tags)
+        return tags
+    }
+
+    private fun setExternalAppLocales(tags: String) {
+        assertTrue(
+            "Platform App Languages are unavailable below API 33",
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
+        )
+        val normalized = normalizedLocaleTags(tags)
+        val localeArgument = normalized.takeIf(String::isNotEmpty)
+            ?.let { " --locales $it" }
+            .orEmpty()
+        shell("cmd locale set-app-locales $DEBUG_PACKAGE --user 0$localeArgument")
+    }
+
+    private fun normalizedLocaleTags(tags: String): String {
+        val compact = tags.split(',')
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .joinToString(",")
+        assertTrue(
+            "Unsafe or malformed platform locale list '$tags'",
+            compact.matches(Regex("""[A-Za-z0-9-]*(,[A-Za-z0-9-]+)*""")),
+        )
+        return compact.lowercase(Locale.ROOT)
+    }
+
+    private fun assertPersistedLocale(expected: AppLocale) {
+        val store = AtomicReference<com.mudlej.mjgallery.domain.preferences.PreferenceStore>()
+        onScenarioActivity { store.set(it.preferenceStore) }
+        repeat(40) {
+            when (val state = runBlocking {
+                store.get().state.first { it !is PreferenceLoadState.Loading }
+            }) {
+                is PreferenceLoadState.Ready -> {
+                    if (state.preferences.locale == expected) return
+                }
+                is PreferenceLoadState.Failed -> {
+                    throw AssertionError("Preference authority failed while ingesting $expected: ${state.failure}")
+                }
+                PreferenceLoadState.Loading -> Unit
+            }
+            SystemClock.sleep(250)
+        }
+        throw AssertionError("DataStore never persisted platform App Languages authority $expected")
+    }
+
+
+    private fun setting(namespace: String, key: String): String =
+        shell("settings get $namespace $key").trim()
+    private fun expectedAccessibilityComponents(argument: String): Set<ComponentName> {
+        val raw = InstrumentationRegistry.getArguments().getString(argument)
+            ?: throw AssertionError("Host omitted required instrumentation argument $argument")
+        return if (raw == NO_ACCESSIBILITY_COMPONENTS_ARGUMENT) {
+            emptySet()
+        } else {
+            accessibilityComponents(raw, "instrumentation argument $argument")
+        }
+    }
+
+    private fun accessibilityComponents(raw: String, source: String): Set<ComponentName> {
+        val compact = raw.trim()
+        if (compact.isEmpty() || compact == "null") return emptySet()
+        val flattened = compact.split(':')
+        val components = flattened.map { value ->
+            value.takeIf(String::isNotBlank)
+                ?.let(ComponentName::unflattenFromString)
+                ?: throw AssertionError("Unparseable accessibility component '$value' in $source")
+        }
+        val unique = components.toSet()
+        assertEquals("Duplicate accessibility components in $source", components.size, unique.size)
+        return unique
+    }
+
+    private fun boundAccessibilityComponents(manager: AccessibilityManager): Set<ComponentName> {
+        val components = manager
+            .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            .map { info ->
+                ComponentName(
+                    info.resolveInfo.serviceInfo.packageName,
+                    info.resolveInfo.serviceInfo.name,
+                )
+            }
+        val unique = components.toSet()
+        assertEquals("Platform returned duplicate bound accessibility components", components.size, unique.size)
+        return unique
+    }
+
+    private fun flattenedComponents(components: Set<ComponentName>): String =
+        components.map(ComponentName::flattenToShortString).sorted().joinToString(prefix = "[", postfix = "]")
+
+
+    private fun putSetting(namespace: String, key: String, value: String) {
+        if (value == "null" || value.isEmpty()) {
+            shell("settings delete $namespace $key")
+        } else {
+            shell("settings put $namespace $key $value")
+        }
+    }
+
+    private fun findContainingWithScrolling(text: String): UiObject2? {
+        device.findObject(By.textContains(text))?.let { return it }
+        val initialScrollables = device.findObjects(By.scrollable(true))
+        if (initialScrollables.isEmpty()) return null
+        repeat(8) {
+            initialScrollables.forEach { runCatching { it.scroll(Direction.UP, 0.9f) } }
+            device.waitForIdle()
+        }
+        repeat(12) {
+            device.findObject(By.textContains(text))?.let { return it }
+            val scrollables = device.findObjects(By.scrollable(true))
+            if (scrollables.isEmpty()) return null
+            scrollables.forEach { runCatching { it.scroll(Direction.DOWN, 0.75f) } }
+            device.waitForIdle()
+        }
+        return device.findObject(By.textContains(text))
+    }
+
+
+    private fun shell(command: String): String {
+        val output = device.executeShellCommand(command)
+        check(!output.contains("error", ignoreCase = true) && !output.contains("denied", ignoreCase = true)) {
+            "Device rejected '$command': $output"
+        }
+        return output
+    }
+
+    private data class DisplayMatrixCell(
+        val label: String,
+        val orientation: Int,
+        val densityDpi: Int,
+        val expectedWidthDp: Int,
+        val expectedHeightDp: Int,
+    )
+
+    private data class DisplayConfigurationSnapshot(
+        val orientation: Int,
+        val densityDpi: Int,
+        val widthDp: Int,
+        val heightDp: Int,
+        val expectedWidthDp: Int,
+        val expectedHeightDp: Int,
+    )
+
+    private data class LanguageControl(
+        val optionLabel: String,
+        val roots: List<String>,
+        val navigationDescription: String,
+        val layoutDirection: Int,
+    )
+
+    private data class PlatformLocaleControl(
+        val tags: String,
+        val locale: AppLocale,
+        val roots: List<String>?,
+        val navigationDescription: String?,
+    )
+
+    private data class AppearancePixels(
+        val navigation: Int,
+        val appBar: Int,
+        val bodySample: Int,
+        val geometry: AppearanceGeometry,
+    )
+
+    private data class AppearanceGeometry(
+        val navigation: Rect,
+        val rootItems: Map<String, Rect>,
+    )
+
+    private data class ControlledFallback(
+        val highContrastEnabled: Boolean = false,
+        val powerSaveEnabled: Boolean = false,
+    )
+
+    private class RenderedColorBucket {
+        var count: Int = 0
+            private set
+        private var red: Int = 0
+        private var green: Int = 0
+        private var blue: Int = 0
+
+        fun add(color: Int) {
+            count += 1
+            red += Color.red(color)
+            green += Color.green(color)
+            blue += Color.blue(color)
+        }
+
+        fun averageColor(): Int = Color.rgb(red / count, green / count, blue / count)
+    }
+
+    private enum class MediaPermissionState { REVOKED, FULL, SELECTED }
+
+    private class TestSeparatingFoldingFeature(
+        private val featureBounds: Rect,
+        private val featureOrientation: FoldingFeature.Orientation,
+    ) : FoldingFeature {
+        override val bounds: Rect get() = Rect(featureBounds)
+        override val isSeparating: Boolean get() = true
+        override val occlusionType: FoldingFeature.OcclusionType get() = FoldingFeature.OcclusionType.FULL
+        override val orientation: FoldingFeature.Orientation get() = featureOrientation
+        override val state: FoldingFeature.State get() = FoldingFeature.State.FLAT
+    }
+
+    private companion object {
+        const val DEBUG_PACKAGE = "com.mudlej.mjgallery.debug"
+        const val TIMEOUT_MILLIS = 10_000L
+        const val EXPORT_TIMEOUT_MILLIS = 30_000L
+        const val BASE_DENSITY_DPI = 160
+        const val CONFIGURATION_DIMENSION_TOLERANCE_DP = 2
+        const val CONFIGURATION_POLL_INTERVAL_MILLIS = 100L
+        const val ROW_TOLERANCE_PX = 12
+        const val PREFERRED_TOUCH_TARGET_DP = 48f
+        const val TOUCH_TARGET_TOLERANCE_PX = 2f
+        const val MIN_RENDERED_CONTRAST = 4.5
+        const val MIN_RENDERED_FOREGROUND_PIXELS = 8
+        const val APPEARANCE_PROBE_INSET_PX = 5
+        const val APPEARANCE_PROBE_RADIUS_PX = 2
+        const val APPEARANCE_CAPTURE_ATTEMPTS = 40
+        const val APPEARANCE_CAPTURE_INTERVAL_MILLIS = 100L
+        const val ROLE_COLOR_TOLERANCE = 10
+        const val APP_BAR_COLOR_TOLERANCE = 32
+        const val BODY_SAMPLE_COLOR_TOLERANCE = 4
+        const val LIVE_COLOR_TOLERANCE = 18
+        const val MIN_APPEARANCE_COLOR_DISTANCE = 24
+        const val LIVE_NAVIGATION_SURFACE_ALPHA = 0.88f
+        val CONTROLLED_DYNAMIC_SURFACE = 0xfffff8e1.toInt()
+        val CONTROLLED_DYNAMIC_NAVIGATION = 0xffbfe8ff.toInt()
+        val CONTROLLED_BODY_SAMPLE = 0xff18c76f.toInt()
+        val PINNED_VIOLET_NAVIGATION = 0xffe7e1e8.toInt()
+        val PINNED_LIGHT_SURFACE = 0xfff9f7fa.toInt()
+        val CONTROLLED_DYNAMIC_COLOR_SCHEME = lightColorScheme(
+            primary = ComposeColor(0xff00512d),
+            onPrimary = ComposeColor.White,
+            primaryContainer = ComposeColor(0xff81f7ad),
+            onPrimaryContainer = ComposeColor(0xff00210f),
+            surface = ComposeColor(CONTROLLED_DYNAMIC_SURFACE),
+            onSurface = ComposeColor(0xff1d1b16),
+            surfaceVariant = ComposeColor(CONTROLLED_DYNAMIC_NAVIGATION),
+            onSurfaceVariant = ComposeColor(0xff24323a),
+        )
+        const val TALKBACK_SERVICE = "com.google.android.marvin.talkback/.TalkBackService"
+        const val SWITCH_ACCESS_SERVICE =
+            "com.google.android.accessibility.switchaccess/com.android.switchaccess.SwitchAccessService"
+        const val EXPECTED_ACCESSIBILITY_SERVICE_ARGUMENT = "mjExpectedAccessibilityService"
+        const val EXPECTED_ENABLED_ACCESSIBILITY_SERVICES_ARGUMENT =
+            "mjExpectedEnabledAccessibilityServices"
+        const val EXPECTED_BOUND_ACCESSIBILITY_SERVICES_ARGUMENT =
+            "mjExpectedBoundAccessibilityServices"
+        const val NO_ACCESSIBILITY_COMPONENTS_ARGUMENT = "@none"
+        const val FINISH_AND_REMOVE_TASK_METHOD = "finishAndRemoveTargetTaskPreservingData"
+        val ACCESSIBILITY_SERVICE_PROOF_METHODS = setOf(
+            "verifyExactAccessibilityServiceState",
+            "verifyRealAccessibilityServiceIsActive",
+        )
+        val ANIMATION_KEYS = listOf("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
+        val ROOTS = listOf("Timeline", "Albums", "Folders", "Memories", "Trash")
+        val ARABIC_ROOTS = listOf("زمنيا", "الألبومات", "المجلدات", "الذكريات", "المهملات")
+        val ROOT_LABELS = mapOf(
+            "Timeline" to listOf("Timeline", "زمنيا"),
+            "Albums" to listOf("Albums", "الألبومات"),
+            "Folders" to listOf("Folders", "المجلدات"),
+            "Memories" to listOf("Memories", "الذكريات"),
+            "Trash" to listOf("Trash", "المهملات"),
+        )
+        val LOCALE_LABELS = mapOf(
+            "English" to listOf("English"),
+            "Arabic" to listOf("العربية"),
+        )
+        val THEME_LABELS = mapOf(
+            "Light" to listOf("Light", "فاتح"),
+            "Dark" to listOf("Dark", "داكن"),
+        )
+        val PALETTE_LABELS = mapOf(
+            "Dynamic" to listOf("Dynamic", "ديناميكية"),
+            "Pinned" to listOf("MJ pinned", "مثبتة لمعرض إم جي"),
+        )
+        val EFFECT_LABELS = mapOf(
+            "Live" to listOf("Live", "حي"),
+            "Frosted" to listOf("Frosted", "مصنفر"),
+        )
+        const val PERMISSION_TITLE = "Photo and video access needed"
+        const val PERMISSION_MESSAGE = "Choose which photos and videos MJ Gallery may show."
+        const val PERMISSION_ACTION = "Change photo and video access"
+        val FAKE_EMPTY_BODIES = listOf(
+            "No accessible media",
+            "Your selected set is empty",
+            "No milestones today",
+            "Trash is empty",
+        )
+        val ROOT_FINAL_STATES = mapOf(
+            "Timeline" to listOf("Photo and video access needed", "No accessible media"),
+            "Albums" to listOf("Photo and video access needed", "No accessible media", "Your selected set is empty"),
+            "Folders" to listOf("Photo and video access needed", "No accessible media", "Your selected set is empty"),
+            "Memories" to listOf("Photo and video access needed", "No milestones today"),
+            "Trash" to listOf("Photo and video access needed", "Trash is empty"),
+        )
+        val INCLUDED_EXPORT_ROWS = listOf(
+            "Human-readable export manifest",
+            "Structured, redacted diagnostic events",
+            "Sanitized process-exit evidence",
+            "Unresolved operation phases",
+            "Allowlisted device, app, and build facts",
+            "Included and excluded category declaration",
+        )
+        val EXCLUDED_EXPORT_ROWS = listOf(
+            "Media bytes",
+            "Thumbnails and previews",
+            "Filenames",
+            "File paths",
+            "Content URIs",
+            "Captions",
+            "Search text",
+            "User-entered text",
+            "Media metadata values",
+            "Exception messages",
+            "Clipboard content",
+            "Share targets",
+            "Raw system traces",
+            "Raw MediaKey material",
+            "Raw HMAC key material",
+        )
+    }
+}

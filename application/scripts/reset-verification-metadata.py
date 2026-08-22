@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Mudlej
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+METADATA = ROOT / "gradle" / "verification-metadata.xml"
+
+METADATA.write_text(
+    """<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<verification-metadata xmlns=\"https://schema.gradle.org/dependency-verification\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:schemaLocation=\"https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.3.xsd\">
+   <configuration>
+      <verify-metadata>true</verify-metadata>
+      <verify-signatures>false</verify-signatures>
+   </configuration>
+   <components/>
+</verification-metadata>
+""",
+    encoding="utf-8",
+)

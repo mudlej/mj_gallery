@@ -1,0 +1,23 @@
+version: 1
+inputs:
+  - name: libwebp
+    version: 1.6.0
+    type: source-archive
+    url: https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz
+    sha256: e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+    archiveRoot: libwebp-1.6.0
+    copying: supply-chain/libwebp/COPYING
+    patents: supply-chain/libwebp/PATENTS
+    patches: []
+    fetchPhase: before-offline-build
+    buildTimeNetwork: false
+    packagedAtStage0: false
+    toolchain:
+      ndk: 28.2.13676358
+      cmake: 3.22.1
+      cppStandard: 17
+      abis:
+        - arm64-v8a
+        - armeabi-v7a
+        - x86
+        - x86_64

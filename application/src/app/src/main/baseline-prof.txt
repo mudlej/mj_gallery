@@ -1,0 +1,4 @@
+# Minimal Stage 0 startup profile consumed directly by AGP 9.1.0.
+# androidx.baselineprofile 1.4.1 remains catalog-pinned but unapplied because it is incompatible with AGP 9.1.0.
+Lcom/mudlej/mjgallery/MjGalleryApplication;
+Lcom/mudlej/mjgallery/MainActivity;

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_title_timeline">Timeline</string>
+    <string name="browse_title_albums">Albums</string>
+    <string name="browse_title_folders">Folders</string>
+    <string name="browse_title_trash">Trash</string>
+    <string name="browse_search">Search</string>
+    <string name="browse_show_grid">Grid</string>
+    <string name="browse_show_list">List</string>
+    <string name="browse_sort_group">Sort and group</string>
+    <string name="browse_favorites">Favorites</string>
+    <string name="browse_all_media">All media</string>
+    <string name="browse_empty_library_title">No accessible media</string>
+    <string name="browse_empty_library_message">Choose photo and video access to build your library.</string>
+    <string name="browse_empty_selection_title">Your selected set is empty</string>
+    <string name="browse_empty_selection_message">Change photo and video access to choose media for this library.</string>
+    <string name="browse_empty_search_title">No matching names</string>
+    <string name="browse_empty_search_message">Try a different filename, album, or folder name.</string>
+    <string name="browse_empty_trash_title">Trash is empty</string>
+    <string name="browse_empty_trash_message">Items moved to Trash will appear here with their provider-reported retention.</string>
+    <string name="browse_review_access">Review access</string>
+    <string name="browse_clear_search">Clear search</string>
+    <string name="browse_pinned">Pinned</string>
+    <string name="browse_smart">Smart collection</string>
+    <string name="browse_select_media">Select</string>
+    <string name="browse_deselect_media">Deselect</string>
+    <string name="browse_selected">Selected</string>
+    <string name="browse_preview_unavailable">Preview unavailable</string>
+</resources>

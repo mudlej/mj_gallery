@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
+
+    <application
+        android:name=".MjGalleryApplication"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/mj_data_extraction_rules"
+        android:fullBackupContent="@xml/mj_backup_rules"
+        android:icon="@mipmap/mj_launcher"
+        android:label="@string/mj_app_name"
+        android:roundIcon="@mipmap/mj_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/mj_Theme_MJGallery">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <provider
+            android:name=".diagnostics.DiagnosticFileProvider"
+            android:authorities="${applicationId}.diagnostics"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/mj_diagnostic_file_paths" />
+        </provider>
+    </application>
+</manifest>

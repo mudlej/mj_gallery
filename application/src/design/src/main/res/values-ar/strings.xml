@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="design_nav_timeline">زمنيا</string>
+    <string name="design_nav_albums">الألبومات</string>
+    <string name="design_nav_folders">المجلدات</string>
+    <string name="design_nav_memories">الذكريات</string>
+    <string name="design_nav_trash">المهملات</string>
+    <string name="design_navigation_region">الوجهات الرئيسية</string>
+    <string name="design_settings">الإعدادات</string>
+    <string name="design_loading_title">جار تحميل المكتبة</string>
+    <string name="design_loading_indeterminate">جار العمل…</string>
+    <string name="design_loading_cancel">إلغاء</string>
+    <string name="design_empty_action">مراجعة الوصول</string>
+    <string name="design_permission_title">يلزم الوصول إلى الصور والفيديوهات</string>
+    <string name="design_permission_images">اسمح بالوصول إلى الصور لعرض الصور التي تختارها.</string>
+    <string name="design_permission_videos">اسمح بالوصول إلى الفيديوهات لعرض الفيديوهات التي تختارها.</string>
+    <string name="design_permission_both">اختر الصور والفيديوهات التي يمكن لمعرض إم جي عرضها.</string>
+    <string name="design_permission_action">تغيير الوصول إلى الصور والفيديوهات</string>
+    <string name="design_error_title">تعذر تحميل هذا العرض</string>
+    <string name="design_retry">إعادة المحاولة</string>
+</resources>

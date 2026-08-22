@@ -1,0 +1,2 @@
+-repackageclasses com.mudlej.mjgallery.releasecontrol.obfuscated
+-dontwarn javax.lang.model.element.Modifier

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_title_timeline">زمنيا</string>
+    <string name="browse_title_albums">الألبومات</string>
+    <string name="browse_title_folders">المجلدات</string>
+    <string name="browse_title_trash">المهملات</string>
+    <string name="browse_search">بحث</string>
+    <string name="browse_show_grid">شبكة</string>
+    <string name="browse_show_list">قائمة</string>
+    <string name="browse_sort_group">الفرز والتجميع</string>
+    <string name="browse_favorites">المفضلة</string>
+    <string name="browse_all_media">كل الوسائط</string>
+    <string name="browse_empty_library_title">لا توجد وسائط يمكن الوصول إليها</string>
+    <string name="browse_empty_library_message">اختر إمكانية الوصول إلى الصور والفيديوهات لإنشاء مكتبتك.</string>
+    <string name="browse_empty_selection_title">المجموعة المحددة فارغة</string>
+    <string name="browse_empty_selection_message">غيّر الوصول إلى الصور والفيديوهات لاختيار وسائط لهذه المكتبة.</string>
+    <string name="browse_empty_search_title">لا توجد أسماء مطابقة</string>
+    <string name="browse_empty_search_message">جرّب اسم ملف أو ألبوم أو مجلد آخر.</string>
+    <string name="browse_empty_trash_title">المهملات فارغة</string>
+    <string name="browse_empty_trash_message">ستظهر العناصر المنقولة إلى المهملات هنا مع مدة الاحتفاظ التي يبلغ عنها النظام.</string>
+    <string name="browse_review_access">مراجعة الوصول</string>
+    <string name="browse_clear_search">مسح البحث</string>
+    <string name="browse_pinned">مثبت</string>
+    <string name="browse_smart">مجموعة ذكية</string>
+    <string name="browse_select_media">تحديد</string>
+    <string name="browse_deselect_media">إلغاء التحديد</string>
+    <string name="browse_selected">محدد</string>
+    <string name="browse_preview_unavailable">المعاينة غير متاحة</string>
+</resources>

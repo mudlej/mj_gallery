@@ -1,0 +1,159 @@
+# MJ Gallery production command surface.
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+root := justfile_directory()
+gradlew := root + "/gradlew"
+
+# Lifecycle tasks whose resolved inputs cover the Stage 0 workstation and connected gates.
+dependency_input_tasks := ":app:assembleDebug :app:assembleDebugAndroidTest :app:assembleBenchmark :app:assembleRelease :benchmark:assembleBenchmark :app:testDebugUnitTest :domain:testDebugUnitTest :library:testDebugUnitTest :media:testDebugUnitTest :design:testDebugUnitTest :feature:browse:testDebugUnitTest :feature:viewer:testDebugUnitTest :feature:memories:testDebugUnitTest :feature:editor:testDebugUnitTest :feature:settings:testDebugUnitTest :app:lintDebug :domain:lintDebug :library:lintDebug :media:lintDebug :design:lintDebug :feature:browse:lintDebug :feature:viewer:lintDebug :feature:memories:lintDebug :feature:editor:lintDebug :feature:settings:lintDebug"
+
+default:
+    @just --list
+
+# Verify Java, Android SDK/NDK/CMake, Python, and the production wrapper.
+environment:
+    @bash "{{ root }}/../harness/scripts/check-android-environment.sh"
+
+# Resolve and configure the production root build.
+setup: environment
+    @"{{ gradlew }}" -p "{{ root }}" help --stacktrace
+    @python3 "{{ root }}/scripts/check-supply-chain-policy.py" --bootstrap
+
+# Run the complete production workstation-only gate; no device evidence is claimed.
+check: environment
+    @"{{ gradlew }}" -p "{{ root }}" lintDebug testDebugUnitTest assembleDebug assembleBenchmark assembleRelease releaseSupplyChainEvidence supplyChainPolicyMutationTests --stacktrace
+
+# Run Android lint for the production graph.
+lint: environment
+    @"{{ gradlew }}" -p "{{ root }}" lintDebug --stacktrace
+
+# Run production JVM unit tests.
+test: environment
+    @"{{ gradlew }}" -p "{{ root }}" testDebugUnitTest --stacktrace
+
+# Remove generated output from the production graph.
+clean: environment
+    @"{{ gradlew }}" -p "{{ root }}" clean --stacktrace
+
+# Connected bootstrap: exercise the exact Stage 0 lifecycle inputs and write their locks.
+locks-write: environment
+    @"{{ gradlew }}" -p "{{ root }}" {{ dependency_input_tasks }} --write-locks --stacktrace
+
+# Connected bootstrap: write locks and SHA-256 metadata for the same reviewed inputs.
+verification-write: environment
+    @python3 "{{ root }}/scripts/reset-verification-metadata.py"
+    @"{{ gradlew }}" -p "{{ root }}" {{ dependency_input_tasks }} --write-locks --write-verification-metadata sha256 --stacktrace
+
+# Exercise the same locked inputs under strict reviewed verification.
+verification-check: environment
+    @"{{ gradlew }}" -p "{{ root }}" {{ dependency_input_tasks }} --dependency-verification strict --stacktrace
+
+# Prove two fresh byte-identical release builds from one bound source manifest and discard their protected handoff.
+# Git worktrees default to exact RELEASE_SOURCE_REVISION/RELEASE_SOURCE_TREE; an explicitly reviewed in-progress tree also requires REVIEWED_WORKTREE_SOURCE=1 plus REVIEWED_SOURCE_IDENTITY/REVIEWED_SOURCE_MANIFEST_SHA256.
+release-offline: environment
+    @handoff_root=$(mktemp -d "${TMPDIR:-/tmp}/mj-gallery-release-proof.XXXXXXXX"); handoff="$handoff_root/handoff"; trap 'status=$?; chmod -R u+rwX "$handoff_root" 2>/dev/null || status=70; rm -rf -- "$handoff_root" 2>/dev/null || status=70; [[ ! -e "$handoff_root" ]] || status=70; exit $status' EXIT; /usr/bin/python3.11 "{{ root }}/scripts/verify-isolated-release.py" --handoff "$handoff"
+
+# Run all connected checks using a protected handoff from the two-build isolated proof.
+connected-check serial: environment
+    #!/usr/bin/env bash
+    set -euo pipefail
+    manifest="${REVIEWED_SOURCE_MANIFEST_SHA256:?REVIEWED_SOURCE_MANIFEST_SHA256 is required}"
+    [[ "$manifest" =~ ^[A-Fa-f0-9]{64}$ ]] || { printf 'REVIEWED_SOURCE_MANIFEST_SHA256 must be exactly 64 hexadecimal characters\n' >&2; exit 64; }
+    safe_serial=$(printf '%s' "{{ serial }}" | tr -c 'A-Za-z0-9._-' '_')
+    evidence_dir="{{ root }}/src/app/build/reports/stage-zero"
+    evidence="$evidence_dir/connected-${manifest,,}-$safe_serial.log"
+    mkdir -p -- "$evidence_dir"
+    handoff_root=$(mktemp -d "${TMPDIR:-/tmp}/mj-gallery-stage-zero.XXXXXXXX")
+    handoff="$handoff_root/handoff"
+    cleanup() {
+        status=$?
+        chmod -R u+rwX "$handoff_root" 2>/dev/null || status=70
+        rm -rf -- "$handoff_root" 2>/dev/null || status=70
+        [[ ! -e "$handoff_root" ]] || status=70
+        exit "$status"
+    }
+    trap cleanup EXIT
+    set +e
+    {
+        printf 'Stage Zero connected source_manifest_sha256=%s serial=%s\n' "${manifest,,}" "{{ serial }}"
+        /usr/bin/python3.11 "{{ root }}/scripts/verify-isolated-release.py" --handoff "$handoff" &&
+        MJ_GALLERY_RELEASE_HANDOFF="$handoff" "{{ root }}/scripts/run-connected-stage-zero.sh" "{{ serial }}" &&
+        [[ ! -e "$handoff" ]]
+    } 2>&1 | tee "$evidence"
+    pipeline_status=("${PIPESTATUS[@]}")
+    command_status=${pipeline_status[0]}
+    tee_status=${pipeline_status[1]}
+    set -e
+    (( command_status == 0 )) || exit "$command_status"
+    (( tee_status == 0 )) || exit "$tee_status"
+    printf 'Stage Zero connected evidence: %s\n' "$evidence"
+
+# Run the complete workstation, reproducible-release, and connected Stage Zero gate.
+stage-zero serial:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    manifest="${REVIEWED_SOURCE_MANIFEST_SHA256:?REVIEWED_SOURCE_MANIFEST_SHA256 is required}"
+    [[ "$manifest" =~ ^[A-Fa-f0-9]{64}$ ]] || { printf 'REVIEWED_SOURCE_MANIFEST_SHA256 must be exactly 64 hexadecimal characters\n' >&2; exit 64; }
+    safe_serial=$(printf '%s' "{{ serial }}" | tr -c 'A-Za-z0-9._-' '_')
+    evidence_dir="{{ root }}/src/app/build/reports/stage-zero"
+    evidence="$evidence_dir/stage-zero-${manifest,,}-$safe_serial.log"
+    mkdir -p -- "$evidence_dir"
+    set +e
+    {
+        printf 'Stage Zero source_manifest_sha256=%s serial=%s\n' "${manifest,,}" "{{ serial }}"
+        just --justfile "{{ root }}/justfile" check &&
+        just --justfile "{{ root }}/justfile" connected-check "{{ serial }}"
+    } 2>&1 | tee "$evidence"
+    pipeline_status=("${PIPESTATUS[@]}")
+    gate_status=${pipeline_status[0]}
+    tee_status=${pipeline_status[1]}
+    set -e
+    (( gate_status == 0 )) || exit "$gate_status"
+    (( tee_status == 0 )) || exit "$tee_status"
+    printf 'Stage Zero evidence: %s\n' "$evidence"
+
+# Check all merged production manifests.
+manifest-policy: environment
+    @"{{ gradlew }}" -p "{{ root }}" verifyMergedManifestPolicy --stacktrace
+
+# Check release APK contents and inventory reconciliation.
+apk-policy: environment
+    @"{{ gradlew }}" -p "{{ root }}" verifyReleaseApkPolicy --stacktrace
+
+# Generate deterministic CycloneDX 1.6 and dependency inventory.
+sbom: environment
+    @"{{ gradlew }}" -p "{{ root }}" generateReleaseDependencyInventory generateCycloneDxBom --stacktrace
+
+# Generate deterministic release attribution inventory and full notices.
+licenses: environment
+    @"{{ gradlew }}" -p "{{ root }}" generateReleaseLicenseInventory --stacktrace
+
+# Prove native AGP baseline profile consumption.
+profile: environment
+    @"{{ gradlew }}" -p "{{ root }}" verifyBaselineProfileConsumption --stacktrace
+
+# Record current exact catalog/runtime inputs for a human-reviewed upgrade.
+upgrade-evidence: environment
+    @"{{ gradlew }}" -p "{{ root }}" generateDependencyUpgradeEvidence --stacktrace
+
+# Run repository policy checks that do not require generated locks/checksums.
+policy-bootstrap:
+    @python3 "{{ root }}/scripts/check-supply-chain-policy.py" --bootstrap
+
+# Run controlled failing mutations for supply, manifest, APK, and connected-install identity policy.
+policy-mutations:
+    @python3 "{{ root }}/scripts/test-supply-chain-policy.py"
+    @/usr/bin/python3.11 "{{ root }}/scripts/test-connected-artifact-identity.py"
+
+# Fetch the reviewed libwebp source input; never called by Gradle/CMake.
+libwebp-fetch destination:
+    @"{{ root }}/scripts/fetch-libwebp-source.sh" "{{ destination }}"
+
+# Extract the reviewed libwebp archive deterministically.
+libwebp-extract archive destination:
+    @"{{ root }}/scripts/extract-libwebp-source.sh" "{{ archive }}" "{{ destination }}"
+
+# Prove an extracted libwebp tree is byte-for-byte unmodified.
+libwebp-verify archive source_tree:
+    @"{{ root }}/scripts/verify-libwebp-source.sh" "{{ archive }}" "{{ source_tree }}"

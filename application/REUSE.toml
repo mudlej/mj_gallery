@@ -1,0 +1,22 @@
+version = 1
+SPDX-PackageName = "MJ Gallery"
+SPDX-PackageSupplier = "Person: Mudlej"
+SPDX-PackageDownloadLocation = "https://gitlab.com/mudlej/mj-gallery"
+
+[[annotations]]
+path = ["**"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Mudlej"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
+[[annotations]]
+path = ["LICENSES/**", "supply-chain/libwebp/COPYING", "supply-chain/libwebp/PATENTS"]
+precedence = "override"
+SPDX-FileCopyrightText = "NONE"
+SPDX-License-Identifier = "LicenseRef-License-Text"
+
+[[annotations]]
+path = ["archived/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "NOASSERTION"
+SPDX-License-Identifier = "NOASSERTION"

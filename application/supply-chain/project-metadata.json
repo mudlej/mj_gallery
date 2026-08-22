@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "name": "MJ Gallery",
+  "packageName": "com.mudlej.mjgallery",
+  "spdxId": "SPDXRef-MJGallery",
+  "spdxLicenseExpression": "GPL-3.0-or-later",
+  "copyrightText": "Copyright (c) 2026 Mudlej",
+  "authors": [
+    "Mudlej"
+  ],
+  "source": "https://gitlab.com/mudlej/mj-gallery",
+  "issues": "https://gitlab.com/mudlej/mj-gallery/-/issues",
+  "licenseText": "LICENSES/GPL-3.0-or-later.txt"
+}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="design_nav_timeline">Timeline</string>
+    <string name="design_nav_albums">Albums</string>
+    <string name="design_nav_folders">Folders</string>
+    <string name="design_nav_memories">Memories</string>
+    <string name="design_nav_trash">Trash</string>
+    <string name="design_navigation_region">Main destinations</string>
+    <string name="design_settings">Settings</string>
+    <string name="design_loading_title">Loading library</string>
+    <string name="design_loading_indeterminate">Working…</string>
+    <string name="design_loading_cancel">Cancel</string>
+    <string name="design_empty_action">Review access</string>
+    <string name="design_permission_title">Photo and video access needed</string>
+    <string name="design_permission_images">Allow image access to show the images you choose.</string>
+    <string name="design_permission_videos">Allow video access to show the videos you choose.</string>
+    <string name="design_permission_both">Choose which photos and videos MJ Gallery may show.</string>
+    <string name="design_permission_action">Change photo and video access</string>
+    <string name="design_error_title">Couldn’t load this view</string>
+    <string name="design_retry">Try again</string>
+</resources>
