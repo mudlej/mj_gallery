@@ -1,7 +1,6 @@
 package com.mudlej.mjgallery.feature.settings
 
 import android.text.BidiFormatter
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,11 +11,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Circle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -61,53 +62,70 @@ private fun DiagnosticsSummary(content: DiagnosticsContent.Ready, callbacks: Dia
         verticalArrangement = Arrangement.spacedBy(MjSpacing.md),
     ) {
         item {
-            DiagnosticFact(
-                stringResource(R.string.settings_diagnostic_health),
-                stringResource(
-                    when (content.health) {
-                        DiagnosticHealth.HEALTHY -> R.string.settings_health_healthy
-                        DiagnosticHealth.DEGRADED -> R.string.settings_health_degraded
-                        DiagnosticHealth.UNAVAILABLE -> R.string.settings_health_unavailable
-                    },
-                ),
-            )
-        }
-        item { DiagnosticFact(stringResource(R.string.settings_retained_period), content.retainedPeriod) }
-        item { DiagnosticFact(stringResource(R.string.settings_retained_size), content.retainedSize) }
-        item {
-            DiagnosticFact(
-                stringResource(R.string.settings_last_exit),
-                content.lastExitCategory ?: stringResource(R.string.settings_no_exit),
-            )
-        }
-        item {
-            Text(
-                stringResource(R.string.settings_event_counts),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.semantics { heading() },
-            )
-        }
-        items(content.eventCounts) { count ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(isolate(count.label), modifier = Modifier.weight(1f))
-                Text(isolate(count.localizedCount), style = MaterialTheme.typography.labelLarge)
+            SettingsCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(MjSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                ) {
+                    DiagnosticFact(
+                        stringResource(R.string.settings_diagnostic_health),
+                        stringResource(
+                            when (content.health) {
+                                DiagnosticHealth.HEALTHY -> R.string.settings_health_healthy
+                                DiagnosticHealth.DEGRADED -> R.string.settings_health_degraded
+                                DiagnosticHealth.UNAVAILABLE -> R.string.settings_health_unavailable
+                            },
+                        ),
+                    )
+                    DiagnosticFact(stringResource(R.string.settings_retained_period), content.retainedPeriod)
+                    DiagnosticFact(stringResource(R.string.settings_retained_size), content.retainedSize)
+                    DiagnosticFact(
+                        stringResource(R.string.settings_last_exit),
+                        content.lastExitCategory ?: stringResource(R.string.settings_no_exit),
+                    )
+                }
             }
         }
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-            ) {
-                OutlinedButton(
-                    onClick = callbacks.onClear,
-                    enabled = content.clearEnabled,
-                    modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
-                ) { Text(stringResource(R.string.settings_clear_diagnostics)) }
-                Button(
-                    onClick = callbacks.onReviewExport,
-                    enabled = content.exportEnabled,
-                    modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
-                ) { Text(stringResource(R.string.settings_review_export)) }
+            SettingsCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(MjSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                ) {
+                    Text(
+                        stringResource(R.string.settings_event_counts),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    content.eventCounts.forEach { count ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(isolate(count.label), modifier = Modifier.weight(1f))
+                            Text(isolate(count.localizedCount), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(MjSpacing.md),
+                    horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                ) {
+                    OutlinedButton(
+                        onClick = callbacks.onClear,
+                        enabled = content.clearEnabled,
+                        modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
+                    ) { Text(stringResource(R.string.settings_clear_diagnostics)) }
+                    Button(
+                        onClick = callbacks.onReviewExport,
+                        enabled = content.exportEnabled,
+                        modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
+                    ) { Text(stringResource(R.string.settings_review_export)) }
+                }
             }
         }
     }
@@ -128,18 +146,39 @@ fun DiagnosticExportReviewScreen(
             verticalArrangement = Arrangement.spacedBy(MjSpacing.md),
         ) {
             item {
-                Text(
-                    stringResource(R.string.settings_export_explanation),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+                SettingsCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        stringResource(R.string.settings_export_explanation),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(MjSpacing.md),
+                    )
+                }
             }
-            item { CategoryHeading(stringResource(R.string.settings_included)) }
-            items(state.review.includedCategories.toList()) { category ->
-                CategoryRow(stringResource(category.labelResource))
+            item {
+                SettingsCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(MjSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                    ) {
+                        CategoryHeading(stringResource(R.string.settings_included))
+                        state.review.includedCategories.forEach { category ->
+                            CategoryRow(stringResource(category.labelResource))
+                        }
+                    }
+                }
             }
-            item { CategoryHeading(stringResource(R.string.settings_excluded)) }
-            items(state.review.excludedCategories.toList()) { category ->
-                CategoryRow(stringResource(category.labelResource))
+            item {
+                SettingsCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(MjSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                    ) {
+                        CategoryHeading(stringResource(R.string.settings_excluded))
+                        state.review.excludedCategories.forEach { category ->
+                            CategoryRow(stringResource(category.labelResource))
+                        }
+                    }
+                }
             }
         }
     }
@@ -150,57 +189,59 @@ private fun DiagnosticExportReviewFooter(
     state: DiagnosticExportReviewState,
     callbacks: DiagnosticExportReviewCallbacks,
 ) {
-    Column(
+    SettingsCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = MjSpacing.md, vertical = MjSpacing.sm),
     ) {
-        when (state.phase) {
-            DiagnosticExportPhase.REVIEW -> ExportReviewActions(
-                primaryLabel = stringResource(R.string.settings_create_export),
-                onPrimary = callbacks.onCreateExport,
-                onCancel = callbacks.onCancel,
-            )
-            DiagnosticExportPhase.CREATING -> Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-            ) {
-                CircularProgressIndicator()
-                Text(stringResource(R.string.settings_creating_export))
-                OutlinedButton(
-                    onClick = callbacks.onCancelCreation,
-                    modifier = Modifier.heightIn(min = MjSizes.minimumTouchTarget),
-                ) {
-                    Text(stringResource(R.string.settings_cancel))
-                }
-            }
-            DiagnosticExportPhase.READY_TO_SHARE -> Column(
-                verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-            ) {
-                Text(stringResource(R.string.settings_export_ready))
-                ExportReviewActions(
-                    primaryLabel = stringResource(R.string.settings_share),
-                    onPrimary = callbacks.onShare,
-                    onCancel = callbacks.onCancel,
-                )
-            }
-            DiagnosticExportPhase.FAILED -> Column(
-                verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-            ) {
-                Text(
-                    stringResource(R.string.settings_export_failed),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                state.failureMessage?.let {
-                    Text(isolate(it), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                ExportReviewActions(
-                    primaryLabel = stringResource(R.string.settings_try_again),
+        Column(modifier = Modifier.padding(MjSpacing.md)) {
+            when (state.phase) {
+                DiagnosticExportPhase.REVIEW -> ExportReviewActions(
+                    primaryLabel = stringResource(R.string.settings_create_export),
                     onPrimary = callbacks.onCreateExport,
                     onCancel = callbacks.onCancel,
                 )
+                DiagnosticExportPhase.CREATING -> Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                ) {
+                    CircularProgressIndicator()
+                    Text(stringResource(R.string.settings_creating_export))
+                    OutlinedButton(
+                        onClick = callbacks.onCancelCreation,
+                        modifier = Modifier.heightIn(min = MjSizes.minimumTouchTarget),
+                    ) {
+                        Text(stringResource(R.string.settings_cancel))
+                    }
+                }
+                DiagnosticExportPhase.READY_TO_SHARE -> Column(
+                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                ) {
+                    Text(stringResource(R.string.settings_export_ready))
+                    ExportReviewActions(
+                        primaryLabel = stringResource(R.string.settings_share),
+                        onPrimary = callbacks.onShare,
+                        onCancel = callbacks.onCancel,
+                    )
+                }
+                DiagnosticExportPhase.FAILED -> Column(
+                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                ) {
+                    Text(
+                        stringResource(R.string.settings_export_failed),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    state.failureMessage?.let {
+                        Text(isolate(it), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    ExportReviewActions(
+                        primaryLabel = stringResource(R.string.settings_try_again),
+                        onPrimary = callbacks.onCreateExport,
+                        onCancel = callbacks.onCancel,
+                    )
+                }
             }
         }
     }
@@ -238,8 +279,12 @@ private fun CategoryRow(text: String) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
     ) {
-        val color = MaterialTheme.colorScheme.primary
-        Canvas(modifier = Modifier.size(MjSpacing.xs)) { drawCircle(color) }
+        Icon(
+            imageVector = Icons.Filled.Circle,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(MjSpacing.xs),
+        )
         Text(text, modifier = Modifier.weight(1f))
     }
 }

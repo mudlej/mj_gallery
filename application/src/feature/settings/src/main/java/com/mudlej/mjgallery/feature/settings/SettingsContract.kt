@@ -3,31 +3,16 @@ package com.mudlej.mjgallery.feature.settings
 import androidx.compose.runtime.Immutable
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExportReview
 import com.mudlej.mjgallery.domain.navigation.SettingsSection
-import com.mudlej.mjgallery.domain.preferences.PinnedPaletteSeed
+import com.mudlej.mjgallery.domain.preferences.AppLocale
+import com.mudlej.mjgallery.domain.preferences.AppPalette
+import com.mudlej.mjgallery.domain.preferences.AppTheme
 
-enum class SettingsLocale { SYSTEM, ENGLISH, ARABIC }
-enum class SettingsTheme { SYSTEM, LIGHT, DARK }
-enum class SettingsPalette { DYNAMIC, PINNED }
-enum class SettingsPinnedPalette(val seed: PinnedPaletteSeed) {
-    VIOLET(PinnedPaletteSeed.VIOLET),
-    OCEAN(PinnedPaletteSeed.OCEAN),
-    FOREST(PinnedPaletteSeed.FOREST),
-    ROSE(PinnedPaletteSeed.ROSE),
-    ;
-
-    companion object {
-        fun fromSeed(seed: PinnedPaletteSeed): SettingsPinnedPalette? = entries.firstOrNull { it.seed == seed }
-    }
-}
-enum class SettingsEffect { LIVE, FROSTED }
 
 @Immutable
 data class SettingsState(
-    val locale: SettingsLocale,
-    val theme: SettingsTheme,
-    val palette: SettingsPalette,
-    val pinnedPalette: SettingsPinnedPalette?,
-    val effect: SettingsEffect,
+    val locale: AppLocale,
+    val theme: AppTheme,
+    val palette: AppPalette,
     val updateInProgress: Boolean = false,
     val section: SettingsSection? = null,
 )
@@ -35,11 +20,9 @@ data class SettingsState(
 @Immutable
 data class SettingsCallbacks(
     val onBack: () -> Unit,
-    val onSelectLocale: (SettingsLocale) -> Unit,
-    val onSelectTheme: (SettingsTheme) -> Unit,
-    val onSelectPalette: (SettingsPalette) -> Unit,
-    val onSelectPinnedPalette: (SettingsPinnedPalette) -> Unit,
-    val onSelectEffect: (SettingsEffect) -> Unit,
+    val onSelectLocale: (AppLocale) -> Unit,
+    val onSelectTheme: (AppTheme) -> Unit,
+    val onSelectPalette: (AppPalette) -> Unit,
     val onOpenAbout: () -> Unit,
     val onOpenDiagnostics: () -> Unit,
 )

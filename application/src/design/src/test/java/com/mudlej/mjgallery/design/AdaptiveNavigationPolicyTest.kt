@@ -7,25 +7,23 @@ import org.junit.jupiter.api.Test
 
 class AdaptiveNavigationPolicyTest {
     @Test
-    fun `compact default-font strip uses exact bottom bounds when one-line labels fit`() {
-        val decision = decision(width = 376f)
+    fun `phone floating strip uses compact capped geometry`() {
+        val decision = decision(width = 392f)
 
         assertEquals(MjNavigationLayout.BOTTOM_ROW, decision.layout)
-        assertEquals(MjLayoutBounds(0f, 0f, 376f, 800f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(12f, 708f, 364f, 788f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 0f, 376f, 696f), decision.contentBounds)
-        assertEquals(MjLayoutBounds(12f, 616f, 364f, 696f), decision.backdropSampleBounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 392f, 800f), decision.paneBounds)
+        assertEquals(MjLayoutBounds(20f, 720f, 372f, 788f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 392f, 708f), decision.contentBounds)
         assertNavigationInsidePane(decision)
-        assertBackdropSamplesContentOnly(decision)
     }
 
     @Test
-    fun `one-line label width pressure uses exact three-plus-two reflow bounds`() {
-        val decision = decision(width = 375f)
+    fun `one-line label pressure reflows the compact floating strip`() {
+        val decision = decision(width = 391f)
 
         assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
-        assertEquals(MjLayoutBounds(12f, 640f, 363f, 788f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 0f, 375f, 628f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(20f, 660f, 371f, 788f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 391f, 648f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
@@ -33,11 +31,11 @@ class AdaptiveNavigationPolicyTest {
     fun `one-line label budget scales with the supported font scale`() {
         assertEquals(
             MjNavigationLayout.BOTTOM_REFLOW,
-            decision(width = 471f, fontScale = 1.3f).layout,
+            decision(width = 487f, fontScale = 1.3f).layout,
         )
         assertEquals(
             MjNavigationLayout.BOTTOM_ROW,
-            decision(width = 473f, fontScale = 1.3f).layout,
+            decision(width = 488f, fontScale = 1.3f).layout,
         )
     }
 
@@ -46,9 +44,9 @@ class AdaptiveNavigationPolicyTest {
         val decision = decision(width = 1200f, height = 900f, fontScale = 1.3f)
 
         assertEquals(MjNavigationLayout.BOTTOM_ROW, decision.layout)
-        assertEquals(73.6f, decision.navigationItemHeightDp, 0.001f)
-        assertBounds(MjLayoutBounds(12f, 798.4f, 1188f, 888f), decision.navigationBounds)
-        assertBounds(MjLayoutBounds(0f, 0f, 1200f, 786.4f), decision.contentBounds)
+        assertEquals(56f, decision.navigationItemHeightDp, 0.001f)
+        assertBounds(MjLayoutBounds(360f, 820f, 840f, 888f), decision.navigationBounds)
+        assertBounds(MjLayoutBounds(0f, 0f, 1200f, 808f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
@@ -57,25 +55,25 @@ class AdaptiveNavigationPolicyTest {
         val decision = decision(width = 1000f, height = 900f, fontScale = 2f)
 
         assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
-        assertEquals(96f, decision.navigationItemHeightDp)
-        assertEquals(MjLayoutBounds(12f, 676f, 988f, 888f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 0f, 1000f, 664f), decision.contentBounds)
+        assertEquals(64f, decision.navigationItemHeightDp)
+        assertEquals(MjLayoutBounds(260f, 744f, 740f, 888f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 1000f, 732f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
     @Test
-    fun `expanded ltr retains detached bottom strip with start inset`() {
+    fun `expanded ltr centers the capped floating strip`() {
         val decision = decision(width = 840f, height = 900f, startInset = 16f)
 
         assertEquals(MjNavigationLayout.BOTTOM_ROW, decision.layout)
         assertEquals(MjLayoutBounds(16f, 0f, 840f, 900f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(28f, 808f, 828f, 888f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(16f, 0f, 840f, 796f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(188f, 820f, 668f, 888f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(16f, 0f, 840f, 808f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
     @Test
-    fun `expanded rtl maps logical insets and retains bottom strip`() {
+    fun `expanded rtl centers the capped floating strip within logical insets`() {
         val decision = decision(
             width = 1000f,
             height = 900f,
@@ -86,8 +84,8 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_ROW, decision.layout)
         assertEquals(MjLayoutBounds(8f, 0f, 980f, 900f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(20f, 808f, 968f, 888f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(8f, 0f, 980f, 796f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(254f, 820f, 734f, 888f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(8f, 0f, 980f, 808f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
@@ -100,22 +98,20 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
         assertEquals(MjLayoutBounds(0f, 0f, 340f, 800f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(12f, 640f, 328f, 788f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 0f, 340f, 628f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(20f, 660f, 320f, 788f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 340f, 648f), decision.contentBounds)
         assertEquals(
             listOf(
-                MjLayoutBounds(0f, 0f, 340f, 628f),
+                MjLayoutBounds(0f, 0f, 340f, 648f),
                 MjLayoutBounds(360f, 0f, 700f, 800f),
             ),
             decision.contentRegions,
         )
-        assertEquals(MjLayoutBounds(12f, 480f, 328f, 628f), decision.backdropSampleBounds)
         assertNavigationInsidePane(decision)
-        assertBackdropSamplesContentOnly(decision)
     }
 
     @Test
-    fun `vertical hinge tie selects logical-start rtl pane for strip`() {
+    fun `vertical hinge tie selects logical-start rtl pane for compact strip`() {
         val decision = decision(
             width = 700f,
             direction = LayoutDirection.Rtl,
@@ -124,21 +120,19 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
         assertEquals(MjLayoutBounds(360f, 0f, 700f, 800f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(372f, 640f, 688f, 788f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(380f, 660f, 680f, 788f), decision.navigationBounds)
         assertEquals(
             listOf(
-                MjLayoutBounds(360f, 0f, 700f, 628f),
+                MjLayoutBounds(360f, 0f, 700f, 648f),
                 MjLayoutBounds(0f, 0f, 340f, 800f),
             ),
             decision.contentRegions,
         )
-        assertEquals(MjLayoutBounds(372f, 480f, 688f, 628f), decision.backdropSampleBounds)
         assertNavigationInsidePane(decision)
-        assertBackdropSamplesContentOnly(decision)
     }
 
     @Test
-    fun `vertical hinge keeps expanded strip in one logical pane`() {
+    fun `vertical hinge centers expanded compact strip in one pane`() {
         val decision = decision(
             width = 1800f,
             height = 1000f,
@@ -147,13 +141,13 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_ROW, decision.layout)
         assertEquals(MjLayoutBounds(0f, 0f, 880f, 1000f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(12f, 908f, 868f, 988f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 0f, 880f, 896f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(200f, 920f, 680f, 988f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 880f, 908f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
     @Test
-    fun `horizontal hinge always chooses exact safe lower band`() {
+    fun `horizontal hinge centers compact strip in safe lower band`() {
         val decision = decision(
             width = 600f,
             height = 800f,
@@ -163,24 +157,22 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_ROW, decision.layout)
         assertEquals(MjLayoutBounds(0f, 640f, 600f, 780f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(12f, 688f, 588f, 768f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 640f, 600f, 676f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(60f, 700f, 540f, 768f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 640f, 600f, 688f), decision.contentBounds)
         assertEquals(
             listOf(
                 MjLayoutBounds(0f, 0f, 600f, 620f),
-                MjLayoutBounds(0f, 640f, 600f, 676f),
+                MjLayoutBounds(0f, 640f, 600f, 688f),
             ),
             decision.contentRegions,
         )
         assertTrue(decision.contentRegions.none { it.topDp < 640f && it.bottomDp > 620f })
-        assertEquals(MjLayoutBounds(12f, 540f, 588f, 620f), decision.backdropSampleBounds)
         assertTrue(decision.navigationBounds.topDp >= 640f)
-        assertBackdropSamplesContentOnly(decision)
         assertNavigationInsidePane(decision)
     }
 
     @Test
-    fun `horizontal hinge keeps expanded high-font reflow below hinge and bottom inset`() {
+    fun `horizontal hinge keeps high-font compact reflow below hinge and inset`() {
         val decision = decision(
             width = 1000f,
             height = 1000f,
@@ -192,14 +184,14 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
         assertEquals(MjLayoutBounds(0f, 320f, 1000f, 976f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(12f, 752f, 988f, 964f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 320f, 1000f, 740f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(260f, 820f, 740f, 964f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 320f, 1000f, 808f), decision.contentBounds)
         assertTrue(decision.navigationBounds.topDp >= 320f)
         assertNavigationInsidePane(decision)
     }
 
     @Test
-    fun `rtl safe drawing insets exactly bound bottom strip and content`() {
+    fun `rtl safe drawing insets center compact strip and content`() {
         val decision = decision(
             width = 500f,
             height = 800f,
@@ -211,8 +203,8 @@ class AdaptiveNavigationPolicyTest {
         )
 
         assertEquals(MjLayoutBounds(20f, 24f, 484f, 768f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(32f, 676f, 472f, 756f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(20f, 24f, 484f, 664f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(40f, 688f, 464f, 756f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(20f, 24f, 484f, 676f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
@@ -233,10 +225,6 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(listOf(MjLayoutBounds(0f, 104f, 600f, 620f)), bodies)
         assertTrue(bodies.single().heightDp > 4 * MjSizes.minimumTouchTarget.value)
-        assertEquals(
-            MjLayoutBounds(12f, 540f, 588f, 620f),
-            resolveMjBackdropSampleBounds(decision.navigationBounds, bodies),
-        )
     }
 
     @Test
@@ -254,7 +242,7 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(
             listOf(
-                MjLayoutBounds(0f, 144f, 340f, 628f),
+                MjLayoutBounds(0f, 144f, 340f, 648f),
                 MjLayoutBounds(360f, 0f, 700f, 800f),
             ),
             bodies,
@@ -292,23 +280,6 @@ class AdaptiveNavigationPolicyTest {
         assertTrue(decision.navigationBounds.bottomDp <= decision.paneBounds.bottomDp)
     }
 
-    private fun assertBackdropSamplesContentOnly(decision: MjNavigationDecision) {
-        val source = requireNotNull(decision.backdropSampleBounds)
-        assertTrue(
-            decision.contentRegions.any { region ->
-                source.leftDp >= region.leftDp &&
-                    source.topDp >= region.topDp &&
-                    source.rightDp <= region.rightDp &&
-                    source.bottomDp <= region.bottomDp
-            },
-        )
-        assertTrue(
-            source.rightDp <= decision.navigationBounds.leftDp ||
-                source.leftDp >= decision.navigationBounds.rightDp ||
-                source.bottomDp <= decision.navigationBounds.topDp ||
-                source.topDp >= decision.navigationBounds.bottomDp,
-        )
-    }
 
     private fun assertBounds(expected: MjLayoutBounds, actual: MjLayoutBounds) {
         assertEquals(expected.leftDp, actual.leftDp, 0.001f)

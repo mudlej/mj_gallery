@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.preferences
 
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -17,12 +18,10 @@ import com.mudlej.mjgallery.domain.diagnostics.DiagnosticIdGenerator
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
-import com.mudlej.mjgallery.domain.preferences.AppEffect
 import com.mudlej.mjgallery.domain.preferences.AppLocale
 import com.mudlej.mjgallery.domain.preferences.AppPalette
 import com.mudlej.mjgallery.domain.preferences.AppPreferences
 import com.mudlej.mjgallery.domain.preferences.AppTheme
-import com.mudlej.mjgallery.domain.preferences.PinnedPaletteSeed
 import com.mudlej.mjgallery.domain.preferences.PreferenceFailureCode
 import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.domain.preferences.PreferenceReadFailure
@@ -55,6 +54,35 @@ import kotlinx.serialization.json.Json
 
 private const val STORE_FILE_NAME = "mj_gallery_preferences"
 
+internal object AppearancePreferenceMigration : DataMigration<Preferences> {
+    private val palette = stringPreferencesKey("palette")
+    private val pinnedPaletteSeed = longPreferencesKey("pinned_palette_seed")
+    private val effect = stringPreferencesKey("effect")
+
+    override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+        currentData[palette] == "PINNED" ||
+            currentData[pinnedPaletteSeed] != null ||
+            currentData[effect] != null
+
+    override suspend fun migrate(currentData: Preferences): Preferences {
+        val migrated = currentData.toMutablePreferences()
+        if (currentData[palette] == "PINNED") {
+            migrated[palette] = when (currentData[pinnedPaletteSeed]) {
+                0xff6750a4L -> AppPalette.VIOLET
+                0xff006874L -> AppPalette.OCEAN
+                0xff386a20L -> AppPalette.FOREST
+                0xff984061L -> AppPalette.ROSE
+                else -> AppPalette.VIOLET
+            }.name
+        }
+        migrated.remove(pinnedPaletteSeed)
+        migrated.remove(effect)
+        return migrated.toPreferences()
+    }
+
+    override suspend fun cleanUp() = Unit
+}
+
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class PreferenceIo
@@ -67,6 +95,7 @@ class DataStorePreferenceStore @Inject constructor(
     private val diagnosticIdGenerator: DiagnosticIdGenerator,
 ) : PreferenceStore {
     private val dataStore: DataStore<Preferences> = PreferenceDataStoreFactory.create(
+        migrations = listOf(AppearancePreferenceMigration),
         scope = applicationScope,
         produceFile = { context.preferencesDataStoreFile(STORE_FILE_NAME) },
     )
@@ -108,14 +137,9 @@ class DataStorePreferenceStore @Inject constructor(
 
     override suspend fun updatePalette(
         palette: AppPalette,
-        pinnedSeed: PinnedPaletteSeed,
     ): Either<PreferenceUpdateFailure, Unit> = update {
         it[Keys.palette] = palette.name
-        it[Keys.pinnedPaletteSeed] = pinnedSeed.argb
     }
-
-    override suspend fun updateEffect(effect: AppEffect): Either<PreferenceUpdateFailure, Unit> =
-        update { it[Keys.effect] = effect.name }
 
     private suspend fun update(
         mutate: (MutablePreferences) -> Unit,
@@ -150,19 +174,11 @@ class DataStorePreferenceStore @Inject constructor(
         val locale = stored.enumValue(Keys.locale, AppLocale.SYSTEM) ?: return null
         val theme = stored.enumValue(Keys.theme, AppTheme.SYSTEM) ?: return null
         val palette = stored.enumValue(Keys.palette, AppPalette.DYNAMIC) ?: return null
-        val effect = stored.enumValue(Keys.effect, AppEffect.FROSTED) ?: return null
-        val seed = try {
-            PinnedPaletteSeed(stored[Keys.pinnedPaletteSeed] ?: PinnedPaletteSeed.MJ_FALLBACK.argb)
-        } catch (_: IllegalArgumentException) {
-            return null
-        }
         return AppPreferences(
             selectedRoot = root,
             locale = locale,
             theme = theme,
             palette = palette,
-            pinnedPaletteSeed = seed,
-            effect = effect,
             secondaryRoutes = secondaryRoutes,
         )
     }
@@ -199,8 +215,6 @@ class DataStorePreferenceStore @Inject constructor(
         val locale = stringPreferencesKey("locale")
         val theme = stringPreferencesKey("theme")
         val palette = stringPreferencesKey("palette")
-        val pinnedPaletteSeed = longPreferencesKey("pinned_palette_seed")
-        val effect = stringPreferencesKey("effect")
     }
 
     private class MalformedStoredPreferences : IOException()

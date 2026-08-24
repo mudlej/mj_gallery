@@ -358,12 +358,8 @@ class ReleaseInstalledShellControlTest {
                         { throw AssertionError("theme restoration was rejected: $it") },
                         {},
                     )
-                    store.updatePalette(originalPreferences.palette, originalPreferences.pinnedPaletteSeed).fold(
+                    store.updatePalette(originalPreferences.palette).fold(
                         { throw AssertionError("palette restoration was rejected: $it") },
-                        {},
-                    )
-                    store.updateEffect(originalPreferences.effect).fold(
-                        { throw AssertionError("effect restoration was rejected: $it") },
                         {},
                     )
                 }

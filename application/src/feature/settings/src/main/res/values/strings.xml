@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_title">Settings</string>
-    <string name="settings_language">Language</string>
-    <string name="settings_language_summary">Changing language preserves the current destination and browsing position.</string>
+    <string name="settings_language">App Language</string>
     <string name="settings_system">System</string>
     <string name="settings_english">English</string>
     <string name="settings_arabic">العربية</string>
@@ -12,17 +11,17 @@
     <string name="settings_dark">Dark</string>
     <string name="settings_palette">Color palette</string>
     <string name="settings_dynamic">Dynamic</string>
-    <string name="settings_pinned">MJ pinned</string>
-    <string name="settings_pinned_palette">Pinned color</string>
-    <string name="settings_pinned_palette_summary">Choose a stable color that is used in both bright and dim themes.</string>
     <string name="settings_palette_violet">Violet</string>
+    <string name="settings_palette_indigo">Indigo</string>
+    <string name="settings_palette_blue">Blue</string>
     <string name="settings_palette_ocean">Ocean</string>
+    <string name="settings_palette_teal">Teal</string>
     <string name="settings_palette_forest">Forest</string>
+    <string name="settings_palette_lime">Lime</string>
+    <string name="settings_palette_amber">Amber</string>
+    <string name="settings_palette_orange">Orange</string>
+    <string name="settings_palette_red">Red</string>
     <string name="settings_palette_rose">Rose</string>
-    <string name="settings_effect">Navigation surface</string>
-    <string name="settings_live">Live</string>
-    <string name="settings_frosted">Frosted</string>
-    <string name="settings_effect_summary">Live effects automatically use the geometrically identical frosted surface when contrast or performance requires it.</string>
     <string name="settings_saving">Saving setting</string>
     <string name="settings_about">About</string>
     <string name="settings_about_summary">Version, open-source licenses, and local diagnostics</string>

@@ -1,15 +1,9 @@
 package com.mudlej.mjgallery.integration
 
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.SnapSpec
-import com.mudlej.mjgallery.design.MjEffectMode
-import com.mudlej.mjgallery.design.MjLayoutBounds
-import com.mudlej.mjgallery.design.MjMotion
-import androidx.compose.ui.unit.LayoutDirection
-import com.mudlej.mjgallery.design.MjSafeInsets
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.snap
 import com.mudlej.mjgallery.design.MjRootDestination
-import com.mudlej.mjgallery.design.resolveMjNavigationLayout
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
@@ -91,124 +85,16 @@ class AppRuntimeIntegrationTest {
     }
 
     @Test
-    fun `live selection requires supported performant accessible sampling and otherwise frosts`() {
-        val capable = LiveEffectPolicyInputs(
-            platformSupported = true,
-            hardwareAccelerated = true,
-            powerSaveEnabled = false,
-            highContrastEnabled = false,
-            frameBudgetMet = true,
-        )
-        assertEquals(
-            NavigationEffectPresentation.LIVE_SAMPLED,
-            resolveNavigationEffectPresentation(MjEffectMode.LIVE, capable, sampleAvailable = true),
-        )
-        assertEquals(
-            NavigationEffectPresentation.FROSTED,
-            resolveNavigationEffectPresentation(MjEffectMode.FROSTED, capable, sampleAvailable = true),
-        )
-        assertEquals(
-            NavigationEffectPresentation.FROSTED,
-            resolveNavigationEffectPresentation(MjEffectMode.LIVE, capable, sampleAvailable = false),
-        )
-        assertEquals(
-            NavigationEffectPresentation.FROSTED,
-            resolveNavigationEffectPresentation(MjEffectMode.LIVE, capable.copy(powerSaveEnabled = true), true),
-        )
-        assertEquals(
-            NavigationEffectPresentation.FROSTED,
-            resolveNavigationEffectPresentation(MjEffectMode.LIVE, capable.copy(highContrastEnabled = true), true),
-        )
-        assertEquals(
-            NavigationEffectPresentation.FROSTED,
-            resolveNavigationEffectPresentation(MjEffectMode.LIVE, capable.copy(frameBudgetMet = false), true),
-        )
-        assertEquals(
-            NavigationEffectPresentation.FROSTED,
-            resolveNavigationEffectPresentation(MjEffectMode.LIVE, capable.copy(hardwareAccelerated = false), true),
-        )
-        assertEquals(
-            NavigationEffectPresentation.FROSTED,
-            resolveNavigationEffectPresentation(MjEffectMode.LIVE, capable.copy(platformSupported = false), true),
-        )
+    fun `shell routes atomically replace content without scale or timed fade`() {
+        val transition = atomicShellRouteTransition()
+
+        assertEquals(fadeIn(animationSpec = snap()), transition.targetContentEnter)
+        assertEquals(fadeOut(animationSpec = snap()), transition.initialContentExit)
     }
 
-    @Test
-    fun `live and frosted presentation share the exact navigation bounds`() {
-        val decision = resolveMjNavigationLayout(
-            widthDp = 700f,
-            heightDp = 900f,
-            fontScale = 1f,
-            layoutDirection = LayoutDirection.Ltr,
-            safeInsets = MjSafeInsets(8f, 24f, 8f, 16f),
-            hinge = null,
-        )
-        val capable = LiveEffectPolicyInputs(true, true, false, false, true)
 
-        assertEquals(
-            NavigationEffectPresentation.LIVE_SAMPLED,
-            resolveNavigationEffectPresentation(MjEffectMode.LIVE, capable, sampleAvailable = true),
-        )
-        assertEquals(
-            NavigationEffectPresentation.FROSTED,
-            resolveNavigationEffectPresentation(MjEffectMode.FROSTED, capable, sampleAvailable = true),
-        )
-        assertEquals(
-            decision.navigationBounds,
-            resolveMjNavigationLayout(
-                widthDp = 700f,
-                heightDp = 900f,
-                fontScale = 1f,
-                layoutDirection = LayoutDirection.Ltr,
-                safeInsets = MjSafeInsets(8f, 24f, 8f, 16f),
-                hinge = null,
-            ).navigationBounds,
-        )
-    }
 
-    @Test
-    fun `shell root content uses explicit contracted fade-through and zero-motion snap`() {
-        val fadeThrough = rootContentFadeThrough(enabled = true)
 
-        assertNotEquals(EnterTransition.None, fadeThrough.targetContentEnter)
-        assertNotEquals(ExitTransition.None, fadeThrough.initialContentExit)
-        assertTrue(MjMotion.ContentFadeDurationMillis in 160..200)
-        assertTrue(
-            MjMotion.contentSpec<Float>(false, MjMotion.ContentFadePhase.OUTGOING) is SnapSpec<*>,
-        )
-        assertTrue(
-            MjMotion.contentSpec<Float>(false, MjMotion.ContentFadePhase.INCOMING) is SnapSpec<*>,
-        )
-    }
-
-    @Test
-    fun `out of order callback from old bounds cannot overwrite latest sample`() {
-        val boundsOwner = BackdropSampleBoundsOwner()
-        val navigationBounds = MjLayoutBounds(12f, 708f, 348f, 788f)
-        val firstSourceBounds = MjLayoutBounds(12f, 616f, 348f, 696f)
-        val latestSourceBounds = MjLayoutBounds(12f, 592f, 348f, 672f)
-        var publishedSample: String? = null
-
-        fun fakePixelCopyRequest(sample: String): () -> Unit {
-            val requestGeneration = boundsOwner.generation
-            return {
-                if (boundsOwner.owns(requestGeneration)) {
-                    publishedSample = sample
-                }
-            }
-        }
-
-        assertTrue(boundsOwner.update(navigationBounds, firstSourceBounds, density = 1f))
-        val oldBoundsCallback = fakePixelCopyRequest("old bounds")
-        assertFalse(boundsOwner.update(navigationBounds, firstSourceBounds, density = 1f))
-        assertTrue(boundsOwner.update(navigationBounds, latestSourceBounds, density = 1f))
-        val latestBoundsCallback = fakePixelCopyRequest("latest bounds")
-
-        latestBoundsCallback()
-        oldBoundsCallback()
-
-        assertEquals("latest bounds", publishedSample)
-    }
 
     @Test
     fun `cancel discards a ready unpublished export but retains one already shared`() = runBlocking {

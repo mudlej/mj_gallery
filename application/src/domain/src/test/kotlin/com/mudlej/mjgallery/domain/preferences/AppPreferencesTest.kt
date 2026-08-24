@@ -5,7 +5,6 @@ import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
-import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
 class AppPreferencesTest {
@@ -17,26 +16,29 @@ class AppPreferencesTest {
                 locale = AppLocale.SYSTEM,
                 theme = AppTheme.SYSTEM,
                 palette = AppPalette.DYNAMIC,
-                pinnedPaletteSeed = PinnedPaletteSeed.MJ_FALLBACK,
-                effect = AppEffect.FROSTED,
             ),
             AppPreferences(),
         )
     }
 
     @Test
-    fun `copy changes one preference without mutating prior state`() {
+    fun `copy changes named preferences without mutating prior state`() {
         val original = AppPreferences()
         val updated = original.copy(
             selectedRoot = RootDestination.MEMORIES,
             locale = AppLocale.ARABIC,
-            effect = AppEffect.LIVE,
+            theme = AppTheme.DARK,
+            palette = AppPalette.FOREST,
         )
 
         assertEquals(RootDestination.TIMELINE, original.selectedRoot)
         assertEquals(AppLocale.SYSTEM, original.locale)
+        assertEquals(AppTheme.SYSTEM, original.theme)
+        assertEquals(AppPalette.DYNAMIC, original.palette)
         assertEquals(RootDestination.MEMORIES, updated.selectedRoot)
         assertEquals(AppLocale.ARABIC, updated.locale)
+        assertEquals(AppTheme.DARK, updated.theme)
+        assertEquals(AppPalette.FOREST, updated.palette)
         assertNotEquals(original, updated)
     }
 
@@ -53,19 +55,23 @@ class AppPreferencesTest {
     }
 
     @Test
-    fun `palette seed rejects values outside unsigned ARGB boundary`() {
-        assertEquals(0L, PinnedPaletteSeed(0).argb)
-        assertEquals(0xffff_ffffL, PinnedPaletteSeed(0xffff_ffffL).argb)
-        assertThrows(IllegalArgumentException::class.java) { PinnedPaletteSeed(-1) }
-        assertThrows(IllegalArgumentException::class.java) { PinnedPaletteSeed(0x1_0000_0000L) }
-    }
-
-    @Test
-    fun `supported pinned palette seeds are stable and distinct`() {
+    fun `named palette choices are stable and distinct`() {
         assertEquals(
-            listOf(0xff6750a4L, 0xff006874L, 0xff386a20L, 0xff984061L),
-            PinnedPaletteSeed.SUPPORTED.map { it.argb },
+            listOf(
+                AppPalette.DYNAMIC,
+                AppPalette.VIOLET,
+                AppPalette.INDIGO,
+                AppPalette.BLUE,
+                AppPalette.OCEAN,
+                AppPalette.TEAL,
+                AppPalette.FOREST,
+                AppPalette.LIME,
+                AppPalette.AMBER,
+                AppPalette.ORANGE,
+                AppPalette.RED,
+                AppPalette.ROSE,
+            ),
+            AppPalette.entries,
         )
-        assertEquals(PinnedPaletteSeed.VIOLET, PinnedPaletteSeed.MJ_FALLBACK)
     }
 }

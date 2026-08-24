@@ -20,7 +20,6 @@ import com.mudlej.mjgallery.domain.preferences.AppPreferences
 import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.domain.preferences.PreferenceStore
 import com.mudlej.mjgallery.integration.AppShell
-import com.mudlej.mjgallery.integration.InstalledAppearanceControl
 import com.mudlej.mjgallery.integration.PackagedLicenseInventory
 import com.mudlej.mjgallery.integration.ShellEscapeHandler
 import com.mudlej.mjgallery.integration.ShellEscapeHost
@@ -98,7 +97,6 @@ class MainActivity : AppCompatActivity(), ShellEscapeHost {
                 diagnosticRecorder = diagnosticRecorder,
                 licenseInventory = licenseInventory,
                 processSummaryController = processSummaryController,
-                installedAppearanceControl = installedAppearanceControl,
             )
         }
     }
@@ -121,10 +119,6 @@ class MainActivity : AppCompatActivity(), ShellEscapeHost {
                 MjErrorState(message = getString(R.string.mj_preference_update_failed), onRetry = ::launchLocaleGate)
             }
         }
-    }
-    internal companion object {
-        @Volatile
-        var installedAppearanceControl: InstalledAppearanceControl? = null
     }
 
 }

@@ -1,7 +1,6 @@
 package com.mudlej.mjgallery.feature.browse
 
 import android.text.BidiFormatter
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +21,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -33,8 +35,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -74,13 +74,11 @@ fun <K : Any> BrowseScreen(
     callbacks: BrowseCallbacks<K>,
     modifier: Modifier = Modifier,
     layoutRegions: List<MjLayoutBounds> = emptyList(),
-    onBodyRegionsChanged: (List<MjLayoutBounds>) -> Unit = {},
 ) {
     MjRegionAwareRootLayout(
         layoutRegions = layoutRegions,
         ready = state.content is BrowseContent.Ready,
         modifier = modifier,
-        onBodyRegionsChanged = onBodyRegionsChanged,
         header = { BrowseTopBar(state, callbacks) },
     ) { regionIndex, regionCount, regionModifier ->
         BrowseBody(state, callbacks, regionIndex, regionCount, regionModifier)
@@ -447,13 +445,13 @@ private fun <K : Any> Preview(entry: BrowseEntry<K>, modifier: Modifier) {
         if (preview != null) {
             Image(bitmap = preview, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
-            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceVariant) {}
-            val glyphColor = MaterialTheme.colorScheme.onSurfaceVariant
-            Canvas(modifier = Modifier.size(MjSizes.icon)) {
-                val stroke = size.minDimension / 10f
-                drawRect(glyphColor, style = Stroke(stroke))
-                drawCircle(glyphColor, radius = stroke, center = Offset(size.width * .7f, size.height * .32f))
-            }
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerHighest) {}
+            Icon(
+                imageVector = Icons.Outlined.Image,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(MjSizes.icon),
+            )
         }
     }
 }

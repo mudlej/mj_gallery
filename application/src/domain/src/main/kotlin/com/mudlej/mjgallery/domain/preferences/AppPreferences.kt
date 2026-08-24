@@ -24,32 +24,19 @@ enum class AppTheme {
 @Serializable
 enum class AppPalette {
     DYNAMIC,
-    PINNED,
+    VIOLET,
+    INDIGO,
+    BLUE,
+    OCEAN,
+    TEAL,
+    FOREST,
+    LIME,
+    AMBER,
+    ORANGE,
+    RED,
+    ROSE,
 }
 
-@Serializable
-enum class AppEffect {
-    LIVE,
-    FROSTED,
-}
-
-@Serializable
-@JvmInline
-value class PinnedPaletteSeed(val argb: Long) {
-    init {
-        require(argb in 0L..UINT_MAX) { "A palette seed must be an unsigned 32-bit ARGB value" }
-    }
-
-    companion object {
-        val VIOLET = PinnedPaletteSeed(0xff6750a4L)
-        val OCEAN = PinnedPaletteSeed(0xff006874L)
-        val FOREST = PinnedPaletteSeed(0xff386a20L)
-        val ROSE = PinnedPaletteSeed(0xff984061L)
-        val SUPPORTED = listOf(VIOLET, OCEAN, FOREST, ROSE)
-        val MJ_FALLBACK = VIOLET
-        private const val UINT_MAX = 0xffff_ffffL
-    }
-}
 
 @Serializable
 data class AppPreferences(
@@ -57,8 +44,6 @@ data class AppPreferences(
     val locale: AppLocale = AppLocale.SYSTEM,
     val theme: AppTheme = AppTheme.SYSTEM,
     val palette: AppPalette = AppPalette.DYNAMIC,
-    val pinnedPaletteSeed: PinnedPaletteSeed = PinnedPaletteSeed.MJ_FALLBACK,
-    val effect: AppEffect = AppEffect.FROSTED,
     val secondaryRoutes: List<SecondaryRouteDescriptor> = emptyList(),
 )
 
@@ -96,10 +81,5 @@ interface PreferenceStore {
 
     suspend fun updateTheme(theme: AppTheme): Either<PreferenceUpdateFailure, Unit>
 
-    suspend fun updatePalette(
-        palette: AppPalette,
-        pinnedSeed: PinnedPaletteSeed,
-    ): Either<PreferenceUpdateFailure, Unit>
-
-    suspend fun updateEffect(effect: AppEffect): Either<PreferenceUpdateFailure, Unit>
+    suspend fun updatePalette(palette: AppPalette): Either<PreferenceUpdateFailure, Unit>
 }

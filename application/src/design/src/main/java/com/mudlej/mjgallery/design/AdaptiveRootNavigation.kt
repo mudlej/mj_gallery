@@ -2,9 +2,10 @@ package com.mudlej.mjgallery.design
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.AnimationVector4D
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.TwoWayConverter
 import androidx.compose.animation.core.animateValueAsState
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
@@ -15,8 +16,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.absoluteOffset
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -25,18 +26,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,27 +53,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -78,6 +82,12 @@ enum class MjRootDestination(@StringRes val labelResource: Int) {
 }
 
 enum class MjNavigationLayout { BOTTOM_ROW, BOTTOM_REFLOW }
+
+private val NavigationContainerShape = RoundedCornerShape(MjSizes.navigationContainerCornerRadius)
+private val NavigationIndicatorShape = RoundedCornerShape(MjSizes.navigationIndicatorCornerRadius)
+private const val NavigationIndicatorDurationMillis = 260
+private val NavigationIndicatorEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+
 @Immutable
 internal data class RootIndicatorBounds(
     val left: Float,
@@ -108,25 +118,24 @@ internal fun resolveSingleRowIndicatorTarget(
     layoutDirection: LayoutDirection,
     width: Float,
     height: Float,
-    outerPadding: Float,
+    horizontalPadding: Float,
+    verticalPadding: Float,
     itemGap: Float,
 ): RootIndicatorBounds {
     val count = MjRootDestination.entries.size
-    val itemWidth = (width - outerPadding * 2f - itemGap * (count - 1)).coerceAtLeast(0f) / count
+    val itemWidth = (width - horizontalPadding * 2f - itemGap * (count - 1)).coerceAtLeast(0f) / count
     val logicalIndex = selected.ordinal
     val physicalIndex = if (layoutDirection == LayoutDirection.Ltr) logicalIndex else count - logicalIndex - 1
-    val left = outerPadding + physicalIndex * (itemWidth + itemGap)
+    val left = horizontalPadding + physicalIndex * (itemWidth + itemGap)
     return RootIndicatorBounds(
         left = left,
-        top = outerPadding,
+        top = verticalPadding,
         right = left + itemWidth,
-        bottom = (height - outerPadding).coerceAtLeast(outerPadding),
+        bottom = (height - verticalPadding).coerceAtLeast(verticalPadding),
     )
 }
 
-private fun LayoutCoordinates.rootIndicatorBoundsOf(
-    child: LayoutCoordinates,
-): RootIndicatorBounds? {
+private fun LayoutCoordinates.rootIndicatorBoundsOf(child: LayoutCoordinates): RootIndicatorBounds? {
     if (!isAttached || !child.isAttached) return null
     val host = boundsInWindow()
     val item = child.boundsInWindow()
@@ -163,7 +172,6 @@ data class MjNavigationDecision(
     val navigationBounds: MjLayoutBounds,
     val contentBounds: MjLayoutBounds,
     val contentRegions: List<MjLayoutBounds>,
-    val backdropSampleBounds: MjLayoutBounds?,
     val navigationItemHeightDp: Float,
 )
 
@@ -189,20 +197,22 @@ fun resolveMjNavigationLayout(
     val itemHeight = maxOf(
         MjSizes.preferredTouchTarget.value,
         MjSizes.icon.value +
-            MjSpacing.xs.value +
-            MjSizes.navigationLabelLineHeight.value * fontScale * 2f,
+            MjSizes.navigationLabelLineHeight.value * fontScale +
+            MjSpacing.xs.value,
     )
     val margin = MjSizes.navigationOuterMargin.value
-    val horizontalMargin = margin.coerceAtMost(pane.widthDp / 2f)
+    val horizontalMargin = MjSizes.navigationHorizontalMargin.value
+    val maximumNavigationWidth = MjSizes.navigationMaximumWidth.value
+    val availableNavigationWidth = (pane.widthDp - horizontalMargin * 2f).coerceAtLeast(0f)
+    val navigationWidth = minOf(availableNavigationWidth, maximumNavigationWidth)
+    val navigationLeft = pane.leftDp + (pane.widthDp - navigationWidth) / 2f
     val destinationCount = MjRootDestination.entries.size
     val oneRowItemWidth = (
-        pane.widthDp -
-            horizontalMargin * 2f -
+        navigationWidth -
             MjSpacing.xs.value * 2f -
             MjSizes.navigationItemGap.value * (destinationCount - 1)
         ).coerceAtLeast(0f) / destinationCount
-    val oneRowLabelsFit =
-        oneRowItemWidth >= MjSizes.navigationLabelMinimumWidth.value * fontScale
+    val oneRowLabelsFit = oneRowItemWidth >= MjSizes.navigationLabelMinimumWidth.value * fontScale
     val layout = if (fontScale >= 1.8f || pane.widthDp < 360f || !oneRowLabelsFit) {
         MjNavigationLayout.BOTTOM_REFLOW
     } else {
@@ -212,12 +222,12 @@ fun resolveMjNavigationLayout(
     val navigationHeight =
         itemHeight * rowCount +
             MjSizes.navigationItemGap.value * (rowCount - 1) +
-            MjSpacing.xs.value * 2f
+            MjSizes.navigationVerticalPadding.value * 2f
     val navigationTop = (pane.bottomDp - margin - navigationHeight).coerceAtLeast(pane.topDp)
     val navigation = MjLayoutBounds(
-        leftDp = pane.leftDp + horizontalMargin,
+        leftDp = navigationLeft,
         topDp = navigationTop,
-        rightDp = pane.rightDp - horizontalMargin,
+        rightDp = navigationLeft + navigationWidth,
         bottomDp = (navigationTop + navigationHeight).coerceAtMost(pane.bottomDp),
     )
     val content = MjLayoutBounds(
@@ -229,7 +239,6 @@ fun resolveMjNavigationLayout(
     val contentRegions = hingeSafeRegions.map { region ->
         if (region == pane) content else region
     }
-    val backdropSampleBounds = resolveMjBackdropSampleBounds(navigation, contentRegions)
     return MjNavigationDecision(
         layout = layout,
         safeBounds = safeBounds,
@@ -238,7 +247,6 @@ fun resolveMjNavigationLayout(
         contentBounds = content,
         contentRegions = contentRegions,
         navigationItemHeightDp = itemHeight,
-        backdropSampleBounds = backdropSampleBounds,
     )
 }
 
@@ -297,40 +305,8 @@ private fun selectNavigationPane(
     if (hinge?.orientation == MjHingeOrientation.HORIZONTAL) return regions.last()
     val first = regions.first()
     val second = regions.last()
-    return when {
-        first.widthDp >= second.widthDp -> first
-        else -> second
-    }
+    return if (first.widthDp >= second.widthDp) first else second
 }
-
-fun resolveMjBackdropSampleBounds(
-    navigation: MjLayoutBounds,
-    bodyRegions: List<MjLayoutBounds>,
-): MjLayoutBounds? {
-    val sourceRegion = bodyRegions
-        .filter { it.widthDp >= navigation.widthDp && it.heightDp >= navigation.heightDp }
-        .minByOrNull { region ->
-            val verticalDistance = if (region.bottomDp <= navigation.topDp) {
-                navigation.topDp - region.bottomDp
-            } else {
-                kotlin.math.abs(region.topDp - navigation.bottomDp)
-            }
-            verticalDistance
-        }
-        ?: return null
-    val left = navigation.leftDp.coerceIn(
-        sourceRegion.leftDp,
-        sourceRegion.rightDp - navigation.widthDp,
-    )
-    val top = (sourceRegion.bottomDp - navigation.heightDp).coerceAtLeast(sourceRegion.topDp)
-    return MjLayoutBounds(
-        leftDp = left,
-        topDp = top,
-        rightDp = left + navigation.widthDp,
-        bottomDp = top + navigation.heightDp,
-    )
-}
-
 
 @Composable
 fun AdaptiveRootNavigation(
@@ -338,15 +314,7 @@ fun AdaptiveRootNavigation(
     onSelect: (MjRootDestination) -> Unit,
     decision: MjNavigationDecision,
     modifier: Modifier = Modifier,
-    effectMode: MjEffectMode = LocalMjEffectMode.current,
-    liveEffectAvailable: Boolean = false,
 ) {
-    val usesLiveSurface = effectMode == MjEffectMode.LIVE && liveEffectAvailable
-    val navigationColor = if (usesLiveSurface) {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
     val navigationDescription = stringResource(R.string.design_navigation_region)
     val inputModeManager = LocalInputModeManager.current
     val inputMode = inputModeManager.inputMode
@@ -366,6 +334,7 @@ fun AdaptiveRootNavigation(
             focusRequesters.getValue(selected).requestFocus()
         }
     }
+
     val indicatorItemBounds = remember { mutableStateMapOf<MjRootDestination, RootIndicatorBounds>() }
     val itemCoordinates = remember { mutableMapOf<MjRootDestination, LayoutCoordinates>() }
     var indicatorHostCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -375,13 +344,7 @@ fun AdaptiveRootNavigation(
             ?.rootIndicatorBoundsOf(coordinates)
             ?.let { indicatorItemBounds[destination] = it }
     }
-    val common = Modifier
-        .semantics {
-            isTraversalGroup = true
-            contentDescription = navigationDescription
-        }
-        .selectableGroup()
-        .focusGroup()
+
     val bounds = decision.navigationBounds
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
@@ -391,23 +354,29 @@ fun AdaptiveRootNavigation(
             layoutDirection = layoutDirection,
             width = with(density) { bounds.widthDp.dp.toPx() },
             height = with(density) { bounds.heightDp.dp.toPx() },
-            outerPadding = with(density) { MjSpacing.xs.toPx() },
+            horizontalPadding = with(density) { MjSpacing.xs.toPx() },
+            verticalPadding = with(density) { MjSizes.navigationIndicatorVerticalPadding.toPx() },
             itemGap = with(density) { MjSizes.navigationItemGap.toPx() },
         )
-        MjNavigationLayout.BOTTOM_REFLOW ->
-            resolveRootIndicatorTarget(selected, indicatorItemBounds)
+        MjNavigationLayout.BOTTOM_REFLOW -> resolveRootIndicatorTarget(selected, indicatorItemBounds)
     }
+
     Box(modifier = modifier, contentAlignment = AbsoluteAlignment.TopLeft) {
         Surface(
             modifier = Modifier
                 .absoluteOffset(bounds.leftDp.dp, bounds.topDp.dp)
                 .width(bounds.widthDp.dp)
                 .height(bounds.heightDp.dp)
-                .then(common),
-            color = navigationColor,
-            shape = MaterialTheme.shapes.extraLarge,
-            tonalElevation = if (usesLiveSurface) 0.dp else MjSpacing.xxs,
-            shadowElevation = MjSpacing.xs,
+                .semantics {
+                    isTraversalGroup = true
+                    contentDescription = navigationDescription
+                }
+                .selectableGroup()
+                .focusGroup(),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = NavigationContainerShape,
+            tonalElevation = 0.dp,
+            shadowElevation = MjSizes.navigationShadowElevation,
         ) {
             Box(
                 modifier = Modifier
@@ -420,13 +389,17 @@ fun AdaptiveRootNavigation(
                             }
                         }
                     },
+                contentAlignment = AbsoluteAlignment.TopLeft,
             ) {
                 if (indicatorTarget != null) {
                     val animatedBounds by animateValueAsState(
                         targetValue = indicatorTarget,
                         typeConverter = RootIndicatorBoundsVectorConverter,
-                        animationSpec = MjMotion.navigationSpec(LocalMjMotionEnabled.current),
-                        label = "single root destination indicator",
+                        animationSpec = tween(
+                            durationMillis = NavigationIndicatorDurationMillis,
+                            easing = NavigationIndicatorEasing,
+                        ),
+                        label = "root destination indicator",
                     )
                     Box(
                         modifier = Modifier
@@ -440,15 +413,15 @@ fun AdaptiveRootNavigation(
                                 width = with(density) { animatedBounds.width.toDp() },
                                 height = with(density) { animatedBounds.height.toDp() },
                             )
-                            .clip(MaterialTheme.shapes.large)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                            .clip(NavigationIndicatorShape)
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
                     )
                 }
                 when (decision.layout) {
                     MjNavigationLayout.BOTTOM_REFLOW -> Column(
                         modifier = Modifier.padding(
                             horizontal = MjSpacing.xxs,
-                            vertical = MjSpacing.xs,
+                            vertical = MjSizes.navigationVerticalPadding,
                         ),
                         verticalArrangement = Arrangement.spacedBy(MjSizes.navigationItemGap),
                     ) {
@@ -481,7 +454,10 @@ fun AdaptiveRootNavigation(
                         focusRequesters = focusRequesters,
                         onKeyboardFocus = markKeyboardFocus,
                         onPositioned = ::updateIndicatorBounds,
-                        modifier = Modifier.padding(MjSpacing.xs),
+                        modifier = Modifier.padding(
+                            horizontal = MjSpacing.xs,
+                            vertical = MjSizes.navigationVerticalPadding,
+                        ),
                     )
                 }
             }
@@ -560,26 +536,18 @@ private fun RootNavigationItem(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val focusModifier = if (focused) {
-        Modifier.border(MjSizes.focusStroke, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large)
+        Modifier.border(MjSizes.focusStroke, MaterialTheme.colorScheme.primary, NavigationIndicatorShape)
     } else {
         Modifier
     }
-    val selectionModifier = if (isSelected) {
-        Modifier
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
-            .border(
-                1.dp,
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.38f),
-                MaterialTheme.shapes.large,
-            )
+    val contentColor = if (isSelected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
     } else {
-        Modifier
+        MaterialTheme.colorScheme.onSurfaceVariant
     }
     Column(
         modifier = modifier
             .heightIn(min = minimumHeightDp.dp)
-            .then(selectionModifier)
             .then(focusModifier)
             .focusRequester(focusRequester)
             .onGloballyPositioned { onPositioned(destination, it) }
@@ -600,11 +568,16 @@ private fun RootNavigationItem(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        MjDestinationGlyph(destination, MaterialTheme.colorScheme.onSurface)
+        Icon(
+            imageVector = destination.icon,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(MjSizes.icon),
+        )
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = contentColor,
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
@@ -613,62 +586,11 @@ private fun RootNavigationItem(
     }
 }
 
-@Composable
-private fun MjDestinationGlyph(destination: MjRootDestination, color: Color) {
-    Canvas(modifier = Modifier.size(MjSizes.icon)) {
-        val stroke = size.minDimension / 12f
-        val inset = size.minDimension / 6f
-        when (destination) {
-            MjRootDestination.TIMELINE -> {
-                drawCircle(color, radius = size.minDimension / 3f, style = Stroke(stroke))
-                drawLine(color, center, Offset(center.x, inset), stroke, StrokeCap.Round)
-                drawLine(color, center, Offset(size.width - inset, center.y), stroke, StrokeCap.Round)
-            }
-            MjRootDestination.ALBUMS -> {
-                drawRoundRect(color, Offset(inset, inset), Size(size.width - inset * 2, size.height - inset * 2),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(inset / 2), style = Stroke(stroke))
-                drawCircle(color, radius = stroke, center = Offset(size.width * .67f, size.height * .38f))
-                val path = Path().apply {
-                    moveTo(size.width * .25f, size.height * .7f)
-                    lineTo(size.width * .45f, size.height * .48f)
-                    lineTo(size.width * .72f, size.height * .72f)
-                }
-                drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Round))
-            }
-            MjRootDestination.FOLDERS -> {
-                val path = Path().apply {
-                    moveTo(inset, size.height * .35f)
-                    lineTo(size.width * .42f, size.height * .35f)
-                    lineTo(size.width * .5f, size.height * .45f)
-                    lineTo(size.width - inset, size.height * .45f)
-                    lineTo(size.width - inset, size.height - inset)
-                    lineTo(inset, size.height - inset)
-                    close()
-                }
-                drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Round))
-            }
-            MjRootDestination.MEMORIES -> {
-                val path = Path().apply {
-                    moveTo(center.x, inset)
-                    lineTo(size.width * .61f, size.height * .4f)
-                    lineTo(size.width - inset, center.y)
-                    lineTo(size.width * .61f, size.height * .6f)
-                    lineTo(center.x, size.height - inset)
-                    lineTo(size.width * .39f, size.height * .6f)
-                    lineTo(inset, center.y)
-                    lineTo(size.width * .39f, size.height * .4f)
-                    close()
-                }
-                drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Round))
-            }
-            MjRootDestination.TRASH -> {
-                drawRoundRect(color, Offset(size.width * .3f, size.height * .3f),
-                    Size(size.width * .4f, size.height * .52f), style = Stroke(stroke))
-                drawLine(color, Offset(size.width * .25f, size.height * .25f),
-                    Offset(size.width * .75f, size.height * .25f), stroke, StrokeCap.Round)
-                drawLine(color, Offset(size.width * .42f, size.height * .17f),
-                    Offset(size.width * .58f, size.height * .17f), stroke, StrokeCap.Round)
-            }
-        }
+private val MjRootDestination.icon: ImageVector
+    get() = when (this) {
+        MjRootDestination.TIMELINE -> Icons.Outlined.Schedule
+        MjRootDestination.ALBUMS -> Icons.Outlined.PhotoLibrary
+        MjRootDestination.FOLDERS -> Icons.Outlined.Folder
+        MjRootDestination.MEMORIES -> Icons.Outlined.AutoAwesome
+        MjRootDestination.TRASH -> Icons.Outlined.DeleteOutline
     }
-}

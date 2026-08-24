@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -17,7 +18,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjLayoutBounds
-import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -91,7 +91,6 @@ class MemoriesScreenTest {
 
     @Test
     fun verticalHingeKeepsCompactHeaderAndFlowsCardsThroughSafeRegions() {
-        val reportedBodies = AtomicReference<List<MjLayoutBounds>>(emptyList())
         compose.setContent {
             MjGalleryTheme {
                 MemoriesScreen(
@@ -111,17 +110,15 @@ class MemoriesScreenTest {
                         MjLayoutBounds(0f, 0f, 340f, 628f),
                         MjLayoutBounds(360f, 0f, 700f, 800f),
                     ),
-                    onBodyRegionsChanged = reportedBodies::set,
                 )
             }
         }
 
-        compose.waitUntil { reportedBodies.get().size == 2 }
-        val bodies = reportedBodies.get()
-        assertTrue(bodies[0].topDp < 100f)
-        assertTrue(bodies[0].rightDp <= 340f && bodies[0].bottomDp <= 628f)
-        assertTrue(bodies[1].leftDp >= 360f)
-        assertTrue(bodies.none { it.topDp < 788f && it.bottomDp > 640f && it.leftDp < 328f })
+        val firstBounds = compose.onNodeWithText("One year ago").getUnclippedBoundsInRoot()
+        val secondBounds = compose.onNodeWithText("Two years ago").getUnclippedBoundsInRoot()
+        assertTrue(firstBounds.right <= 340.dp)
+        assertTrue(firstBounds.bottom <= 628.dp)
+        assertTrue(secondBounds.left >= 360.dp)
         compose.onNodeWithText("One year ago").assertExists()
         compose.onNodeWithText("Two years ago").assertExists()
     }

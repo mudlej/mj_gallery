@@ -13,12 +13,10 @@ import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticSeverity
 import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.domain.preferences.AppEffect
 import com.mudlej.mjgallery.domain.preferences.AppLocale
 import com.mudlej.mjgallery.domain.preferences.AppPalette
 import com.mudlej.mjgallery.domain.preferences.AppPreferences
 import com.mudlej.mjgallery.domain.preferences.AppTheme
-import com.mudlej.mjgallery.domain.preferences.PinnedPaletteSeed
 import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.domain.preferences.PreferenceStore
 import java.io.File
@@ -51,8 +49,7 @@ class BackupRestoreDeviceProofTest {
             assertRight(updateNavigation(RootDestination.MEMORIES, emptyList()))
             assertRight(updateLocale(AppLocale.ARABIC))
             assertRight(updateTheme(AppTheme.DARK))
-            assertRight(updatePalette(AppPalette.PINNED, PinnedPaletteSeed(0xff123456L)))
-            assertRight(updateEffect(AppEffect.LIVE))
+            assertRight(updatePalette(AppPalette.FOREST))
         }
         assertEquals(
             PreferenceLoadState.Ready(
@@ -60,9 +57,7 @@ class BackupRestoreDeviceProofTest {
                     selectedRoot = RootDestination.MEMORIES,
                     locale = AppLocale.ARABIC,
                     theme = AppTheme.DARK,
-                    palette = AppPalette.PINNED,
-                    pinnedPaletteSeed = PinnedPaletteSeed(0xff123456L),
-                    effect = AppEffect.LIVE,
+                    palette = AppPalette.FOREST,
                 ),
             ),
             controls.preferences.state.first { it !is PreferenceLoadState.Loading },

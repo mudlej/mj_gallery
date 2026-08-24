@@ -8,13 +8,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
@@ -28,16 +25,13 @@ fun MjRegionAwareRootLayout(
     layoutRegions: List<MjLayoutBounds>,
     ready: Boolean,
     modifier: Modifier = Modifier,
-    onBodyRegionsChanged: (List<MjLayoutBounds>) -> Unit = {},
     header: @Composable () -> Unit,
     body: @Composable (regionIndex: Int, regionCount: Int, modifier: Modifier) -> Unit,
 ) {
-    val currentBodyRegionsChanged by rememberUpdatedState(onBodyRegionsChanged)
     val viableRegions = remember(layoutRegions) {
         layoutRegions.filter { it.widthDp > 0f && it.heightDp > 0f }
     }
     if (viableRegions.isEmpty()) {
-        LaunchedEffect(Unit) { currentBodyRegionsChanged(emptyList()) }
         Column(modifier = modifier.fillMaxSize()) {
             header()
             body(0, 1, Modifier.weight(1f))
@@ -55,12 +49,6 @@ fun MjRegionAwareRootLayout(
         } else {
             emptyList()
         }
-    }
-    LaunchedEffect(bodyRegions) {
-        currentBodyRegionsChanged(bodyRegions)
-    }
-    DisposableEffect(Unit) {
-        onDispose { currentBodyRegionsChanged(emptyList()) }
     }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = AbsoluteAlignment.TopLeft) {

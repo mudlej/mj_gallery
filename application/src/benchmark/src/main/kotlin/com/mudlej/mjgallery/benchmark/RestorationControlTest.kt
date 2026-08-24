@@ -46,13 +46,11 @@ class RestorationControlTest {
         waitFor(SETTINGS)
         click(DARK)
         waitUntilSelected(DARK)
-        click(PINNED)
-        waitUntilSelected(PINNED)
-        click(FROSTED)
-        waitUntilSelected(FROSTED)
+        click(FOREST)
+        waitUntilSelected(FOREST)
         click(ARABIC)
         waitForArabicSettingsTitle()
-        listOf(ARABIC, DARK, PINNED, FROSTED).forEach(::waitUntilSelected)
+        listOf(ARABIC, DARK, FOREST).forEach(::waitUntilSelected)
 
         device.pressHome()
         assertTrue(
@@ -77,7 +75,7 @@ class RestorationControlTest {
 
         startTarget()
         waitForArabicSettingsTitle()
-        listOf(ARABIC, DARK, PINNED, FROSTED).forEach(::waitUntilSelected)
+        listOf(ARABIC, DARK, FOREST).forEach(::waitUntilSelected)
         device.pressBack()
         waitForRootNavigation()
         waitUntilSelected(MEMORIES)
@@ -195,8 +193,7 @@ class RestorationControlTest {
         val SETTINGS = LocalizedText("Settings", "الإعدادات")
         const val ARABIC_SETTINGS_TITLE = "الإعدادات"
         val DARK = LocalizedText("Dark", "داكن")
-        val PINNED = LocalizedText("MJ pinned", "مثبتة لمعرض إم جي")
-        val FROSTED = LocalizedText("Frosted", "مصنفر")
+        val FOREST = LocalizedText("Forest", "غابي")
         val ARABIC = LocalizedText("العربية", "العربية")
     }
 }

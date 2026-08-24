@@ -9,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -17,10 +18,10 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -28,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -40,14 +40,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
@@ -63,22 +60,17 @@ import arrow.core.Either
 import com.mudlej.mjgallery.BuildConfig
 import com.mudlej.mjgallery.R
 import com.mudlej.mjgallery.design.AdaptiveRootNavigation
-import com.mudlej.mjgallery.design.LocalMjMotionEnabled
-import com.mudlej.mjgallery.design.MjEffectMode
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjHingeOrientation
 import com.mudlej.mjgallery.design.MjLayoutBounds
 import com.mudlej.mjgallery.design.MjPalette
-import com.mudlej.mjgallery.design.MjMotion
 import com.mudlej.mjgallery.design.MjRootDestination
 import com.mudlej.mjgallery.design.MjSafeInsets
 import com.mudlej.mjgallery.design.MjSpacing
 import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.design.MjSeparatingHinge
 import com.mudlej.mjgallery.design.MjThemeMode
-import com.mudlej.mjgallery.design.MjVisualPreferences
-import com.mudlej.mjgallery.design.resolveMjBackdropSampleBounds
 import com.mudlej.mjgallery.design.resolveMjNavigationLayout
 import com.mudlej.mjgallery.diagnostics.DiagnosticShareRequestFactory
 import com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorder
@@ -95,7 +87,6 @@ import com.mudlej.mjgallery.domain.diagnostics.ProcessSummaryStateMachine
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.SettingsSection
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
-import com.mudlej.mjgallery.domain.preferences.AppEffect
 import com.mudlej.mjgallery.domain.preferences.AppLocale
 import com.mudlej.mjgallery.domain.preferences.AppPalette
 import com.mudlej.mjgallery.domain.preferences.AppPreferences
@@ -123,13 +114,8 @@ import com.mudlej.mjgallery.feature.settings.LicensesState
 import com.mudlej.mjgallery.feature.settings.OpenSourceLicenseDetailsScreen
 import com.mudlej.mjgallery.feature.settings.OpenSourceLicensesScreen
 import com.mudlej.mjgallery.feature.settings.SettingsCallbacks
-import com.mudlej.mjgallery.feature.settings.SettingsEffect
-import com.mudlej.mjgallery.feature.settings.SettingsLocale
-import com.mudlej.mjgallery.feature.settings.SettingsPalette
-import com.mudlej.mjgallery.feature.settings.SettingsPinnedPalette
 import com.mudlej.mjgallery.feature.settings.SettingsScreen
 import com.mudlej.mjgallery.feature.settings.SettingsState
-import com.mudlej.mjgallery.feature.settings.SettingsTheme
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.AboutKey
 import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
@@ -149,14 +135,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
-internal const val INSTALLED_APPEARANCE_SAMPLE_DESCRIPTION = "installed-appearance-body-sample"
-
-@Immutable
-internal data class InstalledAppearanceControl(
-    val dynamicColorScheme: ColorScheme,
-    val liveBodySampleColor: Color,
-    val liveEffectPolicy: LiveEffectPolicyInputs,
-)
 
 @Composable
 internal fun AppShell(
@@ -167,7 +145,6 @@ internal fun AppShell(
     diagnosticRecorder: LocalDiagnosticRecorder,
     licenseInventory: PackagedLicenseInventory,
     processSummaryController: LocalProcessSummaryController,
-    installedAppearanceControl: InstalledAppearanceControl? = null,
 ) {
     val loaded by preferenceStore.state.collectAsStateWithLifecycle(PreferenceLoadState.Ready(initialPreferences))
     var preferences by remember { mutableStateOf(initialPreferences) }
@@ -180,7 +157,10 @@ internal fun AppShell(
     }
     val readFailure = loaded as? PreferenceLoadState.Failed
     if (readFailure != null) {
-        MjGalleryTheme(preferences.toVisualPreferences()) {
+        MjGalleryTheme(
+            themeMode = preferences.theme.toMjThemeMode(),
+            palette = preferences.palette.toMjPalette(),
+        ) {
             MjErrorState(
                 message = activity.getString(
                     R.string.mj_preference_load_failed,
@@ -226,7 +206,10 @@ internal fun AppShell(
     if (!navigationReconciled) return
     val reconcileFailure = navigationReconcileFailure
     if (reconcileFailure != null) {
-        MjGalleryTheme(preferences.toVisualPreferences()) {
+        MjGalleryTheme(
+            themeMode = preferences.theme.toMjThemeMode(),
+            palette = preferences.palette.toMjPalette(),
+        ) {
             MjErrorState(
                 message = activity.getString(R.string.mj_preference_update_failed),
                 onRetry = activity::recreate,
@@ -325,47 +308,48 @@ internal fun AppShell(
     }
     BackHandler(enabled = backStack.size > 1, onBack = pop)
     val mediaAccess = rememberVisualMediaAccess(activity)
-    val visuals = preferences.toVisualPreferences()
-    val liveEffectPolicy = rememberLiveEffectPolicy(
-        activity = activity,
-        monitorFrames = installedAppearanceControl == null && visuals.effect == MjEffectMode.LIVE,
-    )
-    val effectiveLiveEffectPolicy = installedAppearanceControl?.liveEffectPolicy ?: liveEffectPolicy
-    var liveSampleAvailable by remember { mutableStateOf(false) }
     MjGalleryTheme(
-        preferences = visuals,
-        dynamicColorSchemeOverride = installedAppearanceControl?.dynamicColorScheme,
+        themeMode = preferences.theme.toMjThemeMode(),
+        palette = preferences.palette.toMjPalette(),
     ) {
-        val appBarSurfaceIsLight =
-            MaterialTheme.colorScheme.surface.luminance() >
+        val statusBarIsLight =
+            MaterialTheme.colorScheme.surfaceContainer.luminance() >
                 MaterialTheme.colorScheme.onSurface.luminance()
+        val navigationBarIsLight =
+            MaterialTheme.colorScheme.background.luminance() >
+                MaterialTheme.colorScheme.onBackground.luminance()
         SideEffect {
             WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-                .isAppearanceLightStatusBars = appBarSurfaceIsLight
+                .isAppearanceLightStatusBars = statusBarIsLight
             WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-                .isAppearanceLightNavigationBars = appBarSurfaceIsLight
+                .isAppearanceLightNavigationBars = navigationBarIsLight
         }
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background),
-            contentAlignment = AbsoluteAlignment.TopLeft,
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground,
         ) {
-            val density = LocalDensity.current
-            val layoutDirection = LocalLayoutDirection.current
-            val safeDrawing = WindowInsets.safeDrawing
-            val safeLeft = safeDrawing.getLeft(density, layoutDirection) / density.density
-            val safeRight = safeDrawing.getRight(density, layoutDirection) / density.density
-            val safeInsets = MjSafeInsets(
-                startDp = if (layoutDirection == LayoutDirection.Ltr) safeLeft else safeRight,
-                topDp = safeDrawing.getTop(density) / density.density,
-                endDp = if (layoutDirection == LayoutDirection.Ltr) safeRight else safeLeft,
-                bottomDp = safeDrawing.getBottom(density) / density.density,
-            )
-            Surface(
-                modifier = Modifier.width(maxWidth).height(safeInsets.topDp.dp),
-                tonalElevation = MjSpacing.xxs,
-            ) {}
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = AbsoluteAlignment.TopLeft,
+            ) {
+                val density = LocalDensity.current
+                val layoutDirection = LocalLayoutDirection.current
+                val safeDrawing = WindowInsets.safeDrawing
+                val safeLeft = safeDrawing.getLeft(density, layoutDirection) / density.density
+                val safeRight = safeDrawing.getRight(density, layoutDirection) / density.density
+                val safeInsets = MjSafeInsets(
+                    startDp = if (layoutDirection == LayoutDirection.Ltr) safeLeft else safeRight,
+                    topDp = safeDrawing.getTop(density) / density.density,
+                    endDp = if (layoutDirection == LayoutDirection.Ltr) safeRight else safeLeft,
+                    bottomDp = safeDrawing.getBottom(density) / density.density,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(safeInsets.topDp.dp)
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                )
             val separatingHinge = separatingFeature?.let { feature ->
                 MjSeparatingHinge(
                     orientation = when (feature.orientation) {
@@ -397,16 +381,12 @@ internal fun AppShell(
             val rootLayoutRegions = remember(decision) {
                 decision.contentRegions.map { it.relativeTo(decision.safeBounds) }
             }
-            var rootBodyRegions by remember(current, decision.safeBounds) {
-                mutableStateOf(emptyList<MjLayoutBounds>())
-            }
-            val rootContentMotionEnabled = LocalMjMotionEnabled.current
             NavDisplay(
                 backStack = backStack,
                 onBack = pop,
-                transitionSpec = { rootContentFadeThrough(rootContentMotionEnabled) },
-                popTransitionSpec = { rootContentFadeThrough(rootContentMotionEnabled) },
-                predictivePopTransitionSpec = { _ -> rootContentFadeThrough(rootContentMotionEnabled) },
+                transitionSpec = { atomicShellRouteTransition() },
+                popTransitionSpec = { atomicShellRouteTransition() },
+                predictivePopTransitionSpec = { _ -> atomicShellRouteTransition() },
                 entryProvider = entryProvider {
                     entry<RootKey> { root ->
                         RootFeatureRoute(
@@ -415,9 +395,6 @@ internal fun AppShell(
                             onRequestMediaAccess = mediaAccess.requestAccess,
                             onOpenSettings = { navigate(SettingsKey()) },
                             layoutRegions = rootLayoutRegions,
-                            onBodyRegionsChanged = { regions ->
-                                rootBodyRegions = regions.map { it.relativeFrom(decision.safeBounds) }
-                            },
                         )
                     }
                     entry<SettingsKey> { settings ->
@@ -459,37 +436,6 @@ internal fun AppShell(
                 modifier = Modifier.layoutBounds(routeBounds),
             )
             if (current is RootKey) {
-                val backdropSource = resolveMjBackdropSampleBounds(
-                    navigation = decision.navigationBounds,
-                    bodyRegions = rootBodyRegions,
-                )
-                if (backdropSource != null && installedAppearanceControl != null) {
-                    Box(
-                        modifier = Modifier
-                            .layoutBounds(backdropSource)
-                            .background(installedAppearanceControl.liveBodySampleColor)
-                            .semantics {
-                                contentDescription = INSTALLED_APPEARANCE_SAMPLE_DESCRIPTION
-                            },
-                    )
-                }
-                val liveSamplingAllowed = backdropSource != null && resolveNavigationEffectPresentation(
-                    effectMode = visuals.effect,
-                    policy = effectiveLiveEffectPolicy,
-                    sampleAvailable = true,
-                ) == NavigationEffectPresentation.LIVE_SAMPLED
-                LiveSampledNavigationBackdrop(
-                    activity = activity,
-                    bounds = decision.navigationBounds,
-                    sourceBounds = backdropSource ?: decision.contentBounds,
-                    enabled = liveSamplingAllowed,
-                    onSampleAvailabilityChanged = { liveSampleAvailable = it },
-                )
-                val navigationPresentation = resolveNavigationEffectPresentation(
-                    effectMode = visuals.effect,
-                    policy = effectiveLiveEffectPolicy,
-                    sampleAvailable = liveSamplingAllowed && liveSampleAvailable,
-                )
                 AdaptiveRootNavigation(
                     selected = MjRootDestination.valueOf(current.destination.name),
                     onSelect = { selected ->
@@ -499,8 +445,6 @@ internal fun AppShell(
                         }
                     },
                     decision = decision,
-                    effectMode = visuals.effect,
-                    liveEffectAvailable = navigationPresentation == NavigationEffectPresentation.LIVE_SAMPLED,
                     modifier = Modifier.width(maxWidth).height(maxHeight),
                 )
             }
@@ -509,21 +453,13 @@ internal fun AppShell(
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
         }
+        }
     }
 }
 
-internal fun rootContentFadeThrough(enabled: Boolean) =
-    fadeIn(
-        animationSpec = MjMotion.contentSpec(
-            enabled = enabled,
-            phase = MjMotion.ContentFadePhase.INCOMING,
-        ),
-    ) togetherWith fadeOut(
-        animationSpec = MjMotion.contentSpec(
-            enabled = enabled,
-            phase = MjMotion.ContentFadePhase.OUTGOING,
-        ),
-    )
+internal fun atomicShellRouteTransition() =
+    fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
+
 
 internal data class NavigationRequest(val stack: List<AppNavKey>) {
     val secondaryRoutes = stack.drop(1).map { route ->
@@ -602,12 +538,6 @@ private fun MjLayoutBounds.relativeTo(parent: MjLayoutBounds): MjLayoutBounds = 
     bottomDp = bottomDp - parent.topDp,
 )
 
-private fun MjLayoutBounds.relativeFrom(parent: MjLayoutBounds): MjLayoutBounds = MjLayoutBounds(
-    leftDp = leftDp + parent.leftDp,
-    topDp = topDp + parent.topDp,
-    rightDp = rightDp + parent.leftDp,
-    bottomDp = bottomDp + parent.topDp,
-)
 
 @Composable
 private fun SettingsRoute(
@@ -631,26 +561,19 @@ private fun SettingsRoute(
     }
     SettingsScreen(
         SettingsState(
-            locale = SettingsLocale.valueOf(preferences.locale.name),
-            theme = SettingsTheme.valueOf(preferences.theme.name),
-            palette = SettingsPalette.valueOf(preferences.palette.name),
-            pinnedPalette = SettingsPinnedPalette.fromSeed(preferences.pinnedPaletteSeed),
-            effect = SettingsEffect.valueOf(preferences.effect.name),
+            locale = preferences.locale,
+            theme = preferences.theme,
+            palette = preferences.palette,
             updateInProgress = updating,
             section = section,
         ),
         SettingsCallbacks(
             onBack = onBack,
-            onSelectLocale = { value ->
-                val locale = AppLocale.valueOf(value.name)
+            onSelectLocale = { locale ->
                 update({ store.updateLocale(locale) }) { setLocale(locale) }
             },
-            onSelectTheme = { update({ store.updateTheme(AppTheme.valueOf(it.name)) }) },
-            onSelectPalette = { update({ store.updatePalette(AppPalette.valueOf(it.name), preferences.pinnedPaletteSeed) }) },
-            onSelectPinnedPalette = {
-                update({ store.updatePalette(AppPalette.PINNED, it.seed) })
-            },
-            onSelectEffect = { update({ store.updateEffect(AppEffect.valueOf(it.name)) }) },
+            onSelectTheme = { update({ store.updateTheme(it) }) },
+            onSelectPalette = { update({ store.updatePalette(it) }) },
             onOpenAbout = onAbout,
             onOpenDiagnostics = onDiagnostics,
         ),
@@ -870,9 +793,23 @@ private fun setLocale(locale: AppLocale) = AppCompatDelegate.setApplicationLocal
     ),
 )
 
-internal fun AppPreferences.toVisualPreferences() = MjVisualPreferences(
-    theme = MjThemeMode.valueOf(theme.name),
-    palette = MjPalette.valueOf(palette.name),
-    pinnedPaletteSeedArgb = pinnedPaletteSeed.argb,
-    effect = MjEffectMode.valueOf(effect.name),
-)
+internal fun AppTheme.toMjThemeMode(): MjThemeMode = when (this) {
+    AppTheme.SYSTEM -> MjThemeMode.SYSTEM
+    AppTheme.LIGHT -> MjThemeMode.LIGHT
+    AppTheme.DARK -> MjThemeMode.DARK
+}
+
+internal fun AppPalette.toMjPalette(): MjPalette = when (this) {
+    AppPalette.DYNAMIC -> MjPalette.DYNAMIC
+    AppPalette.VIOLET -> MjPalette.VIOLET
+    AppPalette.INDIGO -> MjPalette.INDIGO
+    AppPalette.BLUE -> MjPalette.BLUE
+    AppPalette.OCEAN -> MjPalette.OCEAN
+    AppPalette.TEAL -> MjPalette.TEAL
+    AppPalette.FOREST -> MjPalette.FOREST
+    AppPalette.LIME -> MjPalette.LIME
+    AppPalette.AMBER -> MjPalette.AMBER
+    AppPalette.ORANGE -> MjPalette.ORANGE
+    AppPalette.RED -> MjPalette.RED
+    AppPalette.ROSE -> MjPalette.ROSE
+}

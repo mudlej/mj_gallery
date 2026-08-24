@@ -1,6 +1,9 @@
 package com.mudlej.mjgallery.design
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -15,13 +18,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -40,7 +42,7 @@ fun MjLoadingState(
         title = stringResource(R.string.design_loading_title),
         message = status,
         modifier = modifier,
-        symbol = MjStateSymbol.LOADING,
+        symbol = null,
         body = {
             if (progress == null) {
                 CircularProgressIndicator(
@@ -112,14 +114,14 @@ fun MjErrorState(
     )
 }
 
-private enum class MjStateSymbol { LOADING, EMPTY, PERMISSION, ERROR }
+private enum class MjStateSymbol { EMPTY, PERMISSION, ERROR }
 
 @Composable
 private fun MjStateSurface(
     title: String,
     message: String,
     modifier: Modifier,
-    symbol: MjStateSymbol,
+    symbol: MjStateSymbol?,
     body: (@Composable () -> Unit)? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
@@ -135,7 +137,7 @@ private fun MjStateSurface(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(MjSpacing.md, Alignment.CenterVertically),
         ) {
-            StateSymbol(symbol, MaterialTheme.colorScheme.primary)
+            symbol?.let { StateSymbol(it) }
             Text(
                 text = title,
                 style = MaterialTheme.typography.headlineSmall,
@@ -166,26 +168,15 @@ private fun MjStateSurface(
 }
 
 @Composable
-private fun StateSymbol(symbol: MjStateSymbol, color: Color) {
-    Canvas(modifier = Modifier.size(MjSpacing.xxl)) {
-        val stroke = size.minDimension / 12f
-        when (symbol) {
-            MjStateSymbol.LOADING -> drawArc(color, 30f, 280f, false, style = Stroke(stroke))
-            MjStateSymbol.EMPTY -> {
-                drawCircle(color, radius = size.minDimension * .36f, style = Stroke(stroke))
-                drawLine(color, center.copy(y = size.height * .38f), center.copy(y = size.height * .58f), stroke)
-                drawCircle(color, radius = stroke / 2f, center = center.copy(y = size.height * .7f))
-            }
-            MjStateSymbol.PERMISSION -> {
-                drawCircle(color, radius = size.minDimension * .2f, center = center.copy(y = size.height * .33f), style = Stroke(stroke))
-                drawArc(color, 205f, 130f, false, topLeft = center.copy(x = size.width * .22f, y = size.height * .48f),
-                    size = androidx.compose.ui.geometry.Size(size.width * .56f, size.height * .38f), style = Stroke(stroke))
-            }
-            MjStateSymbol.ERROR -> {
-                drawCircle(color, radius = size.minDimension * .36f, style = Stroke(stroke))
-                drawLine(color, center.copy(y = size.height * .3f), center.copy(y = size.height * .58f), stroke)
-                drawCircle(color, radius = stroke / 2f, center = center.copy(y = size.height * .7f))
-            }
-        }
-    }
+private fun StateSymbol(symbol: MjStateSymbol) {
+    Icon(
+        imageVector = when (symbol) {
+            MjStateSymbol.EMPTY -> Icons.Outlined.Inbox
+            MjStateSymbol.PERMISSION -> Icons.Outlined.PermMedia
+            MjStateSymbol.ERROR -> Icons.Outlined.ErrorOutline
+        },
+        contentDescription = null,
+        modifier = Modifier.size(MjSpacing.xxl),
+        tint = MaterialTheme.colorScheme.primary,
+    )
 }

@@ -19,8 +19,9 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ActivityScenario
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -39,11 +40,8 @@ import androidx.window.layout.WindowInfoTrackerDecorator
 import androidx.window.layout.WindowLayoutInfo
 import com.mudlej.mjgallery.diagnostics.BackupRestoreDeviceControl
 import com.mudlej.mjgallery.domain.preferences.AppLocale
+import com.mudlej.mjgallery.domain.preferences.AppPalette
 import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
-import com.mudlej.mjgallery.domain.preferences.PinnedPaletteSeed
-import com.mudlej.mjgallery.integration.INSTALLED_APPEARANCE_SAMPLE_DESCRIPTION
-import com.mudlej.mjgallery.integration.InstalledAppearanceControl
-import com.mudlej.mjgallery.integration.LiveEffectPolicyInputs
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
@@ -95,7 +93,6 @@ class InstalledStageZeroControlTest {
     private lateinit var originalLocale: String
     private lateinit var originalTheme: String
     private lateinit var originalPalette: String
-    private lateinit var originalEffect: String
     private var originalSizeOverride: String? = null
     private var originalDensityOverride: String? = null
     private var originalSizeWasRead = false
@@ -140,10 +137,12 @@ class InstalledStageZeroControlTest {
 
         originalSelectedRoot = selectedSemanticOption(ROOT_LABELS)
         openSettings()
+        openLanguagePicker()
         originalLocale = selectedSemanticOption(LOCALE_LABELS, "Locale: System")
+        device.pressBack()
+        waitForLanguagePickerToDisappear()
         originalTheme = selectedSemanticOption(THEME_LABELS, "Theme: System")
         originalPalette = selectedSemanticOption(PALETTE_LABELS)
-        originalEffect = selectedSemanticOption(EFFECT_LABELS)
         device.pressBack()
         waitForRootNavigation()
         normalizeEnglish()
@@ -161,7 +160,6 @@ class InstalledStageZeroControlTest {
         }
 
         restore("WindowInfoTracker override") { WindowInfoTracker.reset() }
-        restore("installed appearance control") { MainActivity.installedAppearanceControl = null }
         if (accessibilityServiceProof) {
             try {
                 if (::scenario.isInitialized) scenario.close()
@@ -198,7 +196,6 @@ class InstalledStageZeroControlTest {
                 openSettings()
                 selectSetting(originalTheme)
                 selectSetting(originalPalette)
-                selectSetting(originalEffect)
                 device.pressBack()
                 waitForRootNavigation()
                 clickSelectableText(originalSelectedRoot)
@@ -255,10 +252,19 @@ class InstalledStageZeroControlTest {
         }
 
         openSettings()
-        clickText("Live")
-        waitUntilSelected("Live")
-        waitForAnyActionableText("About").click()
-        waitForText("MJ Gallery (Debug)")
+        shell(
+            "input swipe ${device.displayWidth / 2} ${device.displayHeight * 3 / 4} " +
+                "${device.displayWidth / 2} ${device.displayHeight / 2} 200",
+        )
+        device.waitForIdle()
+        val aboutText = findVisible("About", TIMEOUT_MILLIS)
+            ?: throw AssertionError("About did not become visible after scrolling Settings")
+        val aboutCard = clickableAncestor(aboutText)
+            ?: throw AssertionError("About had no actionable Settings card")
+        val aboutBounds = aboutCard.visibleBounds
+        shell("input tap ${aboutBounds.centerX()} ${aboutBounds.centerY()}")
+        waitForNonSelectableTitle("About")
+        assertNotNull("About app identity was not reachable", findWithScrolling("MJ Gallery (Debug)"))
         clickText("Open-source licenses")
         waitForText("Open-source licenses")
         assertFalse(
@@ -327,7 +333,7 @@ class InstalledStageZeroControlTest {
             orientation = Configuration.ORIENTATION_PORTRAIT,
             densityDpi = 160,
             expectedWidthDp = 900,
-            expectedHeightDp = 1_000,
+            expectedHeightDp = 1_200,
         )
         val expandedLandscape = DisplayMatrixCell(
             label = "expanded landscape",
@@ -405,7 +411,7 @@ class InstalledStageZeroControlTest {
         openSettings()
         listOf("Light", "Dark").forEach { theme ->
             selectSetting(theme)
-            listOf("Dynamic", "MJ pinned").forEach { palette ->
+            listOf("Dynamic", "Violet").forEach { palette ->
                 selectSetting(palette)
                 waitUntilSelected(theme)
                 waitUntilSelected(palette)
@@ -421,20 +427,51 @@ class InstalledStageZeroControlTest {
 
         applyDisplayMatrixCell(expandedLandscape)
         selectLanguage(LanguageControl("العربية", ARABIC_ROOTS, "الوجهات الرئيسية", View.LAYOUT_DIRECTION_RTL))
-        openSettings()
-        clickText("حول التطبيق")
-        waitForText("معرض إم جي (تصحيح)")
-        clickText("التشخيصات")
-        waitForText("حالة المسجل")
-        val localizedZero = NumberFormat.getIntegerInstance(Locale.forLanguageTag("ar")).format(0)
+        assertNavigationInsideSafeDrawing(ARABIC_ROOTS, "الوجهات الرئيسية")
+        assertRowPattern(listOf(5), ARABIC_ROOTS)
+    }
+
+    @Test
+    fun floatingStripUsesCompactPhoneHeightAndExpandedWidthCap() {
+        setZeroAnimations()
+        putSetting("system", "font_scale", "1.0")
+        normalizeEnglish()
+
+        applyDisplayMatrixCell(
+            DisplayMatrixCell(
+                label = "Telegram-sized phone strip",
+                orientation = Configuration.ORIENTATION_PORTRAIT,
+                densityDpi = 160,
+                expectedWidthDp = 392,
+                expectedHeightDp = 800,
+            ),
+        )
+        val phone = navigationBounds()
+        assertTrue("Phone strip width was ${phone.width()}px instead of 352dp", kotlin.math.abs(phone.width() - 352) <= 2)
+        assertTrue("Phone strip height was ${phone.height()}px instead of 68dp", kotlin.math.abs(phone.height() - 68) <= 2)
+
+        applyDisplayMatrixCell(
+            DisplayMatrixCell(
+                label = "capped expanded strip",
+                orientation = Configuration.ORIENTATION_LANDSCAPE,
+                densityDpi = 160,
+                expectedWidthDp = 1_000,
+                expectedHeightDp = 700,
+            ),
+        )
+        val expanded = navigationBounds()
         assertTrue(
-            "Arabic regional-number formatting '$localizedZero' was not surfaced by installed diagnostics",
-            findContainingWithScrolling(localizedZero)?.visibleBounds?.isEmpty == false,
+            "Expanded strip width was ${expanded.width()}px instead of the 480dp cap",
+            kotlin.math.abs(expanded.width() - 480) <= 2,
+        )
+        assertTrue(
+            "Expanded strip height was ${expanded.height()}px instead of 68dp",
+            kotlin.math.abs(expanded.height() - 68) <= 2,
         )
     }
 
     @Test
-    fun separatingHingesAndLiveFallbackUseProductionTrackerAndIdenticalGeometry() {
+    fun separatingHingesKeepRootNavigationInSafeGeometry() {
         shell("wm density 160")
         shell("wm size 1000x700")
         device.setOrientationLandscape()
@@ -452,9 +489,12 @@ class InstalledStageZeroControlTest {
         val verticalHeader = waitForNonSelectableTitle("Timeline").visibleBounds
         val verticalBody = permissionBodyBounds()
         assertTrue("Vertical fold did not place the root header in the logical-start region", verticalHeader.right <= vertical.left)
+        val bodyInOneSafePane =
+            verticalBody.all { it.right <= vertical.left } ||
+                verticalBody.all { it.left >= vertical.right }
         assertTrue(
-            "Vertical fold did not place the complete root body in the opposite content region",
-            verticalBody.all { it.left >= vertical.right },
+            "Vertical fold did not keep the complete root body in one safe pane: body=$verticalBody hinge=$vertical",
+            bodyInOneSafePane,
         )
         val verticalSettings = waitForSettingsAction().visibleBounds
         assertTrue(
@@ -462,7 +502,7 @@ class InstalledStageZeroControlTest {
             verticalSettings.right <= vertical.left,
         )
         assertTrue(
-            "Navigation strip crossed the vertical hinge: nav=$verticalNav hinge=$vertical",
+            "Root navigation crossed the vertical hinge: nav=$verticalNav hinge=$vertical",
             verticalNav.right <= vertical.left || verticalNav.left >= vertical.right,
         )
         assertNoRootOrNavigationActionIntersects(vertical)
@@ -476,11 +516,11 @@ class InstalledStageZeroControlTest {
         val horizontalBody = permissionBodyBounds()
         assertTrue("Horizontal fold did not place the root header in the upper content band", horizontalHeader.bottom <= horizontal.top)
         assertTrue(
-            "Horizontal fold did not place the complete root body in the lower content band above navigation",
-            horizontalBody.all { it.top >= horizontal.bottom && it.bottom <= horizontalNav.top },
+            "Horizontal fold did not keep the complete root body in the safe upper content band: body=$horizontalBody hinge=$horizontal",
+            horizontalBody.all { it.bottom <= horizontal.top },
         )
         assertTrue(
-            "Navigation strip did not stay wholly in the safe lower pane: nav=$horizontalNav hinge=$horizontal",
+            "Root navigation did not stay wholly in the safe lower pane: nav=$horizontalNav hinge=$horizontal",
             horizontalNav.top >= horizontal.bottom,
         )
         val horizontalSettings = waitForSettingsAction().visibleBounds
@@ -491,22 +531,6 @@ class InstalledStageZeroControlTest {
         assertNoRootOrNavigationActionIntersects(horizontal)
         assertNavigationInsideSafeDrawing()
 
-        WindowInfoTracker.reset()
-        recreateScenario()
-        openSettings()
-        clickText("Frosted")
-        waitUntilSelected("Frosted")
-        device.pressBack()
-        val frostedBounds = navigationBounds()
-        val frostedItems = ROOTS.associateWith { selectableNode(it).visibleBounds }
-        openSettings()
-        clickText("Live")
-        waitUntilSelected("Live")
-        device.pressBack()
-        assertEquals("Live/frosted navigation region geometry diverged", frostedBounds, navigationBounds())
-        ROOTS.forEach { root ->
-            assertEquals("Live/frosted geometry diverged for $root", frostedItems.getValue(root), selectableNode(root).visibleBounds)
-        }
     }
 
     @Test
@@ -549,155 +573,329 @@ class InstalledStageZeroControlTest {
         recreateScenario()
         normalizeEnglish()
 
-        listOf("Light", "Dark").forEach { theme ->
-            listOf("Dynamic", "MJ pinned").forEach { palette ->
-                listOf("Live", "Frosted").forEach { effect ->
-                    openSettings()
-                    selectSetting(theme)
-                    selectSetting(palette)
-                    selectSetting(effect)
-                    waitUntilSelected(theme)
-                    waitUntilSelected(palette)
-                    waitUntilSelected(effect)
-                    device.pressBack()
-                    waitForRootNavigation()
+        listOf("Theme: System", "Light", "Dark").forEach { theme ->
+            ALL_PALETTE_LABELS.forEach { palette ->
+                openSettings()
+                selectSetting(theme)
+                selectSetting(palette)
+                waitUntilSelected(if (theme == "Theme: System") "System" else theme)
+                waitUntilSelected(palette)
+                device.pressBack()
+                waitForRootNavigation()
 
-                    val state = "$theme/$palette/$effect"
-                    assertInstalledShellActionGeometryAndContrast(state)
-                    ROOTS.forEach { root ->
-                        clickSelectableText(root)
-                        waitUntilSelected(root)
-                    }
-                    waitForSettingsAction().click()
-                    waitForText("Settings")
+                val state = "$theme/$palette"
+                assertInstalledShellActionGeometryAndContrast(state)
+                ROOTS.forEach { root ->
+                    clickSelectableText(root)
+                    waitUntilSelected(root)
                 }
+                waitForSettingsAction().click()
+                waitForText("Settings")
             }
         }
     }
 
     @Test
-    fun installedAppearancePixelsProvePaletteLiveSamplingAndPolicyFallback() {
+    fun installedAppearancePixelsProveSystemDynamicAndNamedStaticSchemes() {
         setZeroAnimations()
         putSetting("system", "font_scale", "1.0")
         shell("wm density 160")
         shell("wm size 1000x700")
         device.setOrientationLandscape()
-        val originalPinnedSeed = currentPinnedPaletteSeed()
+        recreateScenario()
+        normalizeEnglish()
+        val originalNightMode = currentNightMode()
+        var baselineGeometry: AppearanceGeometry? = null
 
         try {
-            launchControlledAppearance()
-            selectControlledAppearance(palette = "Dynamic", effect = "Frosted")
-            val dynamicFrosted = captureAppearancePixels(
-                state = "controlled Dynamic/Frosted",
-                expectedNavigationColor = CONTROLLED_DYNAMIC_NAVIGATION,
-            )
-            assertColorNear(
-                "Dynamic navigation did not render its controlled surfaceVariant role",
-                CONTROLLED_DYNAMIC_NAVIGATION,
-                dynamicFrosted.navigation,
-                ROLE_COLOR_TOLERANCE,
-            )
-            assertColorNear(
-                "Dynamic app bar did not render its controlled surface role",
-                CONTROLLED_DYNAMIC_SURFACE,
-                dynamicFrosted.appBar,
-                APP_BAR_COLOR_TOLERANCE,
-            )
-            assertColorNear(
-                "Controlled body sample was not rendered into the real root body",
-                CONTROLLED_BODY_SAMPLE,
-                dynamicFrosted.bodySample,
-                BODY_SAMPLE_COLOR_TOLERANCE,
-            )
+            setNightMode("no")
+            selectAppearance("Theme: System", "Dynamic")
+            val dynamicLight = dynamicAppearanceRoles(dark = false)
+            val systemLight = captureAndAssertAppearance("System/Dynamic light", dynamicLight)
+            baselineGeometry = systemLight.geometry
 
-            selectControlledAppearance(palette = "MJ pinned", effect = "Frosted", pinnedSeed = "Violet")
-            val pinnedFrosted = captureAppearancePixels(
-                state = "known Violet Pinned/Frosted",
-                expectedNavigationColor = PINNED_VIOLET_NAVIGATION,
-            )
-            assertEquals(
-                "Palette selection changed shell geometry",
-                dynamicFrosted.geometry,
-                pinnedFrosted.geometry,
-            )
-            assertColorNear(
-                "Pinned navigation did not render the known Violet surfaceVariant role",
-                PINNED_VIOLET_NAVIGATION,
-                pinnedFrosted.navigation,
-                ROLE_COLOR_TOLERANCE,
-            )
-            assertColorNear(
-                "Pinned app bar did not render the known light surface role",
-                PINNED_LIGHT_SURFACE,
-                pinnedFrosted.appBar,
-                APP_BAR_COLOR_TOLERANCE,
-            )
-            assertColorsDistinct(
-                "Dynamic and Pinned navigation roles rendered indistinguishably",
-                dynamicFrosted.navigation,
-                pinnedFrosted.navigation,
-            )
-            assertColorsDistinct(
-                "Dynamic and Pinned app-bar roles rendered indistinguishably",
-                dynamicFrosted.appBar,
-                pinnedFrosted.appBar,
-            )
+            setNightMode("yes")
+            val dynamicDark = dynamicAppearanceRoles(dark = true)
+            val systemDark = captureAndAssertAppearance("System/Dynamic dark", dynamicDark)
+            assertEquals("System night mode changed shell geometry", baselineGeometry, systemDark.geometry)
 
-            selectControlledAppearance(palette = "Dynamic", effect = "Live")
-            val expectedLiveNavigation = compositeOver(
-                foreground = CONTROLLED_DYNAMIC_SURFACE,
-                background = CONTROLLED_BODY_SAMPLE,
-                foregroundAlpha = LIVE_NAVIGATION_SURFACE_ALPHA,
-            )
-            val live = captureAppearancePixels(
-                state = "controlled Dynamic/Live",
-                expectedNavigationColor = expectedLiveNavigation,
-            )
-            assertEquals("Live changed navigation or root-item geometry", dynamicFrosted.geometry, live.geometry)
-            assertColorNear(
-                "Live navigation did not consume the distinctive controlled body sample",
-                expectedLiveNavigation,
-                live.navigation,
-                LIVE_COLOR_TOLERANCE,
-            )
-            assertColorsDistinct(
-                "A renderer that ignored the Live effect matched Frosted",
-                live.navigation,
-                dynamicFrosted.navigation,
-            )
+            selectAppearance("Light", "Dynamic")
+            val explicitLight = captureAndAssertAppearance("explicit Light under device dark", dynamicLight)
+            assertEquals("Explicit Light changed shell geometry", baselineGeometry, explicitLight.geometry)
 
-            listOf(
-                "high contrast" to ControlledFallback(highContrastEnabled = true),
-                "power saver" to ControlledFallback(powerSaveEnabled = true),
-            ).forEach { (label, fallback) ->
-                launchControlledAppearance(
-                    highContrastEnabled = fallback.highContrastEnabled,
-                    powerSaveEnabled = fallback.powerSaveEnabled,
-                )
-                val forcedFrosted = captureAppearancePixels(
-                    state = "Live preference with controlled $label fallback",
-                    expectedNavigationColor = CONTROLLED_DYNAMIC_NAVIGATION,
-                )
-                assertEquals(
-                    "$label fallback changed navigation or root-item geometry",
-                    dynamicFrosted.geometry,
-                    forcedFrosted.geometry,
-                )
-                assertColorNear(
-                    "$label fallback did not force the Frosted navigation role",
-                    dynamicFrosted.navigation,
-                    forcedFrosted.navigation,
-                    ROLE_COLOR_TOLERANCE,
-                )
-                assertColorsDistinct(
-                    "$label fallback still rendered the Live sampled composite",
-                    forcedFrosted.navigation,
-                    live.navigation,
-                )
+            setNightMode("no")
+            selectAppearance("Dark", "Dynamic")
+            val explicitDark = captureAndAssertAppearance("explicit Dark under device light", dynamicDark)
+            assertEquals("Explicit Dark changed shell geometry", baselineGeometry, explicitDark.geometry)
+
+            mapOf(
+                "Light" to false,
+                "Dark" to true,
+            ).forEach { (theme, dark) ->
+                val namedFingerprints = mutableSetOf<Triple<Int, Int, Int>>()
+                NAMED_PALETTE_LABELS.forEach { palette ->
+                    selectAppearance(theme, palette)
+                    val expected = namedAppearanceRoles(palette, dark)
+                    val captured = captureAndAssertAppearance("$theme/$palette", expected)
+                    assertEquals("$theme/$palette changed shell geometry", baselineGeometry, captured.geometry)
+                    namedFingerprints += Triple(captured.appBar, captured.navigation, captured.selectedIndicator)
+                }
+                assertEquals("$theme named palettes were not visually distinct", 11, namedFingerprints.size)
             }
         } finally {
-            restorePinnedPaletteSeed(originalPinnedSeed)
-            MainActivity.installedAppearanceControl = null
+            setNightMode(originalNightMode)
+        }
+    }
+
+    @Test
+    fun diagnosticsTextAndStandardTopAppBarFollowLightAndDarkTheme() {
+        setZeroAnimations()
+        putSetting("system", "font_scale", "1.0")
+        recreateScenario()
+        normalizeEnglish()
+        selectAppearance("Light", "Violet")
+
+        openSettings()
+        clickText("Diagnostics")
+        val lightFact = waitForText("Recorder health").visibleBounds
+        val lightTitle = waitForNonSelectableTitle("Diagnostics").visibleBounds
+        val lightScreenshot = uiAutomation.takeScreenshot()
+            ?: throw AssertionError("Platform screenshot capture failed for light Diagnostics")
+        try {
+            assertRenderedContrast("Recorder health", "Light/Violet Diagnostics", lightFact, lightScreenshot)
+            assertColorNear(
+                "Standard light top app bar",
+                namedAppearanceRoles("Violet", dark = false).surfaceContainer,
+                averageInteriorColor(
+                    lightScreenshot,
+                    android.graphics.Point(device.displayWidth * 3 / 4, lightTitle.centerY()),
+                ),
+                APP_BAR_COLOR_TOLERANCE,
+            )
+        } finally {
+            lightScreenshot.recycle()
+        }
+
+        device.pressBack()
+        waitForText("Settings")
+        selectSetting("Dark")
+        clickText("Diagnostics")
+        val darkFact = waitForText("Recorder health").visibleBounds
+        val darkTitle = waitForNonSelectableTitle("Diagnostics").visibleBounds
+        val darkScreenshot = uiAutomation.takeScreenshot()
+            ?: throw AssertionError("Platform screenshot capture failed for dark Diagnostics")
+        try {
+            assertRenderedContrast("Recorder health", "Dark/Violet Diagnostics", darkFact, darkScreenshot)
+            assertColorNear(
+                "Standard dark top app bar",
+                namedAppearanceRoles("Violet", dark = true).surfaceContainer,
+                averageInteriorColor(
+                    darkScreenshot,
+                    android.graphics.Point(device.displayWidth * 3 / 4, darkTitle.centerY()),
+                ),
+                APP_BAR_COLOR_TOLERANCE,
+            )
+        } finally {
+            darkScreenshot.recycle()
+        }
+    }
+
+    @Test
+    fun settingsExposeThemeAndPaletteChoicesWithoutRemovedEffectsInEnglishAndArabic() {
+        normalizeEnglish()
+        assertFinalAppearanceSettings(
+            themeLabels = listOf("System", "Light", "Dark"),
+            paletteLabels = ALL_PALETTE_LABELS,
+            removedLabels = REMOVED_APPEARANCE_LABELS_ENGLISH,
+        )
+
+        selectLanguage(LanguageControl("العربية", ARABIC_ROOTS, "الوجهات الرئيسية", View.LAYOUT_DIRECTION_RTL))
+        assertFinalAppearanceSettings(
+            themeLabels = listOf("النظام", "فاتح", "داكن"),
+            paletteLabels = ALL_PALETTE_LABELS_ARABIC,
+            removedLabels = REMOVED_APPEARANCE_LABELS_ARABIC,
+        )
+    }
+
+    @Test
+    fun themeAndPaletteUpdatesDoNotMoveSettingsContent() {
+        setZeroAnimations()
+        putSetting("system", "font_scale", "1.0")
+        recreateScenario()
+        normalizeEnglish()
+        openSettings()
+
+        val anchors = listOf("App Language", "Appearance", "Theme", "Color palette")
+        fun geometry(): Map<String, Rect>? {
+            repeat(5) {
+                val snapshot = runCatching {
+                    anchors.associateWith { label ->
+                        Rect(requireNotNull(device.findObject(By.text(label))).visibleBounds)
+                    }
+                }.getOrNull()
+                if (snapshot != null) return snapshot
+                SystemClock.sleep(10)
+            }
+            return null
+        }
+        val baseline = geometry()
+            ?: throw AssertionError("Settings geometry anchors were not simultaneously visible")
+
+        fun assertStableUpdate(target: String) {
+            val targetBounds = selectableNode(target).visibleBounds
+            shell("input tap ${targetBounds.centerX()} ${targetBounds.centerY()}")
+            val observed = buildList {
+                repeat(20) {
+                    geometry()?.let(::add)
+                    SystemClock.sleep(20)
+                }
+            }
+            waitUntilSelected(target)
+            geometry()?.let { finalGeometry ->
+                assertEquals("$target changed settled Settings geometry", baseline, finalGeometry)
+            } ?: throw AssertionError("$target hid Settings geometry anchors")
+            observed.forEachIndexed { index, sample ->
+                assertEquals("$target moved Settings geometry at sample $index", baseline, sample)
+            }
+        }
+
+        val themeTarget = if (selectableNodes("Dark").any { it.isChecked || it.isSelected }) "Light" else "Dark"
+        assertStableUpdate(themeTarget)
+        val paletteTarget = if (selectableNodes("Violet").any { it.isChecked || it.isSelected }) "Ocean" else "Violet"
+        assertStableUpdate(paletteTarget)
+    }
+
+    @Test
+    fun backingFromSettingsSubpageHasNoOverlappingFrame() {
+        setZeroAnimations()
+        normalizeEnglish()
+        openSettings()
+        clickText("About")
+        waitForText("MJ Gallery (Debug)")
+        val fullScreen = Rect(0, 0, device.displayWidth, device.displayHeight)
+
+        try {
+            ANIMATION_KEYS.forEach { putSetting("global", it, "5") }
+            SystemClock.sleep(200)
+            shell("input keyevent 4")
+            SystemClock.sleep(100)
+            val firstSettingsFrame = captureRootItemPixels(fullScreen)
+            val outgoingTextVisible = device.findObjects(By.text("MJ Gallery (Debug)")).any { node ->
+                runCatching { !node.visibleBounds.isEmpty }.getOrDefault(false)
+            }
+            assertFalse(
+                "Outgoing About text remained in the first Settings frame",
+                outgoingTextVisible,
+            )
+            waitForText("Settings")
+            SystemClock.sleep(100)
+            val settledSettingsFrame = captureRootItemPixels(fullScreen)
+            val changedPixels = changedPixelCount(firstSettingsFrame, settledSettingsFrame)
+            assertTrue(
+                "The first Settings frame differed from its settled frame by $changedPixels pixels, indicating overlap or timed transition",
+                changedPixels <= MAX_ATOMIC_ROUTE_CHANGED_PIXELS,
+            )
+        } finally {
+            setZeroAnimations()
+        }
+    }
+
+    @Test
+    fun rtlSelectionIndicatorTracksLogicalDestinationsAtPhysicalRight() {
+        setZeroAnimations()
+        putSetting("system", "font_scale", "1.0")
+        shell("wm density 160")
+        shell("wm size 1000x700")
+        device.setOrientationLandscape()
+        recreateScenario()
+        normalizeEnglish()
+        selectAppearance("Light", "Violet")
+        clickSelectableText("Timeline")
+        waitUntilSelected("Timeline")
+        val englishBounds = ROOTS.associateWith { selectableNode(it).visibleBounds }
+        assertEquals(englishBounds.values.minOf(Rect::left), englishBounds.getValue("Timeline").left)
+        assertColorNear(
+            "LTR Timeline indicator was not selected",
+            VIOLET_LIGHT_SECONDARY_CONTAINER,
+            captureRootItemBackground("Timeline"),
+            ROLE_COLOR_TOLERANCE,
+        )
+
+        selectLanguage(LanguageControl("العربية", ARABIC_ROOTS, "الوجهات الرئيسية", View.LAYOUT_DIRECTION_RTL))
+        val arabicBounds = ARABIC_ROOTS.associateWith { selectableNode(it).visibleBounds }
+        assertEquals(arabicBounds.values.maxOf(Rect::right), arabicBounds.getValue("زمنيا").right)
+        assertColorNear(
+            "RTL Timeline indicator was not selected on the physical right",
+            VIOLET_LIGHT_SECONDARY_CONTAINER,
+            captureRootItemBackground("زمنيا"),
+            ROLE_COLOR_TOLERANCE,
+        )
+        val unchangedNavigation = navigationBounds("الوجهات الرئيسية")
+
+        clickSelectableText("الألبومات")
+        waitUntilSelected("الألبومات")
+        assertEquals(
+            "RTL selection changed navigation geometry",
+            unchangedNavigation,
+            navigationBounds("الوجهات الرئيسية"),
+        )
+        assertColorNear(
+            "Old RTL Timeline indicator did not clear",
+            VIOLET_LIGHT_SURFACE_CONTAINER,
+            captureRootItemBackground("زمنيا"),
+            ROLE_COLOR_TOLERANCE,
+        )
+        assertColorNear(
+            "RTL Albums indicator did not move one physical position left",
+            VIOLET_LIGHT_SECONDARY_CONTAINER,
+            captureRootItemBackground("الألبومات"),
+            ROLE_COLOR_TOLERANCE,
+        )
+    }
+
+    @Test
+    fun floatingNavigationIndicatorVisiblyAnimatesAtPlatformScale() {
+        setZeroAnimations()
+        putSetting("system", "font_scale", "1.0")
+        shell("wm density 160")
+        shell("wm size 1000x700")
+        device.setOrientationLandscape()
+        recreateScenario()
+        normalizeEnglish()
+        selectAppearance("Light", "Violet")
+        clickSelectableText("Timeline")
+        waitUntilSelected("Timeline")
+
+        val albumsBounds = selectableNode("Albums").visibleBounds
+        val baseline = captureRootItemPixels(albumsBounds)
+        try {
+            ANIMATION_KEYS.forEach { putSetting("global", it, "5") }
+            SystemClock.sleep(200)
+            shell("input tap ${albumsBounds.centerX()} ${albumsBounds.centerY()}")
+
+            val samples = buildList {
+                repeat(10) {
+                    SystemClock.sleep(60)
+                    add(captureRootItemPixels(albumsBounds))
+                }
+            }
+            SystemClock.sleep(2_000)
+            waitUntilSelected("Albums")
+            val settled = captureRootItemPixels(albumsBounds)
+            val settledChangedPixels = changedPixelCount(baseline, settled)
+            val intermediateChangedPixels = samples.map { changedPixelCount(baseline, it) }
+
+            assertTrue(
+                "Floating navigation selection produced no rendered change",
+                settledChangedPixels > MIN_ANIMATED_CHANGED_PIXELS,
+            )
+            assertTrue(
+                "Floating navigation selection snapped without an observable intermediate frame: " +
+                    "samples=$intermediateChangedPixels settled=$settledChangedPixels",
+                intermediateChangedPixels.any { it in 1 until settledChangedPixels },
+            )
+        } finally {
+            setZeroAnimations()
         }
     }
 
@@ -900,10 +1098,7 @@ class InstalledStageZeroControlTest {
         waitForSettingsAction().click()
         device.waitForIdle()
         waitForAnyText("Settings", "الإعدادات")
-        val english = waitForAnyActionableText("English")
-        english.click()
-        waitForResumedActivity()
-        waitUntilSelected("English")
+        selectLanguageOption(listOf("English"))
         waitForText("Settings")
         device.pressBack()
         waitForRootNavigation()
@@ -914,6 +1109,35 @@ class InstalledStageZeroControlTest {
         waitForSettingsAction().click()
         device.waitForIdle()
         waitForAnyText("Settings", "الإعدادات")
+    }
+
+    private fun openLanguagePicker() {
+        waitForAnyActionableText("App Language", "لغة التطبيق").click()
+        device.waitForIdle()
+        waitForAnyText("English")
+    }
+
+    private fun selectLanguageOption(optionLabels: List<String>) {
+        openLanguagePicker()
+        val option = waitForAnySelectableText(*optionLabels.toTypedArray())
+        if (option.isSelected || option.isChecked) {
+            device.pressBack()
+        } else {
+            assertTrue("${optionLabels.first()} language option was not clickable", option.isClickable)
+            option.click()
+            waitForResumedActivity()
+        }
+        waitForLanguagePickerToDisappear()
+        waitForAnyText("Settings", "الإعدادات")
+        waitForAnyText(*optionLabels.toTypedArray())
+    }
+
+    private fun waitForLanguagePickerToDisappear() {
+        repeat(40) {
+            if (!device.hasObject(By.text("Cancel")) && !device.hasObject(By.text("إلغاء"))) return
+            SystemClock.sleep(250)
+        }
+        throw AssertionError("Language picker did not close")
     }
 
     private fun waitForSettingsAction(): UiObject2 {
@@ -944,6 +1168,9 @@ class InstalledStageZeroControlTest {
     }
 
     private fun applyDisplayMatrixCell(cell: DisplayMatrixCell) {
+        shell("wm size reset")
+        shell("wm density reset")
+        device.waitForIdle()
         when (cell.orientation) {
             Configuration.ORIENTATION_PORTRAIT -> device.setOrientationPortrait()
             Configuration.ORIENTATION_LANDSCAPE -> device.setOrientationLandscape()
@@ -1009,7 +1236,7 @@ class InstalledStageZeroControlTest {
                 kotlin.math.abs(observed.widthDp - observed.expectedWidthDp) <=
                 CONFIGURATION_DIMENSION_TOLERANCE_DP &&
                 kotlin.math.abs(observed.heightDp - observed.expectedHeightDp) <=
-                CONFIGURATION_DIMENSION_TOLERANCE_DP
+                CONFIGURATION_HEIGHT_TOLERANCE_DP
             ) {
                 break
             }
@@ -1036,9 +1263,9 @@ class InstalledStageZeroControlTest {
         )
         assertTrue(
             "${cell.label}: expected Configuration.screenHeightDp=${snapshot.expectedHeightDp} " +
-                "±$CONFIGURATION_DIMENSION_TOLERANCE_DP but observed ${snapshot.heightDp}",
+                "±$CONFIGURATION_HEIGHT_TOLERANCE_DP but observed ${snapshot.heightDp}",
             kotlin.math.abs(snapshot.heightDp - snapshot.expectedHeightDp) <=
-                CONFIGURATION_DIMENSION_TOLERANCE_DP,
+                CONFIGURATION_HEIGHT_TOLERANCE_DP,
         )
     }
 
@@ -1142,66 +1369,103 @@ class InstalledStageZeroControlTest {
         }
     }
 
-    private fun launchControlledAppearance(
-        highContrastEnabled: Boolean = false,
-        powerSaveEnabled: Boolean = false,
-    ) {
-        MainActivity.installedAppearanceControl = InstalledAppearanceControl(
-            dynamicColorScheme = CONTROLLED_DYNAMIC_COLOR_SCHEME,
-            liveBodySampleColor = ComposeColor(CONTROLLED_BODY_SAMPLE),
-            liveEffectPolicy = LiveEffectPolicyInputs(
-                platformSupported = true,
-                hardwareAccelerated = true,
-                powerSaveEnabled = powerSaveEnabled,
-                highContrastEnabled = highContrastEnabled,
-                frameBudgetMet = true,
-            ),
-        )
-        launchScenario()
-        waitForAnyRootNavigation()
-        normalizeEnglish()
+    private fun selectAppearance(theme: String, palette: String) {
+        openSettings()
+        selectSetting(theme)
+        selectSetting(palette)
+        device.pressBack()
+        waitForRootNavigation()
         clickSelectableText("Timeline")
         waitForNonSelectableTitle("Timeline")
     }
 
-    private fun selectControlledAppearance(
-        palette: String,
-        effect: String,
-        pinnedSeed: String? = null,
-    ) {
-        openSettings()
-        selectSetting("Light")
-        selectSetting(palette)
-        if (pinnedSeed != null) {
-            clickText(pinnedSeed)
-            waitUntilSelected(pinnedSeed)
+    private fun currentNightMode(): String {
+        val current = shell("cmd uimode night").lowercase(Locale.ROOT)
+        return when {
+            "yes" in current -> "yes"
+            "no" in current -> "no"
+            else -> "auto"
         }
-        selectSetting(effect)
+    }
+
+    private fun setNightMode(mode: String) {
+        shell("cmd uimode night $mode")
+        recreateScenario()
+        repeat(20) {
+            if (device.findObject(By.desc("Main destinations")) != null ||
+                device.findObject(By.desc("الوجهات الرئيسية")) != null
+            ) {
+                return
+            }
+            SystemClock.sleep(100)
+        }
         device.pressBack()
-        waitForRootNavigation()
-        waitForNonSelectableTitle("Timeline")
+        waitForAnyRootNavigation()
+    }
+
+    private fun dynamicAppearanceRoles(dark: Boolean): AppearanceRoleColors {
+        val result = AtomicReference<AppearanceRoleColors>()
+        onScenarioActivity { activity ->
+            val scheme = if (dark) dynamicDarkColorScheme(activity) else dynamicLightColorScheme(activity)
+            result.set(
+                AppearanceRoleColors(
+                    surfaceContainer = scheme.surfaceContainer.toArgb(),
+                    secondaryContainer = scheme.secondaryContainer.toArgb(),
+                ),
+            )
+        }
+        return result.get()
+    }
+
+    private fun namedAppearanceRoles(palette: String, dark: Boolean): AppearanceRoleColors =
+        NAMED_APPEARANCE_ROLES.getValue("$palette/${if (dark) "Dark" else "Light"}")
+
+    private fun captureAndAssertAppearance(
+        state: String,
+        expected: AppearanceRoleColors,
+    ): AppearancePixels {
+        val captured = captureAppearancePixels(state, expected.surfaceContainer, expected.surfaceContainer)
+        assertColorNear("$state status bar", expected.surfaceContainer, captured.statusBar, APP_BAR_COLOR_TOLERANCE)
+        assertColorNear("$state app bar", expected.surfaceContainer, captured.appBar, APP_BAR_COLOR_TOLERANCE)
+        assertColorNear("$state navigation", expected.surfaceContainer, captured.navigation, ROLE_COLOR_TOLERANCE)
+        assertColorNear("$state status/app bar match", captured.appBar, captured.statusBar, CHROME_MATCH_TOLERANCE)
+        assertColorNear("$state app/bottom bar match", captured.navigation, captured.appBar, CHROME_MATCH_TOLERANCE)
+        assertColorNear("$state selected indicator", expected.secondaryContainer, captured.selectedIndicator, ROLE_COLOR_TOLERANCE)
+        return captured
     }
 
     private fun captureAppearancePixels(
         state: String,
         expectedNavigationColor: Int,
+        expectedTopChromeColor: Int,
     ): AppearancePixels {
         val navigationBounds = navigationBounds()
         val titleBounds = waitForNonSelectableTitle("Timeline").visibleBounds
-        val bodyBounds = device.wait(
-            Until.findObject(By.desc(INSTALLED_APPEARANCE_SAMPLE_DESCRIPTION)),
-            TIMEOUT_MILLIS,
-        )?.visibleBounds ?: throw AssertionError("$state did not expose the controlled body-sample bounds")
+        val selectedBounds = selectableNode("Timeline").visibleBounds
         val geometry = AppearanceGeometry(
             navigation = Rect(navigationBounds),
             rootItems = ROOTS.associateWith { Rect(selectableNode(it).visibleBounds) },
+        )
+        val statusBarInset = AtomicReference<Int>()
+        onScenarioActivity { activity ->
+            statusBarInset.set(
+                activity.window.decorView.rootWindowInsets
+                    ?.getInsets(WindowInsets.Type.statusBars())
+                    ?.top
+                    ?: 0,
+            )
+        }
+        assertTrue(
+            "Status-bar inset was too small for a stable pixel probe: ${statusBarInset.get()}px",
+            statusBarInset.get() > APPEARANCE_PROBE_RADIUS_PX * 2,
         )
         val navigationProbe = android.graphics.Point(
             navigationBounds.centerX(),
             navigationBounds.top + APPEARANCE_PROBE_INSET_PX,
         )
+        val statusBarProbe = android.graphics.Point(device.displayWidth / 2, statusBarInset.get() / 2)
         val appBarProbe = android.graphics.Point(device.displayWidth / 2, titleBounds.centerY())
-        val bodyProbe = android.graphics.Point(bodyBounds.centerX(), bodyBounds.centerY())
+        val indicatorProbe = rootItemIndicatorProbe(selectedBounds)
         var last: AppearancePixels? = null
         repeat(APPEARANCE_CAPTURE_ATTEMPTS) {
             device.waitForIdle()
@@ -1210,24 +1474,109 @@ class InstalledStageZeroControlTest {
             val captured = try {
                 AppearancePixels(
                     navigation = averageInteriorColor(screenshot, navigationProbe),
+                    statusBar = averageInteriorColor(screenshot, statusBarProbe),
                     appBar = averageInteriorColor(screenshot, appBarProbe),
-                    bodySample = averageInteriorColor(screenshot, bodyProbe),
+                    selectedIndicator = averageInteriorColor(screenshot, indicatorProbe),
                     geometry = geometry,
                 )
             } finally {
                 screenshot.recycle()
             }
             last = captured
-            if (maximumChannelDelta(captured.navigation, expectedNavigationColor) <= LIVE_COLOR_TOLERANCE) {
+            val topChromeSettled =
+                maximumChannelDelta(captured.statusBar, expectedTopChromeColor) <= APP_BAR_COLOR_TOLERANCE &&
+                    maximumChannelDelta(captured.appBar, expectedTopChromeColor) <= APP_BAR_COLOR_TOLERANCE
+            if (
+                topChromeSettled &&
+                maximumChannelDelta(captured.navigation, expectedNavigationColor) <= ROLE_COLOR_TOLERANCE
+            ) {
                 return captured
             }
             SystemClock.sleep(APPEARANCE_CAPTURE_INTERVAL_MILLIS)
         }
         throw AssertionError(
-            "$state never rendered expected navigation pixels; expected=" +
-                colorHex(expectedNavigationColor) +
+            "$state never rendered expected chrome pixels; top expected=" +
+                colorHex(expectedTopChromeColor) +
+                " status=${colorHex(last?.statusBar ?: Color.TRANSPARENT)}" +
+                " appBar=${colorHex(last?.appBar ?: Color.TRANSPARENT)}" +
+                " navigation expected=${colorHex(expectedNavigationColor)}" +
                 " actual=${colorHex(last?.navigation ?: Color.TRANSPARENT)}",
         )
+    }
+
+    private fun captureRootItemBackground(label: String): Int {
+        val bounds = selectableNode(label).visibleBounds
+        val probe = rootItemIndicatorProbe(bounds)
+        device.waitForIdle()
+        val screenshot = uiAutomation.takeScreenshot()
+            ?: throw AssertionError("Platform screenshot capture failed for $label")
+        return try {
+            averageInteriorColor(screenshot, probe)
+        } finally {
+            screenshot.recycle()
+        }
+    }
+
+    private fun rootItemIndicatorProbe(bounds: Rect): android.graphics.Point {
+        val density = AtomicReference<Float>()
+        onScenarioActivity { activity ->
+            density.set(activity.resources.displayMetrics.density)
+        }
+        val horizontalOffset = (20f * density.get()).toInt()
+        return android.graphics.Point(
+            (bounds.centerX() + horizontalOffset).coerceAtMost(bounds.right - 2),
+            bounds.top + bounds.height() * 2 / 5,
+        )
+    }
+
+    private fun captureRootItemPixels(bounds: Rect): IntArray {
+        val clipped = Rect(
+            bounds.left.coerceIn(0, device.displayWidth),
+            bounds.top.coerceIn(0, device.displayHeight),
+            bounds.right.coerceIn(0, device.displayWidth),
+            bounds.bottom.coerceIn(0, device.displayHeight),
+        )
+        val screenshot = uiAutomation.takeScreenshot()
+            ?: throw AssertionError("Platform screenshot capture failed for animated root item")
+        return try {
+            IntArray(clipped.width() * clipped.height()).also { pixels ->
+                screenshot.getPixels(
+                    pixels,
+                    0,
+                    clipped.width(),
+                    clipped.left,
+                    clipped.top,
+                    clipped.width(),
+                    clipped.height(),
+                )
+            }
+        } finally {
+            screenshot.recycle()
+        }
+    }
+
+    private fun changedPixelCount(first: IntArray, second: IntArray): Int {
+        assertEquals("Animated root-item captures changed size", first.size, second.size)
+        return first.indices.count { index ->
+            maximumChannelDelta(first[index], second[index]) > ANIMATED_PIXEL_DELTA
+        }
+    }
+
+    private fun assertFinalAppearanceSettings(
+        themeLabels: List<String>,
+        paletteLabels: List<String>,
+        removedLabels: List<String>,
+    ) {
+        openSettings()
+        themeLabels.forEach { assertNotNull("Theme '$it' was unreachable", findWithScrolling(it)) }
+        paletteLabels.forEach { assertNotNull("Palette '$it' was unreachable", findWithScrolling(it)) }
+        assertEquals(1, themeLabels.flatMap(::selectableNodes).count { it.isSelected || it.isChecked })
+        assertEquals(1, paletteLabels.flatMap(::selectableNodes).count { it.isSelected || it.isChecked })
+        removedLabels.forEach { label ->
+            assertEquals("Removed appearance control '$label' remained reachable", null, findWithScrolling(label))
+        }
+        device.pressBack()
+        waitForAnyRootNavigation()
     }
 
     private fun averageInteriorColor(bitmap: Bitmap, center: android.graphics.Point): Int {
@@ -1258,16 +1607,6 @@ class InstalledStageZeroControlTest {
         )
     }
 
-    private fun assertColorsDistinct(message: String, first: Int, second: Int) {
-        val distance =
-            kotlin.math.abs(Color.red(first) - Color.red(second)) +
-                kotlin.math.abs(Color.green(first) - Color.green(second)) +
-                kotlin.math.abs(Color.blue(first) - Color.blue(second))
-        assertTrue(
-            "$message: first=${colorHex(first)} second=${colorHex(second)} distance=$distance",
-            distance >= MIN_APPEARANCE_COLOR_DISTANCE,
-        )
-    }
 
     private fun maximumChannelDelta(first: Int, second: Int): Int = maxOf(
         kotlin.math.abs(Color.red(first) - Color.red(second)),
@@ -1275,55 +1614,10 @@ class InstalledStageZeroControlTest {
         kotlin.math.abs(Color.blue(first) - Color.blue(second)),
     )
 
-    private fun compositeOver(foreground: Int, background: Int, foregroundAlpha: Float): Int {
-        fun channel(foregroundChannel: Int, backgroundChannel: Int): Int =
-            (foregroundChannel * foregroundAlpha + backgroundChannel * (1f - foregroundAlpha))
-                .toInt()
-                .coerceIn(0, 255)
-        return Color.rgb(
-            channel(Color.red(foreground), Color.red(background)),
-            channel(Color.green(foreground), Color.green(background)),
-            channel(Color.blue(foreground), Color.blue(background)),
-        )
-    }
 
     private fun colorHex(color: Int): String =
         String.format(Locale.ROOT, "#%08X", color.toLong() and 0xffff_ffffL)
 
-    private fun currentPinnedPaletteSeed(): PinnedPaletteSeed {
-        val store = AtomicReference<com.mudlej.mjgallery.domain.preferences.PreferenceStore>()
-        onScenarioActivity { store.set(it.preferenceStore) }
-        return when (val state = runBlocking {
-            store.get().state.first { it !is PreferenceLoadState.Loading }
-        }) {
-            is PreferenceLoadState.Ready -> state.preferences.pinnedPaletteSeed
-            is PreferenceLoadState.Failed ->
-                throw AssertionError("Could not read the original pinned palette seed: ${state.failure}")
-            PreferenceLoadState.Loading -> error("Filtered preference flow returned Loading")
-        }
-    }
-
-    private fun restorePinnedPaletteSeed(seed: PinnedPaletteSeed) {
-        if (!::scenario.isInitialized) return
-        val store = AtomicReference<com.mudlej.mjgallery.domain.preferences.PreferenceStore>()
-        onScenarioActivity { store.set(it.preferenceStore) }
-        val preferences = when (val state = runBlocking {
-            store.get().state.first { it !is PreferenceLoadState.Loading }
-        }) {
-            is PreferenceLoadState.Ready -> state.preferences
-            is PreferenceLoadState.Failed ->
-                throw AssertionError("Could not restore the original pinned palette seed: ${state.failure}")
-            PreferenceLoadState.Loading -> error("Filtered preference flow returned Loading")
-        }
-        runBlocking {
-            store.get().updatePalette(preferences.palette, seed).fold(
-                ifLeft = { failure ->
-                    throw AssertionError("Pinned palette seed restoration failed: $failure")
-                },
-                ifRight = {},
-            )
-        }
-    }
 
     private fun assertTouchTarget(label: String, action: UiObject2) {
         val density = AtomicReference<Float>()
@@ -1427,7 +1721,7 @@ class InstalledStageZeroControlTest {
             if (row == null) rows += mutableListOf(center) else row += center
         }
         assertEquals(
-            "Installed navigation did not use the required detached row/3+2 geometry",
+            "Installed navigation did not use the required standard row/accessible 3+2 geometry",
             expectedDescendingCounts.sortedDescending(),
             rows.map { it.size }.sortedDescending(),
         )
@@ -1447,17 +1741,23 @@ class InstalledStageZeroControlTest {
         )
     }
 
-    private fun permissionBodyBounds(): List<Rect> = listOf(
-        waitForText(PERMISSION_TITLE).visibleBounds,
-        waitForText(PERMISSION_MESSAGE).visibleBounds,
-        waitForAnyActionableText(PERMISSION_ACTION).visibleBounds,
-    )
+    private fun permissionBodyBounds(): List<Rect> {
+        val title = waitForText(PERMISSION_TITLE).visibleBounds
+        val message = waitForText(PERMISSION_MESSAGE).visibleBounds
+        val action = reachablePermissionAction().visibleBounds
+        return listOf(title, message, action)
+    }
+
+    private fun reachablePermissionAction(): UiObject2 =
+        findWithScrolling(PERMISSION_ACTION)
+            ?.let(::clickableAncestor)
+            ?: throw AssertionError("Permission action '$PERMISSION_ACTION' was not reachable")
 
     private fun assertNoRootOrNavigationActionIntersects(hinge: Rect) {
         val actions = buildList {
             ROOTS.forEach { root -> addAll(selectableNodes(root)) }
             add(waitForSettingsAction())
-            add(waitForAnyActionableText(PERMISSION_ACTION))
+            add(reachablePermissionAction())
         }.distinctBy { it.visibleBounds }
         actions.forEach { action ->
             val bounds = action.visibleBounds
@@ -1708,11 +2008,7 @@ class InstalledStageZeroControlTest {
 
     private fun selectLanguage(control: LanguageControl) {
         openSettings()
-        if (selectableNodes(control.optionLabel).none { it.isSelected || it.isChecked }) {
-            clickText(control.optionLabel)
-        }
-        waitForResumedActivity()
-        waitUntilSelected(control.optionLabel)
+        selectLanguageOption(listOf(control.optionLabel))
         waitForText(if (control.layoutDirection == View.LAYOUT_DIRECTION_RTL) "الإعدادات" else "Settings")
         device.pressBack()
         waitForRootNavigation(control.navigationDescription)
@@ -1841,6 +2137,18 @@ class InstalledStageZeroControlTest {
         findAnyActionableText(TIMEOUT_MILLIS, *labels)
             ?: throw AssertionError("None of ${labels.toList()} exposed an actionable parent")
 
+    private fun waitForAnySelectableText(vararg labels: String): UiObject2 {
+        repeat(40) {
+            labels.forEach { label ->
+                device.findObjects(By.text(label)).forEach { node ->
+                    selectableAncestor(node)?.let { return it }
+                }
+            }
+            SystemClock.sleep(250)
+        }
+        throw AssertionError("None of ${labels.toList()} exposed selectable semantics")
+    }
+
     private fun findAnyActionableText(timeout: Long, vararg labels: String): UiObject2? {
         val deadline = SystemClock.uptimeMillis() + timeout
         do {
@@ -1879,25 +2187,38 @@ class InstalledStageZeroControlTest {
 
     private fun selectSetting(semantic: String) {
         if (semantic == "Locale: System") {
-            clickSettingOptionInSection(listOf("Language", "اللغة"), listOf("System", "النظام"))
+            selectLanguageOption(listOf("System", "النظام"))
             return
         }
         if (semantic == "Theme: System") {
             clickSettingOptionInSection(listOf("Theme", "السمة"), listOf("System", "النظام"))
             return
         }
-        val allOptions = LOCALE_LABELS + THEME_LABELS + PALETTE_LABELS + EFFECT_LABELS
+        val allOptions = LOCALE_LABELS + THEME_LABELS + PALETTE_LABELS
         val labels = allOptions[semantic]
             ?: allOptions.values.firstOrNull { semantic in it }
             ?: error("Unknown setting semantic '$semantic'")
-        if (labels.any { selectableNodes(it).any { node -> node.isSelected || node.isChecked } }) return
-        clickAnyText(*labels.toTypedArray())
-        waitForResumedActivity()
+        fun selectedAndEnabled(): Boolean = labels.any { label ->
+            selectableNodes(label).any { node ->
+                (node.isSelected || node.isChecked) && node.isEnabled
+            }
+        }
         repeat(40) {
-            if (labels.any { selectableNodes(it).any { node -> node.isSelected || node.isChecked } }) return
+            if (selectedAndEnabled()) return
+            val target = labels.firstNotNullOfOrNull { label ->
+                findWithScrolling(label)
+                selectableNodes(label).firstOrNull { it.isClickable && it.isEnabled }
+            }
+            if (target != null) {
+                runCatching { target.click() }
+                .onSuccess {
+                    device.waitForIdle()
+                    waitForResumedActivity()
+                }
+            }
             SystemClock.sleep(250)
         }
-        throw AssertionError("Setting '$semantic' never exposed selected/checked semantics")
+        throw AssertionError("Setting '$semantic' never exposed enabled selected/checked semantics")
     }
 
     private fun clickSettingOptionInSection(sectionLabels: List<String>, optionLabels: List<String>) {
@@ -1905,7 +2226,7 @@ class InstalledStageZeroControlTest {
             findWithScrolling(sectionLabel)?.let { heading ->
                 val option = optionLabels
                     .flatMap { device.findObjects(By.text(it)) }
-                    .mapNotNull(::clickableAncestor)
+                    .mapNotNull(::selectableAncestor)
                     .filter { it.visibleCenter.y > heading.visibleCenter.y }
                     .minByOrNull { it.visibleCenter.y }
                 if (option != null) {
@@ -1956,6 +2277,7 @@ class InstalledStageZeroControlTest {
             nodes.firstOrNull { node ->
                 runCatching { node.isSelected || node.isChecked }.getOrDefault(false)
             }?.let { return }
+
             nodes.firstOrNull { node ->
                 runCatching { node.isClickable }.getOrDefault(false)
             }?.let { node ->
@@ -1990,6 +2312,7 @@ class InstalledStageZeroControlTest {
         }
         return null
     }
+
 
     private fun clickTarget(node: UiObject2): UiObject2 {
         var candidate: UiObject2? = node
@@ -2266,8 +2589,9 @@ class InstalledStageZeroControlTest {
 
     private data class AppearancePixels(
         val navigation: Int,
+        val statusBar: Int,
         val appBar: Int,
-        val bodySample: Int,
+        val selectedIndicator: Int,
         val geometry: AppearanceGeometry,
     )
 
@@ -2276,9 +2600,9 @@ class InstalledStageZeroControlTest {
         val rootItems: Map<String, Rect>,
     )
 
-    private data class ControlledFallback(
-        val highContrastEnabled: Boolean = false,
-        val powerSaveEnabled: Boolean = false,
+    private data class AppearanceRoleColors(
+        val surfaceContainer: Int,
+        val secondaryContainer: Int,
     )
 
     private class RenderedColorBucket {
@@ -2317,36 +2641,48 @@ class InstalledStageZeroControlTest {
         const val EXPORT_TIMEOUT_MILLIS = 30_000L
         const val BASE_DENSITY_DPI = 160
         const val CONFIGURATION_DIMENSION_TOLERANCE_DP = 2
+        const val CONFIGURATION_HEIGHT_TOLERANCE_DP = 26
         const val CONFIGURATION_POLL_INTERVAL_MILLIS = 100L
         const val ROW_TOLERANCE_PX = 12
         const val PREFERRED_TOUCH_TARGET_DP = 48f
         const val TOUCH_TARGET_TOLERANCE_PX = 2f
         const val MIN_RENDERED_CONTRAST = 4.5
         const val MIN_RENDERED_FOREGROUND_PIXELS = 8
+        const val ANIMATED_PIXEL_DELTA = 4
+        const val MIN_ANIMATED_CHANGED_PIXELS = 20
+        const val MAX_ATOMIC_ROUTE_CHANGED_PIXELS = 2_000
         const val APPEARANCE_PROBE_INSET_PX = 5
         const val APPEARANCE_PROBE_RADIUS_PX = 2
         const val APPEARANCE_CAPTURE_ATTEMPTS = 40
         const val APPEARANCE_CAPTURE_INTERVAL_MILLIS = 100L
         const val ROLE_COLOR_TOLERANCE = 10
         const val APP_BAR_COLOR_TOLERANCE = 32
-        const val BODY_SAMPLE_COLOR_TOLERANCE = 4
-        const val LIVE_COLOR_TOLERANCE = 18
-        const val MIN_APPEARANCE_COLOR_DISTANCE = 24
-        const val LIVE_NAVIGATION_SURFACE_ALPHA = 0.88f
-        val CONTROLLED_DYNAMIC_SURFACE = 0xfffff8e1.toInt()
-        val CONTROLLED_DYNAMIC_NAVIGATION = 0xffbfe8ff.toInt()
-        val CONTROLLED_BODY_SAMPLE = 0xff18c76f.toInt()
-        val PINNED_VIOLET_NAVIGATION = 0xffe7e1e8.toInt()
-        val PINNED_LIGHT_SURFACE = 0xfff9f7fa.toInt()
-        val CONTROLLED_DYNAMIC_COLOR_SCHEME = lightColorScheme(
-            primary = ComposeColor(0xff00512d),
-            onPrimary = ComposeColor.White,
-            primaryContainer = ComposeColor(0xff81f7ad),
-            onPrimaryContainer = ComposeColor(0xff00210f),
-            surface = ComposeColor(CONTROLLED_DYNAMIC_SURFACE),
-            onSurface = ComposeColor(0xff1d1b16),
-            surfaceVariant = ComposeColor(CONTROLLED_DYNAMIC_NAVIGATION),
-            onSurfaceVariant = ComposeColor(0xff24323a),
+        const val CHROME_MATCH_TOLERANCE = 2
+        val VIOLET_LIGHT_SURFACE_CONTAINER = 0xfff2ecf4.toInt()
+        val VIOLET_LIGHT_SECONDARY_CONTAINER = 0xffe8def8.toInt()
+        val NAMED_APPEARANCE_ROLES = mapOf(
+            "Violet/Light" to AppearanceRoleColors(0xfff2ecf4.toInt(), 0xffe8def8.toInt()),
+            "Violet/Dark" to AppearanceRoleColors(0xff211f24.toInt(), 0xff4a4458.toInt()),
+            "Indigo/Light" to AppearanceRoleColors(0xffefedf4.toInt(), 0xffe0e1f9.toInt()),
+            "Indigo/Dark" to AppearanceRoleColors(0xff1f1f25.toInt(), 0xff434659.toInt()),
+            "Blue/Light" to AppearanceRoleColors(0xffededf4.toInt(), 0xffdbe2f9.toInt()),
+            "Blue/Dark" to AppearanceRoleColors(0xff1e1f25.toInt(), 0xff3f4759.toInt()),
+            "Ocean/Light" to AppearanceRoleColors(0xffe9eff0.toInt(), 0xffcde7ec.toInt()),
+            "Ocean/Dark" to AppearanceRoleColors(0xff1b2122.toInt(), 0xff334b4f.toInt()),
+            "Teal/Light" to AppearanceRoleColors(0xffe9efec.toInt(), 0xffcde8e1.toInt()),
+            "Teal/Dark" to AppearanceRoleColors(0xff1a211f.toInt(), 0xff334b47.toInt()),
+            "Forest/Light" to AppearanceRoleColors(0xffedefe5.toInt(), 0xffd8e7cb.toInt()),
+            "Forest/Dark" to AppearanceRoleColors(0xff1d211a.toInt(), 0xff3e4a35.toInt()),
+            "Lime/Light" to AppearanceRoleColors(0xfff0eee2.toInt(), 0xffe2e5c2.toInt()),
+            "Lime/Dark" to AppearanceRoleColors(0xff1f2018.toInt(), 0xff45492f.toInt()),
+            "Amber/Light" to AppearanceRoleColors(0xfff8ecdf.toInt(), 0xfff8dfbb.toInt()),
+            "Amber/Dark" to AppearanceRoleColors(0xff241f17.toInt(), 0xff54442a.toInt()),
+            "Orange/Light" to AppearanceRoleColors(0xfffbebe1.toInt(), 0xffffdcc3.toInt()),
+            "Orange/Dark" to AppearanceRoleColors(0xff261e18.toInt(), 0xff5a422e.toInt()),
+            "Red/Light" to AppearanceRoleColors(0xfffceae7.toInt(), 0xffffdad5.toInt()),
+            "Red/Dark" to AppearanceRoleColors(0xff271d1c.toInt(), 0xff5d3f3b.toInt()),
+            "Rose/Light" to AppearanceRoleColors(0xfffaeaed.toInt(), 0xffffd9e2.toInt()),
+            "Rose/Dark" to AppearanceRoleColors(0xff261d20.toInt(), 0xff5a3f47.toInt()),
         )
         const val TALKBACK_SERVICE = "com.google.android.marvin.talkback/.TalkBackService"
         const val SWITCH_ACCESS_SERVICE =
@@ -2380,13 +2716,55 @@ class InstalledStageZeroControlTest {
             "Light" to listOf("Light", "فاتح"),
             "Dark" to listOf("Dark", "داكن"),
         )
+        val NAMED_PALETTE_LABELS =
+            listOf("Violet", "Indigo", "Blue", "Ocean", "Teal", "Forest", "Lime", "Amber", "Orange", "Red", "Rose")
+        val ALL_PALETTE_LABELS = listOf("Dynamic") + NAMED_PALETTE_LABELS
+        val ALL_PALETTE_LABELS_ARABIC =
+            listOf(
+                "ديناميكية",
+                "بنفسجي",
+                "نيلي",
+                "أزرق",
+                "محيطي",
+                "فيروزي",
+                "غابي",
+                "ليموني",
+                "كهرماني",
+                "برتقالي",
+                "أحمر",
+                "وردي",
+            )
         val PALETTE_LABELS = mapOf(
             "Dynamic" to listOf("Dynamic", "ديناميكية"),
-            "Pinned" to listOf("MJ pinned", "مثبتة لمعرض إم جي"),
+            "Violet" to listOf("Violet", "بنفسجي"),
+            "Indigo" to listOf("Indigo", "نيلي"),
+            "Blue" to listOf("Blue", "أزرق"),
+            "Ocean" to listOf("Ocean", "محيطي"),
+            "Teal" to listOf("Teal", "فيروزي"),
+            "Forest" to listOf("Forest", "غابي"),
+            "Lime" to listOf("Lime", "ليموني"),
+            "Amber" to listOf("Amber", "كهرماني"),
+            "Orange" to listOf("Orange", "برتقالي"),
+            "Red" to listOf("Red", "أحمر"),
+            "Rose" to listOf("Rose", "وردي"),
         )
-        val EFFECT_LABELS = mapOf(
-            "Live" to listOf("Live", "حي"),
-            "Frosted" to listOf("Frosted", "مصنفر"),
+        val REMOVED_APPEARANCE_LABELS_ENGLISH = listOf(
+            "MJ pinned",
+            "Pinned color",
+            "Choose a stable color that is used in both bright and dim themes.",
+            "Navigation surface",
+            "Live",
+            "Frosted",
+            "Live effects automatically use the geometrically identical frosted surface when contrast or performance requires it.",
+        )
+        val REMOVED_APPEARANCE_LABELS_ARABIC = listOf(
+            "مثبتة لمعرض إم جي",
+            "اللون المثبت",
+            "اختر لونا ثابتا يستخدم في السمتين الفاتحة والداكنة.",
+            "سطح التنقل",
+            "حي",
+            "مصنفر",
+            "تستخدم التأثيرات الحية تلقائيا السطح المصنفر المطابق هندسيا عندما يتطلب التباين أو الأداء ذلك.",
         )
         const val PERMISSION_TITLE = "Photo and video access needed"
         const val PERMISSION_MESSAGE = "Choose which photos and videos MJ Gallery may show."

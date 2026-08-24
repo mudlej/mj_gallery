@@ -1,7 +1,5 @@
 package com.mudlej.mjgallery.design
 
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Shapes
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.dp
 
@@ -18,26 +16,23 @@ object MjSpacing {
 object MjSizes {
     val minimumTouchTarget = 48.dp
     val preferredTouchTarget = 56.dp
-    val compactNavigationHeight = 72.dp
-    val reflowedNavigationHeight = 136.dp
+    val reflowedNavigationHeight = 160.dp
     val navigationOuterMargin = 12.dp
+    val navigationHorizontalMargin = 20.dp
+    val navigationMaximumWidth = 480.dp
     val navigationLabelLineHeight = 16.dp
-    val navigationLabelMinimumWidth = 64.dp
     val navigationItemGap = 4.dp
-    val gridGap = 4.dp
-    val mediaCornerRadius = 12.dp
+    val navigationVerticalPadding = 6.dp
+    val navigationIndicatorVerticalPadding = 8.dp
+    val navigationShadowElevation = 4.dp
+    val navigationContainerCornerRadius = 36.dp
+    val navigationIndicatorCornerRadius = 28.dp
     val focusStroke = 3.dp
+    val navigationLabelMinimumWidth = 64.dp
+    val gridGap = 4.dp
     val icon = 24.dp
-    val smallIcon = 18.dp
 }
 
-val MjShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(28.dp),
-    extraLarge = RoundedCornerShape(36.dp),
-)
 
 @Immutable
 data class MjSafeInsets(

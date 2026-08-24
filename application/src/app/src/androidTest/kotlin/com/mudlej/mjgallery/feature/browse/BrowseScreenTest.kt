@@ -23,7 +23,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjLayoutBounds
 import com.mudlej.mjgallery.design.MjPermissionScope
-import com.mudlej.mjgallery.design.resolveMjBackdropSampleBounds
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
@@ -107,13 +106,11 @@ class BrowseScreenTest {
     }
 
     @Test
-    fun horizontalHingeKeepsHeaderCompactPermissionActionTouchSafeAndSampleBodyOnly() {
+    fun horizontalHingeKeepsHeaderCompactAndPermissionActionsTouchSafe() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val content = mutableStateOf<BrowseContent<String>>(
             BrowseContent.PermissionRequired(MjPermissionScope.IMAGES_AND_VIDEOS),
         )
-        val reportedBodies = AtomicReference<List<MjLayoutBounds>>(emptyList())
-        val navigation = MjLayoutBounds(12f, 688f, 588f, 768f)
         compose.setContent {
             MjGalleryTheme {
                 BrowseScreen(
@@ -130,13 +127,10 @@ class BrowseScreenTest {
                         MjLayoutBounds(0f, 0f, 600f, 620f),
                         MjLayoutBounds(0f, 640f, 600f, 676f),
                     ),
-                    onBodyRegionsChanged = reportedBodies::set,
                 )
             }
         }
 
-        compose.waitUntil { reportedBodies.get().isNotEmpty() }
-        val bodies = reportedBodies.get()
         val titleBounds = compose.onNodeWithText(context.getString(R.string.browse_title_timeline))
             .getUnclippedBoundsInRoot()
         val actionBounds = compose.onNode(
@@ -144,9 +138,6 @@ class BrowseScreenTest {
                 context.getString(com.mudlej.mjgallery.design.R.string.design_permission_action),
             ),
         ).getUnclippedBoundsInRoot()
-        assertEquals(1, bodies.size)
-        assertTrue(bodies.single().topDp < 200f)
-        assertEquals(620f, bodies.single().bottomDp)
         assertTrue(titleBounds.bottom - titleBounds.top < 80.dp)
         assertTrue(actionBounds.bottom - actionBounds.top >= 48.dp)
         compose.runOnIdle { content.value = BrowseContent.Error("Failed to load") }
@@ -166,14 +157,10 @@ class BrowseScreenTest {
             ),
         ).getUnclippedBoundsInRoot()
         assertTrue(retryBounds.bottom - retryBounds.top >= 48.dp)
-        val sample = requireNotNull(resolveMjBackdropSampleBounds(navigation, bodies))
-        assertTrue(sample.topDp >= bodies.single().topDp)
-        assertTrue(sample.bottomDp <= bodies.single().bottomDp)
     }
 
     @Test
     fun verticalHingeDistributesReadyContentAcrossBothSafeBodyRegions() {
-        val reportedBodies = AtomicReference<List<MjLayoutBounds>>(emptyList())
         compose.setContent {
             MjGalleryTheme {
                 BrowseScreen(
@@ -190,17 +177,15 @@ class BrowseScreenTest {
                         MjLayoutBounds(0f, 0f, 340f, 628f),
                         MjLayoutBounds(360f, 0f, 700f, 800f),
                     ),
-                    onBodyRegionsChanged = reportedBodies::set,
                 )
             }
         }
 
-        compose.waitUntil { reportedBodies.get().size == 2 }
-        val bodies = reportedBodies.get()
-        assertTrue(bodies[0].rightDp <= 340f)
-        assertTrue(bodies[0].bottomDp <= 628f)
-        assertTrue(bodies[1].leftDp >= 360f)
-        assertTrue(bodies.none { it.topDp < 788f && it.bottomDp > 640f && it.leftDp < 328f })
+        val firstBounds = compose.onNodeWithContentDescription("Photo one").getUnclippedBoundsInRoot()
+        val secondBounds = compose.onNodeWithContentDescription("Photo two").getUnclippedBoundsInRoot()
+        assertTrue(firstBounds.right <= 340.dp)
+        assertTrue(firstBounds.bottom <= 628.dp)
+        assertTrue(secondBounds.left >= 360.dp)
         compose.onNodeWithContentDescription("Photo one").assertIsDisplayed()
         compose.onNodeWithContentDescription("Photo two").assertExists()
     }

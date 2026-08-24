@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="settings_title">الإعدادات</string>
-    <string name="settings_language">اللغة</string>
-    <string name="settings_language_summary">يؤدي تغيير اللغة إلى الحفاظ على الوجهة الحالية وموضع التصفح.</string>
+    <string name="settings_language">لغة التطبيق</string>
     <string name="settings_system">النظام</string>
     <string name="settings_english">English</string>
     <string name="settings_arabic">العربية</string>
@@ -12,17 +11,17 @@
     <string name="settings_dark">داكن</string>
     <string name="settings_palette">لوحة الألوان</string>
     <string name="settings_dynamic">ديناميكية</string>
-    <string name="settings_pinned">مثبتة لمعرض إم جي</string>
-    <string name="settings_pinned_palette">اللون المثبت</string>
-    <string name="settings_pinned_palette_summary">اختر لونا ثابتا يستخدم في السمتين الفاتحة والداكنة.</string>
     <string name="settings_palette_violet">بنفسجي</string>
+    <string name="settings_palette_indigo">نيلي</string>
+    <string name="settings_palette_blue">أزرق</string>
     <string name="settings_palette_ocean">محيطي</string>
+    <string name="settings_palette_teal">فيروزي</string>
     <string name="settings_palette_forest">غابي</string>
+    <string name="settings_palette_lime">ليموني</string>
+    <string name="settings_palette_amber">كهرماني</string>
+    <string name="settings_palette_orange">برتقالي</string>
+    <string name="settings_palette_red">أحمر</string>
     <string name="settings_palette_rose">وردي</string>
-    <string name="settings_effect">سطح التنقل</string>
-    <string name="settings_live">حي</string>
-    <string name="settings_frosted">مصنفر</string>
-    <string name="settings_effect_summary">تستخدم التأثيرات الحية تلقائيا السطح المصنفر المطابق هندسيا عندما يتطلب التباين أو الأداء ذلك.</string>
     <string name="settings_saving">جار حفظ الإعداد</string>
     <string name="settings_about">حول التطبيق</string>
     <string name="settings_about_summary">الإصدار وتراخيص المصادر المفتوحة والتشخيصات المحلية</string>
