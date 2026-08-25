@@ -11,7 +11,7 @@
     <string name="browse_favorites">المفضلة</string>
     <string name="browse_all_media">كل الوسائط</string>
     <string name="browse_empty_library_title">لا توجد وسائط يمكن الوصول إليها</string>
-    <string name="browse_empty_library_message">اختر إمكانية الوصول إلى الصور والفيديوهات لإنشاء مكتبتك.</string>
+    <string name="browse_empty_library_message">لا توجد صور أو فيديوهات يمكن الوصول إليها.</string>
     <string name="browse_empty_selection_title">المجموعة المحددة فارغة</string>
     <string name="browse_empty_selection_message">غيّر الوصول إلى الصور والفيديوهات لاختيار وسائط لهذه المكتبة.</string>
     <string name="browse_empty_search_title">لا توجد أسماء مطابقة</string>
@@ -26,4 +26,16 @@
     <string name="browse_deselect_media">إلغاء التحديد</string>
     <string name="browse_selected">محدد</string>
     <string name="browse_preview_unavailable">المعاينة غير متاحة</string>
+    <string name="browse_timeline_change_access">وصول محدد أو محدود. إدارة الوصول.</string>
+    <string name="browse_timeline_retry">إعادة محاولة تحديث المخطط الزمني</string>
+    <string name="browse_timeline_empty_title">لا يوجد ما يمكن عرضه</string>
+    <string name="browse_timeline_selected_empty">المجموعة المحددة فارغة.</string>
+    <string name="browse_timeline_unavailable_title">المكتبة غير متاحة</string>
+    <string name="browse_timeline_unavailable_message">تعذر التحقق من المكتبة الحالية كاملة. لا تظهر أي وسائط مخزنة مؤقتًا.</string>
+    <string name="browse_timeline_page_unavailable">تعذر تحميل المخطط الزمني المنشور.</string>
+    <string name="browse_timeline_retry_more">إعادة محاولة تحميل المزيد</string>
+    <string name="browse_timeline_preview_unavailable">المعاينة غير متاحة</string>
+    <string name="browse_timeline_video_description">%1$s، فيديو</string>
+    <string name="browse_timeline_today">اليوم</string>
+    <string name="browse_timeline_yesterday">أمس</string>
 </resources>

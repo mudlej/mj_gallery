@@ -22,19 +22,24 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 fun MjRegionAwareRootLayout(
-    layoutRegions: List<MjLayoutBounds>,
+    layoutRegions: List<MjRootLayoutRegion>,
     ready: Boolean,
     modifier: Modifier = Modifier,
     header: @Composable () -> Unit,
-    body: @Composable (regionIndex: Int, regionCount: Int, modifier: Modifier) -> Unit,
+    body: @Composable (
+        regionIndex: Int,
+        regionCount: Int,
+        bottomOverlayClearanceDp: Float,
+        modifier: Modifier,
+    ) -> Unit,
 ) {
     val viableRegions = remember(layoutRegions) {
-        layoutRegions.filter { it.widthDp > 0f && it.heightDp > 0f }
+        layoutRegions.filter { it.bounds.widthDp > 0f && it.bounds.heightDp > 0f }
     }
     if (viableRegions.isEmpty()) {
         Column(modifier = modifier.fillMaxSize()) {
             header()
-            body(0, 1, Modifier.weight(1f))
+            body(0, 1, 0f, Modifier.weight(1f))
         }
         return
     }
@@ -42,7 +47,7 @@ fun MjRegionAwareRootLayout(
     val density = LocalDensity.current
     var measuredHeaderHeightDp by remember(viableRegions) { mutableFloatStateOf(0f) }
     var headerMeasured by remember(viableRegions) { mutableStateOf(false) }
-    val headerRegion = viableRegions.first()
+    val headerRegion = viableRegions.first().bounds
     val bodyRegions = remember(viableRegions, measuredHeaderHeightDp, headerMeasured, ready) {
         if (headerMeasured) {
             resolveMjBodyRegions(viableRegions, measuredHeaderHeightDp, ready)
@@ -66,13 +71,15 @@ fun MjRegionAwareRootLayout(
             header()
         }
         bodyRegions.forEachIndexed { index, region ->
+            val bounds = region.bounds
             body(
                 index,
                 bodyRegions.size,
+                region.bottomOverlayClearanceDp,
                 Modifier
-                    .absoluteOffset(region.leftDp.dp, region.topDp.dp)
-                    .width(region.widthDp.dp)
-                    .height(region.heightDp.dp)
+                    .absoluteOffset(bounds.leftDp.dp, bounds.topDp.dp)
+                    .width(bounds.widthDp.dp)
+                    .height(bounds.heightDp.dp)
                     .clipToBounds(),
             )
         }
@@ -80,29 +87,33 @@ fun MjRegionAwareRootLayout(
 }
 
 fun resolveMjBodyRegions(
-    layoutRegions: List<MjLayoutBounds>,
+    layoutRegions: List<MjRootLayoutRegion>,
     headerHeightDp: Float,
     ready: Boolean,
-): List<MjLayoutBounds> {
+): List<MjRootLayoutRegion> {
     require(headerHeightDp >= 0f)
     val minimumBodyHeightDp = MjSizes.minimumTouchTarget.value * if (ready) 2f else 1f
     val candidates = layoutRegions
-        .filter { it.widthDp > 0f && it.heightDp > 0f }
+        .filter { it.bounds.widthDp > 0f && it.bounds.heightDp > 0f }
         .mapIndexedNotNull { index, region ->
+            val bounds = region.bounds
             val top = if (index == 0) {
-                (region.topDp + headerHeightDp).coerceAtMost(region.bottomDp)
+                (bounds.topDp + headerHeightDp).coerceAtMost(bounds.bottomDp)
             } else {
-                region.topDp
+                bounds.topDp
             }
-            MjLayoutBounds(region.leftDp, top, region.rightDp, region.bottomDp)
+            val bodyBounds = MjLayoutBounds(bounds.leftDp, top, bounds.rightDp, bounds.bottomDp)
+            region.copy(bounds = bodyBounds)
                 .takeIf {
-                    it.widthDp >= MjSizes.minimumTouchTarget.value &&
-                        it.heightDp >= minimumBodyHeightDp
+                    it.bounds.widthDp >= MjSizes.minimumTouchTarget.value &&
+                        it.bounds.heightDp >= minimumBodyHeightDp
                 }
         }
     return if (ready) {
         candidates
     } else {
-        candidates.maxByOrNull { it.widthDp * it.heightDp }?.let { listOf(it) }.orEmpty()
+        candidates.maxByOrNull { it.bounds.widthDp * it.bounds.heightDp }
+            ?.let(::listOf)
+            .orEmpty()
     }
 }

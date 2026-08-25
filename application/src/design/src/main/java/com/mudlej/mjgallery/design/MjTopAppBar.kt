@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.design
 
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -10,6 +11,8 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.PermMedia
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -23,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 
 enum class MjIconGlyph {
     BACK,
@@ -31,6 +35,8 @@ enum class MjIconGlyph {
     LIST,
     SORT,
     FAVORITE,
+    MANAGE_ACCESS,
+    REFRESH,
     SETTINGS,
     CHEVRON_FORWARD,
 }
@@ -74,7 +80,7 @@ fun MjTopAppBarIconButton(
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier,
+        modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
     ) {
         Icon(
             imageVector = glyph.imageVector(selected),
@@ -105,6 +111,8 @@ private fun MjIconGlyph.imageVector(selected: Boolean): ImageVector = when (this
     MjIconGlyph.LIST -> Icons.AutoMirrored.Outlined.ViewList
     MjIconGlyph.SORT -> Icons.AutoMirrored.Outlined.Sort
     MjIconGlyph.FAVORITE -> if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
+    MjIconGlyph.MANAGE_ACCESS -> Icons.Outlined.PermMedia
+    MjIconGlyph.REFRESH -> Icons.Outlined.Refresh
     MjIconGlyph.SETTINGS -> Icons.Outlined.Settings
     MjIconGlyph.CHEVRON_FORWARD -> Icons.AutoMirrored.Filled.KeyboardArrowRight
 }

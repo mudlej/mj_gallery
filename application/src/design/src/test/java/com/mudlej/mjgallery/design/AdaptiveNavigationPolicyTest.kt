@@ -14,6 +14,10 @@ class AdaptiveNavigationPolicyTest {
         assertEquals(MjLayoutBounds(0f, 0f, 392f, 800f), decision.paneBounds)
         assertEquals(MjLayoutBounds(20f, 720f, 372f, 788f), decision.navigationBounds)
         assertEquals(MjLayoutBounds(0f, 0f, 392f, 708f), decision.contentBounds)
+        assertEquals(
+            listOf(MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 392f, 800f), 92f)),
+            decision.contentRegions,
+        )
         assertNavigationInsidePane(decision)
     }
 
@@ -24,6 +28,10 @@ class AdaptiveNavigationPolicyTest {
         assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
         assertEquals(MjLayoutBounds(20f, 660f, 371f, 788f), decision.navigationBounds)
         assertEquals(MjLayoutBounds(0f, 0f, 391f, 648f), decision.contentBounds)
+        assertEquals(
+            listOf(MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 391f, 800f), 152f)),
+            decision.contentRegions,
+        )
         assertNavigationInsidePane(decision)
     }
 
@@ -102,8 +110,8 @@ class AdaptiveNavigationPolicyTest {
         assertEquals(MjLayoutBounds(0f, 0f, 340f, 648f), decision.contentBounds)
         assertEquals(
             listOf(
-                MjLayoutBounds(0f, 0f, 340f, 648f),
-                MjLayoutBounds(360f, 0f, 700f, 800f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 340f, 800f), 152f),
+                MjRootLayoutRegion(MjLayoutBounds(360f, 0f, 700f, 800f), 0f),
             ),
             decision.contentRegions,
         )
@@ -123,8 +131,8 @@ class AdaptiveNavigationPolicyTest {
         assertEquals(MjLayoutBounds(380f, 660f, 680f, 788f), decision.navigationBounds)
         assertEquals(
             listOf(
-                MjLayoutBounds(360f, 0f, 700f, 648f),
-                MjLayoutBounds(0f, 0f, 340f, 800f),
+                MjRootLayoutRegion(MjLayoutBounds(360f, 0f, 700f, 800f), 152f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 340f, 800f), 0f),
             ),
             decision.contentRegions,
         )
@@ -161,12 +169,14 @@ class AdaptiveNavigationPolicyTest {
         assertEquals(MjLayoutBounds(0f, 640f, 600f, 688f), decision.contentBounds)
         assertEquals(
             listOf(
-                MjLayoutBounds(0f, 0f, 600f, 620f),
-                MjLayoutBounds(0f, 640f, 600f, 688f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 600f, 620f), 0f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 640f, 600f, 780f), 92f),
             ),
             decision.contentRegions,
         )
-        assertTrue(decision.contentRegions.none { it.topDp < 640f && it.bottomDp > 620f })
+        assertTrue(decision.contentRegions.none {
+            it.bounds.topDp < 640f && it.bounds.bottomDp > 620f
+        })
         assertTrue(decision.navigationBounds.topDp >= 640f)
         assertNavigationInsidePane(decision)
     }
@@ -209,7 +219,7 @@ class AdaptiveNavigationPolicyTest {
     }
 
     @Test
-    fun `horizontal hinge keeps compact header and ready body in the viable upper region`() {
+    fun `horizontal hinge keeps full ready regions and exact overlay clearance`() {
         val decision = decision(
             width = 600f,
             height = 800f,
@@ -223,12 +233,18 @@ class AdaptiveNavigationPolicyTest {
             ready = true,
         )
 
-        assertEquals(listOf(MjLayoutBounds(0f, 104f, 600f, 620f)), bodies)
-        assertTrue(bodies.single().heightDp > 4 * MjSizes.minimumTouchTarget.value)
+        assertEquals(
+            listOf(
+                MjRootLayoutRegion(MjLayoutBounds(0f, 104f, 600f, 620f), 0f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 640f, 600f, 780f), 92f),
+            ),
+            bodies,
+        )
+        assertTrue(bodies.first().bounds.heightDp > 4 * MjSizes.minimumTouchTarget.value)
     }
 
     @Test
-    fun `vertical hinge gives ready body both safe regions without navigation overlap`() {
+    fun `vertical hinge gives ready body both full safe regions with one overlay clearance`() {
         val decision = decision(
             width = 700f,
             hinge = MjSeparatingHinge(MjHingeOrientation.VERTICAL, 340f, 360f),
@@ -242,29 +258,31 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(
             listOf(
-                MjLayoutBounds(0f, 144f, 340f, 648f),
-                MjLayoutBounds(360f, 0f, 700f, 800f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 144f, 340f, 800f), 152f),
+                MjRootLayoutRegion(MjLayoutBounds(360f, 0f, 700f, 800f), 0f),
             ),
             bodies,
         )
-        assertTrue(bodies.none { it.overlaps(decision.navigationBounds) })
-        assertTrue(bodies.none { it.leftDp < 360f && it.rightDp > 340f })
+        assertTrue(bodies.none { it.bounds.leftDp < 360f && it.bounds.rightDp > 340f })
     }
 
     @Test
     fun `non-ready body selects one region that can retain a touch target`() {
         val bodies = resolveMjBodyRegions(
             layoutRegions = listOf(
-                MjLayoutBounds(0f, 0f, 340f, 628f),
-                MjLayoutBounds(360f, 0f, 700f, 800f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 340f, 628f), 152f),
+                MjRootLayoutRegion(MjLayoutBounds(360f, 0f, 700f, 800f), 0f),
             ),
             headerHeightDp = 144f,
             ready = false,
         )
 
-        assertEquals(listOf(MjLayoutBounds(360f, 0f, 700f, 800f)), bodies)
-        assertTrue(bodies.single().heightDp >= MjSizes.minimumTouchTarget.value)
-        assertTrue(bodies.single().widthDp >= MjSizes.minimumTouchTarget.value)
+        assertEquals(
+            listOf(MjRootLayoutRegion(MjLayoutBounds(360f, 0f, 700f, 800f), 0f)),
+            bodies,
+        )
+        assertTrue(bodies.single().bounds.heightDp >= MjSizes.minimumTouchTarget.value)
+        assertTrue(bodies.single().bounds.widthDp >= MjSizes.minimumTouchTarget.value)
     }
 
     private fun MjLayoutBounds.overlaps(other: MjLayoutBounds): Boolean =

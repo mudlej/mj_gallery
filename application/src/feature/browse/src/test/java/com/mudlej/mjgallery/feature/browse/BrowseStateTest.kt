@@ -19,6 +19,14 @@ class BrowseStateTest {
     }
 
     @Test
+    fun `timeline columns keep compact phones dense and narrow hinges touch safe`() {
+        assertEquals(3, resolveTimelineColumnCount(320f))
+        assertEquals(3, resolveTimelineColumnCount(360f))
+        assertEquals(5, resolveTimelineColumnCount(600f))
+        assertEquals(2, resolveTimelineColumnCount(120f))
+    }
+
+    @Test
     fun `focus resolver preserves exact identity at its current ordinal`() {
         val sections = sections("survivor", "before", "after")
 

@@ -18,6 +18,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjLayoutBounds
+import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -39,8 +40,8 @@ class MemoriesScreenTest {
                     state = MemoriesState(MemoriesContent.AuthorityUnavailable),
                     callbacks = callbacks(),
                     layoutRegions = listOf(
-                        MjLayoutBounds(0f, 0f, 360f, 100f),
-                        MjLayoutBounds(0f, 140f, 360f, 700f),
+                        MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 360f, 100f), 0f),
+                        MjRootLayoutRegion(MjLayoutBounds(0f, 140f, 360f, 700f), 0f),
                     ),
                 )
             }
@@ -107,8 +108,8 @@ class MemoriesScreenTest {
                         .wrapContentSize(Alignment.TopStart, unbounded = true)
                         .requiredSize(700.dp, 800.dp),
                     layoutRegions = listOf(
-                        MjLayoutBounds(0f, 0f, 340f, 628f),
-                        MjLayoutBounds(360f, 0f, 700f, 800f),
+                        MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 340f, 800f), 152f),
+                        MjRootLayoutRegion(MjLayoutBounds(360f, 0f, 700f, 800f), 0f),
                     ),
                 )
             }
@@ -117,7 +118,7 @@ class MemoriesScreenTest {
         val firstBounds = compose.onNodeWithText("One year ago").getUnclippedBoundsInRoot()
         val secondBounds = compose.onNodeWithText("Two years ago").getUnclippedBoundsInRoot()
         assertTrue(firstBounds.right <= 340.dp)
-        assertTrue(firstBounds.bottom <= 628.dp)
+        assertTrue(firstBounds.bottom <= 800.dp)
         assertTrue(secondBounds.left >= 360.dp)
         compose.onNodeWithText("One year ago").assertExists()
         compose.onNodeWithText("Two years ago").assertExists()

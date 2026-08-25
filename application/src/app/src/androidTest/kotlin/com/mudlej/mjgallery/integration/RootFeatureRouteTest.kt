@@ -1,19 +1,30 @@
 package com.mudlej.mjgallery.integration
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.paging.PagingData
+import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.R as DesignR
+import com.mudlej.mjgallery.domain.media.MediaAccessScope
+import com.mudlej.mjgallery.domain.media.MediaGrant
+import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.feature.browse.R as BrowseR
+import com.mudlej.mjgallery.feature.browse.TimelineCallbacks
+import com.mudlej.mjgallery.feature.browse.TimelineEmptyReason
+import com.mudlej.mjgallery.feature.browse.TimelinePreview
+import com.mudlej.mjgallery.feature.browse.TimelineScreenState
 import com.mudlej.mjgallery.feature.memories.R as MemoriesR
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +36,7 @@ class RootFeatureRouteTest {
     val compose = createComposeRule()
 
     @Test
-    fun everyRootShowsItsTitleAndPermissionCtaDispatchesToTheAppCallback() {
+    fun everyDeniedRootShowsItsTitleAndDispatchesPermissionAndSettings() {
         val destination = mutableStateOf(RootDestination.TIMELINE)
         val requests = AtomicInteger()
         val settingsRequests = AtomicInteger()
@@ -38,11 +49,19 @@ class RootFeatureRouteTest {
             RootDestination.TRASH to BrowseR.string.browse_title_trash,
         )
         compose.setContent {
+            val items = remember { flowOf(PagingData.empty<MediaTile>()) }.collectAsLazyPagingItems()
             MjGalleryTheme {
                 RootFeatureRoute(
-                    destination.value,
-                    mediaAccessAvailable = false,
-                    onRequestMediaAccess = { requests.incrementAndGet() },
+                    destination = destination.value,
+                    deferredMediaAccessAvailable = false,
+                    timelineState = TimelineScreenState.PermissionRequired(DENIED),
+                    timelineItems = items,
+                    timelineCallbacks = callbacks(
+                        request = { requests.incrementAndGet() },
+                        settings = { settingsRequests.incrementAndGet() },
+                    ),
+                    timelinePreview = EMPTY_PREVIEW,
+                    onRequestDeferredMediaAccess = { requests.incrementAndGet() },
                     onOpenSettings = { settingsRequests.incrementAndGet() },
                 )
             }
@@ -59,34 +78,81 @@ class RootFeatureRouteTest {
     }
 
     @Test
-    fun grantedAccessShowsRootChromeWithoutFabricatingAStageOneLibraryOutcome() {
-        val destination = mutableStateOf(RootDestination.TIMELINE)
+    fun timelineRendersAuthoritativeBootstrapEmptyAndUnavailableStates() {
+        val state = mutableStateOf<TimelineScreenState>(TimelineScreenState.Bootstrapping)
+        val retries = AtomicInteger()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val titleResources = mapOf(
-            RootDestination.TIMELINE to BrowseR.string.browse_title_timeline,
-            RootDestination.ALBUMS to BrowseR.string.browse_title_albums,
-            RootDestination.FOLDERS to BrowseR.string.browse_title_folders,
-            RootDestination.MEMORIES to MemoriesR.string.memories_title,
-            RootDestination.TRASH to BrowseR.string.browse_title_trash,
-        )
         compose.setContent {
+            val items = remember { flowOf(PagingData.empty<MediaTile>()) }.collectAsLazyPagingItems()
             MjGalleryTheme {
                 RootFeatureRoute(
-                    destination.value,
-                    mediaAccessAvailable = true,
-                    onRequestMediaAccess = {},
+                    destination = RootDestination.TIMELINE,
+                    deferredMediaAccessAvailable = true,
+                    timelineState = state.value,
+                    timelineItems = items,
+                    timelineCallbacks = callbacks(retry = { retries.incrementAndGet() }),
+                    timelinePreview = EMPTY_PREVIEW,
+                    onRequestDeferredMediaAccess = {},
                     onOpenSettings = {},
                 )
             }
         }
 
-        titleResources.forEach { (root, titleResource) ->
+        compose.onNodeWithText(context.getString(BrowseR.string.browse_title_timeline)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(BrowseR.string.browse_empty_library_message)).assertDoesNotExist()
+        compose.runOnIdle {
+            state.value = TimelineScreenState.Empty(TimelineEmptyReason.NO_ACCESSIBLE_MEDIA, FULL)
+        }
+        compose.onNodeWithText(context.getString(BrowseR.string.browse_empty_library_message)).assertIsDisplayed()
+        compose.runOnIdle { state.value = TimelineScreenState.Unavailable }
+        compose.onNodeWithText(context.getString(BrowseR.string.browse_timeline_unavailable_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(DesignR.string.design_retry)).performClick()
+        assertEquals(1, retries.get())
+    }
+
+    @Test
+    fun grantedDeferredRootsRemainUnavailableRatherThanFabricatingContent() {
+        val destination = mutableStateOf(RootDestination.ALBUMS)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val roots = listOf(
+            RootDestination.ALBUMS,
+            RootDestination.FOLDERS,
+            RootDestination.MEMORIES,
+            RootDestination.TRASH,
+        )
+        compose.setContent {
+            val items = remember { flowOf(PagingData.empty<MediaTile>()) }.collectAsLazyPagingItems()
+            MjGalleryTheme {
+                RootFeatureRoute(
+                    destination = destination.value,
+                    deferredMediaAccessAvailable = true,
+                    timelineState = TimelineScreenState.Empty(TimelineEmptyReason.NO_ACCESSIBLE_MEDIA, FULL),
+                    timelineItems = items,
+                    timelineCallbacks = callbacks(),
+                    timelinePreview = EMPTY_PREVIEW,
+                    onRequestDeferredMediaAccess = {},
+                    onOpenSettings = {},
+                )
+            }
+        }
+        roots.forEach { root ->
             compose.runOnIdle { destination.value = root }
-            compose.onNodeWithText(context.getString(titleResource)).assertIsDisplayed()
             compose.onNodeWithText(context.getString(DesignR.string.design_permission_action)).assertDoesNotExist()
             compose.onNodeWithText(context.getString(BrowseR.string.browse_empty_library_title)).assertDoesNotExist()
             compose.onNodeWithText(context.getString(BrowseR.string.browse_empty_trash_title)).assertDoesNotExist()
             compose.onNodeWithText(context.getString(MemoriesR.string.memories_empty_title)).assertDoesNotExist()
         }
+    }
+
+    private fun callbacks(
+        request: () -> Unit = {},
+        retry: () -> Unit = {},
+        settings: () -> Unit = {},
+    ) = TimelineCallbacks(request, request, retry, settings)
+
+    private companion object {
+        val DENIED = MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED)
+        val FULL = MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL)
+        val EMPTY_PREVIEW = TimelinePreview { _, _, _, _ -> }
     }
 }

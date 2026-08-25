@@ -56,12 +56,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjEmptyState
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
 import com.mudlej.mjgallery.design.MjIconGlyph
 import com.mudlej.mjgallery.design.MjLoadingState
-import com.mudlej.mjgallery.design.MjLayoutBounds
+import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjPermissionState
 import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.design.MjSpacing
@@ -73,15 +74,22 @@ fun <K : Any> BrowseScreen(
     state: BrowseState<K>,
     callbacks: BrowseCallbacks<K>,
     modifier: Modifier = Modifier,
-    layoutRegions: List<MjLayoutBounds> = emptyList(),
+    layoutRegions: List<MjRootLayoutRegion> = emptyList(),
 ) {
     MjRegionAwareRootLayout(
         layoutRegions = layoutRegions,
         ready = state.content is BrowseContent.Ready,
         modifier = modifier,
         header = { BrowseTopBar(state, callbacks) },
-    ) { regionIndex, regionCount, regionModifier ->
-        BrowseBody(state, callbacks, regionIndex, regionCount, regionModifier)
+    ) { regionIndex, regionCount, bottomOverlayClearanceDp, regionModifier ->
+        BrowseBody(
+            state,
+            callbacks,
+            regionIndex,
+            regionCount,
+            bottomOverlayClearanceDp,
+            regionModifier,
+        )
     }
 }
 
@@ -91,6 +99,7 @@ private fun <K : Any> BrowseBody(
     callbacks: BrowseCallbacks<K>,
     regionIndex: Int,
     regionCount: Int,
+    bottomOverlayClearanceDp: Float,
     modifier: Modifier,
 ) {
     when (val content = state.content) {
@@ -121,6 +130,7 @@ private fun <K : Any> BrowseBody(
                 sections = visibleSections,
                 allSections = content.sections,
                 callbacks = callbacks,
+                bottomOverlayClearanceDp = bottomOverlayClearanceDp,
                 modifier = modifier,
             )
         }
@@ -192,9 +202,10 @@ private fun <K : Any> BrowseReady(
     sections: List<BrowseSection<K>>,
     allSections: List<BrowseSection<K>>,
     callbacks: BrowseCallbacks<K>,
+    bottomOverlayClearanceDp: Float,
     modifier: Modifier,
 ) {
-    val bottomPadding = MjSizes.reflowedNavigationHeight + MjSpacing.lg
+    val bottomPadding = bottomOverlayClearanceDp.dp
     val focusRequesters = remember(sections) {
         buildMap {
             sections.forEach { section ->

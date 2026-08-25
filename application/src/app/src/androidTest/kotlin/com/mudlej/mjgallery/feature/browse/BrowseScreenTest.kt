@@ -22,6 +22,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjLayoutBounds
+import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjPermissionScope
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -49,8 +50,8 @@ class BrowseScreenTest {
                     ),
                     callbacks = callbacks(),
                     layoutRegions = listOf(
-                        MjLayoutBounds(0f, 0f, 360f, 180f),
-                        MjLayoutBounds(0f, 200f, 360f, 700f),
+                        MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 360f, 180f), 0f),
+                        MjRootLayoutRegion(MjLayoutBounds(0f, 200f, 360f, 700f), 0f),
                     ),
                 )
             }
@@ -124,8 +125,8 @@ class BrowseScreenTest {
                         .wrapContentSize(Alignment.TopStart, unbounded = true)
                         .requiredSize(600.dp, 800.dp),
                     layoutRegions = listOf(
-                        MjLayoutBounds(0f, 0f, 600f, 620f),
-                        MjLayoutBounds(0f, 640f, 600f, 676f),
+                        MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 600f, 620f), 0f),
+                        MjRootLayoutRegion(MjLayoutBounds(0f, 640f, 600f, 780f), 92f),
                     ),
                 )
             }
@@ -174,8 +175,8 @@ class BrowseScreenTest {
                         .wrapContentSize(Alignment.TopStart, unbounded = true)
                         .requiredSize(700.dp, 800.dp),
                     layoutRegions = listOf(
-                        MjLayoutBounds(0f, 0f, 340f, 628f),
-                        MjLayoutBounds(360f, 0f, 700f, 800f),
+                        MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 340f, 800f), 152f),
+                        MjRootLayoutRegion(MjLayoutBounds(360f, 0f, 700f, 800f), 0f),
                     ),
                 )
             }
@@ -184,7 +185,7 @@ class BrowseScreenTest {
         val firstBounds = compose.onNodeWithContentDescription("Photo one").getUnclippedBoundsInRoot()
         val secondBounds = compose.onNodeWithContentDescription("Photo two").getUnclippedBoundsInRoot()
         assertTrue(firstBounds.right <= 340.dp)
-        assertTrue(firstBounds.bottom <= 628.dp)
+        assertTrue(firstBounds.bottom <= 800.dp)
         assertTrue(secondBounds.left >= 360.dp)
         compose.onNodeWithContentDescription("Photo one").assertIsDisplayed()
         compose.onNodeWithContentDescription("Photo two").assertExists()

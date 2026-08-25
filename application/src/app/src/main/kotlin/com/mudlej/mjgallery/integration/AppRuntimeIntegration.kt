@@ -1,25 +1,18 @@
 package com.mudlej.mjgallery.integration
 
-import android.Manifest
 import android.app.Activity
-import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
-import com.mudlej.mjgallery.design.MjLayoutBounds
+import androidx.paging.compose.LazyPagingItems
+import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjPermissionScope
 import com.mudlej.mjgallery.design.MjRootDestination
 import com.mudlej.mjgallery.domain.diagnostics.ProcessRouteCategory
@@ -80,87 +73,75 @@ internal fun AppNavKey.toStageZeroProcessSummary(): ProcessSummaryState = Proces
     representedOperations = emptyList(),
 )
 
-@Immutable
-internal data class VisualMediaAccess(
-    val available: Boolean,
-    val requestAccess: () -> Unit,
+internal data class MediaAccessLauncher(
+    val request: (Set<com.mudlej.mjgallery.library.MediaAccessKind>) -> Unit,
 )
 
-internal fun hasVisualMediaAccess(
-    imagesGranted: Boolean,
-    videosGranted: Boolean,
-    selectedGranted: Boolean,
-): Boolean = imagesGranted || videosGranted || selectedGranted
-
 @Composable
-internal fun rememberVisualMediaAccess(activity: Activity): VisualMediaAccess {
-    var permissionRevision by remember { mutableIntStateOf(0) }
+internal fun rememberMediaAccessLauncher(
+    activity: Activity,
+    onPermissionResult: () -> Unit,
+    onResume: () -> Unit,
+): MediaAccessLauncher {
+    val currentPermissionResult = rememberUpdatedState(onPermissionResult)
+    val currentResume = rememberUpdatedState(onResume)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        permissionRevision += 1
+        currentPermissionResult.value()
     }
     val lifecycleOwner = activity as LifecycleOwner
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) permissionRevision += 1
+            if (event == Lifecycle.Event.ON_RESUME) currentResume.value()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-
-    val available = permissionRevision.let {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            hasVisualMediaAccess(
-                imagesGranted = activity.hasPermission(Manifest.permission.READ_MEDIA_IMAGES),
-                videosGranted = activity.hasPermission(Manifest.permission.READ_MEDIA_VIDEO),
-                selectedGranted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-                    activity.hasPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED),
+    return remember(launcher) {
+        MediaAccessLauncher { kinds ->
+            val permissions = com.mudlej.mjgallery.library.permissionsForMediaAccessRequest(
+                android.os.Build.VERSION.SDK_INT,
+                kinds,
             )
-        } else {
-            activity.hasPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+            if (permissions.isNotEmpty()) launcher.launch(permissions)
         }
     }
-    val requestAccess = remember(launcher) {
-        {
-            val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                arrayOf(
-                    Manifest.permission.READ_MEDIA_IMAGES,
-                    Manifest.permission.READ_MEDIA_VIDEO,
-                    Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
-                )
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
-            } else {
-                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-            }
-            launcher.launch(permissions)
-        }
-    }
-    return remember(available, requestAccess) { VisualMediaAccess(available, requestAccess) }
 }
-
-private fun Context.hasPermission(permission: String): Boolean =
-    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
 @Composable
 internal fun RootFeatureRoute(
     destination: RootDestination,
-    mediaAccessAvailable: Boolean,
-    onRequestMediaAccess: () -> Unit,
+    deferredMediaAccessAvailable: Boolean,
+    timelineState: com.mudlej.mjgallery.feature.browse.TimelineScreenState,
+    timelineItems: LazyPagingItems<com.mudlej.mjgallery.domain.media.MediaTile>,
+    timelineCallbacks: com.mudlej.mjgallery.feature.browse.TimelineCallbacks,
+    timelinePreview: com.mudlej.mjgallery.feature.browse.TimelinePreview,
+    onRequestDeferredMediaAccess: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
-    layoutRegions: List<MjLayoutBounds> = emptyList(),
+    layoutRegions: List<MjRootLayoutRegion> = emptyList(),
 ) {
+    if (destination == RootDestination.TIMELINE) {
+        com.mudlej.mjgallery.feature.browse.TimelineScreen(
+            state = timelineState,
+            items = timelineItems,
+            callbacks = timelineCallbacks,
+            preview = timelinePreview,
+            modifier = modifier,
+            layoutRegions = layoutRegions,
+        )
+        return
+    }
     if (destination == RootDestination.MEMORIES) {
-        val content: MemoriesContent<Any> = if (mediaAccessAvailable) {
+        val content: MemoriesContent<Any> = if (deferredMediaAccessAvailable) {
             MemoriesContent.AuthorityUnavailable
         } else {
             MemoriesContent.PermissionRequired(MjPermissionScope.IMAGES_AND_VIDEOS)
         }
-        val callbacks = remember(onRequestMediaAccess, onOpenSettings) {
+        val callbacks = remember(onRequestDeferredMediaAccess, onOpenSettings) {
             MemoriesCallbacks<Any>(
                 onOpenMemory = { _, _ -> },
                 onRetry = {},
-                onRequestPermission = onRequestMediaAccess,
+                onRequestPermission = onRequestDeferredMediaAccess,
                 onOpenSettings = onOpenSettings,
             )
         }
@@ -174,12 +155,12 @@ internal fun RootFeatureRoute(
     }
 
     val root = BrowseRoot.valueOf(destination.name)
-    val content: BrowseContent<Any> = if (mediaAccessAvailable) {
+    val content: BrowseContent<Any> = if (deferredMediaAccessAvailable) {
         BrowseContent.AuthorityUnavailable
     } else {
         BrowseContent.PermissionRequired(MjPermissionScope.IMAGES_AND_VIDEOS)
     }
-    val callbacks = remember(onRequestMediaAccess, onOpenSettings) {
+    val callbacks = remember(onRequestDeferredMediaAccess, onOpenSettings) {
         BrowseCallbacks<Any>(
             onSearch = {},
             onToggleLayout = {},
@@ -191,7 +172,7 @@ internal fun RootFeatureRoute(
             onToggleMediaSelection = {},
             onFocusChanged = {},
             onRetry = {},
-            onRequestPermission = onRequestMediaAccess,
+            onRequestPermission = onRequestDeferredMediaAccess,
             onCancelLoading = {},
         )
     }

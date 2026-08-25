@@ -44,12 +44,16 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -66,6 +70,7 @@ import com.mudlej.mjgallery.design.MjHingeOrientation
 import com.mudlej.mjgallery.design.MjLayoutBounds
 import com.mudlej.mjgallery.design.MjPalette
 import com.mudlej.mjgallery.design.MjRootDestination
+import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjSafeInsets
 import com.mudlej.mjgallery.design.MjSpacing
 import com.mudlej.mjgallery.design.MjSizes
@@ -94,6 +99,11 @@ import com.mudlej.mjgallery.domain.preferences.AppTheme
 import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.domain.preferences.PreferenceStore
 import com.mudlej.mjgallery.domain.preferences.PreferenceUpdateFailure
+import com.mudlej.mjgallery.feature.browse.TimelineCallbacks
+import com.mudlej.mjgallery.feature.browse.TimelinePreview
+import com.mudlej.mjgallery.feature.browse.TimelineScreenState
+import com.mudlej.mjgallery.media.PreviewRenderer
+import com.mudlej.mjgallery.media.PreviewRequest
 import com.mudlej.mjgallery.feature.settings.AboutCallbacks
 import com.mudlej.mjgallery.feature.settings.AboutScreen
 import com.mudlej.mjgallery.feature.settings.AboutState
@@ -145,6 +155,8 @@ internal fun AppShell(
     diagnosticRecorder: LocalDiagnosticRecorder,
     licenseInventory: PackagedLicenseInventory,
     processSummaryController: LocalProcessSummaryController,
+    timelineViewModel: TimelineViewModel,
+    previewRenderer: PreviewRenderer,
 ) {
     val loaded by preferenceStore.state.collectAsStateWithLifecycle(PreferenceLoadState.Ready(initialPreferences))
     var preferences by remember { mutableStateOf(initialPreferences) }
@@ -307,7 +319,43 @@ internal fun AppShell(
         }
     }
     BackHandler(enabled = backStack.size > 1, onBack = pop)
-    val mediaAccess = rememberVisualMediaAccess(activity)
+    val timelineState by timelineViewModel.state.collectAsStateWithLifecycle()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleTimeline = remember(timelineViewModel.timeline, lifecycle) {
+        timelineViewModel.timeline.flowWithLifecycle(lifecycle, Lifecycle.State.STARTED)
+    }
+    val timelineItems = lifecycleTimeline.collectAsLazyPagingItems()
+    val mediaAccess = rememberMediaAccessLauncher(
+        activity = activity,
+        onPermissionResult = timelineViewModel::permissionResult,
+        onResume = timelineViewModel::resumed,
+    )
+    val timelineCallbacks = TimelineCallbacks(
+        onRequestAccess = { mediaAccess.request(timelineViewModel.requestAccessKinds()) },
+        onChangeAccess = { mediaAccess.request(timelineViewModel.changeAccessKinds()) },
+        onRetry = timelineViewModel::retry,
+        onOpenSettings = { navigate(SettingsKey()) },
+    )
+    val timelinePreview = remember(previewRenderer) {
+        TimelinePreview { tile, description, failure, previewModifier ->
+            previewRenderer(
+                PreviewRequest(
+                    key = tile.key,
+                    generationModified = tile.generationModified,
+                    sourceSize = tile.size,
+                    contentDescription = description,
+                    failureDescription = failure,
+                ),
+                previewModifier,
+            )
+        }
+    }
+    val deferredMediaAccessAvailable = when (val state = timelineState) {
+        is TimelineScreenState.Content -> !state.scope.bothDenied
+        is TimelineScreenState.Empty -> !state.scope.bothDenied
+        is TimelineScreenState.PermissionRequired -> false
+        TimelineScreenState.Bootstrapping, TimelineScreenState.Unavailable -> true
+    }
     MjGalleryTheme(
         themeMode = preferences.theme.toMjThemeMode(),
         palette = preferences.palette.toMjPalette(),
@@ -391,8 +439,14 @@ internal fun AppShell(
                     entry<RootKey> { root ->
                         RootFeatureRoute(
                             destination = root.destination,
-                            mediaAccessAvailable = mediaAccess.available,
-                            onRequestMediaAccess = mediaAccess.requestAccess,
+                            deferredMediaAccessAvailable = deferredMediaAccessAvailable,
+                            timelineState = timelineState,
+                            timelineItems = timelineItems,
+                            timelineCallbacks = timelineCallbacks,
+                            timelinePreview = timelinePreview,
+                            onRequestDeferredMediaAccess = {
+                                mediaAccess.request(timelineViewModel.requestAccessKinds())
+                            },
                             onOpenSettings = { navigate(SettingsKey()) },
                             layoutRegions = rootLayoutRegions,
                         )
@@ -448,7 +502,7 @@ internal fun AppShell(
                     modifier = Modifier.width(maxWidth).height(maxHeight),
                 )
             }
-            val snackbarBounds = if (current is RootKey) decision.contentRegions.last() else routeBounds
+            val snackbarBounds = if (current is RootKey) decision.contentBounds else routeBounds
             Box(modifier = Modifier.layoutBounds(snackbarBounds)) {
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
@@ -537,6 +591,9 @@ private fun MjLayoutBounds.relativeTo(parent: MjLayoutBounds): MjLayoutBounds = 
     rightDp = rightDp - parent.leftDp,
     bottomDp = bottomDp - parent.topDp,
 )
+
+private fun MjRootLayoutRegion.relativeTo(parent: MjLayoutBounds): MjRootLayoutRegion =
+    copy(bounds = bounds.relativeTo(parent))
 
 
 @Composable

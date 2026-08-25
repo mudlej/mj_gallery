@@ -16,7 +16,6 @@ object MjSpacing {
 object MjSizes {
     val minimumTouchTarget = 48.dp
     val preferredTouchTarget = 56.dp
-    val reflowedNavigationHeight = 160.dp
     val navigationOuterMargin = 12.dp
     val navigationHorizontalMargin = 20.dp
     val navigationMaximumWidth = 480.dp

@@ -47,6 +47,8 @@ REQUIRED_CATALOG_VERSIONS = {
     "datastore": "1.2.1",
     "window": "1.5.1",
     "room": "2.8.4",
+    "paging": "3.5.0",
+    "coil": "3.5.0",
     "appcompat": "1.7.1",
     "core": "1.18.0",
     "benchmark": "1.4.1",
@@ -334,7 +336,7 @@ def check_catalog(root: Path) -> None:
     data = tomllib.loads(catalog_path.read_text(encoding="utf-8"))
     require(
         data.get("versions", {}) == REQUIRED_CATALOG_VERSIONS,
-        f"catalog Stage Zero pins differ from policy: expected {REQUIRED_CATALOG_VERSIONS}, found {data.get('versions', {})}",
+        f"catalog version pins differ from policy: expected {REQUIRED_CATALOG_VERSIONS}, found {data.get('versions', {})}",
     )
     for name, version in data.get("versions", {}).items():
         require(isinstance(version, str) and version.strip() == version and version, f"invalid catalog version {name}")

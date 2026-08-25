@@ -11,7 +11,7 @@
     <string name="browse_favorites">Favorites</string>
     <string name="browse_all_media">All media</string>
     <string name="browse_empty_library_title">No accessible media</string>
-    <string name="browse_empty_library_message">Choose photo and video access to build your library.</string>
+    <string name="browse_empty_library_message">No accessible photos or videos.</string>
     <string name="browse_empty_selection_title">Your selected set is empty</string>
     <string name="browse_empty_selection_message">Change photo and video access to choose media for this library.</string>
     <string name="browse_empty_search_title">No matching names</string>
@@ -26,4 +26,16 @@
     <string name="browse_deselect_media">Deselect</string>
     <string name="browse_selected">Selected</string>
     <string name="browse_preview_unavailable">Preview unavailable</string>
+    <string name="browse_timeline_change_access">Selected or limited access. Manage access.</string>
+    <string name="browse_timeline_retry">Retry refreshing Timeline</string>
+    <string name="browse_timeline_empty_title">Nothing to show</string>
+    <string name="browse_timeline_selected_empty">Your selected set is empty.</string>
+    <string name="browse_timeline_unavailable_title">Library unavailable</string>
+    <string name="browse_timeline_unavailable_message">The complete current library could not be verified. No cached media is shown.</string>
+    <string name="browse_timeline_page_unavailable">The published Timeline could not be loaded.</string>
+    <string name="browse_timeline_retry_more">Retry loading more</string>
+    <string name="browse_timeline_preview_unavailable">Preview unavailable</string>
+    <string name="browse_timeline_video_description">%1$s, video</string>
+    <string name="browse_timeline_today">Today</string>
+    <string name="browse_timeline_yesterday">Yesterday</string>
 </resources>

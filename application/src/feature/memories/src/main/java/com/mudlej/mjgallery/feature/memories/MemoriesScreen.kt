@@ -29,10 +29,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjEmptyState
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjLoadingState
-import com.mudlej.mjgallery.design.MjLayoutBounds
+import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjIconGlyph
 import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
 import com.mudlej.mjgallery.design.MjPermissionState
@@ -46,15 +47,22 @@ fun <K : Any> MemoriesScreen(
     state: MemoriesState<K>,
     callbacks: MemoriesCallbacks<K>,
     modifier: Modifier = Modifier,
-    layoutRegions: List<MjLayoutBounds> = emptyList(),
+    layoutRegions: List<MjRootLayoutRegion> = emptyList(),
 ) {
     MjRegionAwareRootLayout(
         layoutRegions = layoutRegions,
         ready = state.content is MemoriesContent.Ready,
         modifier = modifier,
         header = { MemoriesHeader(callbacks.onOpenSettings) },
-    ) { regionIndex, regionCount, regionModifier ->
-        MemoriesBody(state, callbacks, regionIndex, regionCount, regionModifier)
+    ) { regionIndex, regionCount, bottomOverlayClearanceDp, regionModifier ->
+        MemoriesBody(
+            state,
+            callbacks,
+            regionIndex,
+            regionCount,
+            bottomOverlayClearanceDp,
+            regionModifier,
+        )
     }
 }
 
@@ -82,6 +90,7 @@ private fun <K : Any> MemoriesBody(
     callbacks: MemoriesCallbacks<K>,
     regionIndex: Int,
     regionCount: Int,
+    bottomOverlayClearanceDp: Float,
     modifier: Modifier,
 ) {
     when (val content = state.content) {
@@ -109,6 +118,7 @@ private fun <K : Any> MemoriesBody(
         is MemoriesContent.Ready -> MemoryCards(
             cards = content.cards.filterIndexed { index, _ -> index % regionCount == regionIndex },
             callbacks = callbacks,
+            bottomOverlayClearanceDp = bottomOverlayClearanceDp,
             modifier = modifier,
         )
     }
@@ -119,6 +129,7 @@ private fun <K : Any> MemoriesBody(
 private fun <K : Any> MemoryCards(
     cards: List<MemoryCard<K>>,
     callbacks: MemoriesCallbacks<K>,
+    bottomOverlayClearanceDp: Float,
     modifier: Modifier,
 ) {
     LazyColumn(
@@ -127,7 +138,7 @@ private fun <K : Any> MemoryCards(
             start = MjSpacing.md,
             top = MjSpacing.md,
             end = MjSpacing.md,
-            bottom = MjSizes.reflowedNavigationHeight + MjSpacing.lg,
+            bottom = bottomOverlayClearanceDp.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(MjSpacing.lg),
     ) {

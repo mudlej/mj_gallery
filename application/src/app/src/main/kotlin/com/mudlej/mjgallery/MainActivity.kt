@@ -6,6 +6,7 @@ import android.text.BidiFormatter
 import android.view.KeyEvent
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
@@ -20,9 +21,11 @@ import com.mudlej.mjgallery.domain.preferences.AppPreferences
 import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.domain.preferences.PreferenceStore
 import com.mudlej.mjgallery.integration.AppShell
+import com.mudlej.mjgallery.integration.TimelineViewModel
 import com.mudlej.mjgallery.integration.PackagedLicenseInventory
 import com.mudlej.mjgallery.integration.ShellEscapeHandler
 import com.mudlej.mjgallery.integration.ShellEscapeHost
+import com.mudlej.mjgallery.media.PreviewRenderer
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
@@ -35,6 +38,9 @@ class MainActivity : AppCompatActivity(), ShellEscapeHost {
     @Inject lateinit var diagnosticRecorder: LocalDiagnosticRecorder
     @Inject lateinit var licenseInventory: PackagedLicenseInventory
     @Inject lateinit var processSummaryController: LocalProcessSummaryController
+    @Inject lateinit var previewRenderer: PreviewRenderer
+
+    private val timelineViewModel: TimelineViewModel by viewModels()
 
     override var shellEscapeHandler: ShellEscapeHandler? = null
 
@@ -97,6 +103,8 @@ class MainActivity : AppCompatActivity(), ShellEscapeHost {
                 diagnosticRecorder = diagnosticRecorder,
                 licenseInventory = licenseInventory,
                 processSummaryController = processSummaryController,
+                timelineViewModel = timelineViewModel,
+                previewRenderer = previewRenderer,
             )
         }
     }

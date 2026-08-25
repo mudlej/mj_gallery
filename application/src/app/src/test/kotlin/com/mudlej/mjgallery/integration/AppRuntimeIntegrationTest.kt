@@ -76,13 +76,6 @@ class AppRuntimeIntegrationTest {
         assertEquals(1, pops)
     }
 
-    @Test
-    fun `any platform visual-media grant is real access`() {
-        assertFalse(hasVisualMediaAccess(imagesGranted = false, videosGranted = false, selectedGranted = false))
-        assertTrue(hasVisualMediaAccess(imagesGranted = true, videosGranted = false, selectedGranted = false))
-        assertTrue(hasVisualMediaAccess(imagesGranted = false, videosGranted = true, selectedGranted = false))
-        assertTrue(hasVisualMediaAccess(imagesGranted = false, videosGranted = false, selectedGranted = true))
-    }
 
     @Test
     fun `shell routes atomically replace content without scale or timed fade`() {

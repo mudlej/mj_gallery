@@ -165,13 +165,23 @@ data class MjLayoutBounds(
 }
 
 @Immutable
+data class MjRootLayoutRegion(
+    val bounds: MjLayoutBounds,
+    val bottomOverlayClearanceDp: Float,
+) {
+    init {
+        require(bottomOverlayClearanceDp >= 0f)
+    }
+}
+
+@Immutable
 data class MjNavigationDecision(
     val layout: MjNavigationLayout,
     val safeBounds: MjLayoutBounds,
     val paneBounds: MjLayoutBounds,
     val navigationBounds: MjLayoutBounds,
     val contentBounds: MjLayoutBounds,
-    val contentRegions: List<MjLayoutBounds>,
+    val contentRegions: List<MjRootLayoutRegion>,
     val navigationItemHeightDp: Float,
 )
 
@@ -237,7 +247,14 @@ fun resolveMjNavigationLayout(
         bottomDp = (navigation.topDp - margin).coerceAtLeast(pane.topDp),
     )
     val contentRegions = hingeSafeRegions.map { region ->
-        if (region == pane) content else region
+        MjRootLayoutRegion(
+            bounds = region,
+            bottomOverlayClearanceDp = if (region == pane) {
+                region.bottomDp - navigation.topDp + MjSpacing.sm.value
+            } else {
+                0f
+            },
+        )
     }
     return MjNavigationDecision(
         layout = layout,
