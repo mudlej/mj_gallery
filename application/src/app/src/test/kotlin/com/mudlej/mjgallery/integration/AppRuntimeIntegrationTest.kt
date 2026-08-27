@@ -4,6 +4,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.snap
 import com.mudlej.mjgallery.design.MjRootDestination
+import com.mudlej.mjgallery.design.MjWindowWidthClass
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
@@ -18,12 +19,15 @@ import com.mudlej.mjgallery.domain.diagnostics.DiagnosticStoreFailure
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticSummary
 import com.mudlej.mjgallery.domain.diagnostics.ProcessRouteCategory
 import com.mudlej.mjgallery.domain.navigation.RootDestination
+import com.mudlej.mjgallery.domain.navigation.SettingsCategory
+import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 import com.mudlej.mjgallery.navigation.AboutKey
 import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
 import com.mudlej.mjgallery.navigation.DiagnosticsKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
 import com.mudlej.mjgallery.navigation.LicensesKey
 import com.mudlej.mjgallery.navigation.RootKey
+import com.mudlej.mjgallery.navigation.SettingsCategoryKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,7 +47,8 @@ class AppRuntimeIntegrationTest {
             RootKey(RootDestination.FOLDERS) to ProcessRouteCategory.FOLDERS,
             RootKey(RootDestination.MEMORIES) to ProcessRouteCategory.MEMORIES,
             RootKey(RootDestination.TRASH) to ProcessRouteCategory.TRASH,
-            SettingsKey() to ProcessRouteCategory.SETTINGS,
+            SettingsKey to ProcessRouteCategory.SETTINGS,
+            SettingsCategoryKey(SettingsCategory.APPEARANCE) to ProcessRouteCategory.SETTINGS,
             AboutKey to ProcessRouteCategory.ABOUT,
             LicensesKey to ProcessRouteCategory.LICENSES,
             LicenseDetailsKey("license") to ProcessRouteCategory.LICENSES,
@@ -64,6 +69,22 @@ class AppRuntimeIntegrationTest {
         MjRootDestination.entries.forEach { selected ->
             assertEquals(RootDestination.valueOf(selected.name), selected.toRootDestination())
         }
+    }
+
+    @Test
+    fun `timeline grid profile uses compact below six hundred and expanded thereafter`() {
+        assertEquals(
+            TimelineGridProfile.COMPACT,
+            resolveTimelineGridProfile(MjWindowWidthClass.COMPACT),
+        )
+        assertEquals(
+            TimelineGridProfile.EXPANDED,
+            resolveTimelineGridProfile(MjWindowWidthClass.MEDIUM),
+        )
+        assertEquals(
+            TimelineGridProfile.EXPANDED,
+            resolveTimelineGridProfile(MjWindowWidthClass.EXPANDED),
+        )
     }
 
     @Test

@@ -22,6 +22,41 @@ class AppPreferencesTest {
     }
 
     @Test
+    fun `timeline grid profiles default independently to automatic`() {
+        val preferences = AppPreferences()
+
+        assertEquals(
+            TimelineGridColumnChoice.AUTOMATIC,
+            preferences.timelineGridColumns(TimelineGridProfile.COMPACT),
+        )
+        assertEquals(
+            TimelineGridColumnChoice.AUTOMATIC,
+            preferences.timelineGridColumns(TimelineGridProfile.EXPANDED),
+        )
+    }
+
+    @Test
+    fun `timeline grid choices expose exact valid sets per profile`() {
+        assertEquals(
+            listOf(
+                TimelineGridColumnChoice.AUTOMATIC,
+                TimelineGridColumnChoice.TWO,
+                TimelineGridColumnChoice.THREE,
+                TimelineGridColumnChoice.FOUR,
+                TimelineGridColumnChoice.FIVE,
+            ),
+            TimelineGridColumnChoice.entries.filter { it.isValidFor(TimelineGridProfile.COMPACT) },
+        )
+        assertEquals(
+            TimelineGridColumnChoice.entries,
+            TimelineGridColumnChoice.entries.filter { it.isValidFor(TimelineGridProfile.EXPANDED) },
+        )
+        assertEquals(TimelineGridColumnChoice.TEN, TimelineGridColumnChoice.fixed(10))
+        assertEquals(null, TimelineGridColumnChoice.fixed(1))
+        assertEquals(null, TimelineGridColumnChoice.fixed(11))
+    }
+
+    @Test
     fun `copy changes named preferences without mutating prior state`() {
         val original = AppPreferences()
         val updated = original.copy(

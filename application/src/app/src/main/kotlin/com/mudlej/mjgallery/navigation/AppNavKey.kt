@@ -7,9 +7,11 @@ import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.LicenseDetailsRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.OpenSourceLicensesRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.RootDestination
+import com.mudlej.mjgallery.domain.navigation.SettingsCategory
+import com.mudlej.mjgallery.domain.navigation.SettingsCategoryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.SettingsRouteDescriptor
-import com.mudlej.mjgallery.domain.navigation.SettingsSection
+import com.mudlej.mjgallery.domain.navigation.SettingsTarget
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -19,7 +21,17 @@ sealed interface AppNavKey : NavKey
 data class RootKey(val destination: RootDestination) : AppNavKey
 
 @Serializable
-data class SettingsKey(val section: SettingsSection? = null) : AppNavKey
+data object SettingsKey : AppNavKey
+
+@Serializable
+data class SettingsCategoryKey(
+    val category: SettingsCategory,
+    val target: SettingsTarget? = null,
+) : AppNavKey {
+    init {
+        require(target == null || target.category == category)
+    }
+}
 
 @Serializable
 data object AboutKey : AppNavKey
@@ -38,7 +50,8 @@ data object DiagnosticExportReviewKey : AppNavKey
 
 internal fun AppNavKey.toSecondaryRouteDescriptor(): SecondaryRouteDescriptor? = when (this) {
     is RootKey -> null
-    is SettingsKey -> SettingsRouteDescriptor(section)
+    SettingsKey -> SettingsRouteDescriptor
+    is SettingsCategoryKey -> SettingsCategoryRouteDescriptor(category, target)
     AboutKey -> AboutRouteDescriptor
     LicensesKey -> OpenSourceLicensesRouteDescriptor
     is LicenseDetailsKey -> LicenseDetailsRouteDescriptor(stableId)
@@ -47,7 +60,8 @@ internal fun AppNavKey.toSecondaryRouteDescriptor(): SecondaryRouteDescriptor? =
 }
 
 internal fun SecondaryRouteDescriptor.toAppNavKey(): AppNavKey = when (this) {
-    is SettingsRouteDescriptor -> SettingsKey(section)
+    SettingsRouteDescriptor -> SettingsKey
+    is SettingsCategoryRouteDescriptor -> SettingsCategoryKey(category, target)
     AboutRouteDescriptor -> AboutKey
     OpenSourceLicensesRouteDescriptor -> LicensesKey
     is LicenseDetailsRouteDescriptor -> LicenseDetailsKey(stableId)

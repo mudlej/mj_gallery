@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -29,6 +30,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -37,6 +39,8 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -64,120 +69,279 @@ import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.design.MjSpacing
 import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
-import com.mudlej.mjgallery.domain.navigation.SettingsSection
+import com.mudlej.mjgallery.domain.navigation.SettingsCategory
+import com.mudlej.mjgallery.domain.navigation.SettingsTarget
 import com.mudlej.mjgallery.domain.preferences.AppLocale
 import com.mudlej.mjgallery.domain.preferences.AppPalette
 import com.mudlej.mjgallery.domain.preferences.AppTheme
+import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
+
+@Composable
+fun SettingsHubScreen(
+    callbacks: SettingsHubCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val navigateBack = {
+        if (query.isNotEmpty()) query = "" else callbacks.onBack()
+    }
+    BackHandler(enabled = query.isNotEmpty()) { query = "" }
+    val resolvedSearchItems = SettingsCatalog.searchItems.map { item ->
+        ResolvedSettingsSearchItem(
+            item = item,
+            title = stringResource(item.titleResource),
+            summary = stringResource(item.summaryResource),
+            categoryTitle = stringResource(item.categoryTitleResource),
+            keywords = stringResource(item.keywordsResource),
+        )
+    }
+    val results = filterSettingsCatalog(query, resolvedSearchItems)
+
+    Column(modifier = modifier.fillMaxSize()) {
+        SettingsHeader(stringResource(R.string.settings_title), navigateBack)
+        SettingsSearchField(
+            query = query,
+            onQueryChanged = { query = it },
+            onClear = { query = "" },
+        )
+        LazyColumn(
+            contentPadding = PaddingValues(top = MjSpacing.sm, bottom = MjSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            if (query.trim().isEmpty()) {
+                items(
+                    items = SettingsCatalog.landingItems,
+                    key = { it.destination.toString() },
+                ) { item ->
+                    SettingsLink(
+                        title = stringResource(item.titleResource),
+                        summary = stringResource(item.summaryResource),
+                        onClick = { callbacks.onOpenDestination(item.destination) },
+                    )
+                }
+            } else if (results.isEmpty()) {
+                item(key = "empty") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = MjSpacing.lg, vertical = MjSpacing.xl),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(MjSpacing.xs),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_no_results),
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_no_results_message),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            } else {
+                items(
+                    items = results,
+                    key = { it.item.destination.toString() },
+                ) { result ->
+                    SettingsLink(
+                        title = result.title,
+                        summary = result.summary,
+                        breadcrumb = result.categoryTitle,
+                        onClick = { callbacks.onOpenDestination(result.item.destination) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSearchField(
+    query: String,
+    onQueryChanged: (String) -> Unit,
+    onClear: () -> Unit,
+) {
+    TextField(
+        value = query,
+        onValueChange = onQueryChanged,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = MjSpacing.md, vertical = MjSpacing.sm),
+        singleLine = true,
+        shape = MaterialTheme.shapes.extraLarge,
+        placeholder = { Text(stringResource(R.string.settings_search)) },
+        leadingIcon = {
+            MjIcon(
+                glyph = MjIconGlyph.SEARCH,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = onClear) {
+                    MjIcon(
+                        glyph = MjIconGlyph.CLEAR,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        contentDescription = stringResource(R.string.settings_clear_search),
+                    )
+                }
+            }
+        } else {
+            null
+        },
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+        ),
+    )
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsScreen(
-    state: SettingsState,
-    callbacks: SettingsCallbacks,
+fun SettingsCategoryScreen(
+    state: SettingsCategoryState,
+    callbacks: SettingsCategoryCallbacks,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
-    val languageFocusRequester = remember { FocusRequester() }
-    val appearanceFocusRequester = remember { FocusRequester() }
-    val diagnosticsFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(state.section) {
-        val section = state.section ?: return@LaunchedEffect
-        listState.scrollToItem(settingsSectionItemIndex(section))
-        withFrameNanos { }
-        when (section) {
-            SettingsSection.LANGUAGE -> languageFocusRequester
-            SettingsSection.APPEARANCE -> appearanceFocusRequester
-            SettingsSection.DIAGNOSTICS -> diagnosticsFocusRequester
-        }.requestFocus()
+    val focusRequesters = remember {
+        SettingsTarget.entries.associateWith { FocusRequester() }
     }
-    Column(modifier = modifier.fillMaxSize()) {
-        SettingsHeader(stringResource(R.string.settings_title), callbacks.onBack)
-        Box(modifier = Modifier.weight(1f)) {
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(top = MjSpacing.sm, bottom = MjSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                modifier = Modifier.fillMaxSize(),
-        ) {
-            item {
-                LanguageChoiceSection(
-                    title = stringResource(R.string.settings_language),
-                    choices = AppLocale.entries,
-                    selected = state.locale,
-                    enabled = !state.updateInProgress,
-                    label = {
-                        when (it) {
-                            AppLocale.SYSTEM -> stringResource(R.string.settings_system)
-                            AppLocale.ENGLISH -> stringResource(R.string.settings_english)
-                            AppLocale.ARABIC -> stringResource(R.string.settings_arabic)
-                        }
-                    },
-                    onSelect = callbacks.onSelectLocale,
-                    modifier = Modifier.focusRequester(languageFocusRequester).focusable(),
-                )
-            }
-            item {
-                SectionHeading(
-                    title = stringResource(R.string.settings_appearance),
-                    modifier = Modifier.focusRequester(appearanceFocusRequester).focusable(),
-                )
-            }
-            item {
-                SegmentedChoiceSection(
-                    title = stringResource(R.string.settings_theme),
-                    choices = AppTheme.entries,
-                    selected = state.theme,
-                    enabled = !state.updateInProgress,
-                    label = {
-                        when (it) {
-                            AppTheme.SYSTEM -> stringResource(R.string.settings_system)
-                            AppTheme.LIGHT -> stringResource(R.string.settings_light)
-                            AppTheme.DARK -> stringResource(R.string.settings_dark)
-                        }
-                    },
-                    onSelect = callbacks.onSelectTheme,
-                )
-            }
-            item {
-                PaletteChoiceSection(
-                    title = stringResource(R.string.settings_palette),
-                    choices = AppPalette.entries,
-                    selected = state.palette,
-                    enabled = !state.updateInProgress,
-                    label = {
-                        when (it) {
-                            AppPalette.DYNAMIC -> stringResource(R.string.settings_dynamic)
-                            AppPalette.VIOLET -> stringResource(R.string.settings_palette_violet)
-                            AppPalette.INDIGO -> stringResource(R.string.settings_palette_indigo)
-                            AppPalette.BLUE -> stringResource(R.string.settings_palette_blue)
-                            AppPalette.OCEAN -> stringResource(R.string.settings_palette_ocean)
-                            AppPalette.TEAL -> stringResource(R.string.settings_palette_teal)
-                            AppPalette.FOREST -> stringResource(R.string.settings_palette_forest)
-                            AppPalette.LIME -> stringResource(R.string.settings_palette_lime)
-                            AppPalette.AMBER -> stringResource(R.string.settings_palette_amber)
-                            AppPalette.ORANGE -> stringResource(R.string.settings_palette_orange)
-                            AppPalette.RED -> stringResource(R.string.settings_palette_red)
-                            AppPalette.ROSE -> stringResource(R.string.settings_palette_rose)
-                        }
-                    },
-                    onSelect = callbacks.onSelectPalette,
-                )
-            }
-            item {
-                SettingsLink(
-                    title = stringResource(R.string.settings_diagnostics),
-                    onClick = callbacks.onOpenDiagnostics,
-                    modifier = Modifier.focusRequester(diagnosticsFocusRequester),
-                )
-            }
-            item {
-                SettingsLink(
-                    title = stringResource(R.string.settings_about),
-                    summary = stringResource(R.string.settings_about_summary),
-                    onClick = callbacks.onOpenAbout,
-                )
-            }
+    LaunchedEffect(state.target) {
+        val target = state.target ?: return@LaunchedEffect
+        listState.scrollToItem(settingsTargetIndex(state.category, target))
+        val requester = focusRequesters.getValue(target)
+        repeat(4) {
+            withFrameNanos { }
+            if (requester.requestFocus()) return@LaunchedEffect
         }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        SettingsHeader(settingsCategoryTitle(state.category), callbacks.onBack)
+        Box(modifier = Modifier.weight(1f)) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(top = MjSpacing.sm, bottom = MjSpacing.lg),
+                verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                when (state.category) {
+                    SettingsCategory.APPEARANCE -> {
+                        item(key = SettingsTarget.APP_LANGUAGE.name) {
+                        DialogChoiceSection(
+                            title = stringResource(R.string.settings_language),
+                            choices = AppLocale.entries,
+                            selected = state.locale,
+                            enabled = !state.updateInProgress,
+                            itemKey = AppLocale::name,
+                            label = {
+                                when (it) {
+                                    AppLocale.SYSTEM -> stringResource(R.string.settings_system)
+                                    AppLocale.ENGLISH -> stringResource(R.string.settings_english)
+                                    AppLocale.ARABIC -> stringResource(R.string.settings_arabic)
+                                }
+                            },
+                            onSelect = callbacks.onSelectLocale,
+                            modifier = Modifier.focusRequester(
+                                focusRequesters.getValue(SettingsTarget.APP_LANGUAGE),
+                            ),
+                        )
+                    }
+                        item(key = SettingsTarget.THEME.name) {
+                            SegmentedChoiceSection(
+                                title = stringResource(R.string.settings_theme),
+                                summary = stringResource(R.string.settings_theme_summary),
+                                choices = AppTheme.entries,
+                                selected = state.theme,
+                                enabled = !state.updateInProgress,
+                                label = {
+                                    when (it) {
+                                        AppTheme.SYSTEM -> stringResource(R.string.settings_system)
+                                        AppTheme.LIGHT -> stringResource(R.string.settings_light)
+                                        AppTheme.DARK -> stringResource(R.string.settings_dark)
+                                    }
+                                },
+                                onSelect = callbacks.onSelectTheme,
+                                modifier = Modifier
+                                    .focusRequester(focusRequesters.getValue(SettingsTarget.THEME))
+                                    .focusable(),
+                            )
+                        }
+                        item(key = SettingsTarget.COLOR_PALETTE.name) {
+                            PaletteChoiceSection(
+                                title = stringResource(R.string.settings_palette),
+                                choices = AppPalette.entries,
+                                selected = state.palette,
+                                enabled = !state.updateInProgress,
+                                label = {
+                                    when (it) {
+                                        AppPalette.DYNAMIC -> stringResource(R.string.settings_dynamic)
+                                        AppPalette.VIOLET -> stringResource(R.string.settings_palette_violet)
+                                        AppPalette.INDIGO -> stringResource(R.string.settings_palette_indigo)
+                                        AppPalette.BLUE -> stringResource(R.string.settings_palette_blue)
+                                        AppPalette.OCEAN -> stringResource(R.string.settings_palette_ocean)
+                                        AppPalette.TEAL -> stringResource(R.string.settings_palette_teal)
+                                        AppPalette.FOREST -> stringResource(R.string.settings_palette_forest)
+                                        AppPalette.LIME -> stringResource(R.string.settings_palette_lime)
+                                        AppPalette.AMBER -> stringResource(R.string.settings_palette_amber)
+                                        AppPalette.ORANGE -> stringResource(R.string.settings_palette_orange)
+                                        AppPalette.RED -> stringResource(R.string.settings_palette_red)
+                                        AppPalette.ROSE -> stringResource(R.string.settings_palette_rose)
+                                    }
+                                },
+                                onSelect = callbacks.onSelectPalette,
+                                modifier = Modifier
+                                    .focusRequester(focusRequesters.getValue(SettingsTarget.COLOR_PALETTE))
+                                    .focusable(),
+                            )
+                        }
+                        item(key = SettingsTarget.COMPACT_GRID.name) {
+                            DialogChoiceSection(
+                                title = stringResource(R.string.settings_compact_grid),
+                                choices = TimelineGridColumnChoice.entries.filter {
+                                    it.isValidFor(TimelineGridProfile.COMPACT)
+                                },
+                                selected = state.compactTimelineGridColumns,
+                                enabled = !state.updateInProgress,
+                                itemKey = TimelineGridColumnChoice::name,
+                                label = { gridChoiceLabel(it) },
+                                onSelect = {
+                                    callbacks.onSelectTimelineGridColumns(TimelineGridProfile.COMPACT, it)
+                                },
+                                modifier = Modifier.focusRequester(
+                                    focusRequesters.getValue(SettingsTarget.COMPACT_GRID),
+                                ),
+                            )
+                        }
+                        item(key = SettingsTarget.EXPANDED_GRID.name) {
+                            DialogChoiceSection(
+                                title = stringResource(R.string.settings_expanded_grid),
+                                choices = TimelineGridColumnChoice.entries.filter {
+                                    it.isValidFor(TimelineGridProfile.EXPANDED)
+                                },
+                                selected = state.expandedTimelineGridColumns,
+                                enabled = !state.updateInProgress,
+                                itemKey = TimelineGridColumnChoice::name,
+                                label = { gridChoiceLabel(it) },
+                                onSelect = {
+                                    callbacks.onSelectTimelineGridColumns(TimelineGridProfile.EXPANDED, it)
+                                },
+                                modifier = Modifier.focusRequester(
+                                    focusRequesters.getValue(SettingsTarget.EXPANDED_GRID),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
             if (state.updateInProgress) {
                 LinearProgressIndicator(
                     modifier = Modifier
@@ -188,6 +352,16 @@ fun SettingsScreen(
         }
     }
 }
+
+@Composable
+private fun settingsCategoryTitle(category: SettingsCategory): String = when (category) {
+    SettingsCategory.APPEARANCE -> stringResource(R.string.settings_appearance)
+}
+
+@Composable
+private fun gridChoiceLabel(choice: TimelineGridColumnChoice): String =
+    choice.columns?.let { pluralStringResource(R.plurals.settings_columns, it, it) }
+        ?: stringResource(R.string.settings_automatic)
 
 @Composable
 internal fun SettingsHeader(title: String, onBack: (() -> Unit)? = null) {
@@ -249,13 +423,14 @@ private fun SectionHeading(title: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun LanguageChoiceSection(
+private fun <T> DialogChoiceSection(
     title: String,
-    choices: List<AppLocale>,
-    selected: AppLocale,
+    choices: List<T>,
+    selected: T,
     enabled: Boolean,
-    label: @Composable (AppLocale) -> String,
-    onSelect: (AppLocale) -> Unit,
+    itemKey: (T) -> Any,
+    label: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var pickerVisible by rememberSaveable { mutableStateOf(false) }
@@ -264,30 +439,31 @@ private fun LanguageChoiceSection(
         enabled = enabled,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = MjSpacing.md),
+            .padding(horizontal = MjSpacing.md)
+            .heightIn(min = MjSizes.preferredTouchTarget),
     ) {
-        Column(
-            modifier = Modifier.padding(MjSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(MjSpacing.xs),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = MjSpacing.md, vertical = MjSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = MjSizes.minimumTouchTarget),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(MjSpacing.xxs),
             ) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = label(selected),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.weight(1f),
-                )
-                MjIcon(
-                    glyph = MjIconGlyph.CHEVRON_FORWARD,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            MjIcon(
+                glyph = MjIconGlyph.CHEVRON_FORWARD,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
     if (pickerVisible) {
@@ -302,7 +478,7 @@ private fun LanguageChoiceSection(
                         .selectableGroup(),
                     verticalArrangement = Arrangement.spacedBy(MjSpacing.xxs),
                 ) {
-                    items(choices, key = AppLocale::name) { choice ->
+                    items(choices, key = itemKey) { choice ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -517,6 +693,7 @@ private fun SettingsLink(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     summary: String? = null,
+    breadcrumb: String? = null,
 ) {
     SettingsActionCard(
         onClick = onClick,
@@ -530,6 +707,13 @@ private fun SettingsLink(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                breadcrumb?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 summary?.let {
                     Text(
@@ -584,8 +768,3 @@ internal fun palettePreviewArgb(palette: AppPalette): Long? = when (palette) {
     AppPalette.ROSE -> 0xFF984061
 }
 
-internal fun settingsSectionItemIndex(section: SettingsSection): Int = when (section) {
-    SettingsSection.LANGUAGE -> 0
-    SettingsSection.APPEARANCE -> 1
-    SettingsSection.DIAGNOSTICS -> 4
-}

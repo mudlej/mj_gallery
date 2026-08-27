@@ -2,12 +2,15 @@ package com.mudlej.mjgallery.integration
 
 import androidx.navigation3.runtime.NavKey
 import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.domain.navigation.SettingsSection
+import com.mudlej.mjgallery.domain.navigation.SettingsCategory
+import com.mudlej.mjgallery.domain.navigation.SettingsCategoryRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.SettingsTarget
 import com.mudlej.mjgallery.domain.navigation.SettingsRouteDescriptor
 import com.mudlej.mjgallery.domain.preferences.AppPreferences
 import com.mudlej.mjgallery.navigation.AboutKey
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.RootKey
+import com.mudlej.mjgallery.navigation.SettingsCategoryKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -41,16 +44,19 @@ class NavigationCoordinatorTest {
         val coordinator = LatestNavigationCoordinator()
         val first = NavigationRequest(listOf(RootKey(RootDestination.ALBUMS)))
         val superseded = NavigationRequest(
-            listOf(RootKey(RootDestination.ALBUMS), SettingsKey(SettingsSection.APPEARANCE)),
+            listOf(
+                RootKey(RootDestination.ALBUMS),
+                SettingsKey,
+                SettingsCategoryKey(SettingsCategory.APPEARANCE),
+            ),
         )
         val latest = NavigationRequest(
             listOf(
                 RootKey(RootDestination.ALBUMS),
-                SettingsKey(SettingsSection.APPEARANCE),
+                SettingsKey,
                 AboutKey,
             ),
         )
-
         assertSame(first, coordinator.request(first))
         assertNull(coordinator.request(superseded))
         assertNull(coordinator.request(latest))
@@ -81,7 +87,7 @@ class NavigationCoordinatorTest {
     fun `restored navigation wins a recreation race over the cold start default`() {
         val savedStack: List<AppNavKey> = listOf(
             RootKey(RootDestination.ALBUMS),
-            SettingsKey(SettingsSection.APPEARANCE),
+            SettingsKey,
             AboutKey,
         )
         val restoredKeys = Json.decodeFromString<List<AppNavKey>>(
@@ -102,11 +108,21 @@ class NavigationCoordinatorTest {
     fun `cold start stack needs no restored navigation reconciliation`() {
         val preferences = AppPreferences(
             selectedRoot = RootDestination.MEMORIES,
-            secondaryRoutes = listOf(SettingsRouteDescriptor(SettingsSection.LANGUAGE)),
+            secondaryRoutes = listOf(
+                SettingsRouteDescriptor,
+                SettingsCategoryRouteDescriptor(
+                    SettingsCategory.APPEARANCE,
+                    SettingsTarget.APP_LANGUAGE,
+                ),
+            ),
         )
         val root = RootKey(RootDestination.MEMORIES)
-        val settings = SettingsKey(SettingsSection.LANGUAGE)
-        val backStack = listOf<NavKey>(root, settings)
+        val settings = SettingsKey
+        val category = SettingsCategoryKey(
+            SettingsCategory.APPEARANCE,
+            SettingsTarget.APP_LANGUAGE,
+        )
+        val backStack = listOf<NavKey>(root, settings, category)
 
         val restored = reconcileRestoredNavigation(
             backStack = backStack,
@@ -116,5 +132,6 @@ class NavigationCoordinatorTest {
         assertNull(restored)
         assertSame(root, backStack[0])
         assertSame(settings, backStack[1])
+        assertSame(category, backStack[2])
     }
 }

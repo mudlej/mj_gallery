@@ -27,6 +27,8 @@ import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.domain.preferences.PreferenceReadFailure
 import com.mudlej.mjgallery.domain.preferences.PreferenceStore
 import com.mudlej.mjgallery.domain.preferences.PreferenceUpdateFailure
+import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -51,6 +53,10 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 private const val STORE_FILE_NAME = "mj_gallery_preferences"
 
@@ -83,6 +89,71 @@ internal object AppearancePreferenceMigration : DataMigration<Preferences> {
     override suspend fun cleanUp() = Unit
 }
 
+internal object SettingsNavigationMigration : DataMigration<Preferences> {
+    private val secondaryRoutes = stringPreferencesKey("secondary_routes")
+
+    override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+        currentData[secondaryRoutes]?.let(::migrateLegacySettingsRoutes) != null
+
+    override suspend fun migrate(currentData: Preferences): Preferences {
+        val encoded = currentData[secondaryRoutes] ?: return currentData
+        val migratedRoutes = migrateLegacySettingsRoutes(encoded) ?: return currentData
+        return currentData.toMutablePreferences().apply {
+            this[secondaryRoutes] = migratedRoutes
+        }.toPreferences()
+    }
+
+    override suspend fun cleanUp() = Unit
+}
+
+internal fun migrateLegacySettingsRoutes(encoded: String): String? {
+    val routes = runCatching { Json.parseToJsonElement(encoded) }.getOrNull() as? JsonArray
+        ?: return null
+    val settings = routes.firstOrNull() as? JsonObject ?: return null
+    if ((settings["type"] as? JsonPrimitive)?.content != "settings") return null
+    val hub = JsonObject(mapOf("type" to JsonPrimitive("settings")))
+    val legacySection = settings["section"]
+    if (legacySection == null) {
+        val categoryRoute = routes.getOrNull(1) as? JsonObject ?: return null
+        if ((categoryRoute["type"] as? JsonPrimitive)?.content != "settings_category") return null
+        val category = categoryRoute["category"] as? JsonPrimitive ?: return null
+        if (category.content != "LANGUAGE" && category.content != "TIMELINE_GRID") return null
+        val migratedCategory = JsonObject(
+            categoryRoute.toMutableMap().apply {
+                this["category"] = JsonPrimitive("APPEARANCE")
+            },
+        )
+        return JsonArray(listOf(hub, migratedCategory) + routes.drop(2)).toString()
+    }
+
+    val tail = routes.drop(1)
+    val migrated = when {
+        legacySection is JsonNull -> listOf(hub) + tail
+        legacySection !is JsonPrimitive -> return null
+        tail.isNotEmpty() && (
+            legacySection.content == "LANGUAGE" ||
+                legacySection.content == "APPEARANCE" ||
+                legacySection.content == "DIAGNOSTICS"
+            ) -> listOf(hub) + tail
+        legacySection.content == "LANGUAGE" ||
+            legacySection.content == "APPEARANCE" -> listOf(
+                hub,
+                JsonObject(
+                    mapOf(
+                        "type" to JsonPrimitive("settings_category"),
+                        "category" to JsonPrimitive("APPEARANCE"),
+                    ),
+                ),
+            )
+        legacySection.content == "DIAGNOSTICS" -> listOf(
+            hub,
+            JsonObject(mapOf("type" to JsonPrimitive("diagnostics"))),
+        )
+        else -> return null
+    }
+    return JsonArray(migrated).toString()
+}
+
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class PreferenceIo
@@ -95,7 +166,7 @@ class DataStorePreferenceStore @Inject constructor(
     private val diagnosticIdGenerator: DiagnosticIdGenerator,
 ) : PreferenceStore {
     private val dataStore: DataStore<Preferences> = PreferenceDataStoreFactory.create(
-        migrations = listOf(AppearancePreferenceMigration),
+        migrations = listOf(AppearancePreferenceMigration, SettingsNavigationMigration),
         scope = applicationScope,
         produceFile = { context.preferencesDataStoreFile(STORE_FILE_NAME) },
     )
@@ -141,6 +212,20 @@ class DataStorePreferenceStore @Inject constructor(
         it[Keys.palette] = palette.name
     }
 
+    override suspend fun updateTimelineGridColumns(
+        profile: TimelineGridProfile,
+        choice: TimelineGridColumnChoice,
+    ): Either<PreferenceUpdateFailure, Unit> {
+        if (!choice.isValidFor(profile)) return writeFailure().left()
+        return update {
+            val key = when (profile) {
+                TimelineGridProfile.COMPACT -> Keys.compactTimelineGridColumns
+                TimelineGridProfile.EXPANDED -> Keys.expandedTimelineGridColumns
+            }
+            it[key] = choice.name
+        }
+    }
+
     private suspend fun update(
         mutate: (MutablePreferences) -> Unit,
     ): Either<PreferenceUpdateFailure, Unit> = withContext(ioDispatcher) {
@@ -174,11 +259,21 @@ class DataStorePreferenceStore @Inject constructor(
         val locale = stored.enumValue(Keys.locale, AppLocale.SYSTEM) ?: return null
         val theme = stored.enumValue(Keys.theme, AppTheme.SYSTEM) ?: return null
         val palette = stored.enumValue(Keys.palette, AppPalette.DYNAMIC) ?: return null
+        val compactTimelineGridColumns = decodeTimelineGridColumnChoice(
+            storedValue = stored[Keys.compactTimelineGridColumns],
+            profile = TimelineGridProfile.COMPACT,
+        ) ?: return null
+        val expandedTimelineGridColumns = decodeTimelineGridColumnChoice(
+            storedValue = stored[Keys.expandedTimelineGridColumns],
+            profile = TimelineGridProfile.EXPANDED,
+        ) ?: return null
         return AppPreferences(
             selectedRoot = root,
             locale = locale,
             theme = theme,
             palette = palette,
+            compactTimelineGridColumns = compactTimelineGridColumns,
+            expandedTimelineGridColumns = expandedTimelineGridColumns,
             secondaryRoutes = secondaryRoutes,
         )
     }
@@ -215,9 +310,21 @@ class DataStorePreferenceStore @Inject constructor(
         val locale = stringPreferencesKey("locale")
         val theme = stringPreferencesKey("theme")
         val palette = stringPreferencesKey("palette")
+        val compactTimelineGridColumns = stringPreferencesKey("timeline_grid_compact_columns")
+        val expandedTimelineGridColumns = stringPreferencesKey("timeline_grid_expanded_columns")
     }
 
     private class MalformedStoredPreferences : IOException()
+}
+
+internal fun decodeTimelineGridColumnChoice(
+    storedValue: String?,
+    profile: TimelineGridProfile,
+): TimelineGridColumnChoice? {
+    if (storedValue == null) return TimelineGridColumnChoice.AUTOMATIC
+    return TimelineGridColumnChoice.entries
+        .firstOrNull { it.name == storedValue }
+        ?.takeIf { it.isValidFor(profile) }
 }
 
 

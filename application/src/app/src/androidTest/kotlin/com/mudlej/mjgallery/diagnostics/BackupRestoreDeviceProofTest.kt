@@ -19,6 +19,8 @@ import com.mudlej.mjgallery.domain.preferences.AppPreferences
 import com.mudlej.mjgallery.domain.preferences.AppTheme
 import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.domain.preferences.PreferenceStore
+import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 import java.io.File
 import java.security.MessageDigest
 import kotlinx.coroutines.flow.first
@@ -50,6 +52,18 @@ class BackupRestoreDeviceProofTest {
             assertRight(updateLocale(AppLocale.ARABIC))
             assertRight(updateTheme(AppTheme.DARK))
             assertRight(updatePalette(AppPalette.FOREST))
+            assertRight(
+                updateTimelineGridColumns(
+                    TimelineGridProfile.COMPACT,
+                    TimelineGridColumnChoice.FOUR,
+                ),
+            )
+            assertRight(
+                updateTimelineGridColumns(
+                    TimelineGridProfile.EXPANDED,
+                    TimelineGridColumnChoice.EIGHT,
+                ),
+            )
         }
         assertEquals(
             PreferenceLoadState.Ready(
@@ -58,6 +72,8 @@ class BackupRestoreDeviceProofTest {
                     locale = AppLocale.ARABIC,
                     theme = AppTheme.DARK,
                     palette = AppPalette.FOREST,
+                    compactTimelineGridColumns = TimelineGridColumnChoice.FOUR,
+                    expandedTimelineGridColumns = TimelineGridColumnChoice.EIGHT,
                 ),
             ),
             controls.preferences.state.first { it !is PreferenceLoadState.Loading },

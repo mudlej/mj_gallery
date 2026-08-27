@@ -2,10 +2,13 @@ package com.mudlej.mjgallery.feature.browse
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.paging.PagingData
@@ -26,11 +30,15 @@ import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,6 +79,7 @@ class TimelineScreenTest {
                 TimelineScreen(
                     TimelineScreenState.Content(MediaAccessScope(MediaGrant.SELECTED, MediaGrant.SELECTED)),
                     items,
+                    GRID,
                     callbacks(),
                     EMPTY_PREVIEW,
                 )
@@ -93,7 +102,13 @@ class TimelineScreenTest {
         compose.setContent {
             val items = remember { flowOf(PagingData.empty<MediaTile>()) }.collectAsLazyPagingItems()
             MjGalleryTheme {
-                TimelineScreen(state.value, items, callbacks(retry = { retries.incrementAndGet() }), EMPTY_PREVIEW)
+                TimelineScreen(
+                    state.value,
+                    items,
+                    GRID,
+                    callbacks(retry = { retries.incrementAndGet() }),
+                    EMPTY_PREVIEW,
+                )
             }
         }
         compose.onNodeWithText("Your selected set is empty.").assertIsDisplayed()
@@ -137,6 +152,140 @@ class TimelineScreenTest {
     }
 
     @Test
+    fun outwardPinchChangesAutomaticCompactGridFromThreeToTwo() {
+        val reported = AtomicReference<Pair<TimelineGridProfile, TimelineGridColumnChoice>?>(null)
+        setTimeline(
+            state = TimelineScreenState.Content(MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL)),
+            callbacks = callbacks(grid = { profile, choice -> reported.set(profile to choice) }),
+            tiles = (1L..24L).map { tile(MediaKind.IMAGE, it) },
+            modifier = Modifier.width(360.dp).height(700.dp),
+        )
+
+        compose.onNodeWithTag("timeline-grid").performTouchInput {
+            val focal = center
+            down(0, focal + Offset(-24f, 0f))
+            down(1, focal + Offset(24f, 0f))
+            moveTo(0, focal + Offset(-34f, 0f))
+            moveTo(1, focal + Offset(34f, 0f))
+            up(0)
+            up(1)
+        }
+
+        assertEquals(
+            TimelineGridProfile.COMPACT to TimelineGridColumnChoice.TWO,
+            reported.get(),
+        )
+    }
+
+    @Test
+    fun subThresholdPinchDoesNotPersistGridChoice() {
+        val reports = AtomicInteger()
+        setTimeline(
+            state = TimelineScreenState.Content(MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL)),
+            callbacks = callbacks(grid = { _, _ -> reports.incrementAndGet() }),
+            tiles = (1L..24L).map { tile(MediaKind.IMAGE, it) },
+            modifier = Modifier.width(360.dp).height(700.dp),
+        )
+
+        compose.onNodeWithTag("timeline-grid").performTouchInput {
+            val focal = center
+            down(0, focal + Offset(-30f, 0f))
+            down(1, focal + Offset(30f, 0f))
+            moveTo(0, focal + Offset(-32f, 0f))
+            moveTo(1, focal + Offset(32f, 0f))
+            up(0)
+            up(1)
+        }
+
+        assertEquals(0, reports.get())
+    }
+
+    @Test
+    fun inwardPinchStopsAtExpandedMaximumOfTen() {
+        val reported = AtomicReference<Pair<TimelineGridProfile, TimelineGridColumnChoice>?>(null)
+        setTimeline(
+            state = TimelineScreenState.Content(MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL)),
+            gridConfiguration = TimelineGridConfiguration(
+                TimelineGridProfile.EXPANDED,
+                TimelineGridColumnChoice.TWO,
+            ),
+            callbacks = callbacks(grid = { profile, choice -> reported.set(profile to choice) }),
+            tiles = (1L..60L).map { tile(MediaKind.IMAGE, it) },
+            modifier = Modifier.width(600.dp).height(700.dp),
+        )
+
+        compose.onNodeWithTag("timeline-grid").performTouchInput {
+            val focal = center
+            down(0, focal + Offset(-200f, 0f))
+            down(1, focal + Offset(200f, 0f))
+            moveTo(0, focal + Offset(-10f, 0f))
+            moveTo(1, focal + Offset(10f, 0f))
+            up(0)
+            up(1)
+        }
+
+        assertEquals(
+            TimelineGridProfile.EXPANDED to TimelineGridColumnChoice.TEN,
+            reported.get(),
+        )
+    }
+
+    @Test
+    fun oneFingerSwipeStillScrollsLoadedTimeline() {
+        setTimeline(
+            state = TimelineScreenState.Content(MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL)),
+            gridConfiguration = TimelineGridConfiguration(
+                TimelineGridProfile.COMPACT,
+                TimelineGridColumnChoice.THREE,
+            ),
+            tiles = (1L..60L).map { tile(MediaKind.IMAGE, it) },
+            modifier = Modifier.width(360.dp).height(700.dp),
+        )
+
+        compose.onNodeWithContentDescription("4").assertIsDisplayed()
+        compose.onNodeWithTag("timeline-grid").performTouchInput {
+            down(0, center + Offset(0f, 100f))
+            moveTo(0, center + Offset(0f, 50f))
+            moveTo(0, center)
+            up(0)
+        }
+        compose.onNodeWithContentDescription("4").assertDoesNotExist()
+    }
+
+    @Test
+    fun densityChangeKeepsFocalMediaTileAtSameVerticalOffset() {
+        setTimeline(
+            state = TimelineScreenState.Content(MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL)),
+            gridConfiguration = TimelineGridConfiguration(
+                TimelineGridProfile.COMPACT,
+                TimelineGridColumnChoice.THREE,
+            ),
+            tiles = (1L..30L).map { tile(MediaKind.IMAGE, it) },
+            modifier = Modifier.width(360.dp).height(700.dp),
+        )
+
+        val grid = compose.onNodeWithTag("timeline-grid")
+        val tile = compose.onNodeWithContentDescription("7")
+        val gridBounds = grid.fetchSemanticsNode().boundsInRoot
+        val before = tile.fetchSemanticsNode().boundsInRoot.top
+        val focal = tile.fetchSemanticsNode().boundsInRoot.center - gridBounds.topLeft
+        grid.performTouchInput {
+            down(0, focal + Offset(-20f, 0f))
+            down(1, focal + Offset(20f, 0f))
+            moveTo(0, focal + Offset(-30f, 0f))
+            moveTo(1, focal + Offset(30f, 0f))
+            up(0)
+            up(1)
+        }
+        val after = tile.fetchSemanticsNode().boundsInRoot.top
+
+        assertTrue(
+            "Expected focal tile to remain within one pixel: $before vs $after",
+            kotlin.math.abs(before - after) <= 1f,
+        )
+    }
+
+    @Test
     fun videoAndPreviewFailureKeepLocalizedSemanticsInArabicRtl() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val configuration = Configuration(context.resources.configuration).apply { setLocale(Locale("ar")) }
@@ -154,6 +303,7 @@ class TimelineScreenTest {
                     TimelineScreen(
                         state = TimelineScreenState.Content(MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL)),
                         items = items,
+                        gridConfiguration = GRID,
                         callbacks = callbacks(),
                         preview = TimelinePreview { _, _, failure, modifier ->
                             Box(modifier) { Text(failure) }
@@ -171,17 +321,29 @@ class TimelineScreenTest {
         state: TimelineScreenState,
         callbacks: TimelineCallbacks = callbacks(),
         tiles: List<MediaTile> = emptyList(),
+        gridConfiguration: TimelineGridConfiguration = GRID,
+        modifier: Modifier = Modifier,
     ) {
         compose.setContent {
             val items = remember(tiles) { flowOf(PagingData.from(tiles)) }.collectAsLazyPagingItems()
-            MjGalleryTheme { TimelineScreen(state, items, callbacks, EMPTY_PREVIEW) }
+            MjGalleryTheme {
+                TimelineScreen(
+                    state = state,
+                    items = items,
+                    gridConfiguration = gridConfiguration,
+                    callbacks = callbacks,
+                    preview = EMPTY_PREVIEW,
+                    modifier = modifier,
+                )
+            }
         }
     }
 
     private fun callbacks(
         change: () -> Unit = {},
         retry: () -> Unit = {},
-    ) = TimelineCallbacks({}, change, retry, {})
+        grid: (TimelineGridProfile, TimelineGridColumnChoice) -> Unit = { _, _ -> },
+    ) = TimelineCallbacks({}, change, retry, {}, grid)
 
     private fun tile(kind: MediaKind, id: Long): MediaTile {
         val key = MediaKey.create("external_primary", kind, id).getOrNull()!!
@@ -189,6 +351,10 @@ class TimelineScreenTest {
     }
 
     private companion object {
+        val GRID = TimelineGridConfiguration(
+            TimelineGridProfile.COMPACT,
+            TimelineGridColumnChoice.AUTOMATIC,
+        )
         val EMPTY_PREVIEW = TimelinePreview { _, _, _, modifier -> Box(modifier) }
     }
 }

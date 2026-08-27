@@ -11,12 +11,18 @@ enum class RootDestination {
     MEMORIES,
     TRASH,
 }
+@Serializable
+enum class SettingsCategory {
+    APPEARANCE,
+}
 
 @Serializable
-enum class SettingsSection {
-    APPEARANCE,
-    LANGUAGE,
-    DIAGNOSTICS,
+enum class SettingsTarget(val category: SettingsCategory) {
+    APP_LANGUAGE(SettingsCategory.APPEARANCE),
+    THEME(SettingsCategory.APPEARANCE),
+    COLOR_PALETTE(SettingsCategory.APPEARANCE),
+    COMPACT_GRID(SettingsCategory.APPEARANCE),
+    EXPANDED_GRID(SettingsCategory.APPEARANCE),
 }
 
 @Serializable
@@ -27,10 +33,20 @@ sealed interface SecondaryRouteDescriptor : RouteDescriptor
 @Serializable
 @SerialName("root")
 data class RootRouteDescriptor(val destination: RootDestination) : RouteDescriptor
-
 @Serializable
 @SerialName("settings")
-data class SettingsRouteDescriptor(val section: SettingsSection? = null) : SecondaryRouteDescriptor
+data object SettingsRouteDescriptor : SecondaryRouteDescriptor
+
+@Serializable
+@SerialName("settings_category")
+data class SettingsCategoryRouteDescriptor(
+    val category: SettingsCategory,
+    val target: SettingsTarget? = null,
+) : SecondaryRouteDescriptor {
+    init {
+        require(target == null || target.category == category)
+    }
+}
 
 @Serializable
 @SerialName("about")
@@ -58,10 +74,14 @@ fun List<SecondaryRouteDescriptor>.isValidSecondaryRouteStack(): Boolean {
         return false
     }
     if (isEmpty()) return true
-    if (first() !is SettingsRouteDescriptor) return false
+    if (first() != SettingsRouteDescriptor) return false
     return zipWithNext().all { (parent, child) ->
         when (parent) {
-            is SettingsRouteDescriptor -> child is AboutRouteDescriptor || child is DiagnosticsRouteDescriptor
+            SettingsRouteDescriptor ->
+                child is SettingsCategoryRouteDescriptor ||
+                    child is AboutRouteDescriptor ||
+                    child is DiagnosticsRouteDescriptor
+            is SettingsCategoryRouteDescriptor -> false
             AboutRouteDescriptor -> child is OpenSourceLicensesRouteDescriptor || child is DiagnosticsRouteDescriptor
             OpenSourceLicensesRouteDescriptor -> child is LicenseDetailsRouteDescriptor
             is LicenseDetailsRouteDescriptor -> false

@@ -7,6 +7,36 @@ import org.junit.jupiter.api.Test
 
 class AdaptiveNavigationPolicyTest {
     @Test
+    fun `whole-window width class uses standard boundaries`() {
+        assertEquals(MjWindowWidthClass.COMPACT, resolveMjWindowWidthClass(599.99f))
+        assertEquals(MjWindowWidthClass.MEDIUM, resolveMjWindowWidthClass(600f))
+        assertEquals(MjWindowWidthClass.MEDIUM, resolveMjWindowWidthClass(839.99f))
+        assertEquals(MjWindowWidthClass.EXPANDED, resolveMjWindowWidthClass(840f))
+    }
+
+    @Test
+    fun `insets and hinges do not change whole-window width class`() {
+        assertEquals(
+            MjWindowWidthClass.MEDIUM,
+            decision(
+                width = 700f,
+                startInset = 80f,
+                endInset = 80f,
+                hinge = MjSeparatingHinge(MjHingeOrientation.VERTICAL, 340f, 360f),
+            ).windowWidthClass,
+        )
+        assertEquals(
+            MjWindowWidthClass.EXPANDED,
+            decision(
+                width = 1000f,
+                topInset = 40f,
+                bottomInset = 40f,
+                hinge = MjSeparatingHinge(MjHingeOrientation.HORIZONTAL, 480f, 520f),
+            ).windowWidthClass,
+        )
+    }
+
+    @Test
     fun `phone floating strip uses compact capped geometry`() {
         val decision = decision(width = 392f)
 

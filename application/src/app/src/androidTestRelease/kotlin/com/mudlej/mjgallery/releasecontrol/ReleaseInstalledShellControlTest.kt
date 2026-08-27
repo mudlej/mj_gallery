@@ -22,6 +22,7 @@ import com.mudlej.mjgallery.domain.preferences.AppLocale
 import com.mudlej.mjgallery.domain.preferences.AppPreferences
 import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.domain.preferences.PreferenceStore
+import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
@@ -360,6 +361,20 @@ class ReleaseInstalledShellControlTest {
                     )
                     store.updatePalette(originalPreferences.palette).fold(
                         { throw AssertionError("palette restoration was rejected: $it") },
+                        {},
+                    )
+                    store.updateTimelineGridColumns(
+                        TimelineGridProfile.COMPACT,
+                        originalPreferences.compactTimelineGridColumns,
+                    ).fold(
+                        { throw AssertionError("compact grid restoration was rejected: $it") },
+                        {},
+                    )
+                    store.updateTimelineGridColumns(
+                        TimelineGridProfile.EXPANDED,
+                        originalPreferences.expandedTimelineGridColumns,
+                    ).fold(
+                        { throw AssertionError("expanded grid restoration was rejected: $it") },
                         {},
                     )
                 }

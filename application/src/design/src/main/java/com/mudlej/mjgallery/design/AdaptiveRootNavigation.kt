@@ -78,7 +78,22 @@ enum class MjRootDestination(@StringRes val labelResource: Int) {
     ALBUMS(R.string.design_nav_albums),
     FOLDERS(R.string.design_nav_folders),
     MEMORIES(R.string.design_nav_memories),
+
     TRASH(R.string.design_nav_trash),
+}
+enum class MjWindowWidthClass {
+    COMPACT,
+    MEDIUM,
+    EXPANDED,
+}
+
+fun resolveMjWindowWidthClass(widthDp: Float): MjWindowWidthClass {
+    require(widthDp > 0f)
+    return when {
+        widthDp < 600f -> MjWindowWidthClass.COMPACT
+        widthDp < 840f -> MjWindowWidthClass.MEDIUM
+        else -> MjWindowWidthClass.EXPANDED
+    }
 }
 
 enum class MjNavigationLayout { BOTTOM_ROW, BOTTOM_REFLOW }
@@ -176,6 +191,7 @@ data class MjRootLayoutRegion(
 
 @Immutable
 data class MjNavigationDecision(
+    val windowWidthClass: MjWindowWidthClass,
     val layout: MjNavigationLayout,
     val safeBounds: MjLayoutBounds,
     val paneBounds: MjLayoutBounds,
@@ -257,6 +273,7 @@ fun resolveMjNavigationLayout(
         )
     }
     return MjNavigationDecision(
+        windowWidthClass = resolveMjWindowWidthClass(widthDp),
         layout = layout,
         safeBounds = safeBounds,
         paneBounds = pane,

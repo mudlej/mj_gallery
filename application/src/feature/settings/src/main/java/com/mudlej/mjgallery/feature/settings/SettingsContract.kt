@@ -2,31 +2,61 @@ package com.mudlej.mjgallery.feature.settings
 
 import androidx.compose.runtime.Immutable
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExportReview
-import com.mudlej.mjgallery.domain.navigation.SettingsSection
+import com.mudlej.mjgallery.domain.navigation.SettingsCategory
+import com.mudlej.mjgallery.domain.navigation.SettingsTarget
 import com.mudlej.mjgallery.domain.preferences.AppLocale
 import com.mudlej.mjgallery.domain.preferences.AppPalette
 import com.mudlej.mjgallery.domain.preferences.AppTheme
+import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 
 
 @Immutable
-data class SettingsState(
-    val locale: AppLocale,
-    val theme: AppTheme,
-    val palette: AppPalette,
-    val updateInProgress: Boolean = false,
-    val section: SettingsSection? = null,
+sealed interface SettingsHubDestination {
+    @Immutable
+    data class Category(
+        val category: SettingsCategory,
+        val target: SettingsTarget? = null,
+    ) : SettingsHubDestination {
+        init {
+            require(target == null || target.category == category)
+        }
+    }
+
+    data object About : SettingsHubDestination
+    data object Diagnostics : SettingsHubDestination
+}
+
+@Immutable
+data class SettingsHubCallbacks(
+    val onBack: () -> Unit,
+    val onOpenDestination: (SettingsHubDestination) -> Unit,
 )
 
 @Immutable
-data class SettingsCallbacks(
+data class SettingsCategoryState(
+    val category: SettingsCategory,
+    val target: SettingsTarget?,
+    val locale: AppLocale,
+    val theme: AppTheme,
+    val palette: AppPalette,
+    val compactTimelineGridColumns: TimelineGridColumnChoice,
+    val expandedTimelineGridColumns: TimelineGridColumnChoice,
+    val updateInProgress: Boolean = false,
+) {
+    init {
+        require(target == null || target.category == category)
+    }
+}
+
+@Immutable
+data class SettingsCategoryCallbacks(
     val onBack: () -> Unit,
     val onSelectLocale: (AppLocale) -> Unit,
     val onSelectTheme: (AppTheme) -> Unit,
     val onSelectPalette: (AppPalette) -> Unit,
-    val onOpenAbout: () -> Unit,
-    val onOpenDiagnostics: () -> Unit,
+    val onSelectTimelineGridColumns: (TimelineGridProfile, TimelineGridColumnChoice) -> Unit,
 )
-
 @Immutable
 data class AboutState(
     val appName: String,

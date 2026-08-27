@@ -74,6 +74,7 @@ import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjSafeInsets
 import com.mudlej.mjgallery.design.MjSpacing
 import com.mudlej.mjgallery.design.MjSizes
+import com.mudlej.mjgallery.design.MjWindowWidthClass
 import com.mudlej.mjgallery.design.MjSeparatingHinge
 import com.mudlej.mjgallery.design.MjThemeMode
 import com.mudlej.mjgallery.design.resolveMjNavigationLayout
@@ -90,7 +91,8 @@ import com.mudlej.mjgallery.domain.diagnostics.ProcessExitCategory
 import com.mudlej.mjgallery.domain.diagnostics.ProcessSummaryUpdate
 import com.mudlej.mjgallery.domain.diagnostics.ProcessSummaryStateMachine
 import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.domain.navigation.SettingsSection
+import com.mudlej.mjgallery.domain.navigation.SettingsCategory
+import com.mudlej.mjgallery.domain.navigation.SettingsTarget
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
 import com.mudlej.mjgallery.domain.preferences.AppLocale
 import com.mudlej.mjgallery.domain.preferences.AppPalette
@@ -99,7 +101,9 @@ import com.mudlej.mjgallery.domain.preferences.AppTheme
 import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.domain.preferences.PreferenceStore
 import com.mudlej.mjgallery.domain.preferences.PreferenceUpdateFailure
+import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 import com.mudlej.mjgallery.feature.browse.TimelineCallbacks
+import com.mudlej.mjgallery.feature.browse.TimelineGridConfiguration
 import com.mudlej.mjgallery.feature.browse.TimelinePreview
 import com.mudlej.mjgallery.feature.browse.TimelineScreenState
 import com.mudlej.mjgallery.media.PreviewRenderer
@@ -123,9 +127,12 @@ import com.mudlej.mjgallery.feature.settings.LicensesContent
 import com.mudlej.mjgallery.feature.settings.LicensesState
 import com.mudlej.mjgallery.feature.settings.OpenSourceLicenseDetailsScreen
 import com.mudlej.mjgallery.feature.settings.OpenSourceLicensesScreen
-import com.mudlej.mjgallery.feature.settings.SettingsCallbacks
-import com.mudlej.mjgallery.feature.settings.SettingsScreen
-import com.mudlej.mjgallery.feature.settings.SettingsState
+import com.mudlej.mjgallery.feature.settings.SettingsCategoryCallbacks
+import com.mudlej.mjgallery.feature.settings.SettingsCategoryScreen
+import com.mudlej.mjgallery.feature.settings.SettingsCategoryState
+import com.mudlej.mjgallery.feature.settings.SettingsHubCallbacks
+import com.mudlej.mjgallery.feature.settings.SettingsHubDestination
+import com.mudlej.mjgallery.feature.settings.SettingsHubScreen
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.AboutKey
 import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
@@ -133,6 +140,7 @@ import com.mudlej.mjgallery.navigation.DiagnosticsKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
 import com.mudlej.mjgallery.navigation.LicensesKey
 import com.mudlej.mjgallery.navigation.RootKey
+import com.mudlej.mjgallery.navigation.SettingsCategoryKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 import com.mudlej.mjgallery.navigation.toAppNavKey
 import com.mudlej.mjgallery.navigation.toSecondaryRouteDescriptor
@@ -145,6 +153,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
+
+internal fun resolveTimelineGridProfile(
+    windowWidthClass: MjWindowWidthClass,
+): TimelineGridProfile = when (windowWidthClass) {
+    MjWindowWidthClass.COMPACT -> TimelineGridProfile.COMPACT
+    MjWindowWidthClass.MEDIUM,
+    MjWindowWidthClass.EXPANDED,
+    -> TimelineGridProfile.EXPANDED
+}
 
 @Composable
 internal fun AppShell(
@@ -334,7 +351,14 @@ internal fun AppShell(
         onRequestAccess = { mediaAccess.request(timelineViewModel.requestAccessKinds()) },
         onChangeAccess = { mediaAccess.request(timelineViewModel.changeAccessKinds()) },
         onRetry = timelineViewModel::retry,
-        onOpenSettings = { navigate(SettingsKey()) },
+        onOpenSettings = { navigate(SettingsKey) },
+        onGridColumnsChanged = { profile, choice ->
+            scope.launch {
+                if (preferenceStore.updateTimelineGridColumns(profile, choice) is Either.Left) {
+                    snackbar.showSnackbar(activity.getString(R.string.mj_preference_update_failed))
+                }
+            }
+        },
     )
     val timelinePreview = remember(previewRenderer) {
         TimelinePreview { tile, description, failure, previewModifier ->
@@ -425,6 +449,11 @@ internal fun AppShell(
                 safeInsets = safeInsets,
                 hinge = separatingHinge,
             )
+            val timelineGridProfile = resolveTimelineGridProfile(decision.windowWidthClass)
+            val timelineGridConfiguration = TimelineGridConfiguration(
+                profile = timelineGridProfile,
+                choice = preferences.timelineGridColumns(timelineGridProfile),
+            )
             val routeBounds = if (current is RootKey) decision.safeBounds else decision.paneBounds
             val rootLayoutRegions = remember(decision) {
                 decision.contentRegions.map { it.relativeTo(decision.safeBounds) }
@@ -442,23 +471,39 @@ internal fun AppShell(
                             deferredMediaAccessAvailable = deferredMediaAccessAvailable,
                             timelineState = timelineState,
                             timelineItems = timelineItems,
+                            timelineGridConfiguration = timelineGridConfiguration,
                             timelineCallbacks = timelineCallbacks,
                             timelinePreview = timelinePreview,
                             onRequestDeferredMediaAccess = {
                                 mediaAccess.request(timelineViewModel.requestAccessKinds())
                             },
-                            onOpenSettings = { navigate(SettingsKey()) },
+                            onOpenSettings = { navigate(SettingsKey) },
                             layoutRegions = rootLayoutRegions,
                         )
                     }
-                    entry<SettingsKey> { settings ->
-                        SettingsRoute(
+                    entry<SettingsKey> {
+                        SettingsHubScreen(
+                            callbacks = SettingsHubCallbacks(
+                                onBack = pop,
+                                onOpenDestination = { destination ->
+                                    when (destination) {
+                                        is SettingsHubDestination.Category -> navigate(
+                                            SettingsCategoryKey(destination.category, destination.target),
+                                        )
+                                        SettingsHubDestination.About -> navigate(AboutKey)
+                                        SettingsHubDestination.Diagnostics -> navigate(DiagnosticsKey)
+                                    }
+                                },
+                            ),
+                        )
+                    }
+                    entry<SettingsCategoryKey> { settings ->
+                        SettingsCategoryRoute(
                             preferences = preferences,
                             store = preferenceStore,
-                            section = settings.section,
+                            category = settings.category,
+                            target = settings.target,
                             onBack = pop,
-                            onAbout = { navigate(AboutKey) },
-                            onDiagnostics = { navigate(DiagnosticsKey) },
                             onFailure = {
                                 scope.launch {
                                     snackbar.showSnackbar(activity.getString(R.string.mj_preference_update_failed))
@@ -597,13 +642,12 @@ private fun MjRootLayoutRegion.relativeTo(parent: MjLayoutBounds): MjRootLayoutR
 
 
 @Composable
-private fun SettingsRoute(
+private fun SettingsCategoryRoute(
     preferences: AppPreferences,
     store: PreferenceStore,
-    section: SettingsSection?,
+    category: SettingsCategory,
+    target: SettingsTarget?,
     onBack: () -> Unit,
-    onAbout: () -> Unit,
-    onDiagnostics: () -> Unit,
     onFailure: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -616,23 +660,27 @@ private fun SettingsRoute(
             updating = false
         }
     }
-    SettingsScreen(
-        SettingsState(
+    SettingsCategoryScreen(
+        state = SettingsCategoryState(
+            category = category,
+            target = target,
             locale = preferences.locale,
             theme = preferences.theme,
             palette = preferences.palette,
+            compactTimelineGridColumns = preferences.compactTimelineGridColumns,
+            expandedTimelineGridColumns = preferences.expandedTimelineGridColumns,
             updateInProgress = updating,
-            section = section,
         ),
-        SettingsCallbacks(
+        callbacks = SettingsCategoryCallbacks(
             onBack = onBack,
             onSelectLocale = { locale ->
                 update({ store.updateLocale(locale) }) { setLocale(locale) }
             },
             onSelectTheme = { update({ store.updateTheme(it) }) },
             onSelectPalette = { update({ store.updatePalette(it) }) },
-            onOpenAbout = onAbout,
-            onOpenDiagnostics = onDiagnostics,
+            onSelectTimelineGridColumns = { profile, choice ->
+                update({ store.updateTimelineGridColumns(profile, choice) })
+            },
         ),
     )
 }

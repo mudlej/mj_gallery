@@ -17,9 +17,12 @@ import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.navigation.RootDestination
+import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 import com.mudlej.mjgallery.feature.browse.R as BrowseR
 import com.mudlej.mjgallery.feature.browse.TimelineCallbacks
 import com.mudlej.mjgallery.feature.browse.TimelineEmptyReason
+import com.mudlej.mjgallery.feature.browse.TimelineGridConfiguration
 import com.mudlej.mjgallery.feature.browse.TimelinePreview
 import com.mudlej.mjgallery.feature.browse.TimelineScreenState
 import com.mudlej.mjgallery.feature.memories.R as MemoriesR
@@ -56,6 +59,7 @@ class RootFeatureRouteTest {
                     deferredMediaAccessAvailable = false,
                     timelineState = TimelineScreenState.PermissionRequired(DENIED),
                     timelineItems = items,
+                    timelineGridConfiguration = GRID,
                     timelineCallbacks = callbacks(
                         request = { requests.incrementAndGet() },
                         settings = { settingsRequests.incrementAndGet() },
@@ -90,6 +94,7 @@ class RootFeatureRouteTest {
                     deferredMediaAccessAvailable = true,
                     timelineState = state.value,
                     timelineItems = items,
+                    timelineGridConfiguration = GRID,
                     timelineCallbacks = callbacks(retry = { retries.incrementAndGet() }),
                     timelinePreview = EMPTY_PREVIEW,
                     onRequestDeferredMediaAccess = {},
@@ -128,6 +133,7 @@ class RootFeatureRouteTest {
                     deferredMediaAccessAvailable = true,
                     timelineState = TimelineScreenState.Empty(TimelineEmptyReason.NO_ACCESSIBLE_MEDIA, FULL),
                     timelineItems = items,
+                    timelineGridConfiguration = GRID,
                     timelineCallbacks = callbacks(),
                     timelinePreview = EMPTY_PREVIEW,
                     onRequestDeferredMediaAccess = {},
@@ -148,9 +154,13 @@ class RootFeatureRouteTest {
         request: () -> Unit = {},
         retry: () -> Unit = {},
         settings: () -> Unit = {},
-    ) = TimelineCallbacks(request, request, retry, settings)
+    ) = TimelineCallbacks(request, request, retry, settings, { _, _ -> })
 
     private companion object {
+        val GRID = TimelineGridConfiguration(
+            TimelineGridProfile.COMPACT,
+            TimelineGridColumnChoice.AUTOMATIC,
+        )
         val DENIED = MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED)
         val FULL = MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL)
         val EMPTY_PREVIEW = TimelinePreview { _, _, _, _ -> }

@@ -40,8 +40,12 @@ import androidx.window.layout.WindowInfoTrackerDecorator
 import androidx.window.layout.WindowLayoutInfo
 import com.mudlej.mjgallery.diagnostics.BackupRestoreDeviceControl
 import com.mudlej.mjgallery.domain.preferences.AppLocale
+import com.mudlej.mjgallery.domain.preferences.AppPreferences
 import com.mudlej.mjgallery.domain.preferences.AppPalette
 import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.domain.preferences.PreferenceStore
+import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
@@ -89,10 +93,7 @@ class InstalledStageZeroControlTest {
     private lateinit var originalAccessibilityEnabled: String
     private lateinit var originalAccessibilityServices: String
     private lateinit var originalAppLocales: String
-    private lateinit var originalSelectedRoot: String
-    private lateinit var originalLocale: String
-    private lateinit var originalTheme: String
-    private lateinit var originalPalette: String
+    private lateinit var originalPreferences: AppPreferences
     private var originalSizeOverride: String? = null
     private var originalDensityOverride: String? = null
     private var originalSizeWasRead = false
@@ -135,16 +136,7 @@ class InstalledStageZeroControlTest {
         launchScenario()
         waitForAnyRootNavigation()
 
-        originalSelectedRoot = selectedSemanticOption(ROOT_LABELS)
-        openSettings()
-        openLanguagePicker()
-        originalLocale = selectedSemanticOption(LOCALE_LABELS, "Locale: System")
-        device.pressBack()
-        waitForLanguagePickerToDisappear()
-        originalTheme = selectedSemanticOption(THEME_LABELS, "Theme: System")
-        originalPalette = selectedSemanticOption(PALETTE_LABELS)
-        device.pressBack()
-        waitForRootNavigation()
+        originalPreferences = currentAppPreferences()
         normalizeEnglish()
     }
 
@@ -188,22 +180,31 @@ class InstalledStageZeroControlTest {
         if (::originalFontScale.isInitialized) {
             restore("font scale") { putSetting("system", "font_scale", originalFontScale) }
         }
-        if (::scenario.isInitialized && ::originalSelectedRoot.isInitialized) {
+        if (::scenario.isInitialized && ::originalPreferences.isInitialized) {
             restore("app-owned preferences and navigation") {
                 if (device.currentPackageName != DEBUG_PACKAGE) launchScenario()
                 recreateScenario()
-                normalizeEnglish()
-                openSettings()
-                selectSetting(originalTheme)
-                selectSetting(originalPalette)
-                device.pressBack()
-                waitForRootNavigation()
-                clickSelectableText(originalSelectedRoot)
-                waitUntilSelected(originalSelectedRoot)
-                openSettings()
-                selectSetting(originalLocale)
-                device.pressBack()
-                waitForAnyRootNavigation()
+                val store = preferenceStore()
+                runBlocking {
+                    store.updateNavigation(
+                        originalPreferences.selectedRoot,
+                        originalPreferences.secondaryRoutes,
+                    ).onLeft { throw AssertionError("navigation restoration was rejected: $it") }
+                    store.updateLocale(originalPreferences.locale)
+                        .onLeft { throw AssertionError("locale restoration was rejected: $it") }
+                    store.updateTheme(originalPreferences.theme)
+                        .onLeft { throw AssertionError("theme restoration was rejected: $it") }
+                    store.updatePalette(originalPreferences.palette)
+                        .onLeft { throw AssertionError("palette restoration was rejected: $it") }
+                    store.updateTimelineGridColumns(
+                        TimelineGridProfile.COMPACT,
+                        originalPreferences.compactTimelineGridColumns,
+                    ).onLeft { throw AssertionError("compact grid restoration was rejected: $it") }
+                    store.updateTimelineGridColumns(
+                        TimelineGridProfile.EXPANDED,
+                        originalPreferences.expandedTimelineGridColumns,
+                    ).onLeft { throw AssertionError("expanded grid restoration was rejected: $it") }
+                }
             }
         }
         if (::scenario.isInitialized) {
@@ -310,6 +311,100 @@ class InstalledStageZeroControlTest {
             "System Back at a retained root did not finish the installed activity",
             device.wait(Until.gone(By.pkg(DEBUG_PACKAGE)), TIMEOUT_MILLIS),
         )
+    }
+
+    @Test
+    fun settingsHubSearchSubpagesAndGridProfilesPersistAcrossAdaptiveWidths() {
+        val store = preferenceStore()
+        runBlocking {
+            store.updateTimelineGridColumns(
+                TimelineGridProfile.COMPACT,
+                TimelineGridColumnChoice.AUTOMATIC,
+            ).onLeft { throw AssertionError("Could not reset compact grid: $it") }
+            store.updateTimelineGridColumns(
+                TimelineGridProfile.EXPANDED,
+                TimelineGridColumnChoice.AUTOMATIC,
+            ).onLeft { throw AssertionError("Could not reset expanded grid: $it") }
+        }
+        waitForGridPreferences(
+            TimelineGridColumnChoice.AUTOMATIC,
+            TimelineGridColumnChoice.AUTOMATIC,
+        )
+
+        openSettings()
+        waitForText("Appearance")
+        assertFalse(device.hasObject(By.text("App language")))
+        assertFalse(device.hasObject(By.text("Timeline grid")))
+        val search = waitForSettingsSearchInput()
+        search.setText("folded")
+        waitForText("Compact grid size")
+        assertFalse(
+            "Search results were mixed with landing categories",
+            device.hasObject(By.text("Diagnostics")),
+        )
+        waitForAnyActionableText("Compact grid size").click()
+        device.pressBack()
+        waitForText("Compact grid size")
+        assertFalse(device.hasObject(By.text("Diagnostics")))
+        device.pressBack()
+        waitForText("Appearance")
+
+        waitForAnyActionableText("Appearance").click()
+        val compactGrid = requireNotNull(findWithScrolling("Compact grid size"))
+        requireNotNull(clickableAncestor(compactGrid)).click()
+        waitForText("Automatic")
+        listOf(2, 3, 4, 5).forEach { waitForText("$it columns") }
+        assertFalse("Compact grid exposed six columns", device.hasObject(By.text("6 columns")))
+        waitForAnySelectableText("2 columns").click()
+        waitForGridPreferences(
+            TimelineGridColumnChoice.TWO,
+            TimelineGridColumnChoice.AUTOMATIC,
+        )
+
+        waitForAnyActionableText("Expanded grid size").click()
+        assertNotNull("Expanded grid size did not expose ten columns", findWithScrolling("10 columns"))
+        waitForAnySelectableText("8 columns").click()
+        waitForGridPreferences(
+            TimelineGridColumnChoice.TWO,
+            TimelineGridColumnChoice.EIGHT,
+        )
+
+        recreateScenario()
+        waitForText("Expanded grid size")
+        waitForText("8 columns")
+        scenario.close()
+        launchScenario()
+        assertNotNull("Expanded grid size was not reachable after relaunch", findWithScrolling("Expanded grid size"))
+        waitForAnyActionableText("Compact grid size").click()
+        waitForAnySelectableText("3 columns").click()
+        waitForGridPreferences(
+            TimelineGridColumnChoice.THREE,
+            TimelineGridColumnChoice.EIGHT,
+        )
+
+        device.pressBack()
+        waitForText("Settings")
+        waitForAnyActionableText("Appearance").click()
+        waitForAnyActionableText("App language").click()
+        waitForAnySelectableText("العربية").click()
+        waitForResumedActivity()
+        waitForText("لغة التطبيق")
+        device.pressBack()
+        waitForText("الإعدادات")
+        val arabicSearch = waitForSettingsSearchInput()
+        arabicSearch.setText("مطوي")
+        waitForText("حجم الشبكة المدمجة")
+        assertFalse(
+            "نتائج البحث اختلطت بفئات الإعدادات",
+            device.hasObject(By.text("التشخيصات")),
+        )
+        waitForAnyActionableText("حجم الشبكة المدمجة").click()
+        device.pressBack()
+        waitForText("حجم الشبكة المدمجة")
+        device.pressBack()
+        waitForText("المظهر")
+        device.pressBack()
+        waitForRootNavigation("الوجهات الرئيسية")
     }
 
     @Test
@@ -1099,6 +1194,7 @@ class InstalledStageZeroControlTest {
         device.waitForIdle()
         waitForAnyText("Settings", "الإعدادات")
         selectLanguageOption(listOf("English"))
+        device.pressBack()
         waitForText("Settings")
         device.pressBack()
         waitForRootNavigation()
@@ -1112,7 +1208,14 @@ class InstalledStageZeroControlTest {
     }
 
     private fun openLanguagePicker() {
-        waitForAnyActionableText("App Language", "لغة التطبيق").click()
+        if (
+            device.hasObject(By.text("Appearance")) ||
+            device.hasObject(By.text("المظهر"))
+        ) {
+            waitForAnyActionableText("Appearance", "المظهر").click()
+            device.waitForIdle()
+        }
+        waitForAnyActionableText("App language", "لغة التطبيق").click()
         device.waitForIdle()
         waitForAnyText("English")
     }
@@ -1128,7 +1231,7 @@ class InstalledStageZeroControlTest {
             waitForResumedActivity()
         }
         waitForLanguagePickerToDisappear()
-        waitForAnyText("Settings", "الإعدادات")
+        waitForAnyText("App language", "لغة التطبيق")
         waitForAnyText(*optionLabels.toTypedArray())
     }
 
@@ -2009,6 +2112,7 @@ class InstalledStageZeroControlTest {
     private fun selectLanguage(control: LanguageControl) {
         openSettings()
         selectLanguageOption(listOf(control.optionLabel))
+        device.pressBack()
         waitForText(if (control.layoutDirection == View.LAYOUT_DIRECTION_RTL) "الإعدادات" else "Settings")
         device.pressBack()
         waitForRootNavigation(control.navigationDescription)
@@ -2165,8 +2269,9 @@ class InstalledStageZeroControlTest {
     private fun clickableAncestor(node: UiObject2): UiObject2? {
         var candidate: UiObject2? = node
         repeat(6) {
-            if (candidate?.isClickable == true) return candidate
-            candidate = candidate?.parent
+            val current = candidate ?: return null
+            if (runCatching { current.isClickable }.getOrDefault(false)) return current
+            candidate = runCatching { current.parent }.getOrNull()
         }
         return null
     }
@@ -2456,12 +2561,55 @@ class InstalledStageZeroControlTest {
         return compact.lowercase(Locale.ROOT)
     }
 
-    private fun assertPersistedLocale(expected: AppLocale) {
-        val store = AtomicReference<com.mudlej.mjgallery.domain.preferences.PreferenceStore>()
+    private fun preferenceStore(): PreferenceStore {
+        val store = AtomicReference<PreferenceStore>()
         onScenarioActivity { store.set(it.preferenceStore) }
+        return requireNotNull(store.get())
+    }
+
+    private fun currentAppPreferences(): AppPreferences = runBlocking {
+        when (val state = preferenceStore().state.first { it !is PreferenceLoadState.Loading }) {
+            is PreferenceLoadState.Ready -> state.preferences
+            is PreferenceLoadState.Failed -> {
+                throw AssertionError("Preference authority failed: ${state.failure}")
+            }
+            PreferenceLoadState.Loading -> error("Filtered loading state")
+        }
+    }
+
+    private fun waitForSettingsSearchInput(): UiObject2 =
+        device.wait(
+            Until.findObject(By.clazz("android.widget.EditText")),
+            TIMEOUT_MILLIS,
+        ) ?: throw AssertionError("Settings search field did not become editable")
+
+    private fun waitForGridPreferences(
+        compact: TimelineGridColumnChoice,
+        expanded: TimelineGridColumnChoice,
+    ): AppPreferences {
+        var observed: AppPreferences? = null
+        repeat(40) {
+            val preferences = currentAppPreferences()
+            observed = preferences
+            if (
+                preferences.compactTimelineGridColumns == compact &&
+                preferences.expandedTimelineGridColumns == expanded
+            ) {
+                return preferences
+            }
+            SystemClock.sleep(250)
+        }
+        throw AssertionError(
+            "Grid preferences did not become $compact/$expanded; observed=" +
+                "${observed?.compactTimelineGridColumns}/${observed?.expandedTimelineGridColumns}",
+        )
+    }
+
+    private fun assertPersistedLocale(expected: AppLocale) {
+        val store = preferenceStore()
         repeat(40) {
             when (val state = runBlocking {
-                store.get().state.first { it !is PreferenceLoadState.Loading }
+                store.state.first { it !is PreferenceLoadState.Loading }
             }) {
                 is PreferenceLoadState.Ready -> {
                     if (state.preferences.locale == expected) return

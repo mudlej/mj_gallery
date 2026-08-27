@@ -37,6 +37,35 @@ enum class AppPalette {
     ROSE,
 }
 
+@Serializable
+enum class TimelineGridProfile(val maximumColumns: Int) {
+    COMPACT(maximumColumns = 5),
+    EXPANDED(maximumColumns = 10),
+}
+
+@Serializable
+enum class TimelineGridColumnChoice(val columns: Int?) {
+    AUTOMATIC(columns = null),
+    TWO(columns = 2),
+    THREE(columns = 3),
+    FOUR(columns = 4),
+    FIVE(columns = 5),
+    SIX(columns = 6),
+    SEVEN(columns = 7),
+    EIGHT(columns = 8),
+    NINE(columns = 9),
+    TEN(columns = 10),
+    ;
+
+    fun isValidFor(profile: TimelineGridProfile): Boolean =
+        columns == null || columns <= profile.maximumColumns
+
+    companion object {
+        fun fixed(columns: Int): TimelineGridColumnChoice? =
+            entries.firstOrNull { it.columns == columns }
+    }
+}
+
 
 @Serializable
 data class AppPreferences(
@@ -44,8 +73,15 @@ data class AppPreferences(
     val locale: AppLocale = AppLocale.SYSTEM,
     val theme: AppTheme = AppTheme.SYSTEM,
     val palette: AppPalette = AppPalette.DYNAMIC,
+    val compactTimelineGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
+    val expandedTimelineGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
     val secondaryRoutes: List<SecondaryRouteDescriptor> = emptyList(),
-)
+) {
+    fun timelineGridColumns(profile: TimelineGridProfile): TimelineGridColumnChoice = when (profile) {
+        TimelineGridProfile.COMPACT -> compactTimelineGridColumns
+        TimelineGridProfile.EXPANDED -> expandedTimelineGridColumns
+    }
+}
 
 sealed interface PreferenceLoadState {
     data object Loading : PreferenceLoadState
@@ -82,4 +118,9 @@ interface PreferenceStore {
     suspend fun updateTheme(theme: AppTheme): Either<PreferenceUpdateFailure, Unit>
 
     suspend fun updatePalette(palette: AppPalette): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun updateTimelineGridColumns(
+        profile: TimelineGridProfile,
+        choice: TimelineGridColumnChoice,
+    ): Either<PreferenceUpdateFailure, Unit>
 }

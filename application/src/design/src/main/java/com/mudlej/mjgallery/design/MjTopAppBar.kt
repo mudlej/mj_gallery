@@ -10,6 +10,7 @@ import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material.icons.outlined.Refresh
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.dp
 enum class MjIconGlyph {
     BACK,
     SEARCH,
+    CLEAR,
     GRID,
     LIST,
     SORT,
@@ -107,6 +109,7 @@ fun MjIcon(
 private fun MjIconGlyph.imageVector(selected: Boolean): ImageVector = when (this) {
     MjIconGlyph.BACK -> Icons.AutoMirrored.Outlined.ArrowBack
     MjIconGlyph.SEARCH -> Icons.Outlined.Search
+    MjIconGlyph.CLEAR -> Icons.Outlined.Close
     MjIconGlyph.GRID -> Icons.Outlined.GridView
     MjIconGlyph.LIST -> Icons.AutoMirrored.Outlined.ViewList
     MjIconGlyph.SORT -> Icons.AutoMirrored.Outlined.Sort

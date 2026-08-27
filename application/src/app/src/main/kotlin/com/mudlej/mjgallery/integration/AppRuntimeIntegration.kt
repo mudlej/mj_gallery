@@ -35,6 +35,7 @@ import com.mudlej.mjgallery.navigation.DiagnosticsKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
 import com.mudlej.mjgallery.navigation.LicensesKey
 import com.mudlej.mjgallery.navigation.RootKey
+import com.mudlej.mjgallery.navigation.SettingsCategoryKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 
 fun interface ShellEscapeHandler {
@@ -61,7 +62,7 @@ internal fun AppNavKey.processRouteCategory(): ProcessRouteCategory = when (this
         RootDestination.MEMORIES -> ProcessRouteCategory.MEMORIES
         RootDestination.TRASH -> ProcessRouteCategory.TRASH
     }
-    is SettingsKey -> ProcessRouteCategory.SETTINGS
+    SettingsKey, is SettingsCategoryKey -> ProcessRouteCategory.SETTINGS
     AboutKey -> ProcessRouteCategory.ABOUT
     LicensesKey, is LicenseDetailsKey -> ProcessRouteCategory.LICENSES
     DiagnosticsKey, DiagnosticExportReviewKey -> ProcessRouteCategory.DIAGNOSTICS
@@ -113,6 +114,7 @@ internal fun RootFeatureRoute(
     deferredMediaAccessAvailable: Boolean,
     timelineState: com.mudlej.mjgallery.feature.browse.TimelineScreenState,
     timelineItems: LazyPagingItems<com.mudlej.mjgallery.domain.media.MediaTile>,
+    timelineGridConfiguration: com.mudlej.mjgallery.feature.browse.TimelineGridConfiguration,
     timelineCallbacks: com.mudlej.mjgallery.feature.browse.TimelineCallbacks,
     timelinePreview: com.mudlej.mjgallery.feature.browse.TimelinePreview,
     onRequestDeferredMediaAccess: () -> Unit,
@@ -124,6 +126,7 @@ internal fun RootFeatureRoute(
         com.mudlej.mjgallery.feature.browse.TimelineScreen(
             state = timelineState,
             items = timelineItems,
+            gridConfiguration = timelineGridConfiguration,
             callbacks = timelineCallbacks,
             preview = timelinePreview,
             modifier = modifier,
