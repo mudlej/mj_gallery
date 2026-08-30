@@ -10,6 +10,8 @@ import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.TimelineDay
+import com.mudlej.mjgallery.domain.media.TimelineIndex
 import com.mudlej.mjgallery.library.db.LibraryDao
 import com.mudlej.mjgallery.library.db.MediaTileRow
 import com.mudlej.mjgallery.library.db.MediaItemEntity
@@ -45,7 +47,7 @@ sealed interface LibraryState {
     data class Denied(val scope: MediaAccessScope) : LibraryState
     data class Ready(
         val scope: MediaAccessScope,
-        val itemCount: Int,
+        val timelineIndex: TimelineIndex,
         val refreshFailed: Boolean = false,
     ) : LibraryState
 
@@ -69,7 +71,7 @@ class LibraryCoordinator @Inject constructor(
         config = PagingConfig(
             pageSize = TIMELINE_PAGE_SIZE,
             initialLoadSize = TIMELINE_PAGE_SIZE,
-            enablePlaceholders = false,
+            enablePlaceholders = true,
         ),
         pagingSourceFactory = dao::timelinePagingSource,
     ).flow.map { pagingData -> pagingData.map(MediaTileRow::toMediaTile) }
@@ -163,7 +165,7 @@ class LibraryCoordinator @Inject constructor(
         val epoch = if (backgroundProjection != null) {
             mutableState.value = LibraryState.Ready(
                 scope = initialScope,
-                itemCount = backgroundProjection.itemCount,
+                timelineIndex = readTimelineIndex(),
             )
             backgroundProjection.accessEpoch
         } else {
@@ -220,7 +222,7 @@ class LibraryCoordinator @Inject constructor(
             }
             mountedVolumeNames.set(currentVolumes)
             updateRegistrations(currentScope, currentVolumes)
-            mutableState.value = LibraryState.Ready(currentScope, dao.timelineCount())
+            mutableState.value = LibraryState.Ready(currentScope, readTimelineIndex())
             return RefreshOutcome.COMPLETE
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) { dao.discardRun(runId) }
@@ -257,12 +259,24 @@ class LibraryCoordinator @Inject constructor(
         mutableState.value = if (projection != null && projection.itemCount > 0) {
             LibraryState.Ready(
                 scope = projection.scope,
-                itemCount = projection.itemCount,
+                timelineIndex = readTimelineIndex(),
                 refreshFailed = true,
             )
         } else {
             LibraryState.Unavailable(permissionGateway.currentScope(), null)
         }
+
+    }
+    private suspend fun readTimelineIndex(): TimelineIndex {
+        var startIndex = 0
+        val days = dao.timelineDayRows().map { row ->
+            TimelineDay(
+                startIndex = startIndex,
+                itemCount = row.itemCount,
+                timelineInstant = row.timelineInstant,
+            ).also { day -> startIndex += day.itemCount }
+        }
+        return TimelineIndex(itemCount = startIndex, days = days)
     }
 
     private fun updateRegistrations(scope: MediaAccessScope, volumes: Set<String>) {
@@ -579,7 +593,7 @@ class LibraryCoordinator @Inject constructor(
         } else {
             LibraryState.Ready(
                 scope = projection.scope,
-                itemCount = projection.itemCount,
+                timelineIndex = readTimelineIndex(),
                 refreshFailed = refreshFailed,
             )
         }

@@ -50,8 +50,8 @@ internal fun LibraryState.toScreenState(): TimelineScreenState = when (this) {
     LibraryState.Bootstrapping -> TimelineScreenState.Bootstrapping
     is LibraryState.Denied -> TimelineScreenState.PermissionRequired(scope)
     is LibraryState.Ready -> when {
-        refreshFailed && itemCount == 0 -> TimelineScreenState.Unavailable
-        itemCount == 0 -> TimelineScreenState.Empty(
+        refreshFailed && timelineIndex.itemCount == 0 -> TimelineScreenState.Unavailable
+        timelineIndex.itemCount == 0 -> TimelineScreenState.Empty(
             reason = if (scope.hasSelectedAccess) {
                 TimelineEmptyReason.SELECTED_SET_EMPTY
             } else {
@@ -59,7 +59,11 @@ internal fun LibraryState.toScreenState(): TimelineScreenState = when (this) {
             },
             scope = scope,
         )
-        else -> TimelineScreenState.Content(scope, refreshFailed)
+        else -> TimelineScreenState.Content(
+            scope = scope,
+            timelineIndex = timelineIndex,
+            refreshFailed = refreshFailed,
+        )
     }
     is LibraryState.Unavailable -> TimelineScreenState.Unavailable
 }

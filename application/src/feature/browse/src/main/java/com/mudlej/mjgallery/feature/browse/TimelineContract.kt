@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.TimelineIndex
 import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 import kotlin.math.floor
@@ -80,6 +81,7 @@ sealed interface TimelineScreenState {
     data class PermissionRequired(val scope: MediaAccessScope) : TimelineScreenState
     data class Content(
         val scope: MediaAccessScope,
+        val timelineIndex: TimelineIndex,
         val refreshFailed: Boolean = false,
     ) : TimelineScreenState
 

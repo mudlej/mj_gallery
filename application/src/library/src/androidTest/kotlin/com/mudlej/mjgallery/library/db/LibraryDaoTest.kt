@@ -134,6 +134,38 @@ class LibraryDaoTest {
     }
 
     @Test
+    fun fullTimelineDayIndexGroupsEveryPublishedRowBeforePaging() = runTest {
+        val firstDay = 1_700_049_600_000L
+        val secondDay = firstDay - 86_400_000L
+        val epoch = dao.beginScopeReplacement(FULL)
+        val run = "timeline-days"
+        dao.insertStaging(
+            listOf(
+                staged(run, epoch, "external_primary", MediaKind.IMAGE, 1, firstDay, 5),
+                staged(run, epoch, "external_primary", MediaKind.IMAGE, 2, firstDay, 4),
+                staged(run, epoch, "external_primary", MediaKind.IMAGE, 3, firstDay, 3),
+                staged(run, epoch, "external_primary", MediaKind.IMAGE, 4, secondDay, 2),
+                staged(run, epoch, "external_primary", MediaKind.IMAGE, 5, secondDay, 1),
+            ),
+        )
+        assertTrue(
+            dao.publishSnapshot(
+                run,
+                epoch,
+                listOf(volume("external_primary", epoch)),
+            ),
+        )
+
+        assertEquals(
+            listOf(
+                TimelineDayRow(timelineInstant = firstDay, itemCount = 3),
+                TimelineDayRow(timelineInstant = secondDay, itemCount = 2),
+            ),
+            dao.timelineDayRows(),
+        )
+    }
+
+    @Test
     fun deniedUnpublishedAndZeroRowReadyNeverExposePriorMembership() = runTest {
         val oldEpoch = dao.beginScopeReplacement(FULL)
         dao.insertStaging(listOf(staged("old", oldEpoch, "external_primary", MediaKind.IMAGE, 9, 9, 9)))
@@ -172,11 +204,12 @@ class LibraryDaoTest {
             if (runIndex == 0) assertTrue(invalidated.get())
 
             val first = dao.timelinePagingSource().load(
-                PagingSource.LoadParams.Refresh(key = null, loadSize = 60, placeholdersEnabled = false),
+                PagingSource.LoadParams.Refresh(key = null, loadSize = 60, placeholdersEnabled = true),
             ) as PagingSource.LoadResult.Page<Int, MediaTileRow>
             assertEquals(minOf(60, count), first.data.size)
             assertFalse(first.itemsBefore > 0)
             assertEquals(count.toLong(), first.data.first().mediaStoreId)
+            assertEquals(count - first.data.size, first.itemsAfter)
             assertEquals(count > 60, first.nextKey != null)
         }
     }

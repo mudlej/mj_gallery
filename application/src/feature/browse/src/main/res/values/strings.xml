@@ -38,4 +38,15 @@
     <string name="browse_timeline_video_description">%1$s, video</string>
     <string name="browse_timeline_today">Today</string>
     <string name="browse_timeline_yesterday">Yesterday</string>
+    <string name="browse_timeline_scroll_handle">Timeline date scrubber</string>
+    <string name="browse_timeline_scroll_mode_handle">Handle</string>
+    <string name="browse_timeline_scroll_mode_year">Year</string>
+    <string name="browse_timeline_scroll_mode_month">Month</string>
+    <string name="browse_timeline_scroll_mode_day">Day</string>
+    <string name="browse_timeline_earlier_year">Earlier available year</string>
+    <string name="browse_timeline_later_year">Later available year</string>
+    <string name="browse_timeline_earlier_month">Earlier available month</string>
+    <string name="browse_timeline_later_month">Later available month</string>
+    <string name="browse_timeline_earlier_day">Earlier available day</string>
+    <string name="browse_timeline_later_day">Later available day</string>
 </resources>

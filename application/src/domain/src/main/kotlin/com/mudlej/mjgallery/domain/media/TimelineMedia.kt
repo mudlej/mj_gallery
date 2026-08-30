@@ -13,6 +13,37 @@ data class MediaTile(
     val generationModified: Long,
     val size: Long,
 )
+data class TimelineDay(
+    val startIndex: Int,
+    val itemCount: Int,
+    val timelineInstant: Long,
+) {
+    init {
+        require(startIndex >= 0)
+        require(itemCount > 0)
+        require(timelineInstant >= 0L)
+    }
+}
+
+data class TimelineIndex(
+    val itemCount: Int,
+    val days: List<TimelineDay>,
+) {
+    init {
+        require(itemCount >= 0)
+        var expectedStartIndex = 0
+        days.forEach { day ->
+            require(day.startIndex == expectedStartIndex)
+            expectedStartIndex += day.itemCount
+        }
+        require(expectedStartIndex == itemCount)
+    }
+
+    companion object {
+        val Empty = TimelineIndex(itemCount = 0, days = emptyList())
+    }
+}
+
 
 data class TimelinePosition(
     val timelineInstant: Long,

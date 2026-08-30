@@ -32,6 +32,25 @@ class TimelineMediaTest {
     }
 
     @Test
+    fun `timeline index requires contiguous days covering the full item count`() {
+        val index = TimelineIndex(
+            itemCount = 5,
+            days = listOf(
+                TimelineDay(startIndex = 0, itemCount = 3, timelineInstant = 20),
+                TimelineDay(startIndex = 3, itemCount = 2, timelineInstant = 10),
+            ),
+        )
+        assertEquals(5, index.itemCount)
+        assertEquals(listOf(0, 3), index.days.map(TimelineDay::startIndex))
+        assertThrows<IllegalArgumentException> {
+            TimelineIndex(
+                itemCount = 5,
+                days = listOf(TimelineDay(startIndex = 1, itemCount = 4, timelineInstant = 10)),
+            )
+        }
+    }
+
+    @Test
     fun `timeline comparator applies every SQL tie breaker without losing long precision`() {
         val rows = listOf(
             position(10, 8, "b", MediaKind.IMAGE, Long.MAX_VALUE),

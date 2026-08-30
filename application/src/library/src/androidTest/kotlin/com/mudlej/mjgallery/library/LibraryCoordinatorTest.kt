@@ -121,11 +121,11 @@ class LibraryCoordinatorTest {
         coordinator.requestRefresh(RefreshTrigger.PERMISSION_RESULT)
         coordinator.requestRefresh(RefreshTrigger.RESUME)
         finishFirstSnapshot.complete(Unit)
-        coordinator.state.first { it is LibraryState.Ready && it.itemCount == 1 }
+        coordinator.state.first { it is LibraryState.Ready && it.timelineIndex.itemCount == 1 }
 
         assertEquals(2, mediaStore.snapshotCalls)
         assertEquals(listOf(2L), database.libraryDao().mediaRowsForTest().map { it.mediaStoreId })
-        assertEquals(1, (coordinator.state.value as LibraryState.Ready).itemCount)
+        assertEquals(1, (coordinator.state.value as LibraryState.Ready).timelineIndex.itemCount)
     }
 
     @Test
@@ -139,7 +139,7 @@ class LibraryCoordinatorTest {
         mediaStore.rows = emptyList()
         coordinator.refreshForTest(RefreshTrigger.RETRY)
         val ready = coordinator.state.value as LibraryState.Ready
-        assertEquals(0, ready.itemCount)
+        assertEquals(0, ready.timelineIndex.itemCount)
     }
 
     @Test
@@ -166,7 +166,9 @@ class LibraryCoordinatorTest {
 
         recreated.start(this)
         providerStarted.await()
-        assertEquals(LibraryState.Ready(FULL, itemCount = 1), recreated.state.value)
+        val cachedReady = recreated.state.value as LibraryState.Ready
+        assertEquals(FULL, cachedReady.scope)
+        assertEquals(1, cachedReady.timelineIndex.itemCount)
         assertEquals(1, database.libraryDao().timelineCount())
         releaseProvider.complete(Unit)
         recreated.state.first { it is LibraryState.Ready && !it.refreshFailed }
@@ -180,10 +182,10 @@ class LibraryCoordinatorTest {
 
         coordinator.refreshForTest(RefreshTrigger.RESUME)
 
-        assertEquals(
-            LibraryState.Ready(FULL, itemCount = 1, refreshFailed = true),
-            coordinator.state.value,
-        )
+        val failedReady = coordinator.state.value as LibraryState.Ready
+        assertEquals(FULL, failedReady.scope)
+        assertEquals(1, failedReady.timelineIndex.itemCount)
+        assertTrue(failedReady.refreshFailed)
         assertEquals(1, database.libraryDao().timelineCount())
     }
 
@@ -229,7 +231,9 @@ class LibraryCoordinatorTest {
 
         val refresh = launch { coordinator.refreshForTest(RefreshTrigger.RESUME) }
         providerStarted.await()
-        assertEquals(LibraryState.Ready(FULL, itemCount = 1), coordinator.state.value)
+        val ejectedReady = coordinator.state.value as LibraryState.Ready
+        assertEquals(FULL, ejectedReady.scope)
+        assertEquals(1, ejectedReady.timelineIndex.itemCount)
         assertEquals(1, database.libraryDao().timelineCount())
         releaseProvider.complete(Unit)
         refresh.join()
@@ -300,7 +304,7 @@ class LibraryCoordinatorTest {
     fun exactInsertPublishesBeforeBlockedCanonicalSweepCompletes() = runTest {
         mediaStore.rows = listOf(row("external_primary", MediaKind.IMAGE, 1))
         coordinator.start(this)
-        coordinator.state.first { it is LibraryState.Ready && it.itemCount == 1 }
+        coordinator.state.first { it is LibraryState.Ready && it.timelineIndex.itemCount == 1 }
 
         mediaStore.rows = listOf(
             row("external_primary", MediaKind.IMAGE, 1),
@@ -332,7 +336,7 @@ class LibraryCoordinatorTest {
     fun exactDisappearanceRemovesKeyAndCanonicalSweepClosesDeletion() = runTest {
         mediaStore.rows = listOf(row("external_primary", MediaKind.IMAGE, 1))
         coordinator.start(this)
-        coordinator.state.first { it is LibraryState.Ready && it.itemCount == 1 }
+        coordinator.state.first { it is LibraryState.Ready && it.timelineIndex.itemCount == 1 }
         mediaStore.rows = emptyList()
         mediaStore.fence = mediaStore.fence.withFence("external_primary", "v1", 2)
 
@@ -406,7 +410,7 @@ class LibraryCoordinatorTest {
             row("card", MediaKind.IMAGE, 2),
         )
         coordinator.start(this)
-        coordinator.state.first { it is LibraryState.Ready && it.itemCount == 2 }
+        coordinator.state.first { it is LibraryState.Ready && it.timelineIndex.itemCount == 2 }
         volumes.names = setOf("external_primary")
 
         invalidations.emit(LibraryInvalidation.VolumesChanged)
@@ -435,7 +439,7 @@ class LibraryCoordinatorTest {
             row("card", MediaKind.IMAGE, 2),
         )
         coordinator.start(this)
-        coordinator.state.first { it is LibraryState.Ready && it.itemCount == 2 }
+        coordinator.state.first { it is LibraryState.Ready && it.timelineIndex.itemCount == 2 }
         mediaStore.rows = mediaStore.rows + row(
             "external_primary",
             MediaKind.IMAGE,

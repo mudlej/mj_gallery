@@ -125,3 +125,8 @@ data class MediaTileRow(
     val generationModified: Long,
     val size: Long,
 )
+
+data class TimelineDayRow(
+    val timelineInstant: Long,
+    val itemCount: Int,
+)

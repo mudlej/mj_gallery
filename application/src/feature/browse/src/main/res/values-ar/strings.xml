@@ -38,4 +38,15 @@
     <string name="browse_timeline_video_description">%1$s، فيديو</string>
     <string name="browse_timeline_today">اليوم</string>
     <string name="browse_timeline_yesterday">أمس</string>
+    <string name="browse_timeline_scroll_handle">شريط تمرير تواريخ المخطط الزمني</string>
+    <string name="browse_timeline_scroll_mode_handle">المقبض</string>
+    <string name="browse_timeline_scroll_mode_year">السنة</string>
+    <string name="browse_timeline_scroll_mode_month">الشهر</string>
+    <string name="browse_timeline_scroll_mode_day">اليوم</string>
+    <string name="browse_timeline_earlier_year">سنة متاحة أسبق</string>
+    <string name="browse_timeline_later_year">سنة متاحة لاحقة</string>
+    <string name="browse_timeline_earlier_month">شهر متاح أسبق</string>
+    <string name="browse_timeline_later_month">شهر متاح لاحق</string>
+    <string name="browse_timeline_earlier_day">يوم متاح أسبق</string>
+    <string name="browse_timeline_later_day">يوم متاح لاحق</string>
 </resources>

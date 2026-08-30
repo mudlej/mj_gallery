@@ -313,6 +313,23 @@ abstract class LibraryDao {
 
     @Query(
         """
+        SELECT MAX(m.timelineInstant) AS timelineInstant, COUNT(*) AS itemCount
+        FROM media_item AS m
+        JOIN access_state AS a
+          ON a.singletonId = 1 AND a.phase = 'READY' AND a.accessEpoch = m.accessEpoch
+        JOIN volume_checkpoint AS v
+          ON v.volumeName = m.volumeName AND v.mounted = 1 AND v.reconcileState = 'READY'
+         AND v.committedAccessEpoch = a.accessEpoch
+        WHERE (m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
+           OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED')
+        GROUP BY strftime('%Y-%m-%d', m.timelineInstant / 1000, 'unixepoch', 'localtime')
+        ORDER BY MAX(m.timelineInstant) DESC
+        """,
+    )
+    abstract suspend fun timelineDayRows(): List<TimelineDayRow>
+
+    @Query(
+        """
         SELECT COUNT(*) FROM media_item AS m
         JOIN access_state AS a
           ON a.singletonId = 1 AND a.phase = 'READY' AND a.accessEpoch = m.accessEpoch
