@@ -28,7 +28,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,8 +90,7 @@ import com.mudlej.mjgallery.domain.diagnostics.ProcessExitCategory
 import com.mudlej.mjgallery.domain.diagnostics.ProcessSummaryUpdate
 import com.mudlej.mjgallery.domain.diagnostics.ProcessSummaryStateMachine
 import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.domain.navigation.SettingsCategory
-import com.mudlej.mjgallery.domain.navigation.SettingsTarget
+import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
 import com.mudlej.mjgallery.domain.preferences.AppLocale
 import com.mudlej.mjgallery.domain.preferences.AppPalette
@@ -103,6 +101,7 @@ import com.mudlej.mjgallery.domain.preferences.PreferenceStore
 import com.mudlej.mjgallery.domain.preferences.PreferenceUpdateFailure
 import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 import com.mudlej.mjgallery.feature.browse.TimelineCallbacks
+import com.mudlej.mjgallery.feature.browse.TimelineGridPreferenceWriteResult
 import com.mudlej.mjgallery.feature.browse.TimelineGridConfiguration
 import com.mudlej.mjgallery.feature.browse.TimelinePreview
 import com.mudlej.mjgallery.feature.browse.TimelineScreenState
@@ -127,9 +126,9 @@ import com.mudlej.mjgallery.feature.settings.LicensesContent
 import com.mudlej.mjgallery.feature.settings.LicensesState
 import com.mudlej.mjgallery.feature.settings.OpenSourceLicenseDetailsScreen
 import com.mudlej.mjgallery.feature.settings.OpenSourceLicensesScreen
-import com.mudlej.mjgallery.feature.settings.SettingsCategoryCallbacks
-import com.mudlej.mjgallery.feature.settings.SettingsCategoryScreen
-import com.mudlej.mjgallery.feature.settings.SettingsCategoryState
+import com.mudlej.mjgallery.feature.settings.AppearanceCallbacks
+import com.mudlej.mjgallery.feature.settings.AppearanceScreen
+import com.mudlej.mjgallery.feature.settings.AppearanceState
 import com.mudlej.mjgallery.feature.settings.SettingsHubCallbacks
 import com.mudlej.mjgallery.feature.settings.SettingsHubDestination
 import com.mudlej.mjgallery.feature.settings.SettingsHubScreen
@@ -140,7 +139,7 @@ import com.mudlej.mjgallery.navigation.DiagnosticsKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
 import com.mudlej.mjgallery.navigation.LicensesKey
 import com.mudlej.mjgallery.navigation.RootKey
-import com.mudlej.mjgallery.navigation.SettingsCategoryKey
+import com.mudlej.mjgallery.navigation.AppearanceKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 import com.mudlej.mjgallery.navigation.toAppNavKey
 import com.mudlej.mjgallery.navigation.toSecondaryRouteDescriptor
@@ -148,11 +147,12 @@ import java.io.IOException
 import java.text.DateFormat
 import java.text.NumberFormat
 import java.util.Date
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
-
 
 internal fun resolveTimelineGridProfile(
     windowWidthClass: MjWindowWidthClass,
@@ -248,6 +248,7 @@ internal fun AppShell(
     }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val timelinePreferenceWriteMutex = remember { Mutex() }
     val navigationChanges = remember { LatestNavigationCoordinator() }
     fun applyNavigation(request: NavigationRequest) {
         val desired = request.stack
@@ -299,18 +300,6 @@ internal fun AppShell(
         Unit
     }
     val current = backStack.lastOrNull() as? AppNavKey
-    val currentHasSecondaryRoute by rememberUpdatedState(backStack.size > 1)
-    val currentPop by rememberUpdatedState(pop)
-    DisposableEffect(activity) {
-        val host = activity as? ShellEscapeHost
-        val handler = ShellEscapeHandler {
-            dispatchShellEscape(currentHasSecondaryRoute, currentPop)
-        }
-        host?.shellEscapeHandler = handler
-        onDispose {
-            if (host?.shellEscapeHandler === handler) host.shellEscapeHandler = null
-        }
-    }
     LaunchedEffect(current, processSummaryController) {
         val route = current ?: return@LaunchedEffect
         when (val publication = processSummaryController.update(route.toStageZeroProcessSummary())) {
@@ -353,9 +342,18 @@ internal fun AppShell(
         onRetry = timelineViewModel::retry,
         onOpenSettings = { navigate(SettingsKey) },
         onGridColumnsChanged = { profile, choice ->
-            scope.launch {
-                if (preferenceStore.updateTimelineGridColumns(profile, choice) is Either.Left) {
-                    snackbar.showSnackbar(activity.getString(R.string.mj_preference_update_failed))
+            val result = timelinePreferenceWriteMutex.withLock {
+                preferenceStore.updateTimelineGridColumns(profile, choice)
+            }
+            when (result) {
+                is Either.Right -> TimelineGridPreferenceWriteResult.SAVED
+                is Either.Left -> {
+                    scope.launch {
+                        snackbar.showSnackbar(
+                            activity.getString(R.string.mj_preference_update_failed),
+                        )
+                    }
+                    TimelineGridPreferenceWriteResult.FAILED
                 }
             }
         },
@@ -487,8 +485,8 @@ internal fun AppShell(
                                 onBack = pop,
                                 onOpenDestination = { destination ->
                                     when (destination) {
-                                        is SettingsHubDestination.Category -> navigate(
-                                            SettingsCategoryKey(destination.category, destination.target),
+                                        is SettingsHubDestination.Appearance -> navigate(
+                                            AppearanceKey(destination.target),
                                         )
                                         SettingsHubDestination.About -> navigate(AboutKey)
                                         SettingsHubDestination.Diagnostics -> navigate(DiagnosticsKey)
@@ -497,12 +495,11 @@ internal fun AppShell(
                             ),
                         )
                     }
-                    entry<SettingsCategoryKey> { settings ->
-                        SettingsCategoryRoute(
+                    entry<AppearanceKey> { appearance ->
+                        AppearanceRoute(
                             preferences = preferences,
                             store = preferenceStore,
-                            category = settings.category,
-                            target = settings.target,
+                            target = appearance.target,
                             onBack = pop,
                             onFailure = {
                                 scope.launch {
@@ -558,7 +555,6 @@ internal fun AppShell(
 
 internal fun atomicShellRouteTransition() =
     fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
-
 
 internal data class NavigationRequest(val stack: List<AppNavKey>) {
     val secondaryRoutes = stack.drop(1).map { route ->
@@ -640,13 +636,11 @@ private fun MjLayoutBounds.relativeTo(parent: MjLayoutBounds): MjLayoutBounds = 
 private fun MjRootLayoutRegion.relativeTo(parent: MjLayoutBounds): MjRootLayoutRegion =
     copy(bounds = bounds.relativeTo(parent))
 
-
 @Composable
-private fun SettingsCategoryRoute(
+private fun AppearanceRoute(
     preferences: AppPreferences,
     store: PreferenceStore,
-    category: SettingsCategory,
-    target: SettingsTarget?,
+    target: AppearanceTarget?,
     onBack: () -> Unit,
     onFailure: () -> Unit,
 ) {
@@ -660,9 +654,8 @@ private fun SettingsCategoryRoute(
             updating = false
         }
     }
-    SettingsCategoryScreen(
-        state = SettingsCategoryState(
-            category = category,
+    AppearanceScreen(
+        state = AppearanceState(
             target = target,
             locale = preferences.locale,
             theme = preferences.theme,
@@ -671,7 +664,7 @@ private fun SettingsCategoryRoute(
             expandedTimelineGridColumns = preferences.expandedTimelineGridColumns,
             updateInProgress = updating,
         ),
-        callbacks = SettingsCategoryCallbacks(
+        callbacks = AppearanceCallbacks(
             onBack = onBack,
             onSelectLocale = { locale ->
                 update({ store.updateLocale(locale) }) { setLocale(locale) }
@@ -886,7 +879,6 @@ private fun ProcessExitCategory.label() = stringResource(
         ProcessExitCategory.USER_REQUESTED -> R.string.mj_exit_user_requested
     },
 )
-
 
 private fun setLocale(locale: AppLocale) = AppCompatDelegate.setApplicationLocales(
     LocaleListCompat.forLanguageTags(

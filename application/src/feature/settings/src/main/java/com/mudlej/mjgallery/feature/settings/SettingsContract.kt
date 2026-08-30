@@ -2,26 +2,19 @@ package com.mudlej.mjgallery.feature.settings
 
 import androidx.compose.runtime.Immutable
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExportReview
-import com.mudlej.mjgallery.domain.navigation.SettingsCategory
-import com.mudlej.mjgallery.domain.navigation.SettingsTarget
+import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.domain.preferences.AppLocale
 import com.mudlej.mjgallery.domain.preferences.AppPalette
 import com.mudlej.mjgallery.domain.preferences.AppTheme
 import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 
-
 @Immutable
 sealed interface SettingsHubDestination {
     @Immutable
-    data class Category(
-        val category: SettingsCategory,
-        val target: SettingsTarget? = null,
-    ) : SettingsHubDestination {
-        init {
-            require(target == null || target.category == category)
-        }
-    }
+    data class Appearance(
+        val target: AppearanceTarget? = null,
+    ) : SettingsHubDestination
 
     data object About : SettingsHubDestination
     data object Diagnostics : SettingsHubDestination
@@ -34,23 +27,18 @@ data class SettingsHubCallbacks(
 )
 
 @Immutable
-data class SettingsCategoryState(
-    val category: SettingsCategory,
-    val target: SettingsTarget?,
+data class AppearanceState(
+    val target: AppearanceTarget?,
     val locale: AppLocale,
     val theme: AppTheme,
     val palette: AppPalette,
     val compactTimelineGridColumns: TimelineGridColumnChoice,
     val expandedTimelineGridColumns: TimelineGridColumnChoice,
     val updateInProgress: Boolean = false,
-) {
-    init {
-        require(target == null || target.category == category)
-    }
-}
+)
 
 @Immutable
-data class SettingsCategoryCallbacks(
+data class AppearanceCallbacks(
     val onBack: () -> Unit,
     val onSelectLocale: (AppLocale) -> Unit,
     val onSelectTheme: (AppTheme) -> Unit,
@@ -134,7 +122,6 @@ data class DiagnosticsCallbacks(
     val onClear: () -> Unit,
     val onReviewExport: () -> Unit,
 )
-
 
 enum class DiagnosticExportPhase { REVIEW, CREATING, READY_TO_SHARE, FAILED }
 

@@ -19,7 +19,6 @@ import com.mudlej.mjgallery.domain.diagnostics.DiagnosticStoreFailure
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticSummary
 import com.mudlej.mjgallery.domain.diagnostics.ProcessRouteCategory
 import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.domain.navigation.SettingsCategory
 import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 import com.mudlej.mjgallery.navigation.AboutKey
 import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
@@ -27,7 +26,7 @@ import com.mudlej.mjgallery.navigation.DiagnosticsKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
 import com.mudlej.mjgallery.navigation.LicensesKey
 import com.mudlej.mjgallery.navigation.RootKey
-import com.mudlej.mjgallery.navigation.SettingsCategoryKey
+import com.mudlej.mjgallery.navigation.AppearanceKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,7 +47,7 @@ class AppRuntimeIntegrationTest {
             RootKey(RootDestination.MEMORIES) to ProcessRouteCategory.MEMORIES,
             RootKey(RootDestination.TRASH) to ProcessRouteCategory.TRASH,
             SettingsKey to ProcessRouteCategory.SETTINGS,
-            SettingsCategoryKey(SettingsCategory.APPEARANCE) to ProcessRouteCategory.SETTINGS,
+            AppearanceKey() to ProcessRouteCategory.SETTINGS,
             AboutKey to ProcessRouteCategory.ABOUT,
             LicensesKey to ProcessRouteCategory.LICENSES,
             LicenseDetailsKey("license") to ProcessRouteCategory.LICENSES,
@@ -86,17 +85,6 @@ class AppRuntimeIntegrationTest {
             resolveTimelineGridProfile(MjWindowWidthClass.EXPANDED),
         )
     }
-
-    @Test
-    fun `escape pops one secondary route and never consumes a root escape`() {
-        var pops = 0
-
-        assertTrue(dispatchShellEscape(hasSecondaryRoute = true) { pops += 1 })
-        assertEquals(1, pops)
-        assertFalse(dispatchShellEscape(hasSecondaryRoute = false) { pops += 1 })
-        assertEquals(1, pops)
-    }
-
 
     @Test
     fun `shell routes atomically replace content without scale or timed fade`() {

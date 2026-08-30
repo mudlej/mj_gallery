@@ -9,9 +9,13 @@ class RoutesTest {
     fun `settings hub admits only canonical direct children`() {
         assertTrue(emptyList<SecondaryRouteDescriptor>().isValidSecondaryRouteStack())
         assertTrue(listOf(SettingsRouteDescriptor).isValidSecondaryRouteStack())
-        SettingsCategory.entries.forEach { category ->
+        assertTrue(
+            listOf(SettingsRouteDescriptor, AppearanceRouteDescriptor())
+                .isValidSecondaryRouteStack(),
+        )
+        AppearanceTarget.entries.forEach { target ->
             assertTrue(
-                listOf(SettingsRouteDescriptor, SettingsCategoryRouteDescriptor(category))
+                listOf(SettingsRouteDescriptor, AppearanceRouteDescriptor(target))
                     .isValidSecondaryRouteStack(),
             )
         }
@@ -26,11 +30,11 @@ class RoutesTest {
     }
 
     @Test
-    fun `settings appearance category is terminal`() {
+    fun `settings appearance route is terminal`() {
         assertFalse(
             listOf(
                 SettingsRouteDescriptor,
-                SettingsCategoryRouteDescriptor(SettingsCategory.APPEARANCE),
+                AppearanceRouteDescriptor(),
                 AboutRouteDescriptor,
             ).isValidSecondaryRouteStack(),
         )

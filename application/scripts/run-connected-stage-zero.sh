@@ -157,14 +157,15 @@ benchmark_target_apk=src/app/build/outputs/apk/benchmark/app-benchmark.apk
 benchmark_apk=
 benchmark_instrumentation="$benchmark_test_package/androidx.test.runner.AndroidJUnitRunner"
 release_workspace=
-backup_control=com.mudlej.mjgallery.diagnostics.BackupRestoreDeviceControl
 backup_class=com.mudlej.mjgallery.diagnostics.BackupRestoreDeviceProofTest
 adaptive_class=com.mudlej.mjgallery.InstalledStageZeroControlTest
+timeline_grid_class=com.mudlej.mjgallery.InstalledTimelineGridControlTest
 process_exit_class=com.mudlej.mjgallery.diagnostics.RealProcessExitDiagnosticControlTest
 restoration_class=com.mudlej.mjgallery.benchmark.RestorationControlTest
 restoration_control=com.mudlej.mjgallery.benchmark.RestorationDeviceControl
 declare -a ordinary_expected_tests=(
   "$adaptive_class#rootsRenderTheirInstalledFeatureTitleAndFinalStateAndSecondaryRoutesPop"
+  "$adaptive_class#settingsHubSearchSubpagesAndGridProfilesPersistAcrossRecreation"
   "$adaptive_class#compactExpandedInsetsLocaleFontAndDisplayMatrixHasUnclippedBottomNavigation"
   "$adaptive_class#floatingStripUsesCompactPhoneHeightAndExpandedWidthCap"
   "$adaptive_class#separatingHingesKeepRootNavigationInSafeGeometry"
@@ -215,6 +216,8 @@ if (( api >= 36 )); then
     "com.mudlej.mjgallery.diagnostics.AndroidProcessExitSourceTest#distinctScalarExitIdentityProducesDistinctFingerprints"
   )
 fi
+ordinary_control_selector=$(IFS=,; printf '%s' "${ordinary_expected_tests[*]}")
+readonly ordinary_control_selector
 declare -ar benchmark_expected_tests=(
   "com.mudlej.mjgallery.benchmark.BaselineProfileProducer#produceStageZeroStartupProfile"
   "com.mudlej.mjgallery.benchmark.StageZeroMacrobenchmark#targetVariantIsExact"
@@ -667,6 +670,12 @@ grant_full_media_permissions() {
       fail "could not grant legacy full media permission outside the target process"
   fi
 }
+delete_timeline_grid_proof_rows() {
+  adb_shell \
+    "content delete --uri content://media/external_primary/images/media --where \"_display_name LIKE 'mj-grid-proof-%'\"" \
+    >/dev/null
+}
+
 
 grant_selected_media_permission() {
   local output
@@ -894,6 +903,8 @@ cleanup() {
   else
     adb_shell wm user-rotation lock "$user_rotation" >/dev/null 2>&1
   fi
+  delete_timeline_grid_proof_rows ||
+    { printf 'failed to delete owned Timeline grid proof rows\n' >&2; (( status == 0 )) && status=70; }
   adb_shell wm size "$size_restore" >/dev/null 2>&1 ||
     { printf 'failed to restore display size override\n' >&2; (( status == 0 )) && status=70; }
   adb_shell wm density "$density_restore" >/dev/null 2>&1 ||
@@ -998,13 +1009,24 @@ install_apk \
   "$benchmark_apk" \
   "$benchmark_test_package" \
   androidx.test.runner.AndroidJUnitRunner \
-  "$benchmark_target_package" \
+  "$benchmark_test_package" \
   "$benchmark_signer_digest"
 run_all_instrumentation \
   "$instrumentation" \
   ordinary_expected_tests \
-  -e notAnnotation "$backup_control" \
-  -e notClass "$process_exit_class"
+  -e class "$ordinary_control_selector"
+
+log_phase "Timeline grid seed and fresh-process decode control"
+adb_shell pm clear "$app_package" >/dev/null ||
+  fail "could not clear target app before Timeline grid seed"
+force_stop_target
+revoke_media_permissions
+grant_full_media_permissions
+delete_timeline_grid_proof_rows ||
+  fail "could not remove stale Timeline grid proof rows before seed"
+run_instrumentation "$timeline_grid_class#seedPinchAndAdaptiveGridPreferences"
+force_stop_target
+run_instrumentation "$timeline_grid_class#verifyFreshProcessDecodesAdaptiveGridPreferences"
 talkback_notification_was_granted=$(
   runtime_permission_state "$talkback_package" "$talkback_notification_permission"
 ) || fail "could not snapshot TalkBack notification permission"

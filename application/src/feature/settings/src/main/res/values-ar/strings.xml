@@ -83,12 +83,10 @@
     <string name="settings_clear_search">مسح البحث</string>
     <string name="settings_no_results">لم يتم العثور على إعدادات</string>
     <string name="settings_no_results_message">جرّب عبارة بحث مختلفة.</string>
-    <string name="settings_language_summary">اختر اللغة المستخدمة في معرض MJ.</string>
+    <string name="settings_language_summary">اختر اللغة المستخدمة في معرض إم جي.</string>
     <string name="settings_appearance_summary">اللغة والسمة ولوحة الألوان وشبكة المخطط الزمني</string>
     <string name="settings_theme_summary">استخدم سمة النظام أو السمة الفاتحة أو الداكنة.</string>
     <string name="settings_palette_summary">اختر لوحة ألوان التطبيق.</string>
-    <string name="settings_timeline_grid">شبكة المخطط الزمني</string>
-    <string name="settings_timeline_grid_summary">تكبير الشبكة وكثافة الأعمدة</string>
     <string name="settings_diagnostics_summary">مراجعة معلومات التشخيص المحلية</string>
     <string name="settings_compact_grid">حجم الشبكة المدمجة</string>
     <string name="settings_compact_grid_summary">تُستخدم في النوافذ الضيقة وعند طي الجهاز.</string>

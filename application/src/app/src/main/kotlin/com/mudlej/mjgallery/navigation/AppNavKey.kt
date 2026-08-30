@@ -2,16 +2,15 @@ package com.mudlej.mjgallery.navigation
 
 import androidx.navigation3.runtime.NavKey
 import com.mudlej.mjgallery.domain.navigation.AboutRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.AppearanceRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.DiagnosticExportReviewRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.LicenseDetailsRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.OpenSourceLicensesRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.domain.navigation.SettingsCategory
-import com.mudlej.mjgallery.domain.navigation.SettingsCategoryRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.SettingsRouteDescriptor
-import com.mudlej.mjgallery.domain.navigation.SettingsTarget
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -24,14 +23,9 @@ data class RootKey(val destination: RootDestination) : AppNavKey
 data object SettingsKey : AppNavKey
 
 @Serializable
-data class SettingsCategoryKey(
-    val category: SettingsCategory,
-    val target: SettingsTarget? = null,
-) : AppNavKey {
-    init {
-        require(target == null || target.category == category)
-    }
-}
+data class AppearanceKey(
+    val target: AppearanceTarget? = null,
+) : AppNavKey
 
 @Serializable
 data object AboutKey : AppNavKey
@@ -51,7 +45,7 @@ data object DiagnosticExportReviewKey : AppNavKey
 internal fun AppNavKey.toSecondaryRouteDescriptor(): SecondaryRouteDescriptor? = when (this) {
     is RootKey -> null
     SettingsKey -> SettingsRouteDescriptor
-    is SettingsCategoryKey -> SettingsCategoryRouteDescriptor(category, target)
+    is AppearanceKey -> AppearanceRouteDescriptor(target)
     AboutKey -> AboutRouteDescriptor
     LicensesKey -> OpenSourceLicensesRouteDescriptor
     is LicenseDetailsKey -> LicenseDetailsRouteDescriptor(stableId)
@@ -61,7 +55,7 @@ internal fun AppNavKey.toSecondaryRouteDescriptor(): SecondaryRouteDescriptor? =
 
 internal fun SecondaryRouteDescriptor.toAppNavKey(): AppNavKey = when (this) {
     SettingsRouteDescriptor -> SettingsKey
-    is SettingsCategoryRouteDescriptor -> SettingsCategoryKey(category, target)
+    is AppearanceRouteDescriptor -> AppearanceKey(target)
     AboutRouteDescriptor -> AboutKey
     OpenSourceLicensesRouteDescriptor -> LicensesKey
     is LicenseDetailsRouteDescriptor -> LicenseDetailsKey(stableId)

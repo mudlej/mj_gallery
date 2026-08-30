@@ -12,17 +12,12 @@ enum class RootDestination {
     TRASH,
 }
 @Serializable
-enum class SettingsCategory {
-    APPEARANCE,
-}
-
-@Serializable
-enum class SettingsTarget(val category: SettingsCategory) {
-    APP_LANGUAGE(SettingsCategory.APPEARANCE),
-    THEME(SettingsCategory.APPEARANCE),
-    COLOR_PALETTE(SettingsCategory.APPEARANCE),
-    COMPACT_GRID(SettingsCategory.APPEARANCE),
-    EXPANDED_GRID(SettingsCategory.APPEARANCE),
+enum class AppearanceTarget {
+    APP_LANGUAGE,
+    THEME,
+    COLOR_PALETTE,
+    COMPACT_GRID,
+    EXPANDED_GRID,
 }
 
 @Serializable
@@ -38,15 +33,10 @@ data class RootRouteDescriptor(val destination: RootDestination) : RouteDescript
 data object SettingsRouteDescriptor : SecondaryRouteDescriptor
 
 @Serializable
-@SerialName("settings_category")
-data class SettingsCategoryRouteDescriptor(
-    val category: SettingsCategory,
-    val target: SettingsTarget? = null,
-) : SecondaryRouteDescriptor {
-    init {
-        require(target == null || target.category == category)
-    }
-}
+@SerialName("appearance")
+data class AppearanceRouteDescriptor(
+    val target: AppearanceTarget? = null,
+) : SecondaryRouteDescriptor
 
 @Serializable
 @SerialName("about")
@@ -78,10 +68,10 @@ fun List<SecondaryRouteDescriptor>.isValidSecondaryRouteStack(): Boolean {
     return zipWithNext().all { (parent, child) ->
         when (parent) {
             SettingsRouteDescriptor ->
-                child is SettingsCategoryRouteDescriptor ||
+                child is AppearanceRouteDescriptor ||
                     child is AboutRouteDescriptor ||
                     child is DiagnosticsRouteDescriptor
-            is SettingsCategoryRouteDescriptor -> false
+            is AppearanceRouteDescriptor -> false
             AboutRouteDescriptor -> child is OpenSourceLicensesRouteDescriptor || child is DiagnosticsRouteDescriptor
             OpenSourceLicensesRouteDescriptor -> child is LicenseDetailsRouteDescriptor
             is LicenseDetailsRouteDescriptor -> false

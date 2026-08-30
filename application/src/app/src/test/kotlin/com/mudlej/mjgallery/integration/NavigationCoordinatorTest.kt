@@ -2,15 +2,14 @@ package com.mudlej.mjgallery.integration
 
 import androidx.navigation3.runtime.NavKey
 import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.domain.navigation.SettingsCategory
-import com.mudlej.mjgallery.domain.navigation.SettingsCategoryRouteDescriptor
-import com.mudlej.mjgallery.domain.navigation.SettingsTarget
+import com.mudlej.mjgallery.domain.navigation.AppearanceRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.domain.navigation.SettingsRouteDescriptor
 import com.mudlej.mjgallery.domain.preferences.AppPreferences
 import com.mudlej.mjgallery.navigation.AboutKey
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.RootKey
-import com.mudlej.mjgallery.navigation.SettingsCategoryKey
+import com.mudlej.mjgallery.navigation.AppearanceKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -47,7 +46,7 @@ class NavigationCoordinatorTest {
             listOf(
                 RootKey(RootDestination.ALBUMS),
                 SettingsKey,
-                SettingsCategoryKey(SettingsCategory.APPEARANCE),
+                AppearanceKey(),
             ),
         )
         val latest = NavigationRequest(
@@ -110,19 +109,13 @@ class NavigationCoordinatorTest {
             selectedRoot = RootDestination.MEMORIES,
             secondaryRoutes = listOf(
                 SettingsRouteDescriptor,
-                SettingsCategoryRouteDescriptor(
-                    SettingsCategory.APPEARANCE,
-                    SettingsTarget.APP_LANGUAGE,
-                ),
+                AppearanceRouteDescriptor(AppearanceTarget.APP_LANGUAGE),
             ),
         )
         val root = RootKey(RootDestination.MEMORIES)
         val settings = SettingsKey
-        val category = SettingsCategoryKey(
-            SettingsCategory.APPEARANCE,
-            SettingsTarget.APP_LANGUAGE,
-        )
-        val backStack = listOf<NavKey>(root, settings, category)
+        val appearance = AppearanceKey(AppearanceTarget.APP_LANGUAGE)
+        val backStack = listOf<NavKey>(root, settings, appearance)
 
         val restored = reconcileRestoredNavigation(
             backStack = backStack,
@@ -132,6 +125,6 @@ class NavigationCoordinatorTest {
         assertNull(restored)
         assertSame(root, backStack[0])
         assertSame(settings, backStack[1])
-        assertSame(category, backStack[2])
+        assertSame(appearance, backStack[2])
     }
 }

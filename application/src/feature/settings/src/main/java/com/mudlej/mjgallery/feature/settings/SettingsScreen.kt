@@ -45,8 +45,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -54,7 +55,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -69,8 +74,7 @@ import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.design.MjSpacing
 import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
-import com.mudlej.mjgallery.domain.navigation.SettingsCategory
-import com.mudlej.mjgallery.domain.navigation.SettingsTarget
+import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.domain.preferences.AppLocale
 import com.mudlej.mjgallery.domain.preferences.AppPalette
 import com.mudlej.mjgallery.domain.preferences.AppTheme
@@ -205,27 +209,44 @@ private fun SettingsSearchField(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsCategoryScreen(
-    state: SettingsCategoryState,
-    callbacks: SettingsCategoryCallbacks,
+fun AppearanceScreen(
+    state: AppearanceState,
+    callbacks: AppearanceCallbacks,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
     val focusRequesters = remember {
-        SettingsTarget.entries.associateWith { FocusRequester() }
+        AppearanceTarget.entries.associateWith { FocusRequester() }
     }
-    LaunchedEffect(state.target) {
-        val target = state.target ?: return@LaunchedEffect
-        listState.scrollToItem(settingsTargetIndex(state.category, target))
-        val requester = focusRequesters.getValue(target)
-        repeat(4) {
-            withFrameNanos { }
-            if (requester.requestFocus()) return@LaunchedEffect
+    val placementEpochs = remember { mutableStateMapOf<AppearanceTarget, Int>() }
+    val windowInfo = LocalWindowInfo.current
+    var deepLinkFocusPending by rememberSaveable {
+        mutableStateOf(state.target != null)
+    }
+    val target = state.target
+    LaunchedEffect(target, deepLinkFocusPending) {
+        if (target == null || !deepLinkFocusPending) return@LaunchedEffect
+        val targetIndex = SettingsCatalog.appearanceItems.indexOfFirst { it.target == target }
+        require(targetIndex >= 0)
+        listState.scrollToItem(targetIndex)
+        snapshotFlow {
+            Triple(
+                placementEpochs[target] ?: 0,
+                windowInfo.isWindowFocused,
+                deepLinkFocusPending,
+            )
+        }.collect { (placementEpoch, windowFocused, pending) ->
+            if (pending && placementEpoch > 0 && windowFocused) {
+                focusRequesters.getValue(target).requestFocus()
+            }
         }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        SettingsHeader(settingsCategoryTitle(state.category), callbacks.onBack)
+        SettingsHeader(
+            title = stringResource(SettingsCatalog.sections.first().titleResource),
+            onBack = callbacks.onBack,
+        )
         Box(modifier = Modifier.weight(1f)) {
             LazyColumn(
                 state = listState,
@@ -233,32 +254,50 @@ fun SettingsCategoryScreen(
                 verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                when (state.category) {
-                    SettingsCategory.APPEARANCE -> {
-                        item(key = SettingsTarget.APP_LANGUAGE.name) {
-                        DialogChoiceSection(
-                            title = stringResource(R.string.settings_language),
-                            choices = AppLocale.entries,
-                            selected = state.locale,
-                            enabled = !state.updateInProgress,
-                            itemKey = AppLocale::name,
-                            label = {
-                                when (it) {
-                                    AppLocale.SYSTEM -> stringResource(R.string.settings_system)
-                                    AppLocale.ENGLISH -> stringResource(R.string.settings_english)
-                                    AppLocale.ARABIC -> stringResource(R.string.settings_arabic)
-                                }
-                            },
-                            onSelect = callbacks.onSelectLocale,
-                            modifier = Modifier.focusRequester(
-                                focusRequesters.getValue(SettingsTarget.APP_LANGUAGE),
-                            ),
-                        )
-                    }
-                        item(key = SettingsTarget.THEME.name) {
+                items(
+                    items = SettingsCatalog.appearanceItems,
+                    key = { it.target.name },
+                ) { item ->
+                    val targetModifier = Modifier
+                        .testTag("appearance-${item.target.name}")
+                        .onGloballyPositioned {
+                            placementEpochs[item.target] =
+                                (placementEpochs[item.target] ?: 0) + 1
+                        }
+                        .onFocusChanged { focusState ->
+                            if (
+                                focusState.isFocused &&
+                                state.target == item.target &&
+                                deepLinkFocusPending
+                            ) {
+                                deepLinkFocusPending = false
+                            }
+                        }
+                        .focusRequester(focusRequesters.getValue(item.target))
+                        .focusable()
+                    when (item.target) {
+                        AppearanceTarget.APP_LANGUAGE -> {
+                            DialogChoiceSection(
+                                title = stringResource(item.titleResource),
+                                choices = AppLocale.entries,
+                                selected = state.locale,
+                                enabled = !state.updateInProgress,
+                                itemKey = AppLocale::name,
+                                label = {
+                                    when (it) {
+                                        AppLocale.SYSTEM -> stringResource(R.string.settings_system)
+                                        AppLocale.ENGLISH -> stringResource(R.string.settings_english)
+                                        AppLocale.ARABIC -> stringResource(R.string.settings_arabic)
+                                    }
+                                },
+                                onSelect = callbacks.onSelectLocale,
+                                modifier = targetModifier,
+                            )
+                        }
+                        AppearanceTarget.THEME -> {
                             SegmentedChoiceSection(
-                                title = stringResource(R.string.settings_theme),
-                                summary = stringResource(R.string.settings_theme_summary),
+                                title = stringResource(item.titleResource),
+                                summary = stringResource(item.summaryResource),
                                 choices = AppTheme.entries,
                                 selected = state.theme,
                                 enabled = !state.updateInProgress,
@@ -270,14 +309,12 @@ fun SettingsCategoryScreen(
                                     }
                                 },
                                 onSelect = callbacks.onSelectTheme,
-                                modifier = Modifier
-                                    .focusRequester(focusRequesters.getValue(SettingsTarget.THEME))
-                                    .focusable(),
+                                modifier = targetModifier,
                             )
                         }
-                        item(key = SettingsTarget.COLOR_PALETTE.name) {
+                        AppearanceTarget.COLOR_PALETTE -> {
                             PaletteChoiceSection(
-                                title = stringResource(R.string.settings_palette),
+                                title = stringResource(item.titleResource),
                                 choices = AppPalette.entries,
                                 selected = state.palette,
                                 enabled = !state.updateInProgress,
@@ -298,14 +335,12 @@ fun SettingsCategoryScreen(
                                     }
                                 },
                                 onSelect = callbacks.onSelectPalette,
-                                modifier = Modifier
-                                    .focusRequester(focusRequesters.getValue(SettingsTarget.COLOR_PALETTE))
-                                    .focusable(),
+                                modifier = targetModifier,
                             )
                         }
-                        item(key = SettingsTarget.COMPACT_GRID.name) {
+                        AppearanceTarget.COMPACT_GRID -> {
                             DialogChoiceSection(
-                                title = stringResource(R.string.settings_compact_grid),
+                                title = stringResource(item.titleResource),
                                 choices = TimelineGridColumnChoice.entries.filter {
                                     it.isValidFor(TimelineGridProfile.COMPACT)
                                 },
@@ -314,16 +349,17 @@ fun SettingsCategoryScreen(
                                 itemKey = TimelineGridColumnChoice::name,
                                 label = { gridChoiceLabel(it) },
                                 onSelect = {
-                                    callbacks.onSelectTimelineGridColumns(TimelineGridProfile.COMPACT, it)
+                                    callbacks.onSelectTimelineGridColumns(
+                                        TimelineGridProfile.COMPACT,
+                                        it,
+                                    )
                                 },
-                                modifier = Modifier.focusRequester(
-                                    focusRequesters.getValue(SettingsTarget.COMPACT_GRID),
-                                ),
+                                modifier = targetModifier,
                             )
                         }
-                        item(key = SettingsTarget.EXPANDED_GRID.name) {
+                        AppearanceTarget.EXPANDED_GRID -> {
                             DialogChoiceSection(
-                                title = stringResource(R.string.settings_expanded_grid),
+                                title = stringResource(item.titleResource),
                                 choices = TimelineGridColumnChoice.entries.filter {
                                     it.isValidFor(TimelineGridProfile.EXPANDED)
                                 },
@@ -332,11 +368,12 @@ fun SettingsCategoryScreen(
                                 itemKey = TimelineGridColumnChoice::name,
                                 label = { gridChoiceLabel(it) },
                                 onSelect = {
-                                    callbacks.onSelectTimelineGridColumns(TimelineGridProfile.EXPANDED, it)
+                                    callbacks.onSelectTimelineGridColumns(
+                                        TimelineGridProfile.EXPANDED,
+                                        it,
+                                    )
                                 },
-                                modifier = Modifier.focusRequester(
-                                    focusRequesters.getValue(SettingsTarget.EXPANDED_GRID),
-                                ),
+                                modifier = targetModifier,
                             )
                         }
                     }
@@ -351,11 +388,6 @@ fun SettingsCategoryScreen(
             }
         }
     }
-}
-
-@Composable
-private fun settingsCategoryTitle(category: SettingsCategory): String = when (category) {
-    SettingsCategory.APPEARANCE -> stringResource(R.string.settings_appearance)
 }
 
 @Composable
@@ -751,7 +783,6 @@ private fun PaletteSwatch(palette: AppPalette) {
             ),
     )
 }
-
 
 internal fun palettePreviewArgb(palette: AppPalette): Long? = when (palette) {
     AppPalette.DYNAMIC -> null

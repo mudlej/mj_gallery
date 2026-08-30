@@ -6,7 +6,7 @@ root := justfile_directory()
 gradlew := root + "/gradlew"
 
 # Lifecycle tasks whose resolved inputs cover the Stage 0 workstation and connected gates.
-dependency_input_tasks := ":app:assembleDebug :app:assembleDebugAndroidTest :app:assembleBenchmark :app:assembleRelease :benchmark:assembleBenchmark :library:assembleDebugAndroidTest :feature:browse:assembleDebugAndroidTest :app:testDebugUnitTest :domain:testDebugUnitTest :library:testDebugUnitTest :media:testDebugUnitTest :design:testDebugUnitTest :feature:browse:testDebugUnitTest :feature:viewer:testDebugUnitTest :feature:memories:testDebugUnitTest :feature:editor:testDebugUnitTest :feature:settings:testDebugUnitTest :app:lintDebug :domain:lintDebug :library:lintDebug :media:lintDebug :design:lintDebug :feature:browse:lintDebug :feature:viewer:lintDebug :feature:memories:lintDebug :feature:editor:lintDebug :feature:settings:lintDebug"
+dependency_input_tasks := ":app:assembleDebug :app:assembleDebugAndroidTest :app:assembleBenchmark :app:assembleRelease :benchmark:assembleBenchmark :library:assembleDebugAndroidTest :feature:browse:assembleDebugAndroidTest :feature:settings:assembleDebugAndroidTest :app:testDebugUnitTest :domain:testDebugUnitTest :library:testDebugUnitTest :media:testDebugUnitTest :design:testDebugUnitTest :feature:browse:testDebugUnitTest :feature:viewer:testDebugUnitTest :feature:memories:testDebugUnitTest :feature:editor:testDebugUnitTest :feature:settings:testDebugUnitTest :app:lintDebug :domain:lintDebug :library:lintDebug :media:lintDebug :design:lintDebug :feature:browse:lintDebug :feature:viewer:lintDebug :feature:memories:lintDebug :feature:editor:lintDebug :feature:settings:lintDebug"
 
 default:
     @just --list

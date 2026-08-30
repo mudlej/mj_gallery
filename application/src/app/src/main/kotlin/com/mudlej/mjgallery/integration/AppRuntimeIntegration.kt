@@ -35,22 +35,9 @@ import com.mudlej.mjgallery.navigation.DiagnosticsKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
 import com.mudlej.mjgallery.navigation.LicensesKey
 import com.mudlej.mjgallery.navigation.RootKey
-import com.mudlej.mjgallery.navigation.SettingsCategoryKey
+import com.mudlej.mjgallery.navigation.AppearanceKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 
-fun interface ShellEscapeHandler {
-    fun onEscape(): Boolean
-}
-
-interface ShellEscapeHost {
-    var shellEscapeHandler: ShellEscapeHandler?
-}
-
-internal fun dispatchShellEscape(hasSecondaryRoute: Boolean, pop: () -> Unit): Boolean {
-    if (!hasSecondaryRoute) return false
-    pop()
-    return true
-}
 
 internal fun MjRootDestination.toRootDestination(): RootDestination = RootDestination.valueOf(name)
 
@@ -62,7 +49,7 @@ internal fun AppNavKey.processRouteCategory(): ProcessRouteCategory = when (this
         RootDestination.MEMORIES -> ProcessRouteCategory.MEMORIES
         RootDestination.TRASH -> ProcessRouteCategory.TRASH
     }
-    SettingsKey, is SettingsCategoryKey -> ProcessRouteCategory.SETTINGS
+    SettingsKey, is AppearanceKey -> ProcessRouteCategory.SETTINGS
     AboutKey -> ProcessRouteCategory.ABOUT
     LicensesKey, is LicenseDetailsKey -> ProcessRouteCategory.LICENSES
     DiagnosticsKey, DiagnosticExportReviewKey -> ProcessRouteCategory.DIAGNOSTICS

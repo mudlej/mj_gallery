@@ -66,7 +66,6 @@ enum class TimelineGridColumnChoice(val columns: Int?) {
     }
 }
 
-
 @Serializable
 data class AppPreferences(
     val selectedRoot: RootDestination = RootDestination.TIMELINE,

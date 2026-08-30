@@ -50,10 +50,12 @@ import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import java.util.regex.Pattern
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -314,7 +316,7 @@ class InstalledStageZeroControlTest {
     }
 
     @Test
-    fun settingsHubSearchSubpagesAndGridProfilesPersistAcrossAdaptiveWidths() {
+    fun settingsHubSearchSubpagesAndGridProfilesPersistAcrossRecreation() {
         val store = preferenceStore()
         runBlocking {
             store.updateTimelineGridColumns(
@@ -336,6 +338,8 @@ class InstalledStageZeroControlTest {
         assertFalse(device.hasObject(By.text("App language")))
         assertFalse(device.hasObject(By.text("Timeline grid")))
         val search = waitForSettingsSearchInput()
+        search.setText("Compact grid size")
+        waitForText("Compact grid size")
         search.setText("folded")
         waitForText("Compact grid size")
         assertFalse(
@@ -343,10 +347,28 @@ class InstalledStageZeroControlTest {
             device.hasObject(By.text("Diagnostics")),
         )
         waitForAnyActionableText("Compact grid size").click()
+        waitForFocusedText("Compact grid size")
         device.pressBack()
         waitForText("Compact grid size")
         assertFalse(device.hasObject(By.text("Diagnostics")))
+        recreateScenario()
+        waitForText("Compact grid size")
+        assertFalse(device.hasObject(By.text("Diagnostics")))
         device.pressBack()
+        waitForText("Appearance")
+        device.pressBack()
+        waitForRootNavigation()
+
+        openSettings()
+        val appBarSearch = waitForSettingsSearchInput()
+        appBarSearch.setText("folded")
+        waitForText("Compact grid size")
+        clickSettingsBackButton("Back")
+        waitForText("Appearance")
+        clickSettingsBackButton("Back")
+        waitForRootNavigation()
+
+        openSettings()
         waitForText("Appearance")
 
         waitForAnyActionableText("Appearance").click()
@@ -392,6 +414,8 @@ class InstalledStageZeroControlTest {
         device.pressBack()
         waitForText("الإعدادات")
         val arabicSearch = waitForSettingsSearchInput()
+        arabicSearch.setText("حجم الشبكة المدمجة")
+        waitForText("حجم الشبكة المدمجة")
         arabicSearch.setText("مطوي")
         waitForText("حجم الشبكة المدمجة")
         assertFalse(
@@ -399,11 +423,12 @@ class InstalledStageZeroControlTest {
             device.hasObject(By.text("التشخيصات")),
         )
         waitForAnyActionableText("حجم الشبكة المدمجة").click()
-        device.pressBack()
+        waitForFocusedText("حجم الشبكة المدمجة")
+        device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
         waitForText("حجم الشبكة المدمجة")
-        device.pressBack()
+        device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
         waitForText("المظهر")
-        device.pressBack()
+        device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
         waitForRootNavigation("الوجهات الرئيسية")
     }
 
@@ -503,7 +528,7 @@ class InstalledStageZeroControlTest {
         assertNavigationInsideSafeDrawing()
         assertRowPattern(listOf(5))
 
-        openSettings()
+        openAppearanceSettings()
         listOf("Light", "Dark").forEach { theme ->
             selectSetting(theme)
             listOf("Dynamic", "Violet").forEach { palette ->
@@ -512,6 +537,8 @@ class InstalledStageZeroControlTest {
                 waitUntilSelected(palette)
             }
         }
+        device.pressBack()
+        waitForText("Settings")
         device.pressBack()
         waitForRootNavigation()
 
@@ -670,11 +697,13 @@ class InstalledStageZeroControlTest {
 
         listOf("Theme: System", "Light", "Dark").forEach { theme ->
             ALL_PALETTE_LABELS.forEach { palette ->
-                openSettings()
+                openAppearanceSettings()
                 selectSetting(theme)
                 selectSetting(palette)
                 waitUntilSelected(if (theme == "Theme: System") "System" else theme)
                 waitUntilSelected(palette)
+                device.pressBack()
+                waitForText("Settings")
                 device.pressBack()
                 waitForRootNavigation()
 
@@ -773,7 +802,10 @@ class InstalledStageZeroControlTest {
 
         device.pressBack()
         waitForText("Settings")
+        openAppearanceFromSettingsHub()
         selectSetting("Dark")
+        device.pressBack()
+        waitForText("Settings")
         clickText("Diagnostics")
         val darkFact = waitForText("Recorder health").visibleBounds
         val darkTitle = waitForNonSelectableTitle("Diagnostics").visibleBounds
@@ -818,9 +850,9 @@ class InstalledStageZeroControlTest {
         putSetting("system", "font_scale", "1.0")
         recreateScenario()
         normalizeEnglish()
-        openSettings()
+        openAppearanceSettings()
 
-        val anchors = listOf("App Language", "Appearance", "Theme", "Color palette")
+        val anchors = listOf("App language", "Appearance", "Theme", "Color palette")
         fun geometry(): Map<String, Rect>? {
             repeat(5) {
                 val snapshot = runCatching {
@@ -1206,16 +1238,29 @@ class InstalledStageZeroControlTest {
         device.waitForIdle()
         waitForAnyText("Settings", "الإعدادات")
     }
+    private fun openAppearanceSettings() {
+        openSettings()
+        openAppearanceFromSettingsHub()
+    }
+
+    private fun openAppearanceFromSettingsHub() {
+        waitForAnyActionableText("Appearance", "المظهر").click()
+        device.waitForIdle()
+        waitForAnyText("App language", "لغة التطبيق")
+    }
+
 
     private fun openLanguagePicker() {
-        if (
-            device.hasObject(By.text("Appearance")) ||
-            device.hasObject(By.text("المظهر"))
-        ) {
+        val languageLabels = arrayOf("App language", "لغة التطبيق")
+        val currentLanguageAction = languageLabels.firstNotNullOfOrNull { label ->
+            findWithScrolling(label)?.let(::clickableAncestor)
+        }
+        val languageAction = currentLanguageAction ?: run {
             waitForAnyActionableText("Appearance", "المظهر").click()
             device.waitForIdle()
+            waitForAnyActionableText(*languageLabels)
         }
-        waitForAnyActionableText("App language", "لغة التطبيق").click()
+        languageAction.click()
         device.waitForIdle()
         waitForAnyText("English")
     }
@@ -1473,9 +1518,11 @@ class InstalledStageZeroControlTest {
     }
 
     private fun selectAppearance(theme: String, palette: String) {
-        openSettings()
+        openAppearanceSettings()
         selectSetting(theme)
         selectSetting(palette)
+        device.pressBack()
+        waitForText("Settings")
         device.pressBack()
         waitForRootNavigation()
         clickSelectableText("Timeline")
@@ -1670,7 +1717,7 @@ class InstalledStageZeroControlTest {
         paletteLabels: List<String>,
         removedLabels: List<String>,
     ) {
-        openSettings()
+        openAppearanceSettings()
         themeLabels.forEach { assertNotNull("Theme '$it' was unreachable", findWithScrolling(it)) }
         paletteLabels.forEach { assertNotNull("Palette '$it' was unreachable", findWithScrolling(it)) }
         assertEquals(1, themeLabels.flatMap(::selectableNodes).count { it.isSelected || it.isChecked })
@@ -1678,6 +1725,8 @@ class InstalledStageZeroControlTest {
         removedLabels.forEach { label ->
             assertEquals("Removed appearance control '$label' remained reachable", null, findWithScrolling(label))
         }
+        device.pressBack()
+        waitForAnyText("Settings", "الإعدادات")
         device.pressBack()
         waitForAnyRootNavigation()
     }
@@ -2110,7 +2159,7 @@ class InstalledStageZeroControlTest {
     }
 
     private fun selectLanguage(control: LanguageControl) {
-        openSettings()
+        openAppearanceSettings()
         selectLanguageOption(listOf(control.optionLabel))
         device.pressBack()
         waitForText(if (control.layoutDirection == View.LAYOUT_DIRECTION_RTL) "الإعدادات" else "Settings")
@@ -2582,46 +2631,70 @@ class InstalledStageZeroControlTest {
             Until.findObject(By.clazz("android.widget.EditText")),
             TIMEOUT_MILLIS,
         ) ?: throw AssertionError("Settings search field did not become editable")
+    private fun clickSettingsBackButton(description: String) {
+        device.wait(Until.findObject(By.desc(description)), TIMEOUT_MILLIS)
+            ?.click()
+            ?: throw AssertionError("Settings Back '$description' did not become actionable")
+    }
+
+    private fun waitForFocusedText(text: String) {
+        repeat(40) {
+            if (accessibilityNodesWithExactText(text).any(::isSelfOrAncestorFocused)) return
+            SystemClock.sleep(250)
+        }
+        throw AssertionError("Settings target '$text' did not receive input focus")
+    }
+
+    private fun isSelfOrAncestorFocused(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo? = node
+        while (current != null) {
+            if (current.isFocused) return true
+            current = current.parent
+        }
+        return false
+    }
+
 
     private fun waitForGridPreferences(
         compact: TimelineGridColumnChoice,
         expanded: TimelineGridColumnChoice,
-    ): AppPreferences {
-        var observed: AppPreferences? = null
-        repeat(40) {
-            val preferences = currentAppPreferences()
-            observed = preferences
-            if (
-                preferences.compactTimelineGridColumns == compact &&
-                preferences.expandedTimelineGridColumns == expanded
-            ) {
-                return preferences
-            }
-            SystemClock.sleep(250)
-        }
-        throw AssertionError(
-            "Grid preferences did not become $compact/$expanded; observed=" +
-                "${observed?.compactTimelineGridColumns}/${observed?.expandedTimelineGridColumns}",
-        )
+    ): AppPreferences = awaitPreferences(
+        description = "grid preferences $compact/$expanded",
+    ) { preferences ->
+        preferences.compactTimelineGridColumns == compact &&
+            preferences.expandedTimelineGridColumns == expanded
     }
 
     private fun assertPersistedLocale(expected: AppLocale) {
-        val store = preferenceStore()
-        repeat(40) {
-            when (val state = runBlocking {
-                store.state.first { it !is PreferenceLoadState.Loading }
-            }) {
-                is PreferenceLoadState.Ready -> {
-                    if (state.preferences.locale == expected) return
-                }
-                is PreferenceLoadState.Failed -> {
-                    throw AssertionError("Preference authority failed while ingesting $expected: ${state.failure}")
-                }
-                PreferenceLoadState.Loading -> Unit
-            }
-            SystemClock.sleep(250)
+        awaitPreferences(description = "platform App Languages authority $expected") { preferences ->
+            preferences.locale == expected
         }
-        throw AssertionError("DataStore never persisted platform App Languages authority $expected")
+    }
+
+    private fun awaitPreferences(
+        description: String,
+        predicate: (AppPreferences) -> Boolean,
+    ): AppPreferences = runBlocking {
+        val store = preferenceStore()
+        try {
+            val loaded = withTimeout(TIMEOUT_MILLIS) {
+                store.state.first { state ->
+                    when (state) {
+                        PreferenceLoadState.Loading -> false
+                        is PreferenceLoadState.Ready -> predicate(state.preferences)
+                        is PreferenceLoadState.Failed -> {
+                            throw AssertionError(
+                                "Preference authority failed while awaiting $description: " +
+                                    state.failure,
+                            )
+                        }
+                    }
+                }
+            }
+            (loaded as PreferenceLoadState.Ready).preferences
+        } catch (_: TimeoutCancellationException) {
+            throw AssertionError("Timed out awaiting $description")
+        }
     }
 
 

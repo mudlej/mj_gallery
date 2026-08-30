@@ -1,7 +1,6 @@
 package com.mudlej.mjgallery.feature.settings
 
-import com.mudlej.mjgallery.domain.navigation.SettingsCategory
-import com.mudlej.mjgallery.domain.navigation.SettingsTarget
+import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.domain.preferences.AppPalette
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -9,23 +8,52 @@ import org.junit.jupiter.api.Test
 
 class SettingsCatalogTest {
     @Test
-    fun `landing catalog has stable professional category order`() {
+    fun `catalog sections and appearance controls have one canonical order`() {
         assertEquals(
             listOf(
-                SettingsHubDestination.Category(SettingsCategory.APPEARANCE),
+                SettingsHubDestination.Appearance(),
                 SettingsHubDestination.Diagnostics,
                 SettingsHubDestination.About,
             ),
+            SettingsCatalog.sections.map(SettingsCatalogSection::destination),
+        )
+        assertEquals(
+            listOf(
+                AppearanceTarget.APP_LANGUAGE,
+                AppearanceTarget.THEME,
+                AppearanceTarget.COLOR_PALETTE,
+                AppearanceTarget.COMPACT_GRID,
+                AppearanceTarget.EXPANDED_GRID,
+            ),
+            SettingsCatalog.appearanceItems.map(AppearanceCatalogItem::target),
+        )
+        assertEquals(
+            SettingsCatalog.sections.map(SettingsCatalogSection::destination),
             SettingsCatalog.landingItems.map(SettingsLandingItem::destination),
         )
     }
 
     @Test
-    fun `search catalog destinations and category targets are unique and valid`() {
+    fun `search projections derive unique destinations from canonical sections`() {
         val destinations = SettingsCatalog.searchItems.map(SettingsSearchItem::destination)
         assertEquals(destinations.size, destinations.distinct().size)
-        destinations.filterIsInstance<SettingsHubDestination.Category>().forEach { destination ->
-            assertEquals(destination.category, destination.target?.category)
+        assertEquals(
+            SettingsCatalog.appearanceItems.map {
+                SettingsHubDestination.Appearance(it.target)
+            } + listOf(
+                SettingsHubDestination.Diagnostics,
+                SettingsHubDestination.About,
+            ),
+            destinations,
+        )
+        SettingsCatalog.appearanceItems.forEach { appearance ->
+            val search = SettingsCatalog.searchItems.single {
+                it.destination == SettingsHubDestination.Appearance(appearance.target)
+            }
+            assertEquals(appearance.titleResource, search.titleResource)
+            assertEquals(appearance.summaryResource, search.summaryResource)
+            assertEquals(appearance.keywordsResource, search.keywordsResource)
+            assertEquals(SettingsCatalog.sections.first().titleResource, search.categoryTitleResource)
         }
     }
 
@@ -33,14 +61,14 @@ class SettingsCatalogTest {
     fun `localized search uses title category keywords and multi-term AND matching`() {
         val items = listOf(
             resolved(
-                target = SettingsTarget.COMPACT_GRID,
+                target = AppearanceTarget.COMPACT_GRID,
                 title = "Compact grid size",
                 summary = "Used in narrow and folded windows.",
                 category = "Timeline grid",
                 keywords = "columns zoom pinch thumbnails phone tablet",
             ),
             resolved(
-                target = SettingsTarget.APP_LANGUAGE,
+                target = AppearanceTarget.APP_LANGUAGE,
                 title = "لغة التطبيق",
                 summary = "اختر اللغة المستخدمة",
                 category = "الإعدادات",
@@ -48,20 +76,20 @@ class SettingsCatalogTest {
             ),
         )
 
-        assertEquals(SettingsTarget.COMPACT_GRID, target(filterSettingsCatalog("grid folded", items).single()))
-        assertEquals(SettingsTarget.COMPACT_GRID, target(filterSettingsCatalog("zoom phone", items).single()))
-        assertEquals(SettingsTarget.APP_LANGUAGE, target(filterSettingsCatalog("لغة محلية", items).single()))
+        assertEquals(
+            AppearanceTarget.COMPACT_GRID,
+            target(filterSettingsCatalog("grid folded", items).single()),
+        )
+        assertEquals(
+            AppearanceTarget.COMPACT_GRID,
+            target(filterSettingsCatalog("zoom phone", items).single()),
+        )
+        assertEquals(
+            AppearanceTarget.APP_LANGUAGE,
+            target(filterSettingsCatalog("لغة محلية", items).single()),
+        )
         assertEquals(emptyList<ResolvedSettingsSearchItem>(), filterSettingsCatalog("grid locale", items))
         assertEquals(emptyList<ResolvedSettingsSearchItem>(), filterSettingsCatalog("   ", items))
-    }
-
-    @Test
-    fun `target indexes match canonical category controls`() {
-        assertEquals(0, settingsTargetIndex(SettingsCategory.APPEARANCE, SettingsTarget.APP_LANGUAGE))
-        assertEquals(1, settingsTargetIndex(SettingsCategory.APPEARANCE, SettingsTarget.THEME))
-        assertEquals(2, settingsTargetIndex(SettingsCategory.APPEARANCE, SettingsTarget.COLOR_PALETTE))
-        assertEquals(3, settingsTargetIndex(SettingsCategory.APPEARANCE, SettingsTarget.COMPACT_GRID))
-        assertEquals(4, settingsTargetIndex(SettingsCategory.APPEARANCE, SettingsTarget.EXPANDED_GRID))
     }
 
     @Test
@@ -85,18 +113,18 @@ class SettingsCatalogTest {
     }
 
     private fun resolved(
-        target: SettingsTarget,
+        target: AppearanceTarget,
         title: String,
         summary: String,
         category: String,
         keywords: String,
     ): ResolvedSettingsSearchItem {
         val catalogItem = SettingsCatalog.searchItems.single {
-            (it.destination as? SettingsHubDestination.Category)?.target == target
+            (it.destination as? SettingsHubDestination.Appearance)?.target == target
         }
         return ResolvedSettingsSearchItem(catalogItem, title, summary, category, keywords)
     }
 
-    private fun target(item: ResolvedSettingsSearchItem): SettingsTarget =
-        (item.item.destination as SettingsHubDestination.Category).target!!
+    private fun target(item: ResolvedSettingsSearchItem): AppearanceTarget =
+        (item.item.destination as SettingsHubDestination.Appearance).target!!
 }

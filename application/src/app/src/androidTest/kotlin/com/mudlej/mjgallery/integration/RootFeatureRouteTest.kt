@@ -23,6 +23,7 @@ import com.mudlej.mjgallery.feature.browse.R as BrowseR
 import com.mudlej.mjgallery.feature.browse.TimelineCallbacks
 import com.mudlej.mjgallery.feature.browse.TimelineEmptyReason
 import com.mudlej.mjgallery.feature.browse.TimelineGridConfiguration
+import com.mudlej.mjgallery.feature.browse.TimelineGridPreferenceWriteResult
 import com.mudlej.mjgallery.feature.browse.TimelinePreview
 import com.mudlej.mjgallery.feature.browse.TimelineScreenState
 import com.mudlej.mjgallery.feature.memories.R as MemoriesR
@@ -154,7 +155,13 @@ class RootFeatureRouteTest {
         request: () -> Unit = {},
         retry: () -> Unit = {},
         settings: () -> Unit = {},
-    ) = TimelineCallbacks(request, request, retry, settings, { _, _ -> })
+    ) = TimelineCallbacks(
+        request,
+        request,
+        retry,
+        settings,
+        { _, _ -> TimelineGridPreferenceWriteResult.SAVED },
+    )
 
     private companion object {
         val GRID = TimelineGridConfiguration(

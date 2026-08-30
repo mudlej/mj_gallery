@@ -23,8 +23,6 @@ import com.mudlej.mjgallery.domain.preferences.PreferenceStore
 import com.mudlej.mjgallery.integration.AppShell
 import com.mudlej.mjgallery.integration.TimelineViewModel
 import com.mudlej.mjgallery.integration.PackagedLicenseInventory
-import com.mudlej.mjgallery.integration.ShellEscapeHandler
-import com.mudlej.mjgallery.integration.ShellEscapeHost
 import com.mudlej.mjgallery.media.PreviewRenderer
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -32,7 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
-class MainActivity : AppCompatActivity(), ShellEscapeHost {
+class MainActivity : AppCompatActivity() {
     @Inject lateinit var preferenceStore: PreferenceStore
     @Inject lateinit var diagnosticStore: DiagnosticStore
     @Inject lateinit var diagnosticRecorder: LocalDiagnosticRecorder
@@ -42,7 +40,6 @@ class MainActivity : AppCompatActivity(), ShellEscapeHost {
 
     private val timelineViewModel: TimelineViewModel by viewModels()
 
-    override var shellEscapeHandler: ShellEscapeHandler? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,8 +53,9 @@ class MainActivity : AppCompatActivity(), ShellEscapeHost {
             event.action == KeyEvent.ACTION_UP &&
             event.repeatCount == 0 &&
             !event.isCanceled &&
-            shellEscapeHandler?.onEscape() == true
+            onBackPressedDispatcher.hasEnabledCallbacks()
         ) {
+            onBackPressedDispatcher.onBackPressed()
             return true
         }
         return super.dispatchKeyEvent(event)

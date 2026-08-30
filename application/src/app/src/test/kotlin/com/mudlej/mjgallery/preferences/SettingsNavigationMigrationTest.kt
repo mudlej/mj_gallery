@@ -1,20 +1,21 @@
 package com.mudlej.mjgallery.preferences
 
-import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.mudlej.mjgallery.domain.navigation.AboutRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.AppearanceRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.OpenSourceLicensesRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
-import com.mudlej.mjgallery.domain.navigation.SettingsCategory
-import com.mudlej.mjgallery.domain.navigation.SettingsCategoryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.SettingsRouteDescriptor
-import com.mudlej.mjgallery.domain.navigation.SettingsTarget
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -22,92 +23,110 @@ class SettingsNavigationMigrationTest {
     @Test
     fun `terminal legacy settings sections become valid hub children`() {
         val expected = mapOf(
-            "LANGUAGE" to SettingsCategoryRouteDescriptor(SettingsCategory.APPEARANCE),
-            "APPEARANCE" to SettingsCategoryRouteDescriptor(SettingsCategory.APPEARANCE),
+            "LANGUAGE" to AppearanceRouteDescriptor(),
+            "APPEARANCE" to AppearanceRouteDescriptor(),
             "DIAGNOSTICS" to DiagnosticsRouteDescriptor,
         )
 
         expected.forEach { (section, child) ->
-            val migrated = migrate("""[{"type":"settings","section":"$section"}]""")
-            val routes = Json.decodeFromString<List<SecondaryRouteDescriptor>>(migrated)
-
-            assertEquals(listOf(SettingsRouteDescriptor, child), routes)
-            assertTrue(routes.isValidSecondaryRouteStack())
+            assertMigratesTo(
+                source = """[{"type":"settings","section":"$section"}]""",
+                expected = listOf(SettingsRouteDescriptor, child),
+            )
         }
+        assertMigratesTo(
+            source = """[{"type":"settings","section":null}]""",
+            expected = listOf(SettingsRouteDescriptor),
+        )
     }
 
     @Test
-    fun `split category routes collapse into Appearance and preserve targets`() {
-        mapOf(
-            "LANGUAGE" to SettingsTarget.APP_LANGUAGE,
-            "TIMELINE_GRID" to SettingsTarget.COMPACT_GRID,
-        ).forEach { (legacyCategory, target) ->
-            val migrated = migrate(
-                """[{"type":"settings"},{"type":"settings_category","category":"$legacyCategory","target":"${target.name}"}]""",
-            )
-            val routes = Json.decodeFromString<List<SecondaryRouteDescriptor>>(migrated)
-
+    fun `legacy settings routes with children preserve their legal tail`() {
+        listOf("LANGUAGE", "APPEARANCE", "DIAGNOSTICS").forEach { section ->
+            val source =
+                """[{"type":"settings","section":"$section"},{"type":"about"},{"type":"licenses"}]"""
             assertEquals(
-                listOf(
-                    SettingsRouteDescriptor,
-                    SettingsCategoryRouteDescriptor(SettingsCategory.APPEARANCE, target),
-                ),
-                routes,
+                """[{"type":"settings"},{"type":"about"},{"type":"licenses"}]""",
+                requireNotNull(migrateSettingsRoutes(source)),
             )
-            assertTrue(routes.isValidSecondaryRouteStack())
         }
     }
 
     @Test
-    fun `legacy settings child tail is preserved exactly`() {
-        val legacy = """[{"type":"settings","section":"APPEARANCE"},{"type":"about"},{"type":"licenses"}]"""
-        val migrated = migrate(legacy)
-
-        assertEquals(
-            """[{"type":"settings"},{"type":"about"},{"type":"licenses"}]""",
-            migrated,
-        )
-        assertTrue(
-            Json.decodeFromString<List<SecondaryRouteDescriptor>>(migrated)
-                .isValidSecondaryRouteStack(),
-        )
+    fun `split and persisted appearance categories preserve null and valid targets`() {
+        val legacyCategories = listOf("LANGUAGE", "TIMELINE_GRID", "APPEARANCE")
+        legacyCategories.forEach { category ->
+            assertMigratesTo(
+                source =
+                    """[{"type":"settings"},{"type":"settings_category","category":"$category","target":null}]""",
+                expected = listOf(SettingsRouteDescriptor, AppearanceRouteDescriptor()),
+            )
+        }
+        AppearanceTarget.entries.forEach { target ->
+            legacyCategories.forEach { category ->
+                assertMigratesTo(
+                    source =
+                        """[{"type":"settings"},{"type":"settings_category","category":"$category","target":"${target.name}"}]""",
+                    expected = listOf(SettingsRouteDescriptor, AppearanceRouteDescriptor(target)),
+                )
+            }
+        }
     }
 
     @Test
-    fun `plain hub malformed and unknown routes remain untouched`() {
-        listOf(
-            """[{"type":"settings"}]""",
+    fun `canonical appearance routes are no-op and migration is idempotent`() {
+        val canonical = buildList {
+            add("""[{"type":"settings"}]""")
+            add("""[{"type":"settings"},{"type":"appearance"}]""")
+            AppearanceTarget.entries.forEach { target ->
+                add(
+                    """[{"type":"settings"},{"type":"appearance","target":"${target.name}"}]""",
+                )
+            }
+        }
+        canonical.forEach { encoded ->
+            assertNull(migrateSettingsRoutes(encoded))
+            val preferences = mutablePreferencesOf(secondaryRoutes to encoded)
+            assertFalse(runBlocking { SettingsNavigationMigration.shouldMigrate(preferences) })
+        }
+
+        val first = requireNotNull(
+            migrateSettingsRoutes("""[{"type":"settings","section":"LANGUAGE"}]"""),
+        )
+        assertNull(migrateSettingsRoutes(first))
+    }
+
+    @Test
+    fun `malformed unknown and invalid candidates remain untouched`() {
+        val unchanged = listOf(
             "not-json",
+            "{}",
+            """[{"type":"about"}]""",
             """[{"type":"settings","section":"UNKNOWN"}]""",
             """[{"type":"settings","section":"UNKNOWN"},{"type":"about"}]""",
-            """[{"type":"about"}]""",
-        ).forEach { encoded ->
+            """[{"type":"settings","section":{"bad":true}}]""",
+            """[{"type":"settings"},{"type":"settings_category","category":"UNKNOWN"}]""",
+            """[{"type":"settings"},{"type":"settings_category","category":"APPEARANCE","target":"UNKNOWN"}]""",
+            """[{"type":"settings"},{"type":"settings_category","category":"APPEARANCE","target":{}}]""",
+            """[{"type":"settings"},{"type":"settings_category","category":"APPEARANCE"},{"type":"about"}]""",
+            """[{"type":"settings","section":"LANGUAGE"},{"type":"diagnostics"},{"type":"about"}]""",
+        )
+        unchanged.forEach { encoded ->
+            assertNull(migrateSettingsRoutes(encoded))
             val source = mutablePreferencesOf(secondaryRoutes to encoded)
-
             assertFalse(runBlocking { SettingsNavigationMigration.shouldMigrate(source) })
             assertEquals(encoded, source[secondaryRoutes])
         }
     }
 
-    @Test
-    fun `settings navigation migration is idempotent`() {
-        val first = migrate("""[{"type":"settings","section":"LANGUAGE"}]""")
-        val preferences = mutablePreferencesOf(secondaryRoutes to first)
-
-        assertFalse(runBlocking { SettingsNavigationMigration.shouldMigrate(preferences) })
-        assertEquals(first, preferences[secondaryRoutes])
-    }
-
-    private fun migrate(encoded: String): String {
-        val source = mutablePreferencesOf(secondaryRoutes to encoded)
-        val migrated: Preferences = runBlocking {
-            if (SettingsNavigationMigration.shouldMigrate(source)) {
-                SettingsNavigationMigration.migrate(source)
-            } else {
-                source
-            }
-        }
-        return requireNotNull(migrated[secondaryRoutes])
+    private fun assertMigratesTo(
+        source: String,
+        expected: List<SecondaryRouteDescriptor>,
+    ) {
+        val migrated = requireNotNull(migrateSettingsRoutes(source))
+        val decoded = Json.decodeFromString<List<SecondaryRouteDescriptor>>(migrated)
+        assertEquals(expected, decoded)
+        assertTrue(decoded.isValidSecondaryRouteStack())
     }
 
     private companion object {

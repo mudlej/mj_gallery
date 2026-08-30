@@ -44,12 +44,14 @@ class RestorationControlTest {
         waitUntilSelected(MEMORIES)
         click(SETTINGS)
         waitFor(SETTINGS)
+        click(APPEARANCE)
+        waitFor(APPEARANCE)
         click(DARK)
         waitUntilSelected(DARK)
         click(FOREST)
         waitUntilSelected(FOREST)
         click(ARABIC)
-        waitForArabicSettingsTitle()
+        waitForArabicAppearanceTitle()
         listOf(ARABIC, DARK, FOREST).forEach(::waitUntilSelected)
 
         device.pressHome()
@@ -74,8 +76,10 @@ class RestorationControlTest {
         )
 
         startTarget()
-        waitForArabicSettingsTitle()
+        waitForArabicAppearanceTitle()
         listOf(ARABIC, DARK, FOREST).forEach(::waitUntilSelected)
+        device.pressBack()
+        waitFor(SETTINGS)
         device.pressBack()
         waitForRootNavigation()
         waitUntilSelected(MEMORIES)
@@ -111,10 +115,10 @@ class RestorationControlTest {
         )
     }
 
-    private fun waitForArabicSettingsTitle() {
+    private fun waitForArabicAppearanceTitle() {
         assertTrue(
-            "Target did not apply its Arabic locale to Settings chrome",
-            device.wait(Until.hasObject(By.text(ARABIC_SETTINGS_TITLE)), TIMEOUT_MILLIS),
+            "Target did not apply its Arabic locale to Appearance chrome",
+            device.wait(Until.hasObject(By.text(ARABIC_APPEARANCE_TITLE)), TIMEOUT_MILLIS),
         )
     }
 
@@ -191,7 +195,8 @@ class RestorationControlTest {
         )
         val MEMORIES = LocalizedText("Memories", "الذكريات")
         val SETTINGS = LocalizedText("Settings", "الإعدادات")
-        const val ARABIC_SETTINGS_TITLE = "الإعدادات"
+        val APPEARANCE = LocalizedText("Appearance", "المظهر")
+        const val ARABIC_APPEARANCE_TITLE = "المظهر"
         val DARK = LocalizedText("Dark", "داكن")
         val FOREST = LocalizedText("Forest", "غابي")
         val ARABIC = LocalizedText("العربية", "العربية")

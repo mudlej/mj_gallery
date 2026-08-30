@@ -1,9 +1,23 @@
 package com.mudlej.mjgallery.feature.settings
 
 import androidx.annotation.StringRes
-import com.mudlej.mjgallery.domain.navigation.SettingsCategory
-import com.mudlej.mjgallery.domain.navigation.SettingsTarget
+import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import java.util.Locale
+
+internal data class SettingsCatalogSection(
+    val destination: SettingsHubDestination,
+    @param:StringRes val titleResource: Int,
+    @param:StringRes val summaryResource: Int,
+    @param:StringRes val keywordsResource: Int?,
+    val appearanceItems: List<AppearanceCatalogItem> = emptyList(),
+)
+
+internal data class AppearanceCatalogItem(
+    val target: AppearanceTarget,
+    @param:StringRes val titleResource: Int,
+    @param:StringRes val summaryResource: Int,
+    @param:StringRes val keywordsResource: Int,
+)
 
 internal data class SettingsLandingItem(
     val destination: SettingsHubDestination,
@@ -28,90 +42,92 @@ internal data class ResolvedSettingsSearchItem(
 )
 
 internal object SettingsCatalog {
-    val landingItems = listOf(
-        SettingsLandingItem(
-            destination = SettingsHubDestination.Category(SettingsCategory.APPEARANCE),
-            titleResource = R.string.settings_appearance,
-            summaryResource = R.string.settings_appearance_summary,
+    val appearanceItems = listOf(
+        AppearanceCatalogItem(
+            target = AppearanceTarget.APP_LANGUAGE,
+            titleResource = R.string.settings_language,
+            summaryResource = R.string.settings_language_summary,
+            keywordsResource = R.string.settings_keywords_language,
         ),
-        SettingsLandingItem(
-            destination = SettingsHubDestination.Diagnostics,
-            titleResource = R.string.settings_diagnostics,
-            summaryResource = R.string.settings_diagnostics_summary,
+        AppearanceCatalogItem(
+            target = AppearanceTarget.THEME,
+            titleResource = R.string.settings_theme,
+            summaryResource = R.string.settings_theme_summary,
+            keywordsResource = R.string.settings_keywords_theme,
         ),
-        SettingsLandingItem(
-            destination = SettingsHubDestination.About,
-            titleResource = R.string.settings_about,
-            summaryResource = R.string.settings_about_summary,
+        AppearanceCatalogItem(
+            target = AppearanceTarget.COLOR_PALETTE,
+            titleResource = R.string.settings_palette,
+            summaryResource = R.string.settings_palette_summary,
+            keywordsResource = R.string.settings_keywords_palette,
+        ),
+        AppearanceCatalogItem(
+            target = AppearanceTarget.COMPACT_GRID,
+            titleResource = R.string.settings_compact_grid,
+            summaryResource = R.string.settings_compact_grid_summary,
+            keywordsResource = R.string.settings_keywords_grid,
+        ),
+        AppearanceCatalogItem(
+            target = AppearanceTarget.EXPANDED_GRID,
+            titleResource = R.string.settings_expanded_grid,
+            summaryResource = R.string.settings_expanded_grid_summary,
+            keywordsResource = R.string.settings_keywords_grid,
         ),
     )
 
-    val searchItems = listOf(
-        SettingsSearchItem(
-            destination = SettingsHubDestination.Category(
-                SettingsCategory.APPEARANCE,
-                SettingsTarget.APP_LANGUAGE,
-            ),
-            titleResource = R.string.settings_language,
-            summaryResource = R.string.settings_language_summary,
-            categoryTitleResource = R.string.settings_appearance,
-            keywordsResource = R.string.settings_keywords_language,
+    val sections = listOf(
+        SettingsCatalogSection(
+            destination = SettingsHubDestination.Appearance(),
+            titleResource = R.string.settings_appearance,
+            summaryResource = R.string.settings_appearance_summary,
+            keywordsResource = null,
+            appearanceItems = appearanceItems,
         ),
-        SettingsSearchItem(
-            destination = SettingsHubDestination.Category(
-                SettingsCategory.APPEARANCE,
-                SettingsTarget.THEME,
-            ),
-            titleResource = R.string.settings_theme,
-            summaryResource = R.string.settings_theme_summary,
-            categoryTitleResource = R.string.settings_appearance,
-            keywordsResource = R.string.settings_keywords_theme,
-        ),
-        SettingsSearchItem(
-            destination = SettingsHubDestination.Category(
-                SettingsCategory.APPEARANCE,
-                SettingsTarget.COLOR_PALETTE,
-            ),
-            titleResource = R.string.settings_palette,
-            summaryResource = R.string.settings_palette_summary,
-            categoryTitleResource = R.string.settings_appearance,
-            keywordsResource = R.string.settings_keywords_palette,
-        ),
-        SettingsSearchItem(
-            destination = SettingsHubDestination.Category(
-                SettingsCategory.APPEARANCE,
-                SettingsTarget.COMPACT_GRID,
-            ),
-            titleResource = R.string.settings_compact_grid,
-            summaryResource = R.string.settings_compact_grid_summary,
-            categoryTitleResource = R.string.settings_appearance,
-            keywordsResource = R.string.settings_keywords_grid,
-        ),
-        SettingsSearchItem(
-            destination = SettingsHubDestination.Category(
-                SettingsCategory.APPEARANCE,
-                SettingsTarget.EXPANDED_GRID,
-            ),
-            titleResource = R.string.settings_expanded_grid,
-            summaryResource = R.string.settings_expanded_grid_summary,
-            categoryTitleResource = R.string.settings_appearance,
-            keywordsResource = R.string.settings_keywords_grid,
-        ),
-        SettingsSearchItem(
+        SettingsCatalogSection(
             destination = SettingsHubDestination.Diagnostics,
             titleResource = R.string.settings_diagnostics,
             summaryResource = R.string.settings_diagnostics_summary,
-            categoryTitleResource = R.string.settings_diagnostics,
             keywordsResource = R.string.settings_keywords_diagnostics,
         ),
-        SettingsSearchItem(
+        SettingsCatalogSection(
             destination = SettingsHubDestination.About,
             titleResource = R.string.settings_about,
             summaryResource = R.string.settings_about_summary,
-            categoryTitleResource = R.string.settings_about,
             keywordsResource = R.string.settings_keywords_about,
         ),
     )
+
+    val landingItems = sections.map { section ->
+        SettingsLandingItem(
+            destination = section.destination,
+            titleResource = section.titleResource,
+            summaryResource = section.summaryResource,
+        )
+    }
+
+    val searchItems = sections.flatMap { section ->
+        if (section.appearanceItems.isNotEmpty()) {
+            section.appearanceItems.map { item ->
+                SettingsSearchItem(
+                    destination = SettingsHubDestination.Appearance(item.target),
+                    titleResource = item.titleResource,
+                    summaryResource = item.summaryResource,
+                    categoryTitleResource = section.titleResource,
+                    keywordsResource = item.keywordsResource,
+                )
+            }
+        } else {
+            listOf(
+                SettingsSearchItem(
+                    destination = section.destination,
+                    titleResource = section.titleResource,
+                    summaryResource = section.summaryResource,
+                    categoryTitleResource = section.titleResource,
+                    keywordsResource = requireNotNull(section.keywordsResource),
+                ),
+            )
+        }
+    }
 }
 
 internal fun filterSettingsCatalog(
@@ -131,19 +147,5 @@ internal fun filterSettingsCatalog(
             item.keywords,
         ).joinToString(separator = " ").lowercase(Locale.ROOT)
         terms.all(searchable::contains)
-    }
-}
-
-internal fun settingsTargetIndex(
-    category: SettingsCategory,
-    target: SettingsTarget,
-): Int {
-    require(target.category == category)
-    return when (target) {
-        SettingsTarget.APP_LANGUAGE -> 0
-        SettingsTarget.THEME -> 1
-        SettingsTarget.COLOR_PALETTE -> 2
-        SettingsTarget.COMPACT_GRID -> 3
-        SettingsTarget.EXPANDED_GRID -> 4
     }
 }

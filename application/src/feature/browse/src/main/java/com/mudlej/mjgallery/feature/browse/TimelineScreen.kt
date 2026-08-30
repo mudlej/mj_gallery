@@ -26,10 +26,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
@@ -41,6 +44,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,6 +55,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.paging.ItemSnapshotList
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import com.mudlej.mjgallery.design.MjEmptyState
@@ -73,6 +78,10 @@ import java.time.ZoneId
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.ceil
 import kotlin.math.sqrt
 
@@ -232,24 +241,25 @@ private fun TimelineSkeletonGrid(
             columns = GridCells.Fixed(
                 resolveTimelineColumnCount(maxWidth.value, gridConfiguration),
             ),
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().testTag("timeline-skeleton-grid"),
             contentPadding = PaddingValues(
-                start = 4.dp,
-                top = 4.dp,
-                end = 4.dp,
+                start = TIMELINE_GRID_HORIZONTAL_PADDING_DP.dp,
+                top = TIMELINE_GRID_ITEM_GAP_DP.dp,
+                end = TIMELINE_GRID_HORIZONTAL_PADDING_DP.dp,
                 bottom = if (bottomOverlayClearanceDp > 0f) {
                     bottomOverlayClearanceDp.dp
                 } else {
-                    4.dp
+                    TIMELINE_GRID_ITEM_GAP_DP.dp
                 },
             ),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(TIMELINE_GRID_ITEM_GAP_DP.dp),
+            verticalArrangement = Arrangement.spacedBy(TIMELINE_GRID_ITEM_GAP_DP.dp),
             userScrollEnabled = false,
         ) {
             items(12) {
                 Box(
                     Modifier
+                        .testTag("timeline-skeleton-tile")
                         .fillMaxWidth()
                         .aspectRatio(1f)
                         .clip(MaterialTheme.shapes.small)
@@ -268,7 +278,8 @@ private fun TimelineSkeletonGrid(
 private fun TimelineGrid(
     items: LazyPagingItems<MediaTile>,
     gridConfiguration: TimelineGridConfiguration,
-    onGridColumnsChanged: (TimelineGridProfile, TimelineGridColumnChoice) -> Unit,
+    onGridColumnsChanged:
+        suspend (TimelineGridProfile, TimelineGridColumnChoice) -> TimelineGridPreferenceWriteResult,
     preview: TimelinePreview,
     regionIndex: Int,
     regionCount: Int,
@@ -276,78 +287,108 @@ private fun TimelineGrid(
     bottomOverlayClearanceDp: Float,
 ) {
     val gridState = rememberLazyGridState()
+    val settlementScope = rememberCoroutineScope()
     val snapshot = items.itemSnapshotList
+    val snapshotIdentity = remember { TimelineSnapshotIdentity(snapshot.items) }
+    val snapshotToken = snapshotIdentity.tokenFor(snapshot.items)
     val countPerRegion = ceil(snapshot.size.toDouble() / regionCount.coerceAtLeast(1)).toInt()
     val start = regionIndex * countPerRegion
     val end = minOf(snapshot.size, start + countPerRegion)
     val locale = LocalConfiguration.current.locales[0]
     val zone = remember(LocalConfiguration.current) { ZoneId.systemDefault() }
-    var provisionalGrid by remember {
-        mutableStateOf<Pair<TimelineGridProfile, Int>?>(null)
-    }
-    var pendingAnchor by remember { mutableStateOf<TimelineGridAnchor?>(null) }
+    var latestGeneration by remember { mutableLongStateOf(0L) }
+    var provisionalGrid by remember { mutableStateOf<ProvisionalTimelineGrid?>(null) }
+    var pendingAnchor by remember { mutableStateOf<PendingTimelineGridAnchor?>(null) }
 
     LaunchedEffect(gridConfiguration) {
-        if (provisionalGrid?.first == gridConfiguration.profile) provisionalGrid = null
+        val provisional = provisionalGrid ?: return@LaunchedEffect
+        if (
+            provisional.profile != gridConfiguration.profile ||
+            gridConfiguration.choice.columns == provisional.columns
+        ) {
+            provisionalGrid = null
+        }
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val configuredColumns = resolveTimelineColumnCount(maxWidth.value, gridConfiguration)
-        val maximumChoice = requireNotNull(
-            TimelineGridColumnChoice.fixed(gridConfiguration.profile.maximumColumns),
-        )
-        val maximumColumns = resolveTimelineColumnCount(
+        val maximumColumns = resolveTimelineMaximumColumnCount(
             availableWidthDp = maxWidth.value,
-            configuration = TimelineGridConfiguration(gridConfiguration.profile, maximumChoice),
+            profile = gridConfiguration.profile,
         )
         val renderedColumns = provisionalGrid
-            ?.takeIf { it.first == gridConfiguration.profile }
-            ?.second
+            ?.takeIf { it.profile == gridConfiguration.profile }
+            ?.columns
             ?.coerceAtMost(maximumColumns)
             ?: configuredColumns
         val currentConfiguration = rememberUpdatedState(gridConfiguration)
         val currentRenderedColumns = rememberUpdatedState(renderedColumns)
-        val currentMaximumColumns = rememberUpdatedState(maximumColumns)
+        val currentAvailableWidthDp = rememberUpdatedState(maxWidth.value)
         val currentFinishedCallback = rememberUpdatedState(onGridColumnsChanged)
+        val currentSnapshot = rememberUpdatedState(snapshot)
+        val currentSnapshotToken = rememberUpdatedState(snapshotToken)
         val applyProvisional = rememberUpdatedState(
             newValue = {
                     profile: TimelineGridProfile,
                     columns: Int,
                     anchor: TimelineGridAnchor?,
+                    generation: Long?,
                 ->
-                provisionalGrid = profile to columns
-                if (anchor != null) pendingAnchor = anchor
+                val resolvedGeneration = generation ?: latestGeneration.inc().also {
+                    latestGeneration = it
+                }
+                val retainedAnchor = anchor ?: provisionalGrid
+                    ?.takeIf { it.generation == resolvedGeneration }
+                    ?.anchor
+                provisionalGrid = ProvisionalTimelineGrid(
+                    profile = profile,
+                    columns = columns,
+                    anchor = retainedAnchor,
+                    generation = resolvedGeneration,
+                )
+                if (retainedAnchor != null) {
+                    pendingAnchor = PendingTimelineGridAnchor(
+                        anchor = retainedAnchor,
+                        generation = resolvedGeneration,
+                    )
+                }
+                resolvedGeneration
             },
         )
 
-        LaunchedEffect(renderedColumns, pendingAnchor, snapshot, start, end, zone) {
-            val anchor = pendingAnchor ?: return@LaunchedEffect
-            var lazyIndex = 0
-            var matchingIndex: Int? = null
-            for (index in start until end) {
-                val tile = snapshot[index] ?: continue
-                val previous = if (index > 0) snapshot[index - 1] else null
-                if (localEpochDay(tile.timelineInstant, zone) != previous?.let {
-                        localEpochDay(it.timelineInstant, zone)
-                    }
-                ) {
-                    lazyIndex += 1
-                }
-                if (timelineTileSaveableKey(tile) == anchor.key) {
-                    matchingIndex = lazyIndex
-                    break
-                }
-                lazyIndex += 1
+        LaunchedEffect(pendingAnchor, snapshotToken, start, end, zone, renderedColumns) {
+            val pending = pendingAnchor ?: return@LaunchedEffect
+            val anchor = pending.anchor
+            val targetIndex = if (sameTimelineSnapshot(anchor.snapshot, snapshot)) {
+                anchor.fallbackIndex
+            } else {
+                withContext(Dispatchers.Default) {
+                    resolveTimelineReplacementLazyIndex(
+                        snapshot = snapshot,
+                        start = start,
+                        end = end,
+                        key = anchor.key,
+                        zone = zone,
+                    )
+                } ?: anchor.fallbackIndex
             }
-            val totalItems = gridState.layoutInfo.totalItemsCount
+            val totalItems = snapshotFlow { gridState.layoutInfo.totalItemsCount }
+                .first { it > 0 || snapshot.isEmpty() }
+            if (
+                pendingAnchor != pending ||
+                latestGeneration != pending.generation ||
+                currentSnapshotToken.value !== snapshotToken ||
+                !sameTimelineSnapshot(currentSnapshot.value, snapshot)
+            ) {
+                return@LaunchedEffect
+            }
             if (totalItems > 0) {
                 gridState.requestScrollToItem(
-                    index = matchingIndex
-                        ?: anchor.fallbackIndex.coerceIn(0, totalItems - 1),
+                    index = targetIndex.coerceIn(0, totalItems - 1),
                     scrollOffset = anchor.scrollOffset,
                 )
             }
-            pendingAnchor = null
+            if (pendingAnchor == pending) pendingAnchor = null
         }
 
         LazyVerticalGrid(
@@ -360,36 +401,68 @@ private fun TimelineGrid(
                     detectTimelineGridZoom(
                         configuration = { currentConfiguration.value },
                         renderedColumns = { currentRenderedColumns.value },
-                        maximumColumns = { currentMaximumColumns.value },
-                        gridState = gridState,
-                        onStep = { profile, columns, anchor ->
-                            applyProvisional.value(profile, columns, anchor)
+                        maximumColumns = { profile ->
+                            resolveTimelineMaximumColumnCount(
+                                availableWidthDp = currentAvailableWidthDp.value,
+                                profile = profile,
+                            )
                         },
-                        onFinished = { profile, choice ->
-                            currentFinishedCallback.value(profile, choice)
+                        snapshot = { currentSnapshot.value },
+                        gridState = gridState,
+                        onStep = { profile, columns, anchor, generation ->
+                            applyProvisional.value(profile, columns, anchor, generation)
+                        },
+                        onFinished = { profile, choice, generation ->
+                            settlementScope.launch {
+                                val result = currentFinishedCallback.value(profile, choice)
+                                val provisional = provisionalGrid
+                                if (
+                                    provisional?.profile != profile ||
+                                    provisional.generation != generation
+                                ) {
+                                    return@launch
+                                }
+                                when (result) {
+                                    TimelineGridPreferenceWriteResult.SAVED -> {
+                                        val configured = currentConfiguration.value
+                                        if (
+                                            configured.profile == profile &&
+                                            configured.choice == choice
+                                        ) {
+                                            provisionalGrid = null
+                                        }
+                                    }
+                                    TimelineGridPreferenceWriteResult.FAILED -> {
+                                        provisional.anchor?.let { anchor ->
+                                            pendingAnchor = PendingTimelineGridAnchor(
+                                                anchor = anchor,
+                                                generation = generation,
+                                            )
+                                        }
+                                        provisionalGrid = null
+                                    }
+                                }
+                            }
                         },
                     )
                 },
             contentPadding = PaddingValues(
-                start = 4.dp,
-                top = 4.dp,
-                end = 4.dp,
+                start = TIMELINE_GRID_HORIZONTAL_PADDING_DP.dp,
+                top = TIMELINE_GRID_ITEM_GAP_DP.dp,
+                end = TIMELINE_GRID_HORIZONTAL_PADDING_DP.dp,
                 bottom = if (bottomOverlayClearanceDp > 0f) {
                     bottomOverlayClearanceDp.dp
                 } else {
-                    4.dp
+                    TIMELINE_GRID_ITEM_GAP_DP.dp
                 },
             ),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(TIMELINE_GRID_ITEM_GAP_DP.dp),
+            verticalArrangement = Arrangement.spacedBy(TIMELINE_GRID_ITEM_GAP_DP.dp),
         ) {
             for (index in start until end) {
                 val tile = snapshot[index] ?: continue
                 val previous = if (index > 0) snapshot[index - 1] else null
-                if (localEpochDay(tile.timelineInstant, zone) != previous?.let {
-                        localEpochDay(it.timelineInstant, zone)
-                    }
-                ) {
+                if (isTimelineDayBoundary(tile, previous, zone)) {
                     val day = localEpochDay(tile.timelineInstant, zone)
                     item(key = "day:$day", span = { GridItemSpan(maxLineSpan) }) {
                         Box(
@@ -436,115 +509,197 @@ private fun TimelineGrid(
     }
 }
 
-private data class TimelineGridAnchor(
-    val key: Any,
-    val fallbackIndex: Int,
-    val scrollOffset: Int,
+private data class ProvisionalTimelineGrid(
+    val profile: TimelineGridProfile,
+    val columns: Int,
+    val anchor: TimelineGridAnchor?,
+    val generation: Long,
 )
 
-private fun timelineTileSaveableKey(tile: MediaTile): String {
+private data class PendingTimelineGridAnchor(
+    val anchor: TimelineGridAnchor,
+    val generation: Long,
+)
+
+private data class TimelineGridAnchor(
+    val key: String,
+    val fallbackIndex: Int,
+    val scrollOffset: Int,
+    val snapshot: ItemSnapshotList<MediaTile>,
+)
+
+private class TimelineSnapshotIdentity(initialItems: List<MediaTile>) {
+    private var items = initialItems
+    private var token = Any()
+
+    fun tokenFor(candidate: List<MediaTile>): Any {
+        if (items !== candidate) {
+            items = candidate
+            token = Any()
+        }
+        return token
+    }
+}
+
+private fun sameTimelineSnapshot(
+    first: ItemSnapshotList<MediaTile>,
+    second: ItemSnapshotList<MediaTile>,
+): Boolean = first === second || first.items === second.items
+
+internal fun timelineTileSaveableKey(tile: MediaTile): String {
     val key = tile.key
     return "${key.volumeName.length}:${key.volumeName}:${key.kind.canonicalDiscriminator}:${key.mediaStoreId}"
 }
 
 private fun LazyGridState.timelineAnchor(
     centroid: Offset,
-    preferredKey: Any? = null,
+    snapshot: ItemSnapshotList<MediaTile>,
+    preferredKey: String? = null,
 ): TimelineGridAnchor? {
     val mediaItems = layoutInfo.visibleItemsInfo.filter { item ->
         val key = item.key as? String
         key != null && key != "append-error" && !key.startsWith("day:")
     }
-    val item = preferredKey
-        ?.let { key -> mediaItems.firstOrNull { it.key == key } }
-        ?: mediaItems.minByOrNull { candidate ->
+    val item = if (preferredKey == null) {
+        mediaItems.minByOrNull { candidate ->
             val deltaX = candidate.offset.x + candidate.size.width / 2f - centroid.x
             val deltaY = candidate.offset.y + candidate.size.height / 2f - centroid.y
             deltaX * deltaX + deltaY * deltaY
         }
-        ?: return null
+    } else {
+        mediaItems.firstOrNull { it.key == preferredKey }
+    } ?: return null
     return TimelineGridAnchor(
-        key = item.key,
+        key = item.key as String,
         fallbackIndex = item.index,
         scrollOffset = -item.offset.y,
+        snapshot = snapshot,
     )
+}
+
+internal fun resolveTimelineReplacementLazyIndex(
+    snapshot: ItemSnapshotList<MediaTile>,
+    start: Int,
+    end: Int,
+    key: String,
+    zone: ZoneId,
+): Int? {
+    var lazyIndex = 0
+    for (index in start.coerceAtLeast(0) until minOf(end, snapshot.size)) {
+        val tile = snapshot[index] ?: continue
+        val previous = if (index > 0) snapshot[index - 1] else null
+        if (isTimelineDayBoundary(tile, previous, zone)) lazyIndex += 1
+        if (timelineTileSaveableKey(tile) == key) return lazyIndex
+        lazyIndex += 1
+    }
+    return null
+}
+
+private fun isTimelineDayBoundary(
+    tile: MediaTile,
+    previous: MediaTile?,
+    zone: ZoneId,
+): Boolean = localEpochDay(tile.timelineInstant, zone) != previous?.let {
+    localEpochDay(it.timelineInstant, zone)
 }
 
 private suspend fun PointerInputScope.detectTimelineGridZoom(
     configuration: () -> TimelineGridConfiguration,
     renderedColumns: () -> Int,
-    maximumColumns: () -> Int,
+    maximumColumns: (TimelineGridProfile) -> Int,
+    snapshot: () -> ItemSnapshotList<MediaTile>,
     gridState: LazyGridState,
-    onStep: (TimelineGridProfile, Int, TimelineGridAnchor?) -> Unit,
-    onFinished: (TimelineGridProfile, TimelineGridColumnChoice) -> Unit,
+    onStep: (TimelineGridProfile, Int, TimelineGridAnchor?, Long?) -> Long,
+    onFinished: (TimelineGridProfile, TimelineGridColumnChoice, Long) -> Unit,
 ) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false)
-        var active = false
-        var changed = false
+        var capturedIds: List<PointerId>? = null
         var capturedProfile: TimelineGridProfile? = null
-        var capturedMaximum = 1
         var currentColumns = 1
         var previousSpan = 0f
         var accumulatedScale = 1f
         var anchor: TimelineGridAnchor? = null
+        var generation: Long? = null
+        var changed = false
 
         while (true) {
             val event = awaitPointerEvent()
             val pressed = event.changes.filter { it.pressed }
-            if (!active && pressed.size >= 2) {
-                active = true
+            if (capturedIds == null && pressed.size >= 2) {
+                val participants = pressed.take(2)
+                capturedIds = participants.map { it.id }
                 capturedProfile = configuration().profile
-                capturedMaximum = maximumColumns()
                 currentColumns = renderedColumns()
-                val centroid = pressed.timelineCentroid()
-                anchor = gridState.timelineAnchor(centroid)
-                previousSpan = pressed.timelineSpan(centroid)
+                val centroid = participants.timelineCentroid()
+                anchor = gridState.timelineAnchor(centroid, snapshot())
+                previousSpan = participants.timelineSpan(centroid)
                 event.changes.forEach { it.consume() }
                 continue
             }
-            if (!active) {
+            val ids = capturedIds
+            if (ids == null) {
                 if (pressed.isEmpty()) return@awaitEachGesture
                 continue
             }
 
             event.changes.forEach { it.consume() }
-            if (pressed.isEmpty()) {
+            val participants = ids.map { id ->
+                event.changes.firstOrNull { it.id == id }
+            }
+            if (participants.any { it?.pressed != true }) {
                 if (changed) {
-                    val finalChoice = requireNotNull(TimelineGridColumnChoice.fixed(currentColumns))
-                    onFinished(requireNotNull(capturedProfile), finalChoice)
+                    val profile = requireNotNull(capturedProfile)
+                    currentColumns = minOf(currentColumns, maximumColumns(profile))
+                    val finalChoice = TimelineGridColumnChoice.fixed(currentColumns)
+                    val settledGeneration = generation
+                    if (finalChoice != null && settledGeneration != null) {
+                        onFinished(profile, finalChoice, settledGeneration)
+                    }
                 }
                 return@awaitEachGesture
             }
-            if (pressed.size < 2 || capturedMaximum < 2) continue
 
-            val centroid = pressed.timelineCentroid()
-            val span = pressed.timelineSpan(centroid)
+            val capturedChanges = participants.filterNotNull()
+            val centroid = capturedChanges.timelineCentroid()
+            val span = capturedChanges.timelineSpan(centroid)
             if (previousSpan > 0f && span > 0f) {
                 accumulatedScale *= span / previousSpan
             }
             previousSpan = span
+            val profile = requireNotNull(capturedProfile)
 
             while (accumulatedScale >= 1.15f) {
+                currentColumns = minOf(currentColumns, maximumColumns(profile))
                 if (currentColumns <= 2) {
                     accumulatedScale = 1f
                     break
                 }
                 accumulatedScale /= 1.15f
                 currentColumns -= 1
-                anchor = gridState.timelineAnchor(centroid, anchor?.key) ?: anchor
-                onStep(requireNotNull(capturedProfile), currentColumns, anchor)
+                anchor = gridState.timelineAnchor(
+                    centroid = centroid,
+                    snapshot = anchor?.snapshot ?: snapshot(),
+                    preferredKey = anchor?.key,
+                ) ?: anchor
+                generation = onStep(profile, currentColumns, anchor, generation)
                 changed = true
             }
             while (accumulatedScale <= 1f / 1.15f) {
-                if (currentColumns >= capturedMaximum) {
+                val liveMaximum = maximumColumns(profile)
+                currentColumns = minOf(currentColumns, liveMaximum)
+                if (currentColumns >= liveMaximum || liveMaximum < 2) {
                     accumulatedScale = 1f
                     break
                 }
                 accumulatedScale *= 1.15f
                 currentColumns += 1
-                anchor = gridState.timelineAnchor(centroid, anchor?.key) ?: anchor
-                onStep(requireNotNull(capturedProfile), currentColumns, anchor)
+                anchor = gridState.timelineAnchor(
+                    centroid = centroid,
+                    snapshot = anchor?.snapshot ?: snapshot(),
+                    preferredKey = anchor?.key,
+                ) ?: anchor
+                generation = onStep(profile, currentColumns, anchor, generation)
                 changed = true
             }
         }

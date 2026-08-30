@@ -36,6 +36,7 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.io.IOException
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Qualifier
 import javax.inject.Singleton
@@ -59,6 +60,15 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 private const val STORE_FILE_NAME = "mj_gallery_preferences"
+
+internal fun createPreferenceDataStore(
+    scope: CoroutineScope,
+    produceFile: () -> File,
+): DataStore<Preferences> = PreferenceDataStoreFactory.create(
+    migrations = listOf(AppearancePreferenceMigration, SettingsNavigationMigration),
+    scope = scope,
+    produceFile = produceFile,
+)
 
 internal object AppearancePreferenceMigration : DataMigration<Preferences> {
     private val palette = stringPreferencesKey("palette")
@@ -93,11 +103,11 @@ internal object SettingsNavigationMigration : DataMigration<Preferences> {
     private val secondaryRoutes = stringPreferencesKey("secondary_routes")
 
     override suspend fun shouldMigrate(currentData: Preferences): Boolean =
-        currentData[secondaryRoutes]?.let(::migrateLegacySettingsRoutes) != null
+        currentData[secondaryRoutes]?.let(::migrateSettingsRoutes) != null
 
     override suspend fun migrate(currentData: Preferences): Preferences {
         val encoded = currentData[secondaryRoutes] ?: return currentData
-        val migratedRoutes = migrateLegacySettingsRoutes(encoded) ?: return currentData
+        val migratedRoutes = migrateSettingsRoutes(encoded) ?: return currentData
         return currentData.toMutablePreferences().apply {
             this[secondaryRoutes] = migratedRoutes
         }.toPreferences()
@@ -106,69 +116,85 @@ internal object SettingsNavigationMigration : DataMigration<Preferences> {
     override suspend fun cleanUp() = Unit
 }
 
-internal fun migrateLegacySettingsRoutes(encoded: String): String? {
-    val routes = runCatching { Json.parseToJsonElement(encoded) }.getOrNull() as? JsonArray
-        ?: return null
+internal fun migrateSettingsRoutes(encoded: String): String? {
+    val routes = try {
+        Json.parseToJsonElement(encoded) as? JsonArray
+    } catch (_: SerializationException) {
+        null
+    } ?: return null
     val settings = routes.firstOrNull() as? JsonObject ?: return null
     if ((settings["type"] as? JsonPrimitive)?.content != "settings") return null
     val hub = JsonObject(mapOf("type" to JsonPrimitive("settings")))
     val legacySection = settings["section"]
-    if (legacySection == null) {
+    val migrated = if (legacySection != null) {
+        val recognized = legacySection is JsonNull ||
+            (legacySection is JsonPrimitive && legacySection.content in LEGACY_SETTINGS_SECTIONS)
+        if (!recognized) return null
+        val tail = routes.drop(1)
+        when {
+            tail.isNotEmpty() -> listOf(hub) + tail
+            legacySection is JsonNull -> listOf(hub)
+            legacySection.content == "DIAGNOSTICS" -> listOf(
+                hub,
+                JsonObject(mapOf("type" to JsonPrimitive("diagnostics"))),
+            )
+            else -> listOf(
+                hub,
+                JsonObject(mapOf("type" to JsonPrimitive("appearance"))),
+            )
+        }
+    } else {
         val categoryRoute = routes.getOrNull(1) as? JsonObject ?: return null
-        if ((categoryRoute["type"] as? JsonPrimitive)?.content != "settings_category") return null
-        val category = categoryRoute["category"] as? JsonPrimitive ?: return null
-        if (category.content != "LANGUAGE" && category.content != "TIMELINE_GRID") return null
-        val migratedCategory = JsonObject(
-            categoryRoute.toMutableMap().apply {
-                this["category"] = JsonPrimitive("APPEARANCE")
+        if ((categoryRoute["type"] as? JsonPrimitive)?.content != "settings_category") {
+            return null
+        }
+        val category = (categoryRoute["category"] as? JsonPrimitive)?.content ?: return null
+        if (category !in LEGACY_SETTINGS_CATEGORIES) return null
+        val target = categoryRoute["target"]
+        if (target != null && target !is JsonNull && target !is JsonPrimitive) return null
+        val appearance = JsonObject(
+            buildMap {
+                put("type", JsonPrimitive("appearance"))
+                if (target != null) put("target", target)
             },
         )
-        return JsonArray(listOf(hub, migratedCategory) + routes.drop(2)).toString()
+        listOf(hub, appearance) + routes.drop(2)
     }
-
-    val tail = routes.drop(1)
-    val migrated = when {
-        legacySection is JsonNull -> listOf(hub) + tail
-        legacySection !is JsonPrimitive -> return null
-        tail.isNotEmpty() && (
-            legacySection.content == "LANGUAGE" ||
-                legacySection.content == "APPEARANCE" ||
-                legacySection.content == "DIAGNOSTICS"
-            ) -> listOf(hub) + tail
-        legacySection.content == "LANGUAGE" ||
-            legacySection.content == "APPEARANCE" -> listOf(
-                hub,
-                JsonObject(
-                    mapOf(
-                        "type" to JsonPrimitive("settings_category"),
-                        "category" to JsonPrimitive("APPEARANCE"),
-                    ),
-                ),
-            )
-        legacySection.content == "DIAGNOSTICS" -> listOf(
-            hub,
-            JsonObject(mapOf("type" to JsonPrimitive("diagnostics"))),
-        )
-        else -> return null
+    val candidate = JsonArray(migrated).toString()
+    val decoded = try {
+        Json.decodeFromString<List<SecondaryRouteDescriptor>>(candidate)
+    } catch (_: SerializationException) {
+        return null
     }
-    return JsonArray(migrated).toString()
+    return candidate.takeIf { decoded.isValidSecondaryRouteStack() }
 }
+
+private val LEGACY_SETTINGS_SECTIONS = setOf("LANGUAGE", "APPEARANCE", "DIAGNOSTICS")
+private val LEGACY_SETTINGS_CATEGORIES = setOf("LANGUAGE", "TIMELINE_GRID", "APPEARANCE")
 
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class PreferenceIo
 
 @Singleton
-class DataStorePreferenceStore @Inject constructor(
-    @ApplicationContext context: Context,
-    @ApplicationScope applicationScope: CoroutineScope,
+class DataStorePreferenceStore internal constructor(
+    private val dataStore: DataStore<Preferences>,
     @PreferenceIo private val ioDispatcher: CoroutineDispatcher,
     private val diagnosticIdGenerator: DiagnosticIdGenerator,
 ) : PreferenceStore {
-    private val dataStore: DataStore<Preferences> = PreferenceDataStoreFactory.create(
-        migrations = listOf(AppearancePreferenceMigration, SettingsNavigationMigration),
-        scope = applicationScope,
-        produceFile = { context.preferencesDataStoreFile(STORE_FILE_NAME) },
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        @ApplicationScope applicationScope: CoroutineScope,
+        @PreferenceIo ioDispatcher: CoroutineDispatcher,
+        diagnosticIdGenerator: DiagnosticIdGenerator,
+    ) : this(
+        dataStore = createPreferenceDataStore(
+            scope = applicationScope,
+            produceFile = { context.preferencesDataStoreFile(STORE_FILE_NAME) },
+        ),
+        ioDispatcher = ioDispatcher,
+        diagnosticIdGenerator = diagnosticIdGenerator,
     )
 
     override val state: Flow<PreferenceLoadState> = dataStore.data
@@ -198,7 +224,6 @@ class DataStorePreferenceStore @Inject constructor(
             it[Keys.secondaryRoutes] = Json.encodeToString(secondaryRoutes)
         }
     }
-
 
     override suspend fun updateLocale(locale: AppLocale): Either<PreferenceUpdateFailure, Unit> =
         update { it[Keys.locale] = locale.name }
@@ -326,7 +351,6 @@ internal fun decodeTimelineGridColumnChoice(
         .firstOrNull { it.name == storedValue }
         ?.takeIf { it.isValidFor(profile) }
 }
-
 
 @Module
 @InstallIn(SingletonComponent::class)
