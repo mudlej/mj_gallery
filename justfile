@@ -34,6 +34,11 @@ lint *args:
 test *args:
     @just --justfile "{{ application_justfile }}" test "$@"
 
+# Debug instrumentation: <serial> <scope> [exact-class-or-Class#method].
+[positional-arguments]
+test-device *args:
+    @just --justfile "{{ application_justfile }}" test-device "$@"
+
 clean:
     @just --justfile "{{ application_justfile }}" clean
 

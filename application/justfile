@@ -40,6 +40,11 @@ lint *args:
 test *args:
     @bash "{{ root }}/../harness/scripts/run-gradle-command.sh" test "$@"
 
+# Debug instrumentation: <serial> <scope> [exact-class-or-Class#method].
+[positional-arguments]
+test-device *args:
+    @python3 "{{ root }}/../harness/scripts/run-device-test.py" "$@"
+
 # Retained workstation leg of stage-zero; not the development check command.
 _stage-zero-workstation: environment
     @"{{ gradlew }}" -p "{{ root }}" lintDebug testDebugUnitTest assembleDebug assembleBenchmark assembleRelease releaseSupplyChainEvidence supplyChainPolicyMutationTests --stacktrace

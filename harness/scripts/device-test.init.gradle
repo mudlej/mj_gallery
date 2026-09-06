@@ -1,0 +1,13 @@
+gradle.beforeProject { project ->
+    if (project.path == gradle.startParameter.projectProperties['mjDeviceTestScope']) {
+        ['com.android.application', 'com.android.library'].each { pluginId ->
+            project.pluginManager.withPlugin(pluginId) {
+                project.extensions.getByName('androidComponents').finalizeDsl { android ->
+                    def output = gradle.startParameter.projectProperties['mjDeviceTestOutput']
+                    android.testOptions.resultsDir = output + '/results'
+                    android.testOptions.reportDir = output + '/reports'
+                }
+            }
+        }
+    }
+}
