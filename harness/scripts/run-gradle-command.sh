@@ -1,0 +1,70 @@
+#!/bin/bash
+set -euo pipefail
+
+REPOSITORY_ROOT="$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
+ROOT_DIR="$REPOSITORY_ROOT/application"
+
+fail() {
+  printf 'Command error: %s\n' "$*" >&2
+  exit 64
+}
+
+operation="${1:-}"
+(( $# > 0 )) && shift
+mode=debug
+case "$operation" in
+  build|check)
+    (( $# > 0 )) || fail "$operation requires an explicit mode. Use: just $operation debug"
+    mode="$1"
+    shift
+    [[ "$mode" == debug || "$mode" == release ]] || fail "Mode must be debug or release."
+    if [[ "$operation" == check && "$mode" == release ]]; then
+      fail "check release is unavailable. Only check debug is supported."
+    fi
+    ;;
+  test|lint)
+    if [[ "${1:-}" == debug ]]; then
+      shift
+    fi
+    ;;
+  *) fail "Expected build, test, lint, or check." ;;
+esac
+
+if [[ "$mode" == release ]]; then
+  (( $# == 0 )) || fail "build release builds the complete app and does not accept a scope."
+fi
+max_arguments=1
+[[ "$operation" == test ]] && max_arguments=2
+(( $# <= max_arguments )) || fail "Too many arguments for $operation."
+
+scope=""
+if (( $# > 0 )); then
+  scope="$1"
+  shift
+  [[ "$scope" =~ ^:[a-zA-Z0-9_-]+(:[a-zA-Z0-9_-]+)*$ ]] ||
+    fail "Scope must be an exact Gradle module path, such as :app or :feature:browse."
+  module_path="${scope#:}"
+  [[ -f "$ROOT_DIR/src/${module_path//:/\/}/build.gradle.kts" ]] &&
+    grep -Fq -- "project(\"$scope\").projectDir" "$ROOT_DIR/settings.gradle.kts" ||
+    fail "Unknown module: $scope"
+  if [[ "$scope" == :benchmark && ( "$operation" == test || "$operation" == check ) ]]; then
+    fail ":benchmark has device tests, not JVM tests; it cannot be used with $operation."
+  fi
+fi
+
+prefix="${scope:+$scope:}"
+case "$operation" in
+  build) tasks=("${scope:-:app}:assemble${mode^}") ;;
+  lint) tasks=("${prefix}lintDebug") ;;
+  test)
+    tasks=("${prefix}testDebugUnitTest")
+    if (( $# > 0 )); then
+      [[ -n "$scope" && -n "$1" && "$1" != -* ]] || fail "A test filter requires a module and a nonempty class/method pattern."
+      tasks+=(--tests "$1" "-PmjFilteredTestTask=${prefix}testDebugUnitTest")
+    fi
+    ;;
+  check) tasks=("${scope:-:app}:assembleDebug" "${prefix}lintDebug" "${prefix}testDebugUnitTest") ;;
+esac
+
+bash "$REPOSITORY_ROOT/harness/scripts/check-android-environment.sh" build
+exec "$ROOT_DIR/gradlew" -p "$ROOT_DIR" "${tasks[@]}" --dependency-verification strict --stacktrace

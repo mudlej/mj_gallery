@@ -9,6 +9,10 @@ fail() {
   exit 1
 }
 
+mode="${1-release-proof}"
+(( $# <= 1 )) && [[ "$mode" == build || "$mode" == release-proof ]] ||
+  fail "Expected build or release-proof environment checks."
+
 sha256_file() {
   "$PYTHON_BIN" -I -c \
     'import hashlib, pathlib, sys; print(hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' \
@@ -39,8 +43,10 @@ PYTHON_BIN="/usr/bin/python3.11"
 SDK_DIR="$(find_android_sdk)"
 export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$SDK_DIR}"
 export ANDROID_HOME="${ANDROID_HOME:-$SDK_DIR}"
-"$PYTHON_BIN" -I "$ROOT_DIR/scripts/update-toolchain-manifest.py" --check ||
-  fail "Reviewed JDK, Python, or Android SDK content does not match supply-chain/toolchain.sha256."
+if [[ "$mode" == release-proof ]]; then
+  "$PYTHON_BIN" -I "$ROOT_DIR/scripts/update-toolchain-manifest.py" --check ||
+    fail "Reviewed JDK, Python, or Android SDK content does not match supply-chain/toolchain.sha256."
+fi
 
 JAVA_BIN="/usr/lib/jvm/java-17-openjdk-amd64/bin/java"
 [[ -x "$JAVA_BIN" ]] || fail "Reviewed absolute Java 17 proof tool is absent: $JAVA_BIN"

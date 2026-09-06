@@ -78,6 +78,13 @@ allprojects {
 
     tasks.withType<Test>().configureEach {
         useJUnitPlatform()
+        val filteredRun = providers.gradleProperty("mjFilteredTestTask").orNull == path
+        onlyIf("an explicit test filter must have test classes") { task ->
+            val test = task as Test
+            if (filteredRun && test.candidateClassFiles.isEmpty) {
+                throw GradleException("No test classes in ${test.path} for the requested --tests filter")
+            }
+            true
+        }
     }
 }
-

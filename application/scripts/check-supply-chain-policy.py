@@ -598,12 +598,17 @@ def check_command_cutover(root: Path) -> None:
     require("archived/" not in justfile and "stack-probe" not in justfile, "root just commands must never touch the archived build")
     require('../harness/scripts/check-android-environment.sh' in justfile, "production commands must use the repository-root harness")
     require('gradlew := root + "/gradlew"' in justfile, "root just commands must use the production wrapper")
-    for recipe in ("setup:", "lint:", "test:", "check:", "clean:", "locks-write:", "verification-write:", "verification-check:", "release-offline:", "connected-check serial:", "stage-zero serial:", "manifest-policy:", "apk-policy:", "sbom:", "licenses:", "profile:", "upgrade-evidence:", "policy-mutations:"):
-        require(recipe in justfile, f"missing production root command: {recipe.removesuffix(':')}")
+    for recipe in ("setup:", "build mode *args:", "lint *args:", "test *args:", "check mode *args:", "clean:", "locks-write:", "verification-write:", "verification-check:", "release-offline:", "connected-check serial:", "stage-zero serial:", "manifest-policy:", "apk-policy:", "sbom:", "licenses:", "profile:", "upgrade-evidence:", "policy-mutations:"):
+        require(re.search(r"^" + re.escape(recipe), justfile, re.MULTILINE) is not None, f"missing production root command: {recipe.removesuffix(':')}")
     connected = (root / "scripts/run-connected-stage-zero.sh").read_text(encoding="utf-8")
     require("--no-configuration-cache" in connected, "connected instrumentation must disable incompatible configuration cache")
     require('scripts/verify-isolated-release.py' in justfile, "offline release command must use the isolated network-denied verifier")
     require("releaseSupplyChainEvidence" in justfile and "supplyChainPolicyMutationTests" in justfile, "workstation gate must own native and mutation evidence")
+    require(
+        '_stage-zero-workstation: environment' in justfile
+        and 'just --justfile "{{ root }}/justfile" _stage-zero-workstation &&' in justfile,
+        "stage-zero must retain its heavyweight workstation gate separately from check debug",
+    )
     require('GRADLE_WRAPPER="$ROOT_DIR/gradlew"' in environment and "archived/" not in environment, "environment checker must use only the production wrapper")
     require('(cd "$ROOT_DIR" && just setup)' in setup, "first-time setup must finish through the unchanged production setup command")
     profile = (root / "src/app/src/main/baseline-prof.txt").read_text(encoding="utf-8")

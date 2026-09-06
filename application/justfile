@@ -20,17 +20,29 @@ setup: environment
     @"{{ gradlew }}" -p "{{ root }}" help --stacktrace
     @python3 "{{ root }}/scripts/check-supply-chain-policy.py" --bootstrap
 
-# Run the complete production workstation-only gate; no device evidence is claimed.
-check: environment
+# Build debug [scope], or the complete unsigned release app. Mode is required.
+[positional-arguments]
+build mode *args:
+    @bash "{{ root }}/../harness/scripts/run-gradle-command.sh" build "$@"
+
+# Build, lint, and JVM-test debug [scope]. Release checks are unavailable.
+[positional-arguments]
+check mode *args:
+    @bash "{{ root }}/../harness/scripts/run-gradle-command.sh" check "$@"
+
+# Run debug Android lint: [debug] [scope].
+[positional-arguments]
+lint *args:
+    @bash "{{ root }}/../harness/scripts/run-gradle-command.sh" lint "$@"
+
+# Run debug JVM tests: [debug] [scope] [class-or-method-filter].
+[positional-arguments]
+test *args:
+    @bash "{{ root }}/../harness/scripts/run-gradle-command.sh" test "$@"
+
+# Retained workstation leg of stage-zero; not the development check command.
+_stage-zero-workstation: environment
     @"{{ gradlew }}" -p "{{ root }}" lintDebug testDebugUnitTest assembleDebug assembleBenchmark assembleRelease releaseSupplyChainEvidence supplyChainPolicyMutationTests --stacktrace
-
-# Run Android lint for the production graph.
-lint: environment
-    @"{{ gradlew }}" -p "{{ root }}" lintDebug --stacktrace
-
-# Run production JVM unit tests.
-test: environment
-    @"{{ gradlew }}" -p "{{ root }}" testDebugUnitTest --stacktrace
 
 # Remove generated output from the production graph.
 clean: environment
@@ -102,7 +114,7 @@ stage-zero serial:
     set +e
     {
         printf 'Stage Zero source_manifest_sha256=%s serial=%s\n' "${manifest,,}" "{{ serial }}"
-        just --justfile "{{ root }}/justfile" check &&
+        just --justfile "{{ root }}/justfile" _stage-zero-workstation &&
         just --justfile "{{ root }}/justfile" connected-check "{{ serial }}"
     } 2>&1 | tee "$evidence"
     pipeline_status=("${PIPESTATUS[@]}")

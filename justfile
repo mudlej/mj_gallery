@@ -14,14 +14,25 @@ environment:
 setup:
     @just --justfile "{{ application_justfile }}" setup
 
-check:
-    @just --justfile "{{ application_justfile }}" check
+# Build debug [scope], or the complete unsigned release app. Mode is required.
+[positional-arguments]
+build mode *args:
+    @just --justfile "{{ application_justfile }}" build "$@"
 
-lint:
-    @just --justfile "{{ application_justfile }}" lint
+# Build, lint, and JVM-test debug [scope]. Release checks are unavailable.
+[positional-arguments]
+check mode *args:
+    @just --justfile "{{ application_justfile }}" check "$@"
 
-test:
-    @just --justfile "{{ application_justfile }}" test
+# Run debug Android lint: [debug] [scope].
+[positional-arguments]
+lint *args:
+    @just --justfile "{{ application_justfile }}" lint "$@"
+
+# Run debug JVM tests: [debug] [scope] [class-or-method-filter].
+[positional-arguments]
+test *args:
+    @just --justfile "{{ application_justfile }}" test "$@"
 
 clean:
     @just --justfile "{{ application_justfile }}" clean
