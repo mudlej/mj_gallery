@@ -1221,10 +1221,7 @@ class InstalledStageZeroControlTest {
 
 
     private fun normalizeEnglish() {
-        returnToRoot()
-        waitForSettingsAction().click()
-        device.waitForIdle()
-        waitForAnyText("Settings", "الإعدادات")
+        openAppearanceSettings()
         selectLanguageOption(listOf("English"))
         device.pressBack()
         waitForText("Settings")
