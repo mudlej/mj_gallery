@@ -3,9 +3,11 @@ package com.mudlej.mjgallery.library
 import android.content.Context
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import com.mudlej.mjgallery.library.db.LibraryDao
 import com.mudlej.mjgallery.library.db.LibraryDatabase
+import com.mudlej.mjgallery.library.db.LibraryProjectionDao
 import com.mudlej.mjgallery.library.db.MIGRATION_1_2
+import com.mudlej.mjgallery.library.db.MIGRATION_2_3
+import com.mudlej.mjgallery.library.db.TimelineDao
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -21,6 +23,10 @@ import kotlinx.coroutines.Dispatchers
 @Retention(AnnotationRetention.BINARY)
 annotation class LibraryIo
 
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class LibraryDefault
+
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class LibraryAuthorityBindings {
@@ -31,6 +37,7 @@ abstract class LibraryAuthorityBindings {
     abstract fun bindInvalidationSource(
         source: AndroidLibraryInvalidationSource,
     ): LibraryInvalidationSource
+    @Binds abstract fun bindTimelineReader(reader: RoomTimelineReader): TimelineReader
 }
 
 @Module
@@ -41,13 +48,20 @@ object LibraryModule {
     fun libraryIoDispatcher(): CoroutineDispatcher = Dispatchers.IO
 
     @Provides
+    @LibraryDefault
+    fun libraryDefaultDispatcher(): CoroutineDispatcher = Dispatchers.Default
+
+    @Provides
     @Singleton
     fun libraryDatabase(@ApplicationContext context: Context): LibraryDatabase =
         Room.databaseBuilder(context, LibraryDatabase::class.java, "mj-library.db")
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
 
     @Provides
-    fun libraryDao(database: LibraryDatabase): LibraryDao = database.libraryDao()
+    fun projectionDao(database: LibraryDatabase): LibraryProjectionDao = database.libraryDao()
+
+    @Provides
+    fun timelineDao(database: LibraryDatabase): TimelineDao = database.timelineDao()
 }

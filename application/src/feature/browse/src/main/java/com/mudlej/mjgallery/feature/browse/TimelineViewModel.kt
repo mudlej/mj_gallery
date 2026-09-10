@@ -1,0 +1,559 @@
+package com.mudlej.mjgallery.feature.browse
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.paging.PagingData
+import androidx.paging.map
+import arrow.core.Either
+import arrow.core.right
+import com.mudlej.mjgallery.domain.media.MediaAccessScope
+import com.mudlej.mjgallery.domain.media.TimelineDayIndex
+import com.mudlej.mjgallery.domain.media.TimelineDirection
+import com.mudlej.mjgallery.domain.media.TimelinePosition
+import com.mudlej.mjgallery.domain.media.TimelineQuery
+import com.mudlej.mjgallery.library.LibraryCoordinator
+import com.mudlej.mjgallery.library.LibraryState
+import com.mudlej.mjgallery.library.MediaAccessKind
+import com.mudlej.mjgallery.library.RefreshTrigger
+import com.mudlej.mjgallery.library.TimelineReader
+import com.mudlej.mjgallery.library.TimelineReaderSnapshot
+import com.mudlej.mjgallery.library.TimelineTarget
+import com.mudlej.mjgallery.preferences.PreferenceStore
+import com.mudlej.mjgallery.preferences.PreferenceUpdateFailure
+import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.preferences.TimelineGridProfile
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.ZoneId
+import javax.inject.Inject
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+internal data class TimelineUiPresentation(
+    val state: TimelineScreenState,
+    val pages: Flow<PagingData<TimelinePagingItem>>,
+    val generationId: Long,
+)
+
+internal data class TimelineRouteAttachment(
+    val attachmentId: Long,
+    val waitForGenerationAfter: Long? = null,
+) {
+    init {
+        require(attachmentId > 0L)
+        require(waitForGenerationAfter == null || waitForGenerationAfter >= 0L)
+    }
+}
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@HiltViewModel
+internal class TimelineViewModel private constructor(
+    private val libraryStates: StateFlow<LibraryState>,
+    private val timelineReader: TimelineReader,
+    private val savedStateHandle: SavedStateHandle,
+    private val requestRefresh: (RefreshTrigger) -> Unit,
+    private val retryLibrary: () -> Unit,
+    private val writeGridColumns:
+        suspend (TimelineGridProfile, TimelineGridColumnChoice) -> Either<PreferenceUpdateFailure, Unit>,
+) : ViewModel() {
+    @Inject
+    constructor(
+        coordinator: LibraryCoordinator,
+        timelineReader: TimelineReader,
+        savedStateHandle: SavedStateHandle,
+        preferenceStore: PreferenceStore,
+    ) : this(
+        coordinator.state,
+        timelineReader,
+        savedStateHandle,
+        coordinator::requestRefresh,
+        coordinator::retry,
+        preferenceStore::updateTimelineGridColumns,
+    )
+
+    internal constructor(libraryStates: StateFlow<LibraryState>, timelineReader: TimelineReader, savedStateHandle: SavedStateHandle) :
+        this(libraryStates, timelineReader, savedStateHandle, {}, {}, { _, _ -> Unit.right() })
+
+    private var anchor = savedStateHandle.readTimelineAnchor()
+    private val query = MutableStateFlow(anchor?.generationIdentity?.query ?: TimelineQuery(TimelineDirection.NEWEST_FIRST, ZoneId.systemDefault().id))
+    private val mutablePresentation = MutableStateFlow(EMPTY_PRESENTATION)
+    val presentation = mutablePresentation.asStateFlow()
+    val state = presentation.map { it.state }.stateIn(viewModelScope, SharingStarted.Eagerly, TimelineScreenState.Bootstrapping)
+
+    private var generationSequence = 0L
+    private var intentSequence = 0L
+    private var placementSequence = 0L
+    private var latestAcceptedRequestId = 0L
+    private var openJob: Job? = null
+    private var preparation: Deferred<TimelineDayIndex?>? = null
+    private var navigationIndex: TimelineDayIndex? = null
+    private var preparationFailed = false
+    private var target: TimelineTarget = anchor?.toReaderTarget() ?: TimelineTarget.Start
+    private var targetPixelOffset: Int? = anchor?.pixelOffset
+    private var readerSnapshot: TimelineReaderSnapshot? = null
+    private var routeWasAttached = false
+    private var routeAttachmentSequence = 0L
+    private var currentRouteAttachmentId: Long? = null
+    private val gridPreferenceWriteMutex = Mutex()
+
+    init {
+        viewModelScope.launch {
+            combine(libraryStates, query) { library, query -> library to query }
+                .onEach { (library, capturedQuery) ->
+                    val content = presentation.value.state as? TimelineScreenState.Content
+                    if (library is LibraryState.Ready && content?.presentationRevision == library.presentationRevision &&
+                        content.itemCount == library.itemCount && content.generationIdentity.query == capturedQuery) {
+                        updateContent { it.copy(scope = library.scope, refreshFailed = library.refreshFailed) }
+                    }
+                }
+                .distinctUntilChanged { old, new -> old.second == new.second && old.first.sameOpenGeneration(new.first) }
+                .collectLatest { (library, capturedQuery) ->
+                    coroutineScope {
+                    openJob?.cancel()
+                    preparation?.cancel()
+                    navigationIndex = null
+                    preparationFailed = false
+                    preparation = null
+                    readerSnapshot = null
+                    if (library !is LibraryState.Ready || library.itemCount == 0) {
+                        mutablePresentation.value = EMPTY_PRESENTATION.copy(state = library.toScreenState())
+                        return@coroutineScope
+                    }
+                    val previous = presentation.value.state as? TimelineScreenState.Content
+                    target = previous?.navigationRequest?.takeUnless { it.status == TimelineNavigationStatus.PLACED }
+                        ?.position?.let { TimelineTarget.Date(it.epochDay) }
+                        ?: anchor?.toReaderTarget() ?: target
+                    mutablePresentation.value = EMPTY_PRESENTATION
+                    preparation = async {
+                        prepareNavigation(library, capturedQuery)
+                    }
+                    open(target, null, targetPixelOffset)
+                    awaitCancellation()
+                    }
+                }
+        }
+    }
+
+    fun navigate(request: TimelineNavigationRequest): TimelineNavigationRequest? {
+        return navigateFromRoute(null, request)
+    }
+
+    internal fun navigateFromRoute(
+        attachmentId: Long?,
+        request: TimelineNavigationRequest,
+    ): TimelineNavigationRequest? {
+        if (!isCurrentRouteAttachment(attachmentId)) return null
+        val content = presentation.value.state as? TimelineScreenState.Content ?: return null
+        if (!content.matches(libraryStates.value)) return null
+        if (request.presentationRevision != content.presentationRevision ||
+            request.generationIdentity.query != content.generationIdentity.query) return null
+        if (request.status != TimelineNavigationStatus.PENDING || request.requestId <= latestAcceptedRequestId) return null
+        val fromCurrentWindow = request.generationIdentity == content.generationIdentity
+        val handoff = content.navigationRequest?.takeIf { it.status == TimelineNavigationStatus.PENDING }
+        if (!fromCurrentWindow && (handoff == null ||
+                request.generationIdentity.generationId !in handoff.generationIdentity.generationId..content.generationIdentity.generationId ||
+                request.requestId <= handoff.requestId)) return null
+        val index = content.navigationIndex ?: return null
+        if (index.indexOf(request.position.epochDay) < 0 || request.position.globalOrdinal !in 0 until content.itemCount) return null
+        val local = request.localAnchor?.takeIf { fromCurrentWindow }
+        if (local != null) {
+            if (!isCurrentAnchor(local)) return null
+            latestAcceptedRequestId = request.requestId
+            intentSequence++
+            openJob?.cancel()
+            target = local.toReaderTarget()
+            targetPixelOffset = -request.position.scrollOffset
+            updateContent { it.copy(
+                navigationRequest = request,
+                acceptedRequestCursor = request.requestId,
+                settledPlacement = TimelineSettledPlacement(
+                    placementId = ++placementSequence,
+                    position = TimelinePlacementTarget(
+                        local.position,
+                        request.position.globalOrdinal,
+                        request.presentationRevision,
+                    ),
+                    pixelOffset = -request.position.scrollOffset,
+                    navigationRequestId = request.requestId,
+                    header = request.position.header,
+                ),
+                navigationFailed = false,
+            ) }
+        } else {
+            val accepted = request.copy(localAnchor = null)
+            val snapshot = currentReaderSnapshot(content) ?: return null
+            latestAcceptedRequestId = request.requestId
+            open(
+                TimelineTarget.Ordinal(
+                    accepted.position.globalOrdinal,
+                    snapshot,
+                ),
+                accepted,
+            )
+        }
+        return request
+    }
+
+    private fun open(
+        destination: TimelineTarget,
+        navigation: TimelineNavigationRequest?,
+        pixelOffset: Int? = null,
+        header: Boolean? = null,
+    ) {
+        target = destination
+        targetPixelOffset = pixelOffset
+        val intent = ++intentSequence
+        val capturedQuery = query.value
+        val library = libraryStates.value as? LibraryState.Ready ?: return
+        if (navigation != null && navigation.presentationRevision != library.presentationRevision) return
+        openJob?.cancel()
+        updateContent {
+            it.copy(
+                navigationRequest = navigation,
+                settledPlacement = null,
+                navigationFailed = false,
+                acceptedRequestCursor = maxOf(
+                    it.acceptedRequestCursor,
+                    navigation?.requestId ?: 0L,
+                ),
+            )
+        }
+        openJob = viewModelScope.launch {
+            val opened = timelineReader.open(capturedQuery, destination)
+            if (intent != intentSequence || capturedQuery != query.value || !library.sameOpenGeneration(libraryStates.value)) return@launch
+            val generation = opened.getOrNull()
+            val resolved = generation?.resolvedTarget
+            if (generation == null || resolved == null || generation.query != capturedQuery ||
+                generation.presentationRevision != library.presentationRevision || generation.itemCount != library.itemCount ||
+                (navigation != null && (resolved.globalOrdinal != navigation.position.globalOrdinal ||
+                    java.time.Instant.ofEpochMilli(resolved.position.timelineInstant).atZone(capturedQuery.zoneId()).toLocalDate().toEpochDay() != navigation.position.epochDay))) {
+                val current = presentation.value.state as? TimelineScreenState.Content
+                if (current != null) updateContent { it.copy(
+                    navigationRequest = navigation?.copy(status = TimelineNavigationStatus.FAILED),
+                    settledPlacement = null, navigationFailed = true,
+                ) }
+                else mutablePresentation.value = EMPTY_PRESENTATION.copy(state = TimelineScreenState.Unavailable)
+                return@launch
+            }
+            val identity = TimelineGenerationIdentity(++generationSequence, capturedQuery)
+            readerSnapshot = generation.snapshot
+            mutablePresentation.value = TimelineUiPresentation(
+                TimelineScreenState.Content(
+                    scope = library.scope,
+                    itemCount = generation.itemCount,
+                    presentationRevision = generation.presentationRevision,
+                    generationIdentity = identity,
+                    settledPlacement = TimelineSettledPlacement(
+                        placementId = ++placementSequence,
+                        position = TimelinePlacementTarget(
+                            resolved.position,
+                            resolved.globalOrdinal,
+                            resolved.snapshot.presentationRevision,
+                        ),
+                        pixelOffset = navigation?.position?.scrollOffset?.let { -it } ?: pixelOffset ?: 0,
+                        navigationRequestId = navigation?.requestId,
+                        header = navigation?.position?.header ?: header ?:
+                            (destination is TimelineTarget.Date || destination == TimelineTarget.Start),
+                    ),
+                    refreshFailed = library.refreshFailed,
+                    navigationIndex = navigationIndex?.takeIf {
+                        it.presentationRevision == generation.presentationRevision && it.timeZoneId == capturedQuery.timeZoneId && it.itemCount == generation.itemCount
+                    },
+                    navigationUnavailable = preparationFailed,
+                    navigationRequest = navigation,
+                    acceptedRequestCursor = latestAcceptedRequestId,
+                ),
+                generation.pages.map { paging -> paging.map { TimelinePagingItem(identity, it) } },
+                identity.generationId,
+            )
+        }
+    }
+
+    fun restoreMedia(anchor: TimelineViewportAnchor) {
+        if (!isCurrentAnchor(anchor)) return
+        open(anchor.toReaderTarget(), null, anchor.pixelOffset)
+    }
+
+    fun routeAttached(): TimelineRouteAttachment {
+        check(routeAttachmentSequence < Long.MAX_VALUE) { "Timeline route attachment identity exhausted" }
+        val attachmentId = ++routeAttachmentSequence
+        currentRouteAttachmentId = attachmentId
+        if (!routeWasAttached) {
+            routeWasAttached = true
+            return TimelineRouteAttachment(attachmentId)
+        }
+        val content = presentation.value.state as? TimelineScreenState.Content
+            ?: return TimelineRouteAttachment(attachmentId)
+        val placement = content.settledPlacement
+        if (placement != null) {
+            val previousGeneration = presentation.value.generationId
+            open(
+                destination = TimelineTarget.Media(
+                    placement.position.position.key,
+                    placement.position.position,
+                ),
+                navigation = content.navigationRequest,
+                pixelOffset = placement.pixelOffset,
+                header = placement.header,
+            )
+            return TimelineRouteAttachment(attachmentId, previousGeneration)
+        }
+        if (
+            content.navigationRequest?.status?.let { it != TimelineNavigationStatus.PLACED } == true ||
+            content.navigationFailed
+        ) {
+            return TimelineRouteAttachment(attachmentId, presentation.value.generationId)
+        }
+        val confirmed = anchor?.takeIf(::isCurrentAnchor)
+            ?: return TimelineRouteAttachment(attachmentId)
+        val previousGeneration = presentation.value.generationId
+        open(confirmed.toReaderTarget(), null, confirmed.pixelOffset)
+        return TimelineRouteAttachment(attachmentId, previousGeneration)
+    }
+
+    fun routeDetached(attachmentId: Long) {
+        if (currentRouteAttachmentId == attachmentId) currentRouteAttachmentId = null
+    }
+
+    fun requestReflow(reflow: TimelineReflowTarget): Boolean {
+        return requestReflowFromRoute(null, reflow)
+    }
+
+    internal fun requestReflowFromRoute(
+        attachmentId: Long?,
+        reflow: TimelineReflowTarget,
+    ): Boolean {
+        if (!isCurrentRouteAttachment(attachmentId)) return false
+        val anchor = reflow.anchor
+        if (!isCurrentAnchor(anchor)) return false
+        val content = presentation.value.state as? TimelineScreenState.Content ?: return false
+        if (reflow.globalOrdinal !in 0 until content.itemCount) return false
+        intentSequence++
+        openJob?.cancel()
+        target = anchor.toReaderTarget()
+        targetPixelOffset = anchor.pixelOffset
+        updateContent { current ->
+            current.copy(
+                navigationRequest = null,
+                settledPlacement = TimelineSettledPlacement(
+                    placementId = ++placementSequence,
+                    position = TimelinePlacementTarget(
+                        anchor.position,
+                        reflow.globalOrdinal,
+                        anchor.presentationRevision,
+                    ),
+                    pixelOffset = anchor.pixelOffset,
+                ),
+                navigationFailed = false,
+            )
+        }
+        return true
+    }
+
+    fun updateViewportAnchor(anchor: TimelineViewportAnchor) {
+        updateViewportAnchorFromRoute(null, anchor)
+    }
+
+    internal fun updateViewportAnchorFromRoute(
+        attachmentId: Long?,
+        anchor: TimelineViewportAnchor,
+    ) {
+        if (!isCurrentRouteAttachment(attachmentId)) return
+        if (
+            attachmentId != null &&
+            (presentation.value.state as? TimelineScreenState.Content)?.settledPlacement != null
+        ) return
+        if (!isCurrentAnchor(anchor)) return
+        confirmAnchor(anchor)
+    }
+
+    fun acknowledgePlacement(placementId: Long) {
+        acknowledgePlacementFromRoute(null, placementId, null)
+    }
+
+    internal fun acknowledgePlacementFromRoute(
+        attachmentId: Long?,
+        placementId: Long,
+        measuredAnchor: TimelineViewportAnchor?,
+    ) {
+        if (!isCurrentRouteAttachment(attachmentId)) return
+        if (measuredAnchor != null && !isCurrentAnchor(measuredAnchor)) return
+        updateContent { content ->
+            if (content.matches(libraryStates.value) && content.settledPlacement?.placementId == placementId) {
+                measuredAnchor?.let(::confirmAnchor)
+                content.copy(
+                    settledPlacement = null,
+                    navigationRequest = content.navigationRequest?.copy(status = TimelineNavigationStatus.PLACED),
+                    navigationFailed = false,
+                )
+            } else content
+        }
+    }
+
+    fun rejectPlacement(placementId: Long) {
+        rejectPlacementFromRoute(null, placementId)
+    }
+
+    internal fun rejectPlacementFromRoute(attachmentId: Long?, placementId: Long) {
+        if (!isCurrentRouteAttachment(attachmentId)) return
+        updateContent { content ->
+            if (content.matches(libraryStates.value) && content.settledPlacement?.placementId == placementId) content.copy(
+                settledPlacement = null,
+                navigationRequest = content.navigationRequest?.copy(status = TimelineNavigationStatus.FAILED),
+                navigationFailed = true,
+            ) else content
+        }
+    }
+
+    fun updateQuery(query: TimelineQuery) {
+        if (query == this.query.value) return
+        target = anchor?.toReaderTarget() ?: target
+        readerSnapshot = null
+        updateContent { it.copy(navigationIndex = null, navigationRequest = null, settledPlacement = null) }
+        this.query.value = query
+    }
+
+    fun updateTimeZone(timeZoneId: String) = updateQuery(query.value.copy(timeZoneId = timeZoneId))
+
+    fun requestAccessKinds(): Set<MediaAccessKind> = when (val current = state.value) {
+        is TimelineScreenState.PermissionRequired -> current.scope.missingKinds()
+        is TimelineScreenState.Content -> current.scope.missingKinds()
+        is TimelineScreenState.Empty -> current.scope.missingKinds()
+        else -> setOf(MediaAccessKind.IMAGE, MediaAccessKind.VIDEO)
+    }
+    fun changeAccessKinds(): Set<MediaAccessKind> = setOf(MediaAccessKind.IMAGE, MediaAccessKind.VIDEO)
+    fun permissionResult() = requestRefresh(RefreshTrigger.PERMISSION_RESULT)
+    suspend fun updateGridColumns(
+        profile: TimelineGridProfile,
+        choice: TimelineGridColumnChoice,
+    ): TimelineGridPreferenceWriteResult = gridPreferenceWriteMutex.withLock {
+        when (writeGridColumns(profile, choice)) {
+            is Either.Right -> TimelineGridPreferenceWriteResult.SAVED
+            is Either.Left -> TimelineGridPreferenceWriteResult.FAILED
+        }
+    }
+    fun retry() {
+        val library = libraryStates.value as? LibraryState.Ready
+        val content = presentation.value.state as? TimelineScreenState.Content
+        if (navigationIndex == null && library != null) {
+            preparationFailed = false
+            preparation?.cancel()
+            val capturedQuery = query.value
+            preparation = viewModelScope.async { prepareNavigation(library, capturedQuery) }
+        }
+        val requested = content?.navigationRequest?.takeIf {
+            it.status != TimelineNavigationStatus.PLACED && it.presentationRevision == library?.presentationRevision &&
+                it.generationIdentity.query == query.value
+        }?.copy(status = TimelineNavigationStatus.PENDING, localAnchor = null)
+        when {
+            requested != null -> currentReaderSnapshot(requireNotNull(content))?.let { snapshot ->
+                open(
+                    TimelineTarget.Ordinal(requested.position.globalOrdinal, snapshot),
+                    requested,
+                )
+            }
+            content == null || content.navigationFailed || content.settledPlacement != null -> open(target, null, targetPixelOffset)
+        }
+        if (content == null || content.refreshFailed) retryLibrary()
+    }
+
+    private suspend fun prepareNavigation(library: LibraryState.Ready, capturedQuery: TimelineQuery): TimelineDayIndex? {
+        val index = timelineReader.prepareNavigation(capturedQuery).getOrNull()?.takeIf {
+            it.presentationRevision == library.presentationRevision && it.timeZoneId == capturedQuery.timeZoneId && it.itemCount == library.itemCount
+        }
+        currentCoroutineContext().ensureActive()
+        if (capturedQuery != query.value || !library.sameOpenGeneration(libraryStates.value)) return null
+        navigationIndex = index
+        preparationFailed = index == null
+        updateContent {
+            if (it.presentationRevision == library.presentationRevision && it.itemCount == library.itemCount && it.generationIdentity.query == capturedQuery) {
+                it.copy(navigationIndex = index, navigationUnavailable = preparationFailed)
+            } else it
+        }
+        return index
+    }
+
+    private fun isCurrentAnchor(anchor: TimelineViewportAnchor): Boolean =
+        (presentation.value.state as? TimelineScreenState.Content)?.let {
+            it.generationIdentity == anchor.generationIdentity && it.presentationRevision == anchor.presentationRevision &&
+                it.matches(libraryStates.value)
+        } == true
+
+    private fun isCurrentRouteAttachment(attachmentId: Long?): Boolean =
+        attachmentId == null || currentRouteAttachmentId == attachmentId
+
+    private fun confirmAnchor(anchor: TimelineViewportAnchor) {
+        this.anchor = anchor
+        target = anchor.toReaderTarget()
+        targetPixelOffset = anchor.pixelOffset
+        savedStateHandle.writeTimelineAnchor(anchor)
+    }
+
+    private fun updateContent(transform: (TimelineScreenState.Content) -> TimelineScreenState.Content) {
+        val current = mutablePresentation.value
+        val content = current.state as? TimelineScreenState.Content ?: return
+        mutablePresentation.value = current.copy(state = transform(content))
+    }
+
+    private fun currentReaderSnapshot(
+        content: TimelineScreenState.Content,
+    ): TimelineReaderSnapshot? = readerSnapshot?.takeIf {
+        it.query == content.generationIdentity.query &&
+            it.presentationRevision == content.presentationRevision &&
+            it.itemCount == content.itemCount
+    }
+
+    private companion object {
+        val EMPTY_PRESENTATION = TimelineUiPresentation(TimelineScreenState.Bootstrapping, flowOf(PagingData.empty()), 0)
+    }
+}
+
+private fun LibraryState.sameOpenGeneration(other: LibraryState): Boolean = when {
+    this is LibraryState.Ready && other is LibraryState.Ready -> scope == other.scope && itemCount == other.itemCount && presentationRevision == other.presentationRevision
+    else -> this == other
+}
+
+private fun TimelineScreenState.Content.matches(library: LibraryState): Boolean = library is LibraryState.Ready &&
+    scope == library.scope && presentationRevision == library.presentationRevision && itemCount == library.itemCount
+
+internal fun LibraryState.toScreenState(): TimelineScreenState = when (this) {
+    LibraryState.Bootstrapping -> TimelineScreenState.Bootstrapping
+    is LibraryState.Denied -> TimelineScreenState.PermissionRequired(scope)
+    is LibraryState.Ready -> when {
+        refreshFailed && itemCount == 0 -> TimelineScreenState.Unavailable
+        itemCount == 0 -> TimelineScreenState.Empty(if (scope.hasSelectedAccess) TimelineEmptyReason.SELECTED_SET_EMPTY else TimelineEmptyReason.NO_ACCESSIBLE_MEDIA, scope)
+        else -> TimelineScreenState.Bootstrapping
+    }
+    is LibraryState.Unavailable -> TimelineScreenState.Unavailable
+}
+
+private fun TimelineViewportAnchor.toReaderTarget() = TimelineTarget.Media(position.key, position)
+
+private fun MediaAccessScope.missingKinds(): Set<MediaAccessKind> = buildSet(2) {
+    if (imagesDenied) add(MediaAccessKind.IMAGE)
+    if (videosDenied) add(MediaAccessKind.VIDEO)
+}
+
+internal const val LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY =
+    "androidx.lifecycle.ViewModelProvider.DefaultKey:com.mudlej.mjgallery.integration.TimelineViewModel"
+internal const val TIMELINE_ROOT_VIEW_MODEL_KEY = "mj.timeline.root.TimelineViewModel"

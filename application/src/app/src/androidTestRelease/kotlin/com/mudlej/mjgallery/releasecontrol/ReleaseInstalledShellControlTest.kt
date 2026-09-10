@@ -18,11 +18,11 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import com.mudlej.mjgallery.MainActivity
 import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.domain.preferences.AppLocale
-import com.mudlej.mjgallery.domain.preferences.AppPreferences
-import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
-import com.mudlej.mjgallery.domain.preferences.PreferenceStore
-import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
+import com.mudlej.mjgallery.preferences.AppLocale
+import com.mudlej.mjgallery.preferences.AppPreferences
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
+import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs

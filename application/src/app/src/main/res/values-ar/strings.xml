@@ -3,27 +3,5 @@
     <string name="mj_app_name">معرض إم جي</string>
     <string name="mj_preference_load_failed">تعذّرت قراءة التفضيلات. معرّف التشخيص: %1$s</string>
     <string name="mj_preference_update_failed">تعذّر حفظ تغيير التفضيل. تم الاحتفاظ بالإعدادات الحالية.</string>
-    <string name="mj_license_inventory_unavailable">قائمة تراخيص المصادر المفتوحة المراجَعة غير متاحة أو غير صالحة في هذا الإصدار.</string>
     <string name="mj_media_operation_unavailable">يتطلب هذا الإجراء مكتبة وسائط يمكن الوصول إليها. لم تبدأ أي عملية على الوسائط.</string>
-    <string name="mj_diagnostic_action_failed">تعذّر إكمال إجراء التشخيص. تم الاحتفاظ ببيانات التشخيص الحالية.</string>
-    <string name="mj_diagnostic_export_failed">تعذّر إنشاء تصدير التشخيص أو مشاركته.</string>
-    <string name="mj_diagnostic_none_retained">لا توجد سجلات تشخيص محفوظة.</string>
-    <string name="mj_diagnostic_period_value">%1$s – %2$s</string>
-    <string name="mj_diagnostic_persisted">المحفوظة</string>
-    <string name="mj_diagnostic_dropped">المتروكة</string>
-    <string name="mj_diagnostic_count_info">%1$s — معلومات</string>
-    <string name="mj_diagnostic_count_warning">%1$s — تحذيرات</string>
-    <string name="mj_diagnostic_count_error">%1$s — أخطاء</string>
-    <string name="mj_exit_normal">طبيعي</string>
-    <string name="mj_exit_crash">تعطّل</string>
-    <string name="mj_exit_native_crash">تعطّل أصلي</string>
-    <string name="mj_exit_anr">التطبيق لا يستجيب</string>
-    <string name="mj_exit_low_memory">ذاكرة منخفضة</string>
-    <string name="mj_exit_resource_limit">حدّ الموارد</string>
-    <string name="mj_exit_signaled">إشارة من النظام</string>
-    <string name="mj_exit_permission_change">تغيير إذن</string>
-    <string name="mj_exit_app_update">تحديث التطبيق</string>
-    <string name="mj_exit_user_requested">بطلب المستخدم</string>
-    <string name="mj_exit_system_other">خروج آخر من النظام</string>
-    <string name="mj_exit_unknown">غير معروف</string>
 </resources>

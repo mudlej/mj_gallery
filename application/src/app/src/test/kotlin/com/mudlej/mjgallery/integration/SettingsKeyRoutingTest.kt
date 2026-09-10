@@ -1,6 +1,6 @@
 package com.mudlej.mjgallery.integration
 
-import com.mudlej.mjgallery.domain.diagnostics.ProcessRouteCategory
+import com.mudlej.mjgallery.diagnostics.ProcessRouteCategory
 import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.AppearanceKey

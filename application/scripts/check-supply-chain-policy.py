@@ -562,8 +562,16 @@ def check_dependency_bootstrap(root: Path) -> None:
         ":app:assembleBenchmark",
         ":app:assembleRelease",
         ":benchmark:assembleBenchmark",
+        ":preferences:assembleDebugAndroidTest",
+        ":diagnostics:assembleDebugAndroidTest",
+        ":library:assembleDebugAndroidTest",
+        ":media:assembleDebugAndroidTest",
+        ":feature:browse:assembleDebugAndroidTest",
+        ":feature:settings:assembleDebugAndroidTest",
         ":app:testDebugUnitTest",
         ":domain:testDebugUnitTest",
+        ":preferences:testDebugUnitTest",
+        ":diagnostics:testDebugUnitTest",
         ":library:testDebugUnitTest",
         ":media:testDebugUnitTest",
         ":design:testDebugUnitTest",
@@ -574,6 +582,8 @@ def check_dependency_bootstrap(root: Path) -> None:
         ":feature:settings:testDebugUnitTest",
         ":app:lintDebug",
         ":domain:lintDebug",
+        ":preferences:lintDebug",
+        ":diagnostics:lintDebug",
         ":library:lintDebug",
         ":media:lintDebug",
         ":design:lintDebug",
@@ -584,10 +594,17 @@ def check_dependency_bootstrap(root: Path) -> None:
         ":feature:settings:lintDebug",
     )
     require(all(task in justfile for task in required_tasks), "dependency bootstrap does not cover every Stage 0 lifecycle input")
-    require(justfile.count("{{ dependency_input_tasks }}") == 3, "lock/write/check recipes must exercise one identical reviewed input set")
-    require(justfile.count("--write-locks") == 2, "lock and verification writers must both write dependency locks")
-    require("--write-verification-metadata sha256" in justfile, "verification writer must generate SHA-256 metadata")
-    require("--dependency-verification strict" in justfile, "verification checker must enforce strict metadata")
+    require(justfile.count("{{ dependency_input_tasks }}") == 5, "dependency writers and checks must exercise one identical reviewed input set")
+    require(justfile.count("--write-locks") == 3, "lock and verification writers must generate dependency locks")
+    require(justfile.count("--write-verification-metadata sha256") == 2, "verification writers must generate SHA-256 metadata")
+    require(justfile.count("--dependency-verification strict") == 2, "verification checks must enforce strict metadata")
+    require(
+        'verification-write-dev:\n    @bash "{{ root }}/../harness/scripts/check-android-environment.sh" build\n'
+        in justfile,
+        "development verification writer must use basic build environment checks before mutation",
+    )
+    for recipe in ("locks-write", "verification-write", "verification-check"):
+        require(f"{recipe}: environment" in justfile, f"{recipe} must retain the full release environment gate")
 
 
 def check_command_cutover(root: Path) -> None:
@@ -598,7 +615,7 @@ def check_command_cutover(root: Path) -> None:
     require("archived/" not in justfile and "stack-probe" not in justfile, "root just commands must never touch the archived build")
     require('../harness/scripts/check-android-environment.sh' in justfile, "production commands must use the repository-root harness")
     require('gradlew := root + "/gradlew"' in justfile, "root just commands must use the production wrapper")
-    for recipe in ("setup:", "build mode *args:", "lint *args:", "test *args:", "check mode *args:", "clean:", "locks-write:", "verification-write:", "verification-check:", "release-offline:", "connected-check serial:", "stage-zero serial:", "manifest-policy:", "apk-policy:", "sbom:", "licenses:", "profile:", "upgrade-evidence:", "policy-mutations:"):
+    for recipe in ("setup:", "build mode *args:", "lint *args:", "test *args:", "check mode *args:", "clean:", "locks-write:", "verification-write:", "verification-write-dev:", "verification-check:", "release-offline:", "connected-check serial:", "stage-zero serial:", "manifest-policy:", "apk-policy:", "sbom:", "licenses:", "profile:", "upgrade-evidence:", "policy-mutations:"):
         require(re.search(r"^" + re.escape(recipe), justfile, re.MULTILINE) is not None, f"missing production root command: {recipe.removesuffix(':')}")
     connected = (root / "scripts/run-connected-stage-zero.sh").read_text(encoding="utf-8")
     require("--no-configuration-cache" in connected, "connected instrumentation must disable incompatible configuration cache")

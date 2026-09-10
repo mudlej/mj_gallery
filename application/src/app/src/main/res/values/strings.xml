@@ -3,27 +3,5 @@
     <string name="mj_app_name">MJ Gallery</string>
     <string name="mj_preference_load_failed">Preferences could not be read. Diagnostic ID: %1$s</string>
     <string name="mj_preference_update_failed">The preference change could not be saved. Existing settings were kept.</string>
-    <string name="mj_license_inventory_unavailable">The reviewed open-source license inventory is unavailable or invalid in this build.</string>
     <string name="mj_media_operation_unavailable">This action needs an accessible media library. No media operation was started.</string>
-    <string name="mj_diagnostic_action_failed">The diagnostics action could not be completed. Existing diagnostics were kept.</string>
-    <string name="mj_diagnostic_export_failed">A diagnostic export could not be created or shared.</string>
-    <string name="mj_diagnostic_none_retained">No diagnostic records are retained.</string>
-    <string name="mj_diagnostic_period_value">%1$s – %2$s</string>
-    <string name="mj_diagnostic_persisted">Persisted</string>
-    <string name="mj_diagnostic_dropped">Dropped</string>
-    <string name="mj_diagnostic_count_info">%1$s — information</string>
-    <string name="mj_diagnostic_count_warning">%1$s — warnings</string>
-    <string name="mj_diagnostic_count_error">%1$s — errors</string>
-    <string name="mj_exit_normal">Normal</string>
-    <string name="mj_exit_crash">Crash</string>
-    <string name="mj_exit_native_crash">Native crash</string>
-    <string name="mj_exit_anr">App not responding</string>
-    <string name="mj_exit_low_memory">Low memory</string>
-    <string name="mj_exit_resource_limit">Resource limit</string>
-    <string name="mj_exit_signaled">System signal</string>
-    <string name="mj_exit_permission_change">Permission change</string>
-    <string name="mj_exit_app_update">App update</string>
-    <string name="mj_exit_user_requested">User requested</string>
-    <string name="mj_exit_system_other">Other system exit</string>
-    <string name="mj_exit_unknown">Unknown</string>
 </resources>

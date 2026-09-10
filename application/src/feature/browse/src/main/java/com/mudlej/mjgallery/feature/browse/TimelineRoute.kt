@@ -1,0 +1,236 @@
+package com.mudlej.mjgallery.feature.browse
+
+import android.os.Bundle
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.DEFAULT_ARGS_KEY
+import androidx.lifecycle.HasDefaultViewModelProviderFactory
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.MutableCreationExtras
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.paging.PagingData
+import com.mudlej.mjgallery.design.MjRootLayoutRegion
+import com.mudlej.mjgallery.library.permissionsForMediaAccessRequest
+import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
+import com.mudlej.mjgallery.media.PreviewRenderer
+import com.mudlej.mjgallery.media.PreviewRequest
+import com.mudlej.mjgallery.media.PreviewSource
+import com.mudlej.mjgallery.preferences.AppPreferences
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
+import com.mudlej.mjgallery.preferences.TimelineGridProfile
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.flowOf
+
+@Composable
+fun TimelineRoute(
+    hiltViewModelFactory: ViewModelProvider.Factory,
+    legacyViewModelStoreOwner: ViewModelStoreOwner,
+    initialPreferences: AppPreferences,
+    preferenceStore: PreferenceStore,
+    previewRenderer: PreviewRenderer,
+    previewPrefetchLifecycle: PreviewPrefetchLifecycle,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    layoutRegions: List<MjRootLayoutRegion> = emptyList(),
+    renderIdentityMarkers: Boolean = false,
+) {
+    val legacyState: LegacyTimelineSavedState = viewModel(
+        viewModelStoreOwner = legacyViewModelStoreOwner,
+        key = LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY,
+    ) {
+        LegacyTimelineSavedState(createSavedStateHandle())
+    }
+    val rootOwner = checkNotNull(LocalViewModelStoreOwner.current) {
+        "TimelineRoute requires a retained root ViewModelStoreOwner"
+    }
+    val extrasOwner = rootOwner as? HasDefaultViewModelProviderFactory
+        ?: error("Timeline root owner must supply ViewModel CreationExtras")
+    val creationExtras = remember(extrasOwner, legacyState) {
+        MutableCreationExtras(extrasOwner.defaultViewModelCreationExtras).apply {
+            legacyState.defaultArguments?.let { this[DEFAULT_ARGS_KEY] = it }
+        }
+    }
+    val model: TimelineViewModel = viewModel(
+        key = TIMELINE_ROOT_VIEW_MODEL_KEY,
+        factory = hiltViewModelFactory,
+        extras = creationExtras,
+    )
+    SideEffect { legacyState.clearAfterHandoff() }
+    val presentation by model.presentation.collectAsStateWithLifecycle()
+    val loadedPreferences by preferenceStore.state.collectAsStateWithLifecycle(
+        PreferenceLoadState.Ready(initialPreferences),
+    )
+    val preferences = (loadedPreferences as? PreferenceLoadState.Ready)?.preferences ?: initialPreferences
+    var attachment by remember(model) { mutableStateOf<TimelineRouteAttachment?>(null) }
+    DisposableEffect(model) {
+        val receipt = model.routeAttached()
+        attachment = receipt
+        onDispose { model.routeDetached(receipt.attachmentId) }
+    }
+    val content = presentation.state as? TimelineScreenState.Content
+    val collectionIdentity = attachment?.let { receipt ->
+        content?.generationIdentity?.let {
+            TimelineCollectionIdentity(receipt.attachmentId, it)
+        }
+    }
+    val attachmentCanCollect = attachment?.waitForGenerationAfter?.let {
+        presentation.generationId > it
+    } ?: (attachment != null)
+    val paging = PagingCollection(
+        identity = collectionIdentity?.takeIf { attachmentCanCollect },
+        pages = if (attachmentCanCollect) presentation.pages else EMPTY_TIMELINE_PAGES,
+    ).collectAsPresentedPagingCollection()
+    val displayedState = timelineRouteDisplayedState(
+        presentation.state,
+        attachmentCanCollect,
+    )
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    val preferenceUpdateFailed = stringResource(R.string.browse_preference_update_failed)
+
+    TimelineTimeZoneEffect(context, lifecycle, model::updateTimeZone)
+    val accessLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { model.permissionResult() }
+    val callbacks = TimelineCallbacks(
+        onRequestAccess = {
+            val permissions = permissionsForMediaAccessRequest(
+                android.os.Build.VERSION.SDK_INT,
+                model.requestAccessKinds(),
+            )
+            if (permissions.isNotEmpty()) accessLauncher.launch(permissions)
+        },
+        onChangeAccess = {
+            val permissions = permissionsForMediaAccessRequest(
+                android.os.Build.VERSION.SDK_INT,
+                model.changeAccessKinds(),
+            )
+            if (permissions.isNotEmpty()) accessLauncher.launch(permissions)
+        },
+        onRetry = model::retry,
+        onOpenSettings = onOpenSettings,
+        onGridColumnsChanged = { profile, choice ->
+            model.updateGridColumns(profile, choice).also { result ->
+                if (result == TimelineGridPreferenceWriteResult.FAILED) {
+                    scope.launch {
+                        snackbar.showSnackbar(preferenceUpdateFailed)
+                    }
+                }
+            }
+        },
+        onReflowRequested = { target ->
+            attachment?.attachmentId?.let { model.requestReflowFromRoute(it, target) } == true
+        },
+        onViewportAnchorChanged = { anchor ->
+            attachment?.attachmentId?.let { model.updateViewportAnchorFromRoute(it, anchor) }
+        },
+        onPlacementAcknowledged = { placementId, measuredAnchor ->
+            attachment?.attachmentId?.let {
+                model.acknowledgePlacementFromRoute(it, placementId, measuredAnchor)
+            }
+        },
+        onPlacementRejected = { placementId ->
+            attachment?.attachmentId?.let { model.rejectPlacementFromRoute(it, placementId) }
+        },
+        onNavigationRequested = { request ->
+            attachment?.attachmentId?.let { model.navigateFromRoute(it, request) }
+        },
+    )
+    val preview = remember(previewRenderer) {
+        TimelinePreview { tile, description, failure, settledTileEdgePx, previewModifier ->
+            previewRenderer(
+                PreviewRequest(
+                    source = tile.toPreviewSource(settledTileEdgePx),
+                    contentDescription = description,
+                    failureDescription = failure,
+                ),
+                previewModifier,
+            )
+        }
+    }
+
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val profile = resolveTimelineGridProfile(maxWidth.value)
+        TimelineScreen(
+            state = displayedState,
+            items = paging.items,
+            pagingGenerationIdentity = paging.identity?.generationIdentity,
+            gridConfiguration = TimelineGridConfiguration(
+                profile,
+                preferences.timelineGridColumns(profile),
+            ),
+            callbacks = callbacks,
+            preview = preview,
+            previewPrefetchLifecycle = previewPrefetchLifecycle,
+            renderIdentityMarkers = renderIdentityMarkers,
+            modifier = Modifier.fillMaxSize(),
+            layoutRegions = layoutRegions,
+        )
+        Box(Modifier.fillMaxSize()) {
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        }
+    }
+}
+
+private val EMPTY_TIMELINE_PAGES = flowOf(PagingData.empty<TimelinePagingItem>())
+
+internal fun timelineRouteDisplayedState(
+    state: TimelineScreenState,
+    attachmentCanCollect: Boolean,
+): TimelineScreenState = when {
+    attachmentCanCollect || state !is TimelineScreenState.Content -> state
+    state.navigationFailed -> TimelineScreenState.Unavailable
+    else -> TimelineScreenState.Bootstrapping
+}
+
+internal class LegacyTimelineSavedState(
+    private val savedStateHandle: SavedStateHandle,
+) : ViewModel() {
+    val defaultArguments: Bundle? = savedStateHandle.readTimelineAnchor()?.toSavedStateBundle()
+
+    fun clearAfterHandoff() {
+        if (defaultArguments == null) return
+        savedStateHandle.clearTimelineAnchor()
+    }
+}
+
+internal fun resolveTimelineGridProfile(widthDp: Float): TimelineGridProfile {
+    require(widthDp.isFinite() && widthDp >= 0f)
+    return if (widthDp < 600f) TimelineGridProfile.COMPACT else TimelineGridProfile.EXPANDED
+}
+
+internal fun com.mudlej.mjgallery.domain.media.MediaTile.toPreviewSource(
+    settledTileEdgePx: Int,
+) = PreviewSource(
+    key = key,
+    generationModified = generationModified,
+    sourceSize = size,
+    actualEdgePx = settledTileEdgePx,
+)

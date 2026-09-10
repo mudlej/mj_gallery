@@ -16,11 +16,11 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import arrow.core.Either
-import com.mudlej.mjgallery.domain.preferences.AppPreferences
-import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
-import com.mudlej.mjgallery.domain.preferences.PreferenceStore
-import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
-import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
+import com.mudlej.mjgallery.preferences.AppPreferences
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
+import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import java.io.FileInputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference

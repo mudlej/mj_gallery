@@ -1,14 +1,12 @@
 package com.mudlej.mjgallery.library.db
 
 import android.content.Context
-import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKind
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -21,7 +19,8 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LibraryDaoTest {
     private lateinit var database: LibraryDatabase
-    private lateinit var dao: LibraryDao
+    private lateinit var dao: LibraryProjectionDao
+    private lateinit var timeline: TimelineDao
 
     @Before
     fun createDatabase() {
@@ -30,6 +29,7 @@ class LibraryDaoTest {
             LibraryDatabase::class.java,
         ).build()
         dao = database.libraryDao()
+        timeline = database.timelineDao()
     }
 
     @After fun closeDatabase() = database.close()
@@ -51,7 +51,7 @@ class LibraryDaoTest {
         assertTrue(dao.publishSnapshot(run, epoch, listOf(volume("a", epoch), volume("b", epoch), volume("z", epoch))))
         assertEquals(
             listOf(1L, 2L, Long.MAX_VALUE, 4L, 3L, Long.MAX_VALUE),
-            loadAll().map(MediaTileRow::mediaStoreId),
+            loadAll().map(TimelinePageRow::mediaStoreId),
         )
 
         val imageOnlyEpoch = dao.beginScopeReplacement(
@@ -64,7 +64,7 @@ class LibraryDaoTest {
             ),
         )
         dao.publishSnapshot("image-only", imageOnlyEpoch, listOf(volume("a", imageOnlyEpoch)))
-        assertEquals(listOf(MediaKind.IMAGE), loadAll().map(MediaTileRow::kind))
+        assertEquals(listOf(MediaKind.IMAGE), loadAll().map(TimelinePageRow::kind))
 
         val unmountedEpoch = dao.beginScopeReplacement(FULL)
         dao.insertStaging(
@@ -104,7 +104,7 @@ class LibraryDaoTest {
         assertEquals(2, published.itemCount)
 
         dao.gateMountedVolumes(setOf("external_primary"))
-        assertEquals(listOf(1L), loadAll().map(MediaTileRow::mediaStoreId))
+        assertEquals(listOf(1L), loadAll().map(TimelinePageRow::mediaStoreId))
         val gatedCard = dao.checkpoints(epoch).single { it.volumeName == "card" }
         assertFalse(gatedCard.mounted)
         assertEquals(ReconcileState.UNAVAILABLE, gatedCard.reconcileState)
@@ -130,39 +130,7 @@ class LibraryDaoTest {
             ),
         )
 
-        assertEquals(listOf(1L), loadAll().map(MediaTileRow::mediaStoreId))
-    }
-
-    @Test
-    fun fullTimelineDayIndexGroupsEveryPublishedRowBeforePaging() = runTest {
-        val firstDay = 1_700_049_600_000L
-        val secondDay = firstDay - 86_400_000L
-        val epoch = dao.beginScopeReplacement(FULL)
-        val run = "timeline-days"
-        dao.insertStaging(
-            listOf(
-                staged(run, epoch, "external_primary", MediaKind.IMAGE, 1, firstDay, 5),
-                staged(run, epoch, "external_primary", MediaKind.IMAGE, 2, firstDay, 4),
-                staged(run, epoch, "external_primary", MediaKind.IMAGE, 3, firstDay, 3),
-                staged(run, epoch, "external_primary", MediaKind.IMAGE, 4, secondDay, 2),
-                staged(run, epoch, "external_primary", MediaKind.IMAGE, 5, secondDay, 1),
-            ),
-        )
-        assertTrue(
-            dao.publishSnapshot(
-                run,
-                epoch,
-                listOf(volume("external_primary", epoch)),
-            ),
-        )
-
-        assertEquals(
-            listOf(
-                TimelineDayRow(timelineInstant = firstDay, itemCount = 3),
-                TimelineDayRow(timelineInstant = secondDay, itemCount = 2),
-            ),
-            dao.timelineDayRows(),
-        )
+        assertEquals(listOf(1L), loadAll().map(TimelinePageRow::mediaStoreId))
     }
 
     @Test
@@ -185,36 +153,6 @@ class LibraryDaoTest {
     }
 
     @Test
-    fun pagingTargetsSixtyAndPublishAtomicallyInvalidatesPriorSource() = runTest {
-        val sourceBeforePublish = dao.timelinePagingSource()
-        val invalidated = AtomicBoolean(false)
-        sourceBeforePublish.registerInvalidatedCallback { invalidated.set(true) }
-        sourceBeforePublish.load(
-            PagingSource.LoadParams.Refresh(key = null, loadSize = 60, placeholdersEnabled = false),
-        )
-        listOf(60, 61, 121).forEachIndexed { runIndex, count ->
-            val epoch = dao.beginScopeReplacement(FULL)
-            val run = "page-$count"
-            dao.insertStaging(
-                (1L..count.toLong()).map { id ->
-                    staged(run, epoch, "external_primary", MediaKind.IMAGE, id, id, id)
-                },
-            )
-            dao.publishSnapshot(run, epoch, listOf(volume("external_primary", epoch)))
-            if (runIndex == 0) assertTrue(invalidated.get())
-
-            val first = dao.timelinePagingSource().load(
-                PagingSource.LoadParams.Refresh(key = null, loadSize = 60, placeholdersEnabled = true),
-            ) as PagingSource.LoadResult.Page<Int, MediaTileRow>
-            assertEquals(minOf(60, count), first.data.size)
-            assertFalse(first.itemsBefore > 0)
-            assertEquals(count.toLong(), first.data.first().mediaStoreId)
-            assertEquals(count - first.data.size, first.itemsAfter)
-            assertEquals(count > 60, first.nextKey != null)
-        }
-    }
-
-    @Test
     fun activeTimelineQueryUsesTimelineIndex() = runTest {
         val cursor = database.query(
             "EXPLAIN QUERY PLAN SELECT * FROM media_item WHERE accessEpoch = ? ORDER BY timelineInstant DESC, dateAdded DESC, volumeName ASC, kind ASC, mediaStoreId DESC",
@@ -227,13 +165,295 @@ class LibraryDaoTest {
             }
         }
         assertTrue(details.any { it.contains("index_media_item_active_timeline") })
+
+        val countCursor = database.query(
+            """
+            EXPLAIN QUERY PLAN
+            SELECT COUNT(*) FROM media_item AS m
+            JOIN access_state AS a
+              ON a.singletonId = 1 AND a.phase = 'READY' AND a.accessEpoch = m.accessEpoch
+            JOIN volume_checkpoint AS v
+              ON v.volumeName = m.volumeName AND v.mounted = 1
+             AND v.reconcileState = 'READY' AND v.committedAccessEpoch = a.accessEpoch
+            WHERE (m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
+               OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED')
+            """.trimIndent(),
+            emptyArray(),
+        )
+        val countDetails = buildList {
+            countCursor.use {
+                val column = it.getColumnIndexOrThrow("detail")
+                while (it.moveToNext()) add(it.getString(column))
+            }
+        }
+        assertTrue(countDetails.any { it.contains("index_media_item_active_timeline") })
     }
 
-    private suspend fun loadAll(): List<MediaTileRow> {
-        val result = dao.timelinePagingSource().load(
-            PagingSource.LoadParams.Refresh(key = null, loadSize = 200, placeholdersEnabled = false),
+    @Test
+    fun initialPublicationOwnsOneCoherentPresentationRevisionAndCount() = runTest {
+        assertEquals(null, timeline.presentationSnapshot())
+        val firstEpoch = dao.beginScopeReplacement(FULL)
+        assertPresentation(firstEpoch, 0, 0, AccessPhase.EVALUATING, FULL)
+        val epoch = dao.beginScopeReplacement(FULL)
+        assertEquals(firstEpoch + 1, epoch)
+        assertPresentation(epoch, 0, 0, AccessPhase.EVALUATING, FULL)
+        dao.insertStaging(
+            listOf(
+                staged("initial", epoch, "external_primary", MediaKind.IMAGE, 1, 2, 2),
+                staged("initial", epoch, "external_primary", MediaKind.VIDEO, 2, 1, 1),
+            ),
         )
-        return (result as PagingSource.LoadResult.Page<Int, MediaTileRow>).data
+
+        assertTrue(dao.publishSnapshot("initial", epoch, listOf(volume("external_primary", epoch))))
+
+        assertPresentation(epoch, 1, 2, AccessPhase.READY, FULL)
+        val published = requireNotNull(dao.readPublishedProjection())
+        assertEquals(1L, published.presentationRevision)
+        assertEquals(2, published.itemCount)
+        assertFalse(dao.publishSnapshot("stale", epoch, listOf(volume("external_primary", epoch))))
+        assertPresentation(epoch, 1, 2, AccessPhase.READY, FULL)
+    }
+
+    @Test
+    fun exactInsertUpdateRemovalAndNoOpsAdvanceExactlyOnce() = runTest {
+        val epoch = publish("exact", listOf(staged("exact", 1, "external_primary", MediaKind.IMAGE, 1, 1, 1)))
+        val fence = volume("external_primary", epoch)
+        val inserted = media(epoch, "external_primary", MediaKind.IMAGE, 2, 2, 2)
+
+        assertTrue(dao.commitExact(epoch, FULL, fence, inserted, MediaKind.IMAGE, 2))
+        assertPresentation(epoch, 2, 2, AccessPhase.READY, FULL)
+
+        assertTrue(dao.commitExact(epoch, FULL, fence, inserted, MediaKind.IMAGE, 2))
+        assertPresentation(epoch, 2, 2, AccessPhase.READY, FULL)
+
+        val updated = inserted.copy(
+            displayName = "updated",
+            timelineInstant = 3,
+            timelineSortInstant = descendingTimelineComponent(3),
+        )
+        assertTrue(dao.commitExact(epoch, FULL, fence, updated, MediaKind.IMAGE, 2))
+        assertPresentation(epoch, 3, 2, AccessPhase.READY, FULL)
+        assertEquals("updated", dao.mediaRowsForTest().first { it.mediaStoreId == 2L }.displayName)
+
+        assertTrue(dao.commitExact(epoch, FULL, fence, null, MediaKind.IMAGE, 2))
+        assertPresentation(epoch, 4, 1, AccessPhase.READY, FULL)
+
+        assertTrue(dao.commitExact(epoch, FULL, fence, null, MediaKind.IMAGE, 2))
+        assertPresentation(epoch, 4, 1, AccessPhase.READY, FULL)
+
+        assertFalse(
+            dao.commitExact(
+                epoch,
+                FULL,
+                fence.copy(durableGeneration = 0),
+                media(epoch, "external_primary", MediaKind.IMAGE, 3, 3, 3),
+                MediaKind.IMAGE,
+                3,
+            ),
+        )
+        assertPresentation(epoch, 4, 1, AccessPhase.READY, FULL)
+    }
+
+    @Test
+    fun canonicalDeltaAdvancesForOneCombinedChangeButNotCheckpointOnlyOrStaleCommits() = runTest {
+        val epoch = publish(
+            "canonical-initial",
+            listOf(
+                staged("canonical-initial", 1, "external_primary", MediaKind.IMAGE, 1, 2, 2),
+                staged("canonical-initial", 1, "external_primary", MediaKind.IMAGE, 2, 1, 1),
+            ),
+        )
+        dao.insertStaging(
+            listOf(
+                staged("canonical-change", epoch, "external_primary", MediaKind.IMAGE, 1, 3, 3)
+                    .copy(displayName = "updated", generationModified = 2),
+                staged("canonical-change", epoch, "external_primary", MediaKind.IMAGE, 3, 4, 4)
+                    .copy(generationModified = 2),
+            ),
+        )
+        assertTrue(
+            dao.commitCanonicalDelta(
+                runId = "canonical-change",
+                expectedEpoch = epoch,
+                expectedScope = FULL,
+                volumeFence = volume("external_primary", epoch).copy(durableGeneration = 2),
+                activeIds = mapOf(MediaKind.IMAGE to setOf(1, 3)),
+            ),
+        )
+        assertPresentation(epoch, 2, 2, AccessPhase.READY, FULL)
+        assertEquals(setOf(1L, 3L), dao.mediaRowsForTest().map { it.mediaStoreId }.toSet())
+
+        assertTrue(
+            dao.commitCanonicalDelta(
+                runId = "canonical-noop",
+                expectedEpoch = epoch,
+                expectedScope = FULL,
+                volumeFence = volume("external_primary", epoch).copy(durableGeneration = 3),
+                activeIds = mapOf(MediaKind.IMAGE to setOf(1, 3)),
+            ),
+        )
+        assertPresentation(epoch, 2, 2, AccessPhase.READY, FULL)
+        assertEquals(3L, dao.checkpoint("external_primary")?.durableGeneration)
+
+        assertFalse(
+            dao.commitCanonicalDelta(
+                runId = "canonical-stale",
+                expectedEpoch = epoch,
+                expectedScope = FULL,
+                volumeFence = volume("external_primary", epoch).copy(durableGeneration = 2),
+                activeIds = mapOf(MediaKind.IMAGE to setOf(1, 3)),
+            ),
+        )
+        assertPresentation(epoch, 2, 2, AccessPhase.READY, FULL)
+    }
+
+    @Test
+    fun backgroundAndVolumeReplacementSeparateProviderFencesFromPresentationChanges() = runTest {
+        val epoch = publish(
+            "replacement-initial",
+            listOf(staged("replacement-initial", 1, "external_primary", MediaKind.IMAGE, 1, 1, 1)),
+        )
+        val existing = dao.mediaRowsForTest().single()
+        dao.insertStaging(listOf(existing.toStaging("background-noop")))
+        assertTrue(
+            dao.publishBackgroundSnapshot(
+                "background-noop",
+                epoch,
+                FULL,
+                listOf(volume("external_primary", epoch).copy(durableGeneration = 2)),
+            ),
+        )
+        assertPresentation(epoch, 1, 1, AccessPhase.READY, FULL)
+
+        dao.insertStaging(
+            listOf(existing.copy(displayName = "background-updated", generationModified = 3).toStaging("background-change")),
+        )
+        assertTrue(
+            dao.publishBackgroundSnapshot(
+                "background-change",
+                epoch,
+                FULL,
+                listOf(volume("external_primary", epoch).copy(durableGeneration = 3)),
+            ),
+        )
+        assertPresentation(epoch, 2, 1, AccessPhase.READY, FULL)
+
+        val backgroundUpdated = dao.mediaRowsForTest().single()
+        dao.insertStaging(listOf(backgroundUpdated.toStaging("volume-noop")))
+        assertTrue(
+            dao.commitVolumeReplacement(
+                "volume-noop",
+                epoch,
+                FULL,
+                volume("external_primary", epoch).copy(opaqueVersion = "v2", durableGeneration = 3),
+            ),
+        )
+        assertPresentation(epoch, 2, 1, AccessPhase.READY, FULL)
+
+        dao.insertStaging(
+            listOf(staged("volume-change", epoch, "external_primary", MediaKind.IMAGE, 4, 4, 4)),
+        )
+        assertTrue(
+            dao.commitVolumeReplacement(
+                "volume-change",
+                epoch,
+                FULL,
+                volume("external_primary", epoch).copy(opaqueVersion = "v3", durableGeneration = 1),
+            ),
+        )
+        assertPresentation(epoch, 3, 1, AccessPhase.READY, FULL)
+        assertEquals(listOf(4L), dao.mediaRowsForTest().map(MediaItemEntity::mediaStoreId))
+    }
+
+    @Test
+    fun deniedScopeMountGatingAndRemountPublishTruthfulAtomicSnapshots() = runTest {
+        val epoch = dao.beginScopeReplacement(FULL)
+        dao.insertStaging(
+            listOf(
+                staged("mounts", epoch, "external_primary", MediaKind.IMAGE, 1, 2, 2),
+                staged("mounts", epoch, "card", MediaKind.IMAGE, 2, 1, 1),
+            ),
+        )
+        assertTrue(
+            dao.publishSnapshot(
+                "mounts",
+                epoch,
+                listOf(
+                    volume("external_primary", epoch),
+                    volume("card", epoch),
+                    volume("empty_card", epoch),
+                ),
+            ),
+        )
+        assertPresentation(epoch, 1, 2, AccessPhase.READY, FULL)
+
+        dao.gateMountedVolumes(setOf("external_primary", "card"))
+        assertPresentation(epoch, 2, 2, AccessPhase.READY, FULL)
+        dao.gateMountedVolumes(setOf("external_primary"))
+        assertPresentation(epoch, 3, 1, AccessPhase.READY, FULL)
+        dao.gateMountedVolumes(setOf("external_primary"))
+        assertPresentation(epoch, 3, 1, AccessPhase.READY, FULL)
+
+        val card = dao.mediaRowsForTest().single { it.volumeName == "card" }
+        dao.insertStaging(listOf(card.toStaging("remount")))
+        assertTrue(
+            dao.commitVolumeReplacement(
+                "remount",
+                epoch,
+                FULL,
+                volume("card", epoch).copy(durableGeneration = 2),
+            ),
+        )
+        assertPresentation(epoch, 4, 2, AccessPhase.READY, FULL)
+
+        val deniedEpoch = dao.beginScopeReplacement(DENIED)
+        assertPresentation(deniedEpoch, 5, 0, AccessPhase.EVALUATING, DENIED)
+        assertTrue(dao.commitDenied(deniedEpoch))
+        assertPresentation(deniedEpoch, 6, 0, AccessPhase.READY, DENIED)
+        assertFalse(dao.commitDenied(deniedEpoch))
+        assertPresentation(deniedEpoch, 6, 0, AccessPhase.READY, DENIED)
+
+        val unavailableEpoch = dao.beginScopeReplacement(FULL)
+        assertPresentation(unavailableEpoch, 7, 0, AccessPhase.EVALUATING, FULL)
+        assertEquals(1, dao.markUnavailable(unavailableEpoch, "diagnostic"))
+        val unavailable = requireNotNull(timeline.presentationSnapshot())
+        assertEquals(AccessPhase.UNAVAILABLE, unavailable.phase)
+        assertEquals("diagnostic", unavailable.diagnosticId)
+        assertEquals(8L, unavailable.presentationRevision)
+        assertEquals(0, unavailable.itemCount)
+        assertEquals(0, dao.markUnavailable(unavailableEpoch, "other"))
+        assertEquals(8L, timeline.presentationSnapshot()?.presentationRevision)
+    }
+
+    private suspend fun loadAll(): List<TimelinePageRow> {
+        val presentation = timeline.presentationSnapshot()
+            ?.takeIf { it.phase == AccessPhase.READY }
+            ?: return emptyList()
+        return timeline.newestRows(presentation.presentationRevision, 200)
+    }
+
+    private suspend fun publish(run: String, staged: List<ReconcileStagingEntity>): Long {
+        val epoch = dao.beginScopeReplacement(FULL)
+        dao.insertStaging(staged.map { it.copy(candidateAccessEpoch = epoch) })
+        assertTrue(dao.publishSnapshot(run, epoch, listOf(volume("external_primary", epoch))))
+        assertPresentation(epoch, 1, staged.size, AccessPhase.READY, FULL)
+        return epoch
+    }
+
+    private suspend fun assertPresentation(
+        accessEpoch: Long,
+        revision: Long,
+        itemCount: Int,
+        phase: AccessPhase,
+        scope: MediaAccessScope,
+    ) {
+        val snapshot = requireNotNull(timeline.presentationSnapshot())
+        assertEquals(accessEpoch, snapshot.accessEpoch)
+        assertEquals(revision, snapshot.presentationRevision)
+        assertEquals(itemCount, snapshot.itemCount)
+        assertEquals(itemCount, dao.timelineCount())
+        assertEquals(phase, snapshot.phase)
+        assertEquals(scope, snapshot.scope)
     }
 
     private fun staged(
@@ -259,6 +479,46 @@ class LibraryDaoTest {
         generationModified = 1,
         size = 1,
         candidateAccessEpoch = epoch,
+    )
+
+    private fun media(
+        epoch: Long,
+        volume: String,
+        kind: MediaKind,
+        id: Long,
+        instant: Long,
+        added: Long,
+    ) = MediaItemEntity(
+        volumeName = volume,
+        kind = kind,
+        mediaStoreId = id,
+        displayName = "$id",
+        mimeType = if (kind == MediaKind.IMAGE) "image/jpeg" else "video/mp4",
+        width = 1,
+        height = 1,
+        durationMillis = 0,
+        timelineInstant = instant,
+        dateAdded = added,
+        generationModified = 1,
+        size = 1,
+        accessEpoch = epoch,
+    )
+
+    private fun MediaItemEntity.toStaging(run: String) = ReconcileStagingEntity(
+        runId = run,
+        volumeName = volumeName,
+        kind = kind,
+        mediaStoreId = mediaStoreId,
+        displayName = displayName,
+        mimeType = mimeType,
+        width = width,
+        height = height,
+        durationMillis = durationMillis,
+        timelineInstant = timelineInstant,
+        dateAdded = dateAdded,
+        generationModified = generationModified,
+        size = size,
+        candidateAccessEpoch = accessEpoch,
     )
 
     private fun volume(name: String, epoch: Long, mounted: Boolean = true) =

@@ -30,20 +30,10 @@ internal fun resolveStaticPalette(palette: MjPalette, sdkInt: Int): MjPalette? =
     else -> MjPalette.VIOLET
 }
 
-internal fun resolveNamedColorScheme(palette: MjPalette, dark: Boolean): ColorScheme = when (palette) {
-    MjPalette.DYNAMIC -> error("Dynamic does not have a static named scheme")
-    MjPalette.VIOLET -> if (dark) VioletDarkColorScheme else VioletLightColorScheme
-    MjPalette.INDIGO -> if (dark) IndigoDarkColorScheme else IndigoLightColorScheme
-    MjPalette.BLUE -> if (dark) BlueDarkColorScheme else BlueLightColorScheme
-    MjPalette.OCEAN -> if (dark) OceanDarkColorScheme else OceanLightColorScheme
-    MjPalette.TEAL -> if (dark) TealDarkColorScheme else TealLightColorScheme
-    MjPalette.FOREST -> if (dark) ForestDarkColorScheme else ForestLightColorScheme
-    MjPalette.LIME -> if (dark) LimeDarkColorScheme else LimeLightColorScheme
-    MjPalette.AMBER -> if (dark) AmberDarkColorScheme else AmberLightColorScheme
-    MjPalette.ORANGE -> if (dark) OrangeDarkColorScheme else OrangeLightColorScheme
-    MjPalette.RED -> if (dark) RedDarkColorScheme else RedLightColorScheme
-    MjPalette.ROSE -> if (dark) RoseDarkColorScheme else RoseLightColorScheme
-}
+internal fun resolveNamedColorScheme(palette: MjPalette, dark: Boolean): ColorScheme =
+    requireNotNull(ReviewedNamedColorSchemes[palette]) {
+        "Dynamic does not have a static named scheme"
+    }.resolve(dark)
 
 
 private val DefaultTypography = Typography()

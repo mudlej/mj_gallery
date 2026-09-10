@@ -6,7 +6,7 @@ root := justfile_directory()
 gradlew := root + "/gradlew"
 
 # Lifecycle tasks whose resolved inputs cover the Stage 0 workstation and connected gates.
-dependency_input_tasks := ":app:assembleDebug :app:assembleDebugAndroidTest :app:assembleBenchmark :app:assembleRelease :benchmark:assembleBenchmark :library:assembleDebugAndroidTest :feature:browse:assembleDebugAndroidTest :feature:settings:assembleDebugAndroidTest :app:testDebugUnitTest :domain:testDebugUnitTest :library:testDebugUnitTest :media:testDebugUnitTest :design:testDebugUnitTest :feature:browse:testDebugUnitTest :feature:viewer:testDebugUnitTest :feature:memories:testDebugUnitTest :feature:editor:testDebugUnitTest :feature:settings:testDebugUnitTest :app:lintDebug :domain:lintDebug :library:lintDebug :media:lintDebug :design:lintDebug :feature:browse:lintDebug :feature:viewer:lintDebug :feature:memories:lintDebug :feature:editor:lintDebug :feature:settings:lintDebug"
+dependency_input_tasks := ":app:assembleDebug :app:assembleDebugAndroidTest :app:assembleBenchmark :app:assembleRelease :benchmark:assembleBenchmark :preferences:assembleDebugAndroidTest :diagnostics:assembleDebugAndroidTest :library:assembleDebugAndroidTest :media:assembleDebugAndroidTest :feature:browse:assembleDebugAndroidTest :feature:settings:assembleDebugAndroidTest :app:testDebugUnitTest :domain:testDebugUnitTest :preferences:testDebugUnitTest :diagnostics:testDebugUnitTest :library:testDebugUnitTest :media:testDebugUnitTest :design:testDebugUnitTest :feature:browse:testDebugUnitTest :feature:viewer:testDebugUnitTest :feature:memories:testDebugUnitTest :feature:editor:testDebugUnitTest :feature:settings:testDebugUnitTest :app:lintDebug :domain:lintDebug :preferences:lintDebug :diagnostics:lintDebug :library:lintDebug :media:lintDebug :design:lintDebug :feature:browse:lintDebug :feature:viewer:lintDebug :feature:memories:lintDebug :feature:editor:lintDebug :feature:settings:lintDebug"
 
 default:
     @just --list
@@ -25,7 +25,7 @@ setup: environment
 build mode *args:
     @bash "{{ root }}/../harness/scripts/run-gradle-command.sh" build "$@"
 
-# Build, lint, and JVM-test debug [scope]. Release checks are unavailable.
+# Size-check, build, lint, and JVM-test debug [scope]. Release checks are unavailable.
 [positional-arguments]
 check mode *args:
     @bash "{{ root }}/../harness/scripts/run-gradle-command.sh" check "$@"
@@ -40,6 +40,15 @@ lint *args:
 test *args:
     @bash "{{ root }}/../harness/scripts/run-gradle-command.sh" test "$@"
 
+# Check authored application Kotlin sources against the 600-line maximum: [scope].
+[positional-arguments]
+size-check *args:
+    @python3 "{{ root }}/scripts/check-kotlin-size.py" "$@"
+
+# Exercise the standalone Kotlin source-size checker.
+size-check-test:
+    @python3 "{{ root }}/scripts/test-kotlin-size.py"
+
 # Debug instrumentation: <serial> <scope> [exact-class-or-Class#method].
 [positional-arguments]
 test-device *args:
@@ -48,6 +57,7 @@ test-device *args:
 # Retained workstation leg of stage-zero; not the development check command.
 _stage-zero-workstation: environment
     @"{{ gradlew }}" -p "{{ root }}" lintDebug testDebugUnitTest assembleDebug assembleBenchmark assembleRelease releaseSupplyChainEvidence supplyChainPolicyMutationTests --stacktrace
+    @python3 "{{ root }}/scripts/test-timeline-performance-verifier.py"
 
 # Remove generated output from the production graph.
 clean: environment
@@ -61,6 +71,13 @@ locks-write: environment
 verification-write: environment
     @python3 "{{ root }}/scripts/reset-verification-metadata.py"
     @"{{ gradlew }}" -p "{{ root }}" {{ dependency_input_tasks }} --write-locks --write-verification-metadata sha256 --stacktrace
+
+# Development-only writer: require the basic build environment, then strictly verify the generated graph.
+verification-write-dev:
+    @bash "{{ root }}/../harness/scripts/check-android-environment.sh" build
+    @/usr/bin/python3.11 "{{ root }}/scripts/reset-verification-metadata.py"
+    @"{{ gradlew }}" -p "{{ root }}" {{ dependency_input_tasks }} --write-locks --write-verification-metadata sha256 --stacktrace
+    @"{{ gradlew }}" -p "{{ root }}" {{ dependency_input_tasks }} --dependency-verification strict --stacktrace
 
 # Exercise the same locked inputs under strict reviewed verification.
 verification-check: environment
@@ -162,6 +179,22 @@ policy-bootstrap:
 policy-mutations:
     @python3 "{{ root }}/scripts/test-supply-chain-policy.py"
     @/usr/bin/python3.11 "{{ root }}/scripts/test-connected-artifact-identity.py"
+
+# Run the deterministic deep-Timeline thumbnail performance development lane.
+timeline-perf-dev serial: environment
+    @bash "{{ root }}/scripts/run-timeline-performance.sh" "{{ serial }}"
+
+# Recover an interrupted performance run while its original controller install still owns the corpus.
+timeline-perf-clean serial:
+    @bash "{{ root }}/scripts/run-timeline-performance.sh" "{{ serial }}" cleanup
+
+# Verify one retained Timeline performance report without running a device.
+timeline-perf-verify report:
+    @python3 "{{ root }}/scripts/verify-timeline-performance.py" "{{ report }}"
+
+# Prove the Timeline performance report verifier rejects controlled failures.
+timeline-perf-parser-test:
+    @python3 "{{ root }}/scripts/test-timeline-performance-verifier.py"
 
 # Fetch the reviewed libwebp source input; never called by Gradle/CMake.
 libwebp-fetch destination:

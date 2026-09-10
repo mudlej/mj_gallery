@@ -274,7 +274,7 @@ class DeviceCommandsTest(unittest.TestCase):
             "com.mudlej.mjgallery.InstalledTimelineGridControlTest#seedPinchAndAdaptiveGridPreferences",
             "com.mudlej.mjgallery.diagnostics.RealProcessExitDiagnosticControlTest",
             "com.mudlej.mjgallery.diagnostics.RealProcessExitDiagnosticControlTest#importRealProcessExit",
-            "com.mudlej.mjgallery.InstalledStageZeroControlTest#verifyFullMediaPermission",
+            "com.mudlej.mjgallery.InstalledMediaPermissionControlTest#verifyFullMediaPermission",
         )
         for frontend in FRONTENDS:
             for selector in selectors:

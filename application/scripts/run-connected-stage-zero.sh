@@ -131,11 +131,14 @@ export ANDROID_SERIAL=$serial
 common_args=(--no-configuration-cache --dependency-verification=strict --console=plain)
 app_package=com.mudlej.mjgallery.debug
 test_package=com.mudlej.mjgallery.debug.test
+diagnostics_test_package=com.mudlej.mjgallery.diagnostics.test
 benchmark_target_package=com.mudlej.mjgallery.benchmark
 benchmark_test_package=com.mudlej.mjgallery.benchmark.test
 instrumentation="$test_package/androidx.test.runner.AndroidJUnitRunner"
+diagnostics_instrumentation="$diagnostics_test_package/androidx.test.runner.AndroidJUnitRunner"
 base_apk=src/app/build/outputs/apk/debug/app-debug.apk
 test_apk=src/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+diagnostics_test_apk=src/diagnostics/build/outputs/apk/androidTest/debug/diagnostics-debug-androidTest.apk
 release_package=com.mudlej.mjgallery
 release_test_package=com.mudlej.mjgallery.test
 release_instrumentation="$release_test_package/androidx.test.runner.AndroidJUnitRunner"
@@ -158,44 +161,42 @@ benchmark_apk=
 benchmark_instrumentation="$benchmark_test_package/androidx.test.runner.AndroidJUnitRunner"
 release_workspace=
 backup_class=com.mudlej.mjgallery.diagnostics.BackupRestoreDeviceProofTest
-adaptive_class=com.mudlej.mjgallery.InstalledStageZeroControlTest
+navigation_settings_class=com.mudlej.mjgallery.InstalledNavigationAndSettingsControlTest
+adaptive_geometry_class=com.mudlej.mjgallery.InstalledAdaptiveGeometryControlTest
+keyboard_class=com.mudlej.mjgallery.InstalledKeyboardControlTest
+appearance_class=com.mudlej.mjgallery.InstalledAppearanceControlTest
+platform_locale_class=com.mudlej.mjgallery.InstalledPlatformLocaleControlTest
+accessibility_state_class=com.mudlej.mjgallery.InstalledAccessibilityStateControlTest
+real_accessibility_class=com.mudlej.mjgallery.InstalledRealAccessibilityServiceControlTest
+process_control_class=com.mudlej.mjgallery.InstalledProcessControlTest
+media_permission_class=com.mudlej.mjgallery.InstalledMediaPermissionControlTest
 timeline_grid_class=com.mudlej.mjgallery.InstalledTimelineGridControlTest
 process_exit_class=com.mudlej.mjgallery.diagnostics.RealProcessExitDiagnosticControlTest
 restoration_class=com.mudlej.mjgallery.benchmark.RestorationControlTest
-restoration_control=com.mudlej.mjgallery.benchmark.RestorationDeviceControl
 declare -a ordinary_expected_tests=(
-  "$adaptive_class#rootsRenderTheirInstalledFeatureTitleAndFinalStateAndSecondaryRoutesPop"
-  "$adaptive_class#settingsHubSearchSubpagesAndGridProfilesPersistAcrossRecreation"
-  "$adaptive_class#compactExpandedInsetsLocaleFontAndDisplayMatrixHasUnclippedBottomNavigation"
-  "$adaptive_class#floatingStripUsesCompactPhoneHeightAndExpandedWidthCap"
-  "$adaptive_class#separatingHingesKeepRootNavigationInSafeGeometry"
-  "$adaptive_class#keyboardDpadFocusAndAccessibilityServicesExposeOneActionableTabPerRoot"
-  "$adaptive_class#installedShellActionsMeetTouchContrastAndIndependentActivationContract"
-  "$adaptive_class#installedAppearancePixelsProveSystemDynamicAndNamedStaticSchemes"
-  "$adaptive_class#diagnosticsTextAndStandardTopAppBarFollowLightAndDarkTheme"
-  "$adaptive_class#settingsExposeThemeAndPaletteChoicesWithoutRemovedEffectsInEnglishAndArabic"
-  "$adaptive_class#themeAndPaletteUpdatesDoNotMoveSettingsContent"
-  "$adaptive_class#backingFromSettingsSubpageHasNoOverlappingFrame"
-  "$adaptive_class#rtlSelectionIndicatorTracksLogicalDestinationsAtPhysicalRight"
-  "$adaptive_class#floatingNavigationIndicatorVisiblyAnimatesAtPlatformScale"
-  "$adaptive_class#api33PlatformAppLanguagesRecreateUiAndPersistAuthority"
+  "$navigation_settings_class#rootsRenderTheirInstalledFeatureTitleAndFinalStateAndSecondaryRoutesPop"
+  "$navigation_settings_class#settingsHubSearchSubpagesAndGridProfilesPersistAcrossRecreation"
+  "$adaptive_geometry_class#compactExpandedInsetsLocaleFontAndDisplayMatrixHasUnclippedBottomNavigation"
+  "$adaptive_geometry_class#floatingStripUsesCompactPhoneHeightAndExpandedWidthCap"
+  "$adaptive_geometry_class#separatingHingesKeepRootNavigationInSafeGeometry"
+  "$keyboard_class#keyboardDpadFocusAndAccessibilityServicesExposeOneActionableTabPerRoot"
+  "$appearance_class#installedShellActionsMeetTouchContrastAndIndependentActivationContract"
+  "$appearance_class#installedAppearancePixelsProveSystemDynamicAndNamedStaticSchemes"
+  "$appearance_class#diagnosticsTextAndStandardTopAppBarFollowLightAndDarkTheme"
+  "$appearance_class#settingsExposeThemeAndPaletteChoicesWithoutRemovedEffectsInEnglishAndArabic"
+  "$appearance_class#themeAndPaletteUpdatesDoNotMoveSettingsContent"
+  "$appearance_class#backingFromSettingsSubpageHasNoOverlappingFrame"
+  "$appearance_class#rtlSelectionIndicatorTracksLogicalDestinationsAtPhysicalRight"
+  "$appearance_class#floatingNavigationIndicatorVisiblyAnimatesAtPlatformScale"
+  "$platform_locale_class#api33PlatformAppLanguagesRecreateUiAndPersistAuthority"
   "com.mudlej.mjgallery.design.ReusableStateSurfacesTest#loadingStateExposesProgressAndCancelAction"
   "com.mudlej.mjgallery.design.ReusableStateSurfacesTest#emptyStateExposesIndependentMessageAndAction"
   "com.mudlej.mjgallery.design.ReusableStateSurfacesTest#permissionStateRequestsItsTypedScope"
   "com.mudlej.mjgallery.design.ReusableStateSurfacesTest#errorStateRetriesWithoutAProductionFakeRoot"
-  "com.mudlej.mjgallery.diagnostics.AndroidProcessExitSourceTest#platformRuntimeExceptionIsTypedAndLaterExplicitCallRetries"
   "com.mudlej.mjgallery.diagnostics.DiagnosticFileProviderTest#providerIsDedicatedNonExportedReadOnlyAndChooserUsesClipData"
   "com.mudlej.mjgallery.diagnostics.DiagnosticFileProviderTest#providerDeniesExpiredAndFutureInvalidExportsWithoutWaiting"
   "com.mudlej.mjgallery.diagnostics.DiagnosticFileProviderTest#shareRequestRejectsExpiredMissingAndUnreadableArchivesBeforeLaunchingChooser"
   "com.mudlej.mjgallery.diagnostics.DiagnosticFileProviderTest#providerCannotCreateUriOutsideDiagnosticExports"
-  "com.mudlej.mjgallery.diagnostics.DiagnosticMetadataStoreTest#metadataRewriteReservesAtomicBackupAndRejectsOneByteOverCap"
-  "com.mudlej.mjgallery.diagnostics.DiagnosticMetadataStoreTest#pendingClearMarkerSurvivesAtomicMetadataRoundTrip"
-  "com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorderClearTest#clearFailsClosedAndPreservesEpochWhenExitHistoryCannotBeRead"
-  "com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorderClearTest#clearFailureAtEveryDurableBoundaryCompletesWithoutDeletingPostBarrierRecords"
-  "com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorderClearTest#processDeathAtEveryClearBoundaryIsCompletedOnReopen"
-  "com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorderClearTest#recreatedSummaryReconstructsRetainedExitWithoutANewSourceRecord"
-  "com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorderClearTest#newestOfMultipleImportedExitsRemainsTheSummaryCategory"
-  "com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorderClearTest#processExitImportFailureRemainsDegradedUntilASuccessfulRetry"
   "com.mudlej.mjgallery.feature.browse.BrowseScreenTest#authorityUnavailableMountsOnlyRootChrome"
   "com.mudlej.mjgallery.feature.browse.BrowseScreenTest#spaceTogglesSelectionAndEnterOpensAcrossGridAndListWhileFocusIsRestored"
   "com.mudlej.mjgallery.feature.browse.BrowseScreenTest#horizontalHingeKeepsHeaderCompactPermissionActionTouchSafeAndSampleBodyOnly"
@@ -206,8 +207,9 @@ declare -a ordinary_expected_tests=(
   "com.mudlej.mjgallery.integration.RootFeatureRouteTest#everyRootShowsItsTitleAndPermissionCtaDispatchesToTheAppCallback"
   "com.mudlej.mjgallery.integration.RootFeatureRouteTest#grantedAccessShowsRootChromeWithoutFabricatingAStageOneLibraryOutcome"
 )
+declare -a diagnostics_api36_expected_tests=()
 if (( api >= 36 )); then
-  ordinary_expected_tests+=(
+  diagnostics_api36_expected_tests=(
     "com.mudlej.mjgallery.diagnostics.AndroidProcessExitSourceTest#anrFingerprintDoesNotDependOnOptionalEvidenceAvailabilityOrReadSuccess"
     "com.mudlej.mjgallery.diagnostics.AndroidProcessExitSourceTest#traceAcquisitionIOExceptionIsUnavailableEvidenceAndDoesNotEscape"
     "com.mudlej.mjgallery.diagnostics.AndroidProcessExitSourceTest#nativeFingerprintDoesNotDependOnTombstonePresenceOrReadSuccess"
@@ -218,12 +220,28 @@ if (( api >= 36 )); then
 fi
 ordinary_control_selector=$(IFS=,; printf '%s' "${ordinary_expected_tests[*]}")
 readonly ordinary_control_selector
+declare -ar diagnostics_expected_tests=(
+  "com.mudlej.mjgallery.diagnostics.AndroidProcessExitSourceTest#platformRuntimeExceptionIsTypedAndLaterExplicitCallRetries"
+  "com.mudlej.mjgallery.diagnostics.DiagnosticMetadataStoreTest#metadataRewriteReservesAtomicBackupAndRejectsOneByteOverCap"
+  "com.mudlej.mjgallery.diagnostics.DiagnosticMetadataStoreTest#pendingClearMarkerSurvivesAtomicMetadataRoundTrip"
+  "com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorderClearTest#clearFailsClosedAndPreservesEpochWhenExitHistoryCannotBeRead"
+  "com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorderClearTest#clearFailureAtEveryDurableBoundaryCompletesWithoutDeletingPostBarrierRecords"
+  "com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorderClearTest#processDeathAtEveryClearBoundaryIsCompletedOnReopen"
+  "com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorderClearTest#recreatedSummaryReconstructsRetainedExitWithoutANewSourceRecord"
+  "com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorderClearTest#newestOfMultipleImportedExitsRemainsTheSummaryCategory"
+  "com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorderClearTest#processExitImportFailureRemainsDegradedUntilASuccessfulRetry"
+  "${diagnostics_api36_expected_tests[@]}"
+)
+diagnostics_control_selector=$(IFS=,; printf '%s' "${diagnostics_expected_tests[*]}")
+readonly diagnostics_control_selector
 declare -ar benchmark_expected_tests=(
   "com.mudlej.mjgallery.benchmark.BaselineProfileProducer#produceStageZeroStartupProfile"
   "com.mudlej.mjgallery.benchmark.StageZeroMacrobenchmark#targetVariantIsExact"
   "com.mudlej.mjgallery.benchmark.StageZeroMacrobenchmark#coldStartAndConfigurationChangeRemainInteractive"
   "com.mudlej.mjgallery.benchmark.StageZeroMacrobenchmark#diagnosticExportBecomesReadyWithoutLaunchingSharesheet"
 )
+benchmark_control_selector=$(IFS=,; printf '%s' "${benchmark_expected_tests[*]}")
+readonly benchmark_control_selector
 talkback_package=com.google.android.marvin.talkback
 talkback_service="$talkback_package/.TalkBackService"
 talkback_notification_permission=android.permission.POST_NOTIFICATIONS
@@ -241,6 +259,7 @@ debug_signer_digest=
 declare -a tracked_packages=(
   "$app_package"
   "$test_package"
+  "$diagnostics_test_package"
   "$release_package"
   "$release_test_package"
   "$benchmark_target_package"
@@ -574,7 +593,7 @@ kill_background_target_preserving_task() {
   fail "target process survived state-preserving background kill: $remaining_pid"
 }
 remove_target_task_preserving_data() {
-  run_instrumentation "$adaptive_class#finishAndRemoveTargetTaskPreservingData"
+  run_instrumentation "$process_control_class#finishAndRemoveTargetTaskPreservingData"
   force_stop_target
   local output
   local line
@@ -819,7 +838,7 @@ wait_for_exact_accessibility_state() {
   local expected_bound=$2
   wait_for_enabled_accessibility_services "$expected_enabled" || return
   run_instrumentation \
-    "$adaptive_class#verifyExactAccessibilityServiceState" \
+    "$accessibility_state_class#verifyExactAccessibilityServiceState" \
     -e mjExpectedEnabledAccessibilityServices "$(accessibility_components_argument "$expected_enabled")" \
     -e mjExpectedBoundAccessibilityServices "$(accessibility_components_argument "$expected_bound")"
 }
@@ -839,7 +858,7 @@ verify_real_accessibility_service() {
   wait_for_exact_accessibility_state "$service" "$service" ||
     fail "configured accessibility service did not become the exact enabled and bound singleton: $service"
   run_instrumentation \
-    "$adaptive_class#verifyRealAccessibilityServiceIsActive" \
+    "$real_accessibility_class#verifyRealAccessibilityServiceIsActive" \
     -e mjExpectedAccessibilityService "$service" \
     "$@"
   restore_setting secure enabled_accessibility_services "$enabled_accessibility_services" ||
@@ -987,9 +1006,9 @@ trap cleanup EXIT
 log_phase "clean absent/revoked baseline"
 
 log_phase "ordinary app instrumentation"
-./gradlew "${common_args[@]}" :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleBenchmark :benchmark:assembleBenchmark
-[[ -f "$base_apk" && -f "$test_apk" && -f "$benchmark_target_apk" && -f "$benchmark_unsigned_apk" ]] ||
-  fail "ordinary instrumentation build did not produce the debug, benchmark-target, and restoration-control APKs"
+./gradlew "${common_args[@]}" :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleBenchmark :benchmark:assembleBenchmark :diagnostics:assembleDebugAndroidTest
+[[ -f "$base_apk" && -f "$test_apk" && -f "$diagnostics_test_apk" && -f "$benchmark_target_apk" && -f "$benchmark_unsigned_apk" ]] ||
+  fail "ordinary instrumentation build did not produce the debug, diagnostics, benchmark-target, and restoration-control APKs"
 prepare_benchmark_controller_apk
 debug_signer_digest=$(signer_digest "$base_apk") ||
   fail "could not establish the exact debug source certificate"
@@ -1004,6 +1023,12 @@ install_apk \
   androidx.test.runner.AndroidJUnitRunner \
   "$app_package" \
   "$debug_signer_digest"
+install_apk \
+  "$diagnostics_test_apk" \
+  "$diagnostics_test_package" \
+  androidx.test.runner.AndroidJUnitRunner \
+  "$diagnostics_test_package" \
+  "$debug_signer_digest"
 install_apk "$benchmark_target_apk" "$benchmark_target_package" "" "" "$debug_signer_digest"
 install_apk \
   "$benchmark_apk" \
@@ -1015,6 +1040,10 @@ run_all_instrumentation \
   "$instrumentation" \
   ordinary_expected_tests \
   -e class "$ordinary_control_selector"
+run_all_instrumentation \
+  "$diagnostics_instrumentation" \
+  diagnostics_expected_tests \
+  -e class "$diagnostics_control_selector"
 
 log_phase "Timeline grid seed and fresh-process decode control"
 adb_shell pm clear "$app_package" >/dev/null ||
@@ -1039,24 +1068,24 @@ adb_shell pm clear "$app_package" >/dev/null ||
   fail "could not clear target app into an externally revoked baseline"
 force_stop_target
 revoke_media_permissions
-run_instrumentation "$adaptive_class#verifyRevokedMediaPermission"
+run_instrumentation "$media_permission_class#verifyRevokedMediaPermission"
 
 log_phase "full media-permission control"
 force_stop_target
 revoke_media_permissions
 grant_full_media_permissions
-run_instrumentation "$adaptive_class#verifyFullMediaPermission"
+run_instrumentation "$media_permission_class#verifyFullMediaPermission"
 
 log_phase "selected media-permission control"
 force_stop_target
 revoke_media_permissions
 grant_selected_media_permission
-run_instrumentation "$adaptive_class#verifySelectedMediaPermission"
+run_instrumentation "$media_permission_class#verifySelectedMediaPermission"
 
 log_phase "post-revoke media-permission control"
 force_stop_target
 revoke_media_permissions
-run_instrumentation "$adaptive_class#verifyPostRevokeMediaPermission"
+run_instrumentation "$media_permission_class#verifyPostRevokeMediaPermission"
 force_stop_target
 
 
@@ -1071,15 +1100,26 @@ run_restoration_instrumentation \
   "$restoration_class#verifySettingsOverMemoriesRestored" \
   -e mjTargetPackage "$app_package"
 
-log_phase "true process-death restoration seed"
+log_phase "true process-death retained Settings state seed"
 run_restoration_instrumentation \
-  "$restoration_class#seedSettingsOverMemoriesAndBackgroundTask" \
+  "$restoration_class#seedRetainedSettingsQueryAndBackgroundTask" \
   -e mjTargetPackage "$app_package"
 kill_background_target_preserving_task
 printf 'killed background %s process while retaining its launcher task\n' "$app_package"
-log_phase "true process-death restoration verify"
+log_phase "true process-death retained Settings state verify"
 run_restoration_instrumentation \
-  "$restoration_class#verifySettingsOverMemoriesRestored" \
+  "$restoration_class#verifyRetainedSettingsQueryRestored" \
+  -e mjTargetPackage "$app_package"
+
+log_phase "true process-death diagnostic export seed"
+run_restoration_instrumentation \
+  "$restoration_class#seedReadyDiagnosticExportAndBackgroundTask" \
+  -e mjTargetPackage "$app_package"
+kill_background_target_preserving_task
+printf 'killed background %s process with a ready diagnostic export\n' "$app_package"
+log_phase "true process-death diagnostic export Review verify"
+run_restoration_instrumentation \
+  "$restoration_class#verifyDiagnosticExportRestoredToReview" \
   -e mjTargetPackage "$app_package"
 
 process_exit_clear_output=$(adb_shell pm clear "$app_package" 2>&1) || {
@@ -1503,7 +1543,7 @@ install_apk \
 run_all_instrumentation \
   "$benchmark_instrumentation" \
   benchmark_expected_tests \
-  -e notAnnotation "$restoration_control"
+  -e class "$benchmark_control_selector"
 
 printf 'connected Stage Zero assertions completed for source manifest %s\n' \
   "${REVIEWED_SOURCE_MANIFEST_SHA256,,}"

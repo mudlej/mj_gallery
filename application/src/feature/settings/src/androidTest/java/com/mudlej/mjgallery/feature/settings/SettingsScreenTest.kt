@@ -9,6 +9,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
@@ -33,10 +34,10 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
-import com.mudlej.mjgallery.domain.preferences.AppLocale
-import com.mudlej.mjgallery.domain.preferences.AppPalette
-import com.mudlej.mjgallery.domain.preferences.AppTheme
-import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.preferences.AppLocale
+import com.mudlej.mjgallery.preferences.AppPalette
+import com.mudlej.mjgallery.preferences.AppTheme
+import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -78,13 +79,44 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun retainedWorkflowFailuresAndCleanupChoicesShipInEnglishAndArabic() {
+        val resources = listOf(
+            R.string.settings_preference_update_failed,
+            R.string.settings_preference_load_failed,
+            R.string.settings_license_inventory_unavailable,
+            R.string.settings_diagnostic_action_failed,
+            R.string.settings_cleanup_failed,
+            R.string.settings_retry_cleanup,
+            R.string.settings_leave_anyway,
+            R.string.settings_navigation_failed,
+            R.string.settings_export_handed_off,
+            R.string.settings_export_share_failed,
+            R.string.settings_diagnostics_action_in_progress,
+        )
+        val english = localizedContext("en")
+        val arabic = localizedContext("ar")
+
+        resources.forEach { resource ->
+            val englishValue = english.getString(resource, "diagnostic-id")
+            val arabicValue = arabic.getString(resource, "diagnostic-id")
+            assertTrue(englishValue.isNotBlank())
+            assertTrue(arabicValue.isNotBlank())
+            assertTrue("Resource $resource was not localized", englishValue != arabicValue)
+        }
+    }
+
+    @Test
     fun hubLandingSearchEmptyStateAndCallbacksFollowCanonicalCatalog() {
         val opened = CopyOnWriteArrayList<SettingsHubDestination>()
         compose.setContent {
+            var query by remember { mutableStateOf("") }
             MjGalleryTheme {
                 SettingsHubScreen(
+                    state = SettingsHubState(query),
                     callbacks = SettingsHubCallbacks(
                         onBack = {},
+                        onQueryChanged = { query = it },
+                        onClearQuery = { query = "" },
                         onOpenDestination = opened::add,
                     ),
                 )
@@ -130,11 +162,17 @@ class SettingsScreenTest {
     fun appBarAndSystemBackClearQueryBeforeLeavingHub() {
         val backs = AtomicInteger()
         compose.setContent {
+            var query by remember { mutableStateOf("") }
             MjGalleryTheme {
                 BackHandler { backs.incrementAndGet() }
                 SettingsHubScreen(
+                    state = SettingsHubState(query),
                     callbacks = SettingsHubCallbacks(
-                        onBack = { backs.incrementAndGet() },
+                        onBack = {
+                            if (query.isNotEmpty()) query = "" else backs.incrementAndGet()
+                        },
+                        onQueryChanged = { query = it },
+                        onClearQuery = { query = "" },
                         onOpenDestination = {},
                     ),
                 )
@@ -157,6 +195,41 @@ class SettingsScreenTest {
         compose.onNodeWithText(compose.activity.getString(R.string.settings_appearance)).assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(2, backs.get())
+    }
+
+    @Test
+    fun diagnosticsReadyFailureOffersExplicitRefreshInsteadOfReplayingClear() {
+        val retries = AtomicInteger()
+        val clears = AtomicInteger()
+        compose.setContent {
+            MjGalleryTheme {
+                DiagnosticsScreen(
+                    state = DiagnosticsState(
+                        DiagnosticsContent.Ready(
+                            health = DiagnosticHealth.DEGRADED,
+                            retainedPeriod = "none",
+                            retainedSize = "0 bytes",
+                            eventCounts = emptyList(),
+                            lastExitCategory = null,
+                            clearEnabled = true,
+                            exportEnabled = true,
+                            failureMessage = "clear failed",
+                        ),
+                    ),
+                    callbacks = DiagnosticsCallbacks(
+                        onBack = {},
+                        onRetry = { retries.incrementAndGet() },
+                        onClear = { clears.incrementAndGet() },
+                        onReviewExport = {},
+                    ),
+                )
+            }
+        }
+
+        compose.onNodeWithText(compose.activity.getString(R.string.settings_try_again)).performClick()
+
+        assertEquals(1, retries.get())
+        assertEquals(0, clears.get())
     }
 
     @Test

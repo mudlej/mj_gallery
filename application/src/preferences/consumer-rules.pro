@@ -1,0 +1,14 @@
+-keep class com.mudlej.mjgallery.preferences.AppLocale { public *; }
+-keep class com.mudlej.mjgallery.preferences.AppTheme { public *; }
+-keep class com.mudlej.mjgallery.preferences.AppPalette { public *; }
+-keep class com.mudlej.mjgallery.preferences.TimelineGridProfile { public *; }
+-keep class com.mudlej.mjgallery.preferences.TimelineGridColumnChoice { public *; }
+-keep class com.mudlej.mjgallery.preferences.AppPreferences { public *; }
+-keep interface com.mudlej.mjgallery.preferences.PreferenceLoadState { public *; }
+-keep class com.mudlej.mjgallery.preferences.PreferenceLoadState$Loading { public *; }
+-keep class com.mudlej.mjgallery.preferences.PreferenceLoadState$Ready { public *; }
+-keep class com.mudlej.mjgallery.preferences.PreferenceLoadState$Failed { public *; }
+-keep class com.mudlej.mjgallery.preferences.PreferenceFailureCode { public *; }
+-keep class com.mudlej.mjgallery.preferences.PreferenceReadFailure { public *; }
+-keep class com.mudlej.mjgallery.preferences.PreferenceUpdateFailure { public *; }
+-keep interface com.mudlej.mjgallery.preferences.PreferenceStore { public *; }

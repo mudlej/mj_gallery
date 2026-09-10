@@ -1,7 +1,7 @@
 package com.mudlej.mjgallery.feature.settings
 
 import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
-import com.mudlej.mjgallery.domain.preferences.AppPalette
+import com.mudlej.mjgallery.preferences.AppPalette
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test

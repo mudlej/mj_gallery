@@ -1,0 +1,570 @@
+package com.mudlej.mjgallery.library.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import com.mudlej.mjgallery.domain.media.MediaAccessScope
+import com.mudlej.mjgallery.domain.media.MediaGrant
+import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.library.allows
+
+@Dao
+abstract class LibraryProjectionDao {
+    @Query("SELECT * FROM access_state WHERE singletonId = 1")
+    abstract suspend fun accessState(): AccessStateEntity?
+
+    @Query(
+        """
+        SELECT imageGrant, videoGrant, accessEpoch, phase, diagnosticId,
+               presentationRevision, timelineItemCount AS itemCount
+        FROM access_state
+        WHERE singletonId = 1
+        """,
+    )
+    protected abstract suspend fun projectionSnapshot(): TimelinePresentationSnapshot?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    protected abstract suspend fun writeAccessState(state: AccessStateEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    protected abstract suspend fun writeTimelineSeekState(state: TimelineSeekStateEntity)
+
+    @Query(
+        """
+        UPDATE access_state
+        SET presentationRevision = :nextRevision, timelineItemCount = :itemCount
+        WHERE singletonId = 1 AND presentationRevision = :expectedRevision
+        """,
+    )
+    protected abstract suspend fun writePresentationMetadata(
+        expectedRevision: Long,
+        nextRevision: Long,
+        itemCount: Int,
+    ): Int
+
+    @Query("DELETE FROM reconcile_staging")
+    abstract suspend fun discardAllStaging()
+
+    @Transaction
+    open suspend fun beginScopeReplacement(scope: MediaAccessScope): Long {
+        discardAllStaging()
+        val previous = accessState()
+        val previousEpoch = previous?.accessEpoch ?: 0L
+        check(previousEpoch < Long.MAX_VALUE) { "Access epoch exhausted" }
+        val epoch = previousEpoch + 1L
+        val presentationChanged = previous != null && (
+            previous.imageGrant != scope.images ||
+                previous.videoGrant != scope.videos ||
+                previous.phase != AccessPhase.EVALUATING ||
+                previous.timelineItemCount != 0
+            )
+        val presentationRevision = if (presentationChanged) {
+            requireNotNull(previous).nextPresentationRevision()
+        } else {
+            previous?.presentationRevision ?: 0L
+        }
+        writeAccessState(
+            AccessStateEntity(
+                imageGrant = scope.images,
+                videoGrant = scope.videos,
+                accessEpoch = epoch,
+                phase = AccessPhase.EVALUATING,
+                diagnosticId = null,
+                presentationRevision = presentationRevision,
+                timelineItemCount = 0,
+            ),
+        )
+        writeTimelineSeekState(
+            TimelineSeekStateEntity(
+                presentationRevision = presentationRevision,
+                accessEpoch = epoch,
+                itemCount = 0,
+                stride = TIMELINE_SEEK_STRIDE,
+                status = TimelineSeekStatus.DIRTY,
+            ),
+        )
+        return epoch
+    }
+
+    @Query("SELECT * FROM volume_checkpoint WHERE committedAccessEpoch = :accessEpoch ORDER BY volumeName")
+    abstract suspend fun checkpoints(accessEpoch: Long): List<VolumeCheckpointEntity>
+
+    @Query("SELECT * FROM volume_checkpoint WHERE volumeName = :volumeName")
+    abstract suspend fun checkpoint(volumeName: String): VolumeCheckpointEntity?
+
+    @Query("SELECT * FROM volume_checkpoint ORDER BY volumeName")
+    protected abstract suspend fun allCheckpoints(): List<VolumeCheckpointEntity>
+
+    @Query(
+        """
+        UPDATE volume_checkpoint
+        SET mounted = 0, reconcileState = 'UNAVAILABLE'
+        WHERE volumeName = :volumeName AND mounted = 1
+        """,
+    )
+    protected abstract suspend fun gateVolume(volumeName: String): Int
+
+    @Transaction
+    open suspend fun gateMountedVolumes(mountedVolumeNames: Set<String>) {
+        val access = accessState()
+        val gatedVolumes = allCheckpoints()
+            .asSequence()
+            .filter { it.volumeName !in mountedVolumeNames && it.mounted }
+            .toList()
+        var presentationChanged = false
+        for (checkpoint in gatedVolumes) {
+            if (
+                gateVolume(checkpoint.volumeName) > 0 &&
+                access?.phase == AccessPhase.READY &&
+                checkpoint.committedAccessEpoch == access.accessEpoch
+            ) {
+                presentationChanged = true
+            }
+        }
+        if (presentationChanged) advancePresentationRevision()
+    }
+
+    @Transaction
+    open suspend fun readPublishedProjection(): PublishedProjection? {
+        val snapshot = projectionSnapshot()
+            ?.takeIf { it.phase == AccessPhase.READY }
+            ?: return null
+        return PublishedProjection(
+            scope = snapshot.scope,
+            accessEpoch = snapshot.accessEpoch,
+            presentationRevision = snapshot.presentationRevision,
+            checkpoints = checkpoints(snapshot.accessEpoch),
+            itemCount = snapshot.itemCount,
+        )
+    }
+
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    protected abstract suspend fun upsertMediaItem(item: MediaItemEntity)
+
+    @Query(
+        """
+        SELECT * FROM media_item
+        WHERE volumeName = :volumeName AND kind = :kind AND mediaStoreId = :mediaStoreId
+        """,
+    )
+    protected abstract suspend fun mediaItem(
+        volumeName: String,
+        kind: MediaKind,
+        mediaStoreId: Long,
+    ): MediaItemEntity?
+
+    @Query(
+        "DELETE FROM media_item WHERE volumeName = :volumeName AND kind = :kind AND mediaStoreId = :mediaStoreId",
+    )
+    protected abstract suspend fun deleteMediaItem(
+        volumeName: String,
+        kind: MediaKind,
+        mediaStoreId: Long,
+    )
+
+    @Query("DELETE FROM media_item WHERE volumeName = :volumeName")
+    protected abstract suspend fun deleteVolumeItems(volumeName: String)
+
+    @Query(
+        "SELECT kind, mediaStoreId FROM media_item WHERE volumeName = :volumeName AND accessEpoch = :accessEpoch",
+    )
+    protected abstract suspend fun volumeMediaIdentities(
+        volumeName: String,
+        accessEpoch: Long,
+    ): List<MediaIdentityRow>
+
+    @Query(
+        """
+        INSERT OR REPLACE INTO media_item (
+            volumeName, kind, mediaStoreId, displayName, mimeType, width, height,
+            durationMillis, timelineInstant, dateAdded, generationModified, size, accessEpoch,
+            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue
+        )
+        SELECT volumeName, kind, mediaStoreId, displayName, mimeType, width, height,
+            durationMillis, timelineInstant, dateAdded, generationModified, size, candidateAccessEpoch,
+            9223372036854775807 - timelineInstant,
+            9223372036854775807 - dateAdded,
+            9223372036854775807 - mediaStoreId
+        FROM reconcile_staging
+        WHERE runId = :runId AND volumeName = :volumeName
+          AND isPending = 0 AND isTrashed = 0
+        """,
+    )
+    protected abstract suspend fun copyVolumeRun(runId: String, volumeName: String)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun insertStaging(items: List<ReconcileStagingEntity>)
+
+    @Query("UPDATE reconcile_staging SET seenInFinalFence = 1 WHERE runId = :runId AND volumeName = :volumeName AND kind = :kind AND mediaStoreId IN (:mediaStoreIds)")
+    abstract suspend fun markAccessible(
+        runId: String,
+        volumeName: String,
+        kind: MediaKind,
+        mediaStoreIds: List<Long>,
+    )
+
+    @Query("DELETE FROM reconcile_staging WHERE runId = :runId AND volumeName = :volumeName AND kind = :kind AND seenInFinalFence = 0")
+    abstract suspend fun discardInaccessible(runId: String, volumeName: String, kind: MediaKind)
+
+    @Query("DELETE FROM reconcile_staging WHERE runId = :runId")
+    abstract suspend fun discardRun(runId: String)
+
+    @Query("DELETE FROM media_item")
+    protected abstract suspend fun clearMediaItems()
+
+    @Query(
+        """
+        INSERT INTO media_item (
+            volumeName, kind, mediaStoreId, displayName, mimeType, width, height,
+            durationMillis, timelineInstant, dateAdded, generationModified, size, accessEpoch,
+            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue
+        )
+        SELECT volumeName, kind, mediaStoreId, displayName, mimeType, width, height,
+            durationMillis, timelineInstant, dateAdded, generationModified, size, candidateAccessEpoch,
+            9223372036854775807 - timelineInstant,
+            9223372036854775807 - dateAdded,
+            9223372036854775807 - mediaStoreId
+        FROM reconcile_staging
+        WHERE runId = :runId AND isPending = 0 AND isTrashed = 0
+        """,
+    )
+    protected abstract suspend fun copyPublishedRun(runId: String)
+
+    @Query("DELETE FROM volume_checkpoint")
+    protected abstract suspend fun clearVolumeCheckpoints()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    protected abstract suspend fun insertVolumeCheckpoints(states: List<VolumeCheckpointEntity>)
+
+    @Query(REPLACEMENT_ROWS_DIFFER)
+    protected abstract suspend fun replacementRowsDiffer(
+        runId: String,
+        expectedEpoch: Long,
+        volumeName: String?,
+        readyVolumeNames: List<String>,
+        imageGrant: MediaGrant,
+        videoGrant: MediaGrant,
+    ): Boolean
+
+    @Query(STAGED_VOLUME_ROWS_DIFFER)
+    protected abstract suspend fun stagedVolumeRowsDiffer(
+        runId: String,
+        volumeName: String,
+        expectedEpoch: Long,
+        imageGrant: MediaGrant,
+        videoGrant: MediaGrant,
+    ): Boolean
+
+    @Query("UPDATE access_state SET phase = 'READY', diagnosticId = NULL WHERE singletonId = 1 AND accessEpoch = :expectedEpoch AND phase = 'EVALUATING'")
+    protected abstract suspend fun setReady(expectedEpoch: Long): Int
+
+    @Transaction
+    open suspend fun publishSnapshot(
+        runId: String,
+        expectedEpoch: Long,
+        volumes: List<VolumeCheckpointEntity>,
+    ): Boolean {
+        val current = accessState()
+        if (current?.accessEpoch != expectedEpoch || current.phase != AccessPhase.EVALUATING) return false
+        clearMediaItems()
+        copyPublishedRun(runId)
+        clearVolumeCheckpoints()
+        if (volumes.isNotEmpty()) insertVolumeCheckpoints(volumes)
+        check(setReady(expectedEpoch) == 1) { "Evaluation epoch changed inside publication" }
+        discardRun(runId)
+        advancePresentationRevision()
+        return true
+    }
+
+    @Transaction
+    open suspend fun publishBackgroundSnapshot(
+        runId: String,
+        expectedEpoch: Long,
+        expectedScope: MediaAccessScope,
+        volumes: List<VolumeCheckpointEntity>,
+    ): Boolean {
+        val current = accessState()
+        if (
+            current?.accessEpoch != expectedEpoch ||
+            current.phase != AccessPhase.READY ||
+            current.imageGrant != expectedScope.images ||
+            current.videoGrant != expectedScope.videos
+        ) {
+            return false
+        }
+        val readyVolumeNames = volumes
+            .filter { it.isTimelineReady(expectedEpoch) }
+            .map(VolumeCheckpointEntity::volumeName)
+        val presentationChanged = replacementRowsDiffer(
+            runId = runId,
+            expectedEpoch = expectedEpoch,
+            volumeName = null,
+            readyVolumeNames = readyVolumeNames,
+            imageGrant = expectedScope.images,
+            videoGrant = expectedScope.videos,
+        ) || checkpointsDiffer(allCheckpoints(), volumes, expectedEpoch)
+        clearMediaItems()
+        copyPublishedRun(runId)
+        clearVolumeCheckpoints()
+        if (volumes.isNotEmpty()) insertVolumeCheckpoints(volumes)
+        discardRun(runId)
+        if (presentationChanged) advancePresentationRevision()
+        return true
+    }
+
+
+    @Transaction
+    open suspend fun commitExact(
+        expectedEpoch: Long,
+        expectedScope: MediaAccessScope,
+        expectedFence: VolumeCheckpointEntity,
+        item: MediaItemEntity?,
+        keyKind: MediaKind,
+        keyId: Long,
+    ): Boolean {
+        val access = accessState()
+        val checkpoint = checkpoint(expectedFence.volumeName)
+        if (
+            access?.matches(expectedEpoch, expectedScope) != true ||
+            checkpoint == null ||
+            !checkpoint.mounted ||
+            checkpoint.reconcileState != ReconcileState.READY ||
+            checkpoint.opaqueVersion != expectedFence.opaqueVersion ||
+            checkpoint.durableGeneration > expectedFence.durableGeneration ||
+            !expectedScope.allows(keyKind)
+        ) {
+            return false
+        }
+        val existing = mediaItem(expectedFence.volumeName, keyKind, keyId)
+        val presentationChanged = if (item == null) {
+            existing?.accessEpoch == expectedEpoch
+        } else {
+            require(
+                item.volumeName == expectedFence.volumeName &&
+                    item.kind == keyKind &&
+                    item.mediaStoreId == keyId &&
+                    item.accessEpoch == expectedEpoch,
+            )
+            existing != item
+        }
+        if (item == null) {
+            deleteMediaItem(expectedFence.volumeName, keyKind, keyId)
+        } else if (presentationChanged) {
+            upsertMediaItem(item)
+        }
+        if (presentationChanged) advancePresentationRevision()
+        return true
+    }
+
+    @Transaction
+    open suspend fun commitCanonicalDelta(
+        runId: String,
+        expectedEpoch: Long,
+        expectedScope: MediaAccessScope,
+        remounting: Boolean = false,
+        volumeFence: VolumeCheckpointEntity,
+        activeIds: Map<MediaKind, Set<Long>>,
+    ): Boolean {
+        val access = accessState()
+        val checkpoint = checkpoint(volumeFence.volumeName)
+        if (
+            access?.matches(expectedEpoch, expectedScope) != true ||
+            checkpoint == null ||
+            (!checkpoint.mounted && !remounting) ||
+            (
+                checkpoint.reconcileState != ReconcileState.READY &&
+                    !remounting
+                ) ||
+            checkpoint.opaqueVersion != volumeFence.opaqueVersion ||
+            checkpoint.durableGeneration > volumeFence.durableGeneration
+        ) {
+            return false
+        }
+        val currentReady = checkpoint.isTimelineReady(expectedEpoch)
+        val nextReady = volumeFence.isTimelineReady(expectedEpoch)
+        var rowsChanged = currentReady && nextReady && stagedVolumeRowsDiffer(
+            runId = runId,
+            volumeName = volumeFence.volumeName,
+            expectedEpoch = expectedEpoch,
+            imageGrant = expectedScope.images,
+            videoGrant = expectedScope.videos,
+        )
+        volumeMediaIdentities(volumeFence.volumeName, expectedEpoch).forEach { identity ->
+            val activeKindIds = activeIds[identity.kind] ?: return@forEach
+            if (identity.mediaStoreId !in activeKindIds) {
+                deleteMediaItem(volumeFence.volumeName, identity.kind, identity.mediaStoreId)
+                if (currentReady) rowsChanged = true
+            }
+        }
+        copyVolumeRun(runId, volumeFence.volumeName)
+        insertVolumeCheckpoints(listOf(volumeFence))
+        discardRun(runId)
+        if (
+            rowsChanged ||
+            checkpoint.presentationAt(expectedEpoch) != volumeFence.presentationAt(expectedEpoch)
+        ) {
+            advancePresentationRevision()
+        }
+        return true
+    }
+
+    @Transaction
+    open suspend fun commitVolumeReplacement(
+        runId: String,
+        expectedEpoch: Long,
+        expectedScope: MediaAccessScope,
+        volumeFence: VolumeCheckpointEntity,
+    ): Boolean {
+        if (accessState()?.matches(expectedEpoch, expectedScope) != true) return false
+        val currentCheckpoint = checkpoint(volumeFence.volumeName)
+        val readyVolumeNames = if (volumeFence.isTimelineReady(expectedEpoch)) {
+            listOf(volumeFence.volumeName)
+        } else {
+            emptyList()
+        }
+        val presentationChanged = replacementRowsDiffer(
+            runId = runId,
+            expectedEpoch = expectedEpoch,
+            volumeName = volumeFence.volumeName,
+            readyVolumeNames = readyVolumeNames,
+            imageGrant = expectedScope.images,
+            videoGrant = expectedScope.videos,
+        ) || currentCheckpoint?.presentationAt(expectedEpoch) !=
+            volumeFence.presentationAt(expectedEpoch)
+        deleteVolumeItems(volumeFence.volumeName)
+        copyVolumeRun(runId, volumeFence.volumeName)
+        insertVolumeCheckpoints(listOf(volumeFence))
+        discardRun(runId)
+        if (presentationChanged) advancePresentationRevision()
+        return true
+    }
+    @Transaction
+    open suspend fun commitDenied(expectedEpoch: Long): Boolean {
+        val current = accessState()
+        if (current?.accessEpoch != expectedEpoch || current.phase != AccessPhase.EVALUATING) return false
+        clearVolumeCheckpoints()
+        check(setReady(expectedEpoch) == 1) { "Evaluation epoch changed inside denied publication" }
+        advancePresentationRevision()
+        return true
+    }
+
+    @Query("UPDATE access_state SET phase = 'UNAVAILABLE', diagnosticId = :diagnosticId WHERE singletonId = 1 AND accessEpoch = :expectedEpoch AND phase = 'EVALUATING'")
+    protected abstract suspend fun setUnavailable(expectedEpoch: Long, diagnosticId: String?): Int
+
+    @Transaction
+    open suspend fun markUnavailable(expectedEpoch: Long, diagnosticId: String?): Int {
+        val changed = setUnavailable(expectedEpoch, diagnosticId)
+        if (changed == 1) advancePresentationRevision()
+        return changed
+    }
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM media_item AS m
+        JOIN access_state AS a
+          ON a.singletonId = 1 AND a.phase = 'READY' AND a.accessEpoch = m.accessEpoch
+        JOIN volume_checkpoint AS v
+          ON v.volumeName = m.volumeName AND v.mounted = 1 AND v.reconcileState = 'READY'
+         AND v.committedAccessEpoch = a.accessEpoch
+        WHERE (m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
+           OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED')
+        """,
+    )
+    abstract suspend fun timelineCount(): Int
+
+    private suspend fun advancePresentationRevision() {
+        val current = requireNotNull(accessState()) { "Presentation metadata requires access state" }
+        val nextRevision = current.nextPresentationRevision()
+        val itemCount = timelineCount()
+        check(
+            writePresentationMetadata(
+                expectedRevision = current.presentationRevision,
+                nextRevision = nextRevision,
+                itemCount = itemCount,
+            ) == 1,
+        ) { "Presentation revision changed inside transaction" }
+        writeTimelineSeekState(
+            TimelineSeekStateEntity(
+                presentationRevision = nextRevision,
+                accessEpoch = current.accessEpoch,
+                itemCount = itemCount,
+                stride = TIMELINE_SEEK_STRIDE,
+                status = TimelineSeekStatus.DIRTY,
+            ),
+        )
+    }
+
+    @Query("SELECT * FROM media_item ORDER BY timelineInstant DESC, dateAdded DESC, volumeName ASC, kind ASC, mediaStoreId DESC")
+    abstract suspend fun mediaRowsForTest(): List<MediaItemEntity>
+
+    @Query("SELECT COUNT(*) FROM reconcile_staging WHERE runId = :runId")
+    abstract suspend fun stagingCountForTest(runId: String): Int
+}
+
+internal const val TIMELINE_SEEK_STRIDE = 512
+
+private fun checkpointsDiffer(
+    current: List<VolumeCheckpointEntity>,
+    replacement: List<VolumeCheckpointEntity>,
+    accessEpoch: Long,
+): Boolean = current.mapNotNull { it.presentationAt(accessEpoch) }.toSet() !=
+    replacement.mapNotNull { it.presentationAt(accessEpoch) }.toSet()
+
+private const val REPLACEMENT_ROWS_DIFFER = """
+    WITH active_rows AS (
+        SELECT m.volumeName, m.kind, m.mediaStoreId, m.displayName, m.mimeType,
+               m.width, m.height, m.durationMillis, m.timelineInstant, m.dateAdded,
+               m.generationModified, m.size
+        FROM media_item AS m
+        JOIN access_state AS a
+          ON a.singletonId = 1 AND a.phase = 'READY'
+         AND a.accessEpoch = :expectedEpoch AND a.accessEpoch = m.accessEpoch
+        JOIN volume_checkpoint AS v
+          ON v.volumeName = m.volumeName AND v.mounted = 1
+         AND v.reconcileState = 'READY' AND v.committedAccessEpoch = a.accessEpoch
+        WHERE (:volumeName IS NULL OR m.volumeName = :volumeName)
+          AND ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
+            OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
+    ), staged_rows AS (
+        SELECT s.volumeName, s.kind, s.mediaStoreId, s.displayName, s.mimeType,
+               s.width, s.height, s.durationMillis, s.timelineInstant, s.dateAdded,
+               s.generationModified, s.size
+        FROM reconcile_staging AS s
+        WHERE s.runId = :runId AND s.candidateAccessEpoch = :expectedEpoch
+          AND s.isPending = 0 AND s.isTrashed = 0
+          AND (:volumeName IS NULL OR s.volumeName = :volumeName)
+          AND s.volumeName IN (:readyVolumeNames)
+          AND ((s.kind = 'IMAGE' AND :imageGrant != 'DENIED')
+            OR (s.kind = 'VIDEO' AND :videoGrant != 'DENIED'))
+    )
+    SELECT EXISTS(SELECT * FROM active_rows EXCEPT SELECT * FROM staged_rows)
+        OR EXISTS(SELECT * FROM staged_rows EXCEPT SELECT * FROM active_rows)
+"""
+
+private const val STAGED_VOLUME_ROWS_DIFFER = """
+    SELECT EXISTS(
+        SELECT 1
+        FROM reconcile_staging AS s
+        WHERE s.runId = :runId AND s.volumeName = :volumeName
+          AND s.candidateAccessEpoch = :expectedEpoch
+          AND s.isPending = 0 AND s.isTrashed = 0
+          AND ((s.kind = 'IMAGE' AND :imageGrant != 'DENIED')
+            OR (s.kind = 'VIDEO' AND :videoGrant != 'DENIED'))
+          AND NOT EXISTS(
+              SELECT 1
+              FROM media_item AS m
+              WHERE m.volumeName = s.volumeName AND m.kind = s.kind
+                AND m.mediaStoreId = s.mediaStoreId
+                AND m.accessEpoch = s.candidateAccessEpoch
+                AND m.displayName = s.displayName AND m.mimeType = s.mimeType
+                AND m.width = s.width AND m.height = s.height
+                AND m.durationMillis = s.durationMillis
+                AND m.timelineInstant = s.timelineInstant
+                AND m.dateAdded = s.dateAdded
+                AND m.generationModified = s.generationModified
+                AND m.size = s.size
+          )
+    )
+"""

@@ -19,7 +19,7 @@ setup:
 build mode *args:
     @just --justfile "{{ application_justfile }}" build "$@"
 
-# Build, lint, and JVM-test debug [scope]. Release checks are unavailable.
+# Size-check, build, lint, and JVM-test debug [scope]. Release checks are unavailable.
 [positional-arguments]
 check mode *args:
     @just --justfile "{{ application_justfile }}" check "$@"
@@ -34,6 +34,15 @@ lint *args:
 test *args:
     @just --justfile "{{ application_justfile }}" test "$@"
 
+# Check authored application Kotlin sources against the 600-line maximum: [scope].
+[positional-arguments]
+size-check *args:
+    @just --justfile "{{ application_justfile }}" size-check "$@"
+
+# Exercise the standalone Kotlin source-size checker and command adapters.
+size-check-test:
+    @just --justfile "{{ application_justfile }}" size-check-test
+
 # Debug instrumentation: <serial> <scope> [exact-class-or-Class#method].
 [positional-arguments]
 test-device *args:
@@ -47,6 +56,10 @@ locks-write:
 
 verification-write:
     @just --justfile "{{ application_justfile }}" verification-write
+
+# Development-only dependency metadata writer with strict post-generation verification.
+verification-write-dev:
+    @just --justfile "{{ application_justfile }}" verification-write-dev
 
 verification-check:
     @just --justfile "{{ application_justfile }}" verification-check
@@ -83,6 +96,18 @@ policy-bootstrap:
 
 policy-mutations:
     @just --justfile "{{ application_justfile }}" policy-mutations
+
+timeline-perf-dev serial:
+    @just --justfile "{{ application_justfile }}" timeline-perf-dev "{{ serial }}"
+
+timeline-perf-clean serial:
+    @just --justfile "{{ application_justfile }}" timeline-perf-clean "{{ serial }}"
+
+timeline-perf-verify report:
+    @just --justfile "{{ application_justfile }}" timeline-perf-verify "{{ report }}"
+
+timeline-perf-parser-test:
+    @just --justfile "{{ application_justfile }}" timeline-perf-parser-test
 
 libwebp-fetch destination:
     @just --justfile "{{ application_justfile }}" libwebp-fetch "{{ destination }}"

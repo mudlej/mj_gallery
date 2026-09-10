@@ -5,15 +5,15 @@
 -keep class kotlin.** { *; }
 -keep class kotlinx.coroutines.** { *; }
 
--keepclassmembers class com.mudlej.mjgallery.MjGalleryApplication {
+-keep class com.mudlej.mjgallery.MjGalleryApplication {
     public *;
 }
--keepclassmembers class com.mudlej.mjgallery.MainActivity {
+-keep class com.mudlej.mjgallery.MainActivity {
     public *;
 }
--keepclassmembers class com.mudlej.mjgallery.diagnostics.** {
-    public *;
-}
--keepclassmembers class com.mudlej.mjgallery.domain.** {
-    public *;
-}
+-keep class com.mudlej.mjgallery.domain.diagnostics.DiagnosticId { public *; }
+-keep class com.mudlej.mjgallery.domain.diagnostics.DiagnosticId$Companion { public *; }
+-keep class com.mudlej.mjgallery.domain.media.MediaKey { public *; }
+-keep class com.mudlej.mjgallery.domain.media.MediaKey$Companion { public *; }
+-keep class com.mudlej.mjgallery.domain.media.MediaKind { public *; }
+-keep class com.mudlej.mjgallery.domain.navigation.RootDestination { public *; }

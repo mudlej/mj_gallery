@@ -29,8 +29,8 @@ import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjLoadingState
 import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.design.MjSpacing
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExportExcludedCategory
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExportIncludedCategory
+import com.mudlej.mjgallery.diagnostics.DiagnosticExportExcludedCategory
+import com.mudlej.mjgallery.diagnostics.DiagnosticExportIncludedCategory
 
 @Composable
 fun DiagnosticsScreen(
@@ -67,6 +67,23 @@ private fun DiagnosticsSummary(content: DiagnosticsContent.Ready, callbacks: Dia
                     modifier = Modifier.padding(MjSpacing.md),
                     verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
                 ) {
+                    content.failureMessage?.let { message ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                        ) {
+                            Text(
+                                text = isolate(message),
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedButton(
+                                onClick = callbacks.onRetry,
+                                enabled = !content.actionInProgress,
+                            ) { Text(stringResource(R.string.settings_try_again)) }
+                        }
+                    }
                     DiagnosticFact(
                         stringResource(R.string.settings_diagnostic_health),
                         stringResource(
@@ -125,6 +142,17 @@ private fun DiagnosticsSummary(content: DiagnosticsContent.Ready, callbacks: Dia
                         enabled = content.exportEnabled,
                         modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
                     ) { Text(stringResource(R.string.settings_review_export)) }
+                }
+            }
+        }
+        if (content.actionInProgress) {
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(MjSizes.minimumTouchTarget))
+                    Text(stringResource(R.string.settings_diagnostics_action_in_progress))
                 }
             }
         }
@@ -209,7 +237,7 @@ private fun DiagnosticExportReviewFooter(
                     CircularProgressIndicator()
                     Text(stringResource(R.string.settings_creating_export))
                     OutlinedButton(
-                        onClick = callbacks.onCancelCreation,
+                        onClick = callbacks.onCancel,
                         modifier = Modifier.heightIn(min = MjSizes.minimumTouchTarget),
                     ) {
                         Text(stringResource(R.string.settings_cancel))
@@ -225,11 +253,34 @@ private fun DiagnosticExportReviewFooter(
                         onCancel = callbacks.onCancel,
                     )
                 }
-                DiagnosticExportPhase.FAILED -> Column(
+                DiagnosticExportPhase.VALIDATING_SHARE -> ExportProgress(
+                    stringResource(R.string.settings_validating_export),
+                )
+                DiagnosticExportPhase.HANDED_OFF -> Column(
+                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                ) {
+                    Text(stringResource(R.string.settings_export_handed_off))
+                    state.failureMessage?.let {
+                        Text(isolate(it), color = MaterialTheme.colorScheme.error)
+                    }
+                    Button(
+                        onClick = callbacks.onCancel,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = MjSizes.minimumTouchTarget),
+                    ) { Text(stringResource(R.string.settings_done)) }
+                }
+                DiagnosticExportPhase.CREATE_FAILED,
+                DiagnosticExportPhase.SHARE_FAILED,
+                -> Column(
                     verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
                 ) {
                     Text(
-                        stringResource(R.string.settings_export_failed),
+                        stringResource(
+                            if (state.phase == DiagnosticExportPhase.CREATE_FAILED) {
+                                R.string.settings_export_failed
+                            } else {
+                                R.string.settings_export_share_failed
+                            },
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.error,
                     )
@@ -238,12 +289,68 @@ private fun DiagnosticExportReviewFooter(
                     }
                     ExportReviewActions(
                         primaryLabel = stringResource(R.string.settings_try_again),
-                        onPrimary = callbacks.onCreateExport,
+                        onPrimary = callbacks.onRetry,
                         onCancel = callbacks.onCancel,
                     )
                 }
+                DiagnosticExportPhase.EXITING -> ExportProgress(
+                    stringResource(R.string.settings_leaving_export),
+                )
+                DiagnosticExportPhase.CLEANUP_FAILED -> Column(
+                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                ) {
+                    Text(
+                        stringResource(R.string.settings_cleanup_failed),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    state.failureMessage?.let {
+                        Text(isolate(it), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                    ) {
+                        OutlinedButton(
+                            onClick = callbacks.onLeaveAnyway,
+                            modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
+                        ) { Text(stringResource(R.string.settings_leave_anyway)) }
+                        Button(
+                            onClick = callbacks.onRetry,
+                            modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
+                        ) { Text(stringResource(R.string.settings_retry_cleanup)) }
+                    }
+                }
+                DiagnosticExportPhase.NAVIGATION_FAILED -> Column(
+                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                ) {
+                    Text(
+                        stringResource(R.string.settings_navigation_failed),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    if (state.cleanupLeftToExpiry) {
+                        Text(stringResource(R.string.settings_cleanup_left_to_expiry))
+                    }
+                    Button(
+                        onClick = callbacks.onRetry,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = MjSizes.minimumTouchTarget),
+                    ) { Text(stringResource(R.string.settings_try_back_again)) }
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun ExportProgress(message: String) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+    ) {
+        CircularProgressIndicator()
+        Text(message)
     }
 }
 

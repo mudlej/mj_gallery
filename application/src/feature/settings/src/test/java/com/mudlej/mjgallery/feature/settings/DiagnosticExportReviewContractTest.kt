@@ -1,7 +1,7 @@
 package com.mudlej.mjgallery.feature.settings
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExportExcludedCategory
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExportIncludedCategory
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExportReview
+import com.mudlej.mjgallery.diagnostics.DiagnosticExportExcludedCategory
+import com.mudlej.mjgallery.diagnostics.DiagnosticExportIncludedCategory
+import com.mudlej.mjgallery.diagnostics.DiagnosticExportReview
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse

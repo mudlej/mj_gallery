@@ -1,6 +1,5 @@
 package com.mudlej.mjgallery
 
-import android.os.Build
 import android.os.Bundle
 import android.text.BidiFormatter
 import android.view.KeyEvent
@@ -8,22 +7,22 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.os.LocaleListCompat
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjGalleryTheme
-import com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorder
-import com.mudlej.mjgallery.diagnostics.LocalProcessSummaryController
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticStore
-import com.mudlej.mjgallery.domain.preferences.AppLocale
-import com.mudlej.mjgallery.domain.preferences.AppPreferences
-import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
-import com.mudlej.mjgallery.domain.preferences.PreferenceStore
+import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
 import com.mudlej.mjgallery.integration.AppShell
-import com.mudlej.mjgallery.integration.TimelineViewModel
-import com.mudlej.mjgallery.integration.PackagedLicenseInventory
+import com.mudlej.mjgallery.library.LibraryCoordinator
+import com.mudlej.mjgallery.library.RefreshTrigger
 import com.mudlej.mjgallery.media.PreviewRenderer
+import com.mudlej.mjgallery.media.PreviewPerformanceCounters
+import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
+import com.mudlej.mjgallery.preferences.AppLocaleAdapter
+import com.mudlej.mjgallery.preferences.LocaleStartupResult
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
+import com.mudlej.mjgallery.preferences.reconcileLocaleAtStartup
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.flow.first
@@ -32,19 +31,34 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
     @Inject lateinit var preferenceStore: PreferenceStore
-    @Inject lateinit var diagnosticStore: DiagnosticStore
-    @Inject lateinit var diagnosticRecorder: LocalDiagnosticRecorder
-    @Inject lateinit var licenseInventory: PackagedLicenseInventory
-    @Inject lateinit var processSummaryController: LocalProcessSummaryController
+    @Inject lateinit var appLocaleAdapter: AppLocaleAdapter
+    @Inject lateinit var processSummaryController: ProcessSummaryController
     @Inject lateinit var previewRenderer: PreviewRenderer
-
-    private val timelineViewModel: TimelineViewModel by viewModels()
+    @Inject lateinit var previewPrefetchLifecycle: PreviewPrefetchLifecycle
+    @Inject lateinit var previewPerformanceCounters: PreviewPerformanceCounters
+    @Inject lateinit var libraryCoordinator: LibraryCoordinator
+    private val resumeRefreshLifetime: ResumeRefreshLifetime by viewModels()
+    private lateinit var resumeRefreshGate: ResumeRefreshGate
 
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        resumeRefreshGate = ResumeRefreshGate(
+            skipFirstResume = resumeRefreshLifetime.hasResumed,
+        )
+        if (BuildConfig.BUILD_TYPE == "benchmark") {
+            previewPerformanceCounters.setEnabled(true)
+        }
         enableEdgeToEdge()
         launchLocaleGate()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumeRefreshLifetime.markResumed()
+        if (resumeRefreshGate.onResume()) {
+            libraryCoordinator.requestRefresh(RefreshTrigger.RESUME)
+        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -66,43 +80,36 @@ class MainActivity : AppCompatActivity() {
             when (val loaded = preferenceStore.state.first { it !is PreferenceLoadState.Loading }) {
                 is PreferenceLoadState.Failed -> showPreferenceFailure(loaded)
                 PreferenceLoadState.Loading -> Unit
-                is PreferenceLoadState.Ready -> exposeShellAfterLocaleReconciliation(loaded.preferences)
+                is PreferenceLoadState.Ready -> exposeShellAfterLocaleReconciliation(loaded)
             }
         }
     }
 
-    private suspend fun exposeShellAfterLocaleReconciliation(stored: AppPreferences) {
-        val currentLocale = AppCompatDelegate.getApplicationLocales().toDomainLocale()
-        val initial = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (currentLocale != stored.locale) {
-                when (preferenceStore.updateLocale(currentLocale)) {
-                    is arrow.core.Either.Right -> stored.copy(locale = currentLocale)
-                    is arrow.core.Either.Left -> {
-                        showPreferenceUpdateFailure()
-                        return
-                    }
-                }
-            } else {
-                stored
-            }
-        } else {
-            if (currentLocale != stored.locale) {
-                AppCompatDelegate.setApplicationLocales(stored.locale.toLocaleList())
+    private suspend fun exposeShellAfterLocaleReconciliation(loaded: PreferenceLoadState.Ready) {
+        val initial = when (
+            val reconciled = reconcileLocaleAtStartup(
+                stored = loaded.preferences,
+                store = preferenceStore,
+                adapter = appLocaleAdapter,
+            )
+        ) {
+            is LocaleStartupResult.Ready -> reconciled.preferences
+            LocaleStartupResult.RecreationRequested -> return
+            is LocaleStartupResult.Failed -> {
+                showPreferenceUpdateFailure()
                 return
             }
-            stored
         }
         setContent {
             AppShell(
                 activity = this,
+                hiltViewModelFactory = defaultViewModelProviderFactory,
                 initialPreferences = initial,
                 preferenceStore = preferenceStore,
-                diagnosticStore = diagnosticStore,
-                diagnosticRecorder = diagnosticRecorder,
-                licenseInventory = licenseInventory,
                 processSummaryController = processSummaryController,
-                timelineViewModel = timelineViewModel,
+                libraryCoordinator = libraryCoordinator,
                 previewRenderer = previewRenderer,
+                previewPrefetchLifecycle = previewPrefetchLifecycle,
             )
         }
     }
@@ -129,19 +136,23 @@ class MainActivity : AppCompatActivity() {
 
 }
 
-private fun LocaleListCompat.toDomainLocale(): AppLocale {
-    if (isEmpty) return AppLocale.SYSTEM
-    return when (get(0)?.language) {
-        "ar" -> AppLocale.ARABIC
-        "en" -> AppLocale.ENGLISH
-        else -> AppLocale.SYSTEM
+internal class ResumeRefreshGate(
+    private val skipFirstResume: Boolean,
+) {
+    private var isFirstResume = true
+
+    fun onResume(): Boolean {
+        val shouldRefresh = !isFirstResume || !skipFirstResume
+        isFirstResume = false
+        return shouldRefresh
     }
 }
 
-private fun AppLocale.toLocaleList(): LocaleListCompat = LocaleListCompat.forLanguageTags(
-    when (this) {
-        AppLocale.SYSTEM -> ""
-        AppLocale.ENGLISH -> "en"
-        AppLocale.ARABIC -> "ar"
-    },
-)
+internal class ResumeRefreshLifetime : ViewModel() {
+    var hasResumed: Boolean = false
+        private set
+
+    fun markResumed() {
+        hasResumed = true
+    }
+}

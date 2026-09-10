@@ -1,0 +1,559 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "dc8ef3c1817e8796e78c382c277ed1bd",
+    "entities": [
+      {
+        "tableName": "access_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`singletonId` INTEGER NOT NULL, `imageGrant` TEXT NOT NULL, `videoGrant` TEXT NOT NULL, `accessEpoch` INTEGER NOT NULL, `phase` TEXT NOT NULL, `diagnosticId` TEXT, `presentationRevision` INTEGER NOT NULL DEFAULT 0, `timelineItemCount` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`singletonId`))",
+        "fields": [
+          {
+            "fieldPath": "singletonId",
+            "columnName": "singletonId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "imageGrant",
+            "columnName": "imageGrant",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "videoGrant",
+            "columnName": "videoGrant",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accessEpoch",
+            "columnName": "accessEpoch",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "phase",
+            "columnName": "phase",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "diagnosticId",
+            "columnName": "diagnosticId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "presentationRevision",
+            "columnName": "presentationRevision",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "timelineItemCount",
+            "columnName": "timelineItemCount",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "singletonId"
+          ]
+        }
+      },
+      {
+        "tableName": "volume_checkpoint",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`volumeName` TEXT NOT NULL, `opaqueVersion` TEXT NOT NULL, `durableGeneration` INTEGER NOT NULL, `mounted` INTEGER NOT NULL, `reconcileState` TEXT NOT NULL, `committedAccessEpoch` INTEGER NOT NULL, PRIMARY KEY(`volumeName`))",
+        "fields": [
+          {
+            "fieldPath": "volumeName",
+            "columnName": "volumeName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "opaqueVersion",
+            "columnName": "opaqueVersion",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durableGeneration",
+            "columnName": "durableGeneration",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mounted",
+            "columnName": "mounted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reconcileState",
+            "columnName": "reconcileState",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "committedAccessEpoch",
+            "columnName": "committedAccessEpoch",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "volumeName"
+          ]
+        }
+      },
+      {
+        "tableName": "media_item",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`volumeName` TEXT NOT NULL, `kind` TEXT NOT NULL, `mediaStoreId` INTEGER NOT NULL, `displayName` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `durationMillis` INTEGER NOT NULL, `timelineInstant` INTEGER NOT NULL, `dateAdded` INTEGER NOT NULL, `generationModified` INTEGER NOT NULL, `size` INTEGER NOT NULL, `accessEpoch` INTEGER NOT NULL, `timelineSortInstant` INTEGER NOT NULL DEFAULT 0, `dateAddedSortValue` INTEGER NOT NULL DEFAULT 0, `mediaStoreIdSortValue` INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(`volumeName`, `kind`, `mediaStoreId`))",
+        "fields": [
+          {
+            "fieldPath": "volumeName",
+            "columnName": "volumeName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaStoreId",
+            "columnName": "mediaStoreId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "displayName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mimeType",
+            "columnName": "mimeType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "width",
+            "columnName": "width",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "height",
+            "columnName": "height",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMillis",
+            "columnName": "durationMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timelineInstant",
+            "columnName": "timelineInstant",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateAdded",
+            "columnName": "dateAdded",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "generationModified",
+            "columnName": "generationModified",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "size",
+            "columnName": "size",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accessEpoch",
+            "columnName": "accessEpoch",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timelineSortInstant",
+            "columnName": "timelineSortInstant",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "dateAddedSortValue",
+            "columnName": "dateAddedSortValue",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "mediaStoreIdSortValue",
+            "columnName": "mediaStoreIdSortValue",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "volumeName",
+            "kind",
+            "mediaStoreId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_media_item_active_timeline",
+            "unique": false,
+            "columnNames": [
+              "accessEpoch",
+              "timelineInstant",
+              "dateAdded",
+              "volumeName",
+              "kind",
+              "mediaStoreId"
+            ],
+            "orders": [
+              "ASC",
+              "DESC",
+              "DESC",
+              "ASC",
+              "ASC",
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_media_item_active_timeline` ON `${TABLE_NAME}` (`accessEpoch` ASC, `timelineInstant` DESC, `dateAdded` DESC, `volumeName` ASC, `kind` ASC, `mediaStoreId` DESC)"
+          },
+          {
+            "name": "index_media_item_active_timeline_seek",
+            "unique": false,
+            "columnNames": [
+              "accessEpoch",
+              "timelineSortInstant",
+              "dateAddedSortValue",
+              "volumeName",
+              "kind",
+              "mediaStoreIdSortValue"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_media_item_active_timeline_seek` ON `${TABLE_NAME}` (`accessEpoch`, `timelineSortInstant`, `dateAddedSortValue`, `volumeName`, `kind`, `mediaStoreIdSortValue`)"
+          }
+        ]
+      },
+      {
+        "tableName": "reconcile_staging",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`runId` TEXT NOT NULL, `volumeName` TEXT NOT NULL, `kind` TEXT NOT NULL, `mediaStoreId` INTEGER NOT NULL, `displayName` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `durationMillis` INTEGER NOT NULL, `timelineInstant` INTEGER NOT NULL, `dateAdded` INTEGER NOT NULL, `generationModified` INTEGER NOT NULL, `size` INTEGER NOT NULL, `isPending` INTEGER NOT NULL DEFAULT 0, `isTrashed` INTEGER NOT NULL DEFAULT 0, `candidateAccessEpoch` INTEGER NOT NULL, `seenInFinalFence` INTEGER NOT NULL, PRIMARY KEY(`runId`, `volumeName`, `kind`, `mediaStoreId`))",
+        "fields": [
+          {
+            "fieldPath": "runId",
+            "columnName": "runId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "volumeName",
+            "columnName": "volumeName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaStoreId",
+            "columnName": "mediaStoreId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayName",
+            "columnName": "displayName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mimeType",
+            "columnName": "mimeType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "width",
+            "columnName": "width",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "height",
+            "columnName": "height",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "durationMillis",
+            "columnName": "durationMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timelineInstant",
+            "columnName": "timelineInstant",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateAdded",
+            "columnName": "dateAdded",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "generationModified",
+            "columnName": "generationModified",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "size",
+            "columnName": "size",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isPending",
+            "columnName": "isPending",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "isTrashed",
+            "columnName": "isTrashed",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "candidateAccessEpoch",
+            "columnName": "candidateAccessEpoch",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "seenInFinalFence",
+            "columnName": "seenInFinalFence",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "runId",
+            "volumeName",
+            "kind",
+            "mediaStoreId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_reconcile_staging_runId_volumeName_kind_seenInFinalFence",
+            "unique": false,
+            "columnNames": [
+              "runId",
+              "volumeName",
+              "kind",
+              "seenInFinalFence"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_reconcile_staging_runId_volumeName_kind_seenInFinalFence` ON `${TABLE_NAME}` (`runId`, `volumeName`, `kind`, `seenInFinalFence`)"
+          }
+        ]
+      },
+      {
+        "tableName": "timeline_seek_state",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`singletonId` INTEGER NOT NULL, `presentationRevision` INTEGER NOT NULL, `accessEpoch` INTEGER NOT NULL, `itemCount` INTEGER NOT NULL, `stride` INTEGER NOT NULL, `status` TEXT NOT NULL, PRIMARY KEY(`singletonId`))",
+        "fields": [
+          {
+            "fieldPath": "singletonId",
+            "columnName": "singletonId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "presentationRevision",
+            "columnName": "presentationRevision",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accessEpoch",
+            "columnName": "accessEpoch",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "itemCount",
+            "columnName": "itemCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stride",
+            "columnName": "stride",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "singletonId"
+          ]
+        }
+      },
+      {
+        "tableName": "timeline_seek_anchor",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`ordinal` INTEGER NOT NULL, `presentationRevision` INTEGER NOT NULL, `accessEpoch` INTEGER NOT NULL, `timelineInstant` INTEGER NOT NULL, `dateAdded` INTEGER NOT NULL, `volumeName` TEXT NOT NULL, `kind` TEXT NOT NULL, `mediaStoreId` INTEGER NOT NULL, `timelineSortInstant` INTEGER NOT NULL, `dateAddedSortValue` INTEGER NOT NULL, `mediaStoreIdSortValue` INTEGER NOT NULL, PRIMARY KEY(`ordinal`))",
+        "fields": [
+          {
+            "fieldPath": "ordinal",
+            "columnName": "ordinal",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "presentationRevision",
+            "columnName": "presentationRevision",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accessEpoch",
+            "columnName": "accessEpoch",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timelineInstant",
+            "columnName": "timelineInstant",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateAdded",
+            "columnName": "dateAdded",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "volumeName",
+            "columnName": "volumeName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaStoreId",
+            "columnName": "mediaStoreId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timelineSortInstant",
+            "columnName": "timelineSortInstant",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dateAddedSortValue",
+            "columnName": "dateAddedSortValue",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaStoreIdSortValue",
+            "columnName": "mediaStoreIdSortValue",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "ordinal"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_timeline_seek_anchor_position",
+            "unique": false,
+            "columnNames": [
+              "presentationRevision",
+              "accessEpoch",
+              "timelineSortInstant",
+              "dateAddedSortValue",
+              "volumeName",
+              "kind",
+              "mediaStoreIdSortValue"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_timeline_seek_anchor_position` ON `${TABLE_NAME}` (`presentationRevision`, `accessEpoch`, `timelineSortInstant`, `dateAddedSortValue`, `volumeName`, `kind`, `mediaStoreIdSortValue`)"
+          },
+          {
+            "name": "index_timeline_seek_anchor_ordinal",
+            "unique": false,
+            "columnNames": [
+              "presentationRevision",
+              "accessEpoch",
+              "ordinal"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_timeline_seek_anchor_ordinal` ON `${TABLE_NAME}` (`presentationRevision`, `accessEpoch`, `ordinal`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'dc8ef3c1817e8796e78c382c277ed1bd')"
+    ]
+  }
+}

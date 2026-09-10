@@ -135,6 +135,8 @@ tasks.matching {
 
 dependencies {
     implementation(project(":domain"))
+    implementation(project(":preferences"))
+    implementation(project(":diagnostics"))
     implementation(project(":library"))
     implementation(project(":media"))
     implementation(project(":design"))
@@ -150,10 +152,10 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.navigation3)
     implementation(libs.androidx.paging.compose)
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
-    implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.window)
     implementation(libs.androidx.profileinstaller)
     implementation(libs.arrow.core)
@@ -176,6 +178,7 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.uiautomator)
+    androidTestImplementation(libs.androidx.room.runtime)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

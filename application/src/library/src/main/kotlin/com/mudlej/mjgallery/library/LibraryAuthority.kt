@@ -156,3 +156,8 @@ interface MediaStoreGateway {
 
     suspend fun currentFence(volumeNames: Set<String>): Either<MediaStoreFailure, SnapshotFence>
 }
+
+internal fun MediaAccessScope.allows(kind: MediaKind): Boolean = when (kind) {
+    MediaKind.IMAGE -> !imagesDenied
+    MediaKind.VIDEO -> !videosDenied
+}

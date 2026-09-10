@@ -54,8 +54,16 @@ DEPENDENCY_INPUT_TASKS = (
     ":app:assembleBenchmark",
     ":app:assembleRelease",
     ":benchmark:assembleBenchmark",
+    ":preferences:assembleDebugAndroidTest",
+    ":diagnostics:assembleDebugAndroidTest",
+    ":library:assembleDebugAndroidTest",
+    ":media:assembleDebugAndroidTest",
+    ":feature:browse:assembleDebugAndroidTest",
+    ":feature:settings:assembleDebugAndroidTest",
     ":app:testDebugUnitTest",
     ":domain:testDebugUnitTest",
+    ":preferences:testDebugUnitTest",
+    ":diagnostics:testDebugUnitTest",
     ":library:testDebugUnitTest",
     ":media:testDebugUnitTest",
     ":design:testDebugUnitTest",
@@ -66,6 +74,8 @@ DEPENDENCY_INPUT_TASKS = (
     ":feature:settings:testDebugUnitTest",
     ":app:lintDebug",
     ":domain:lintDebug",
+    ":preferences:lintDebug",
+    ":diagnostics:lintDebug",
     ":library:lintDebug",
     ":media:lintDebug",
     ":design:lintDebug",
@@ -576,6 +586,32 @@ def main() -> None:
         shutil.copy2(ROOT / "build.gradle.kts", bootstrap / "build.gradle.kts")
         shutil.copy2(ROOT / "justfile", bootstrap / "justfile")
         supply.check_dependency_bootstrap(bootstrap)
+        bootstrap_justfile = (bootstrap / "justfile").read_text(encoding="utf-8")
+        (bootstrap / "justfile").write_text(
+            bootstrap_justfile.replace(
+                'check-android-environment.sh" build',
+                'check-android-environment.sh"',
+                1,
+            ),
+            encoding="utf-8",
+        )
+        must_fail(
+            "development writer using release environment",
+            lambda: supply.check_dependency_bootstrap(bootstrap),
+            supply.PolicyError,
+            "development verification writer must use basic build environment checks before mutation",
+        )
+        (bootstrap / "justfile").write_text(
+            bootstrap_justfile.replace("verification-check: environment", "verification-check:"),
+            encoding="utf-8",
+        )
+        must_fail(
+            "release verification check without attestation",
+            lambda: supply.check_dependency_bootstrap(bootstrap),
+            supply.PolicyError,
+            "verification-check must retain the full release environment gate",
+        )
+        (bootstrap / "justfile").write_text(bootstrap_justfile, encoding="utf-8")
         (bootstrap / "justfile").write_text((bootstrap / "justfile").read_text(encoding="utf-8").replace(":app:assembleDebugAndroidTest ", ""), encoding="utf-8")
         must_fail("missing connected compile input", lambda: supply.check_dependency_bootstrap(bootstrap), supply.PolicyError)
 

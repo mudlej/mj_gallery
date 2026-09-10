@@ -5,11 +5,13 @@ import androidx.room.ColumnInfo
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.TypeConverter
+import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKind
 
 enum class AccessPhase { EVALUATING, READY, UNAVAILABLE }
 enum class ReconcileState { UNKNOWN, STAGING, RECONCILING, READY, UNAVAILABLE }
+enum class TimelineSeekStatus { DIRTY, READY }
 
 class LibraryTypeConverters {
     @TypeConverter fun grantToString(value: MediaGrant): String = value.name
@@ -21,6 +23,9 @@ class LibraryTypeConverters {
     @TypeConverter fun reconcileStateToString(value: ReconcileState): String = value.name
     @TypeConverter fun stringToReconcileState(value: String): ReconcileState =
         ReconcileState.valueOf(value)
+    @TypeConverter fun seekStatusToString(value: TimelineSeekStatus): String = value.name
+    @TypeConverter fun stringToSeekStatus(value: String): TimelineSeekStatus =
+        TimelineSeekStatus.valueOf(value)
 }
 
 @Entity(tableName = "access_state")
@@ -31,7 +36,22 @@ data class AccessStateEntity(
     val accessEpoch: Long,
     val phase: AccessPhase,
     val diagnosticId: String?,
+    @ColumnInfo(defaultValue = "0")
+    val presentationRevision: Long = 0,
+    @ColumnInfo(defaultValue = "0")
+    val timelineItemCount: Int = 0,
 ) {
+    internal fun matches(expectedEpoch: Long, expectedScope: MediaAccessScope): Boolean =
+        accessEpoch == expectedEpoch &&
+            phase == AccessPhase.READY &&
+            imageGrant == expectedScope.images &&
+            videoGrant == expectedScope.videos
+
+    internal fun nextPresentationRevision(): Long {
+        check(presentationRevision < Long.MAX_VALUE) { "Presentation revision exhausted" }
+        return presentationRevision + 1L
+    }
+
     companion object { const val SINGLETON_ID = 1 }
 }
 
@@ -43,6 +63,19 @@ data class VolumeCheckpointEntity(
     val mounted: Boolean,
     val reconcileState: ReconcileState,
     val committedAccessEpoch: Long,
+) {
+    internal fun isTimelineReady(accessEpoch: Long): Boolean =
+        committedAccessEpoch == accessEpoch && mounted && reconcileState == ReconcileState.READY
+
+    internal fun presentationAt(accessEpoch: Long): CheckpointPresentation? =
+        takeIf { committedAccessEpoch == accessEpoch }
+            ?.let { CheckpointPresentation(volumeName, mounted, reconcileState) }
+}
+
+internal data class CheckpointPresentation(
+    val volumeName: String,
+    val mounted: Boolean,
+    val reconcileState: ReconcileState,
 )
 
 @Entity(
@@ -53,6 +86,17 @@ data class VolumeCheckpointEntity(
             name = "index_media_item_active_timeline",
             value = ["accessEpoch", "timelineInstant", "dateAdded", "volumeName", "kind", "mediaStoreId"],
             orders = [Index.Order.ASC, Index.Order.DESC, Index.Order.DESC, Index.Order.ASC, Index.Order.ASC, Index.Order.DESC],
+        ),
+        Index(
+            name = "index_media_item_active_timeline_seek",
+            value = [
+                "accessEpoch",
+                "timelineSortInstant",
+                "dateAddedSortValue",
+                "volumeName",
+                "kind",
+                "mediaStoreIdSortValue",
+            ],
         ),
     ],
 )
@@ -70,7 +114,70 @@ data class MediaItemEntity(
     val generationModified: Long,
     val size: Long,
     val accessEpoch: Long,
+    @ColumnInfo(defaultValue = "0")
+    val timelineSortInstant: Long = descendingTimelineComponent(timelineInstant),
+    @ColumnInfo(defaultValue = "0")
+    val dateAddedSortValue: Long = descendingTimelineComponent(dateAdded),
+    @ColumnInfo(defaultValue = "0")
+    val mediaStoreIdSortValue: Long = descendingTimelineComponent(mediaStoreId),
+) {
+    init {
+        require(timelineSortInstant == descendingTimelineComponent(timelineInstant))
+        require(dateAddedSortValue == descendingTimelineComponent(dateAdded))
+        require(mediaStoreIdSortValue == descendingTimelineComponent(mediaStoreId))
+    }
+}
+
+@Entity(tableName = "timeline_seek_state")
+data class TimelineSeekStateEntity(
+    @PrimaryKey val singletonId: Int = AccessStateEntity.SINGLETON_ID,
+    val presentationRevision: Long,
+    val accessEpoch: Long,
+    val itemCount: Int,
+    val stride: Int,
+    val status: TimelineSeekStatus,
 )
+
+@Entity(
+    tableName = "timeline_seek_anchor",
+    indices = [
+        Index(
+            name = "index_timeline_seek_anchor_position",
+            value = [
+                "presentationRevision",
+                "accessEpoch",
+                "timelineSortInstant",
+                "dateAddedSortValue",
+                "volumeName",
+                "kind",
+                "mediaStoreIdSortValue",
+            ],
+        ),
+        Index(
+            name = "index_timeline_seek_anchor_ordinal",
+            value = ["presentationRevision", "accessEpoch", "ordinal"],
+        ),
+    ],
+)
+data class TimelineSeekAnchorEntity(
+    @PrimaryKey val ordinal: Int,
+    val presentationRevision: Long,
+    val accessEpoch: Long,
+    val timelineInstant: Long,
+    val dateAdded: Long,
+    val volumeName: String,
+    val kind: MediaKind,
+    val mediaStoreId: Long,
+    val timelineSortInstant: Long = descendingTimelineComponent(timelineInstant),
+    val dateAddedSortValue: Long = descendingTimelineComponent(dateAdded),
+    val mediaStoreIdSortValue: Long = descendingTimelineComponent(mediaStoreId),
+) {
+    init {
+        require(timelineSortInstant == descendingTimelineComponent(timelineInstant))
+        require(dateAddedSortValue == descendingTimelineComponent(dateAdded))
+        require(mediaStoreIdSortValue == descendingTimelineComponent(mediaStoreId))
+    }
+}
 
 @Entity(
     tableName = "reconcile_staging",
@@ -102,9 +209,23 @@ data class ReconcileStagingEntity(
 data class PublishedProjection(
     val scope: com.mudlej.mjgallery.domain.media.MediaAccessScope,
     val accessEpoch: Long,
+    val presentationRevision: Long,
     val checkpoints: List<VolumeCheckpointEntity>,
     val itemCount: Int,
 )
+
+data class TimelinePresentationSnapshot(
+    val imageGrant: MediaGrant,
+    val videoGrant: MediaGrant,
+    val accessEpoch: Long,
+    val phase: AccessPhase,
+    val diagnosticId: String?,
+    val presentationRevision: Long,
+    val itemCount: Int,
+) {
+    val scope: com.mudlej.mjgallery.domain.media.MediaAccessScope
+        get() = com.mudlej.mjgallery.domain.media.MediaAccessScope(imageGrant, videoGrant)
+}
 
 data class MediaIdentityRow(
     val kind: MediaKind,
@@ -126,7 +247,30 @@ data class MediaTileRow(
     val size: Long,
 )
 
-data class TimelineDayRow(
+data class TimelinePageRow(
+    val volumeName: String,
+    val kind: MediaKind,
+    val mediaStoreId: Long,
+    val displayName: String,
+    val mimeType: String,
+    val width: Int,
+    val height: Int,
+    val durationMillis: Long,
     val timelineInstant: Long,
-    val itemCount: Int,
+    val dateAdded: Long,
+    val generationModified: Long,
+    val size: Long,
 )
+
+data class TimelineSeekRow(
+    val volumeName: String,
+    val kind: MediaKind,
+    val mediaStoreId: Long,
+    val timelineInstant: Long,
+    val dateAdded: Long,
+)
+
+internal fun descendingTimelineComponent(value: Long): Long {
+    require(value >= 0L)
+    return Long.MAX_VALUE - value
+}

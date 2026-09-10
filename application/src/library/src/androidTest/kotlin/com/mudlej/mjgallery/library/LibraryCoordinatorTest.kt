@@ -11,6 +11,7 @@ import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.library.db.AccessPhase
 import com.mudlej.mjgallery.library.db.ReconcileStagingEntity
 import com.mudlej.mjgallery.library.db.LibraryDatabase
 import kotlinx.coroutines.CompletableDeferred
@@ -32,33 +33,20 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class LibraryCoordinatorTest {
-    private lateinit var database: LibraryDatabase
-    private lateinit var permission: FakePermission
-    private lateinit var volumes: FakeVolumes
-    private lateinit var invalidations: FakeInvalidations
-    private lateinit var mediaStore: FakeMediaStore
-    private lateinit var coordinator: LibraryCoordinator
+    private lateinit var fixture: LibraryCoordinatorFixture
+    private val database get() = fixture.database
+    private val permission get() = fixture.permission
+    private val volumes get() = fixture.volumes
+    private val invalidations get() = fixture.invalidations
+    private val mediaStore get() = fixture.mediaStore
+    private val coordinator get() = fixture.coordinator
 
     @Before
     fun setUp() {
-        database = Room.inMemoryDatabaseBuilder(
-            ApplicationProvider.getApplicationContext<Context>(),
-            LibraryDatabase::class.java,
-        ).build()
-        permission = FakePermission(FULL)
-        volumes = FakeVolumes(setOf("external_primary", "card"))
-        invalidations = FakeInvalidations()
-        mediaStore = FakeMediaStore()
-        coordinator = LibraryCoordinator(
-            permission,
-            volumes,
-            mediaStore,
-            invalidations,
-            database.libraryDao(),
-        )
+        fixture = LibraryCoordinatorFixture()
     }
 
-    @After fun close() = database.close()
+    @After fun close() = fixture.close()
 
     @Test
     fun bothDeniedMakesNoProviderQuery() = runTest {
@@ -67,6 +55,7 @@ class LibraryCoordinatorTest {
         assertEquals(0, mediaStore.snapshotCalls)
         assertTrue(coordinator.state.value is LibraryState.Denied)
         assertEquals(0, database.libraryDao().timelineCount())
+        assertPresentation(1, 0, AccessPhase.READY, DENIED)
     }
 
     @Test
@@ -77,6 +66,7 @@ class LibraryCoordinatorTest {
         assertEquals(setOf("external_primary", "card"), mediaStore.lastVolumes)
         assertEquals(permission.scope, mediaStore.lastScope)
         assertEquals(1, database.libraryDao().timelineCount())
+        assertPresentation(1, 1, AccessPhase.READY, permission.scope)
 
         permission.scope = MediaAccessScope(MediaGrant.FULL, MediaGrant.SELECTED)
         mediaStore.rows = listOf(
@@ -121,11 +111,11 @@ class LibraryCoordinatorTest {
         coordinator.requestRefresh(RefreshTrigger.PERMISSION_RESULT)
         coordinator.requestRefresh(RefreshTrigger.RESUME)
         finishFirstSnapshot.complete(Unit)
-        coordinator.state.first { it is LibraryState.Ready && it.timelineIndex.itemCount == 1 }
+        coordinator.state.first { it is LibraryState.Ready && it.itemCount == 1 }
 
         assertEquals(2, mediaStore.snapshotCalls)
         assertEquals(listOf(2L), database.libraryDao().mediaRowsForTest().map { it.mediaStoreId })
-        assertEquals(1, (coordinator.state.value as LibraryState.Ready).timelineIndex.itemCount)
+        assertEquals(1, (coordinator.state.value as LibraryState.Ready).itemCount)
     }
 
     @Test
@@ -134,12 +124,13 @@ class LibraryCoordinatorTest {
         coordinator.refreshForTest()
         assertTrue(coordinator.state.value is LibraryState.Unavailable)
         assertEquals(0, database.libraryDao().timelineCount())
+        assertPresentation(1, 0, AccessPhase.UNAVAILABLE, FULL)
 
         mediaStore.failure = null
         mediaStore.rows = emptyList()
         coordinator.refreshForTest(RefreshTrigger.RETRY)
         val ready = coordinator.state.value as LibraryState.Ready
-        assertEquals(0, ready.timelineIndex.itemCount)
+        assertEquals(0, ready.itemCount)
     }
 
     @Test
@@ -151,6 +142,9 @@ class LibraryCoordinatorTest {
         val releaseProvider = CompletableDeferred<Unit>()
         val blockedProvider = FakeMediaStore().apply {
             rows = listOf(row("external_primary", MediaKind.IMAGE, 7))
+            fence = fence
+                .withFence("external_primary", "v1", 2)
+                .withFence("card", "v1", 2)
             beforeSnapshot = {
                 providerStarted.complete(Unit)
                 releaseProvider.await()
@@ -168,10 +162,61 @@ class LibraryCoordinatorTest {
         providerStarted.await()
         val cachedReady = recreated.state.value as LibraryState.Ready
         assertEquals(FULL, cachedReady.scope)
-        assertEquals(1, cachedReady.timelineIndex.itemCount)
+        assertEquals(1, cachedReady.itemCount)
         assertEquals(1, database.libraryDao().timelineCount())
         releaseProvider.complete(Unit)
-        recreated.state.first { it is LibraryState.Ready && !it.refreshFailed }
+        awaitCondition {
+            database.libraryDao().checkpoint("external_primary")?.durableGeneration == 2L
+        }
+        assertPresentation(1, 1, AccessPhase.READY, FULL)
+    }
+
+    @Test
+    fun cachedProjectionDoesNotBlockExactPublicationBehindBackgroundScan() = runTest {
+        mediaStore.rows = listOf(row("external_primary", MediaKind.IMAGE, 1))
+        coordinator.refreshForTest()
+
+        val providerStarted = CompletableDeferred<Unit>()
+        val releaseProvider = CompletableDeferred<Unit>()
+        val refreshingStore = FakeMediaStore().apply {
+            rows = listOf(row("external_primary", MediaKind.IMAGE, 1))
+            fence = fence
+                .withFence("external_primary", "v1", 2)
+                .withFence("card", "v1", 2)
+            beforeSnapshot = {
+                providerStarted.complete(Unit)
+                releaseProvider.await()
+            }
+        }
+        val recreated = LibraryCoordinator(
+            permission,
+            volumes,
+            refreshingStore,
+            invalidations,
+            database.libraryDao(),
+        )
+
+        try {
+            recreated.start(this)
+            providerStarted.await()
+            assertEquals(1, (recreated.state.value as LibraryState.Ready).itemCount)
+
+            refreshingStore.rows = listOf(
+                row("external_primary", MediaKind.IMAGE, 1),
+                row("external_primary", MediaKind.IMAGE, 2).copy(generationModified = 2),
+            )
+            invalidations.emit(
+                LibraryInvalidation.Exact(key("external_primary", MediaKind.IMAGE, 2)),
+            )
+
+            awaitCondition {
+                database.libraryDao().timelineCount() == 2 &&
+                    (recreated.state.value as? LibraryState.Ready)?.itemCount == 2
+            }
+        } finally {
+            releaseProvider.complete(Unit)
+        }
+        awaitCondition { refreshingStore.snapshotCalls == 2 }
     }
 
     @Test
@@ -184,7 +229,7 @@ class LibraryCoordinatorTest {
 
         val failedReady = coordinator.state.value as LibraryState.Ready
         assertEquals(FULL, failedReady.scope)
-        assertEquals(1, failedReady.timelineIndex.itemCount)
+        assertEquals(1, failedReady.itemCount)
         assertTrue(failedReady.refreshFailed)
         assertEquals(1, database.libraryDao().timelineCount())
     }
@@ -233,7 +278,7 @@ class LibraryCoordinatorTest {
         providerStarted.await()
         val ejectedReady = coordinator.state.value as LibraryState.Ready
         assertEquals(FULL, ejectedReady.scope)
-        assertEquals(1, ejectedReady.timelineIndex.itemCount)
+        assertEquals(1, ejectedReady.itemCount)
         assertEquals(1, database.libraryDao().timelineCount())
         releaseProvider.complete(Unit)
         refresh.join()
@@ -304,7 +349,7 @@ class LibraryCoordinatorTest {
     fun exactInsertPublishesBeforeBlockedCanonicalSweepCompletes() = runTest {
         mediaStore.rows = listOf(row("external_primary", MediaKind.IMAGE, 1))
         coordinator.start(this)
-        coordinator.state.first { it is LibraryState.Ready && it.timelineIndex.itemCount == 1 }
+        coordinator.state.first { it is LibraryState.Ready && it.itemCount == 1 }
 
         mediaStore.rows = listOf(
             row("external_primary", MediaKind.IMAGE, 1),
@@ -326,17 +371,19 @@ class LibraryCoordinatorTest {
             listOf(2L, 1L),
             database.libraryDao().mediaRowsForTest().map { it.mediaStoreId },
         )
+        assertPresentation(2, 2, AccessPhase.READY, FULL)
         releaseCanonical.complete(Unit)
         awaitCondition {
             database.libraryDao().checkpoint("external_primary")?.durableGeneration == 2L
         }
+        assertPresentation(2, 2, AccessPhase.READY, FULL)
     }
 
     @Test
     fun exactDisappearanceRemovesKeyAndCanonicalSweepClosesDeletion() = runTest {
         mediaStore.rows = listOf(row("external_primary", MediaKind.IMAGE, 1))
         coordinator.start(this)
-        coordinator.state.first { it is LibraryState.Ready && it.timelineIndex.itemCount == 1 }
+        coordinator.state.first { it is LibraryState.Ready && it.itemCount == 1 }
         mediaStore.rows = emptyList()
         mediaStore.fence = mediaStore.fence.withFence("external_primary", "v1", 2)
 
@@ -349,6 +396,7 @@ class LibraryCoordinatorTest {
         assertEquals(1, mediaStore.canonicalCalls)
         assertEquals(0, database.libraryDao().timelineCount())
         assertEquals(2L, database.libraryDao().checkpoint("external_primary")?.durableGeneration)
+        assertPresentation(2, 0, AccessPhase.READY, FULL)
     }
 
     @Test
@@ -401,6 +449,7 @@ class LibraryCoordinatorTest {
                 .map { it.mediaStoreId },
         )
         assertEquals("v2", database.libraryDao().checkpoint("external_primary")?.opaqueVersion)
+        assertPresentation(2, 1, AccessPhase.READY, FULL)
     }
 
     @Test
@@ -410,7 +459,7 @@ class LibraryCoordinatorTest {
             row("card", MediaKind.IMAGE, 2),
         )
         coordinator.start(this)
-        coordinator.state.first { it is LibraryState.Ready && it.timelineIndex.itemCount == 2 }
+        coordinator.state.first { it is LibraryState.Ready && it.itemCount == 2 }
         volumes.names = setOf("external_primary")
 
         invalidations.emit(LibraryInvalidation.VolumesChanged)
@@ -421,6 +470,7 @@ class LibraryCoordinatorTest {
         assertEquals(FULL to setOf("external_primary"), invalidations.registrations)
         assertEquals(1, database.libraryDao().timelineCount())
         assertEquals(false, database.libraryDao().checkpoint("card")?.mounted)
+        assertPresentation(2, 1, AccessPhase.READY, FULL)
         val fullCallsBeforeRemount = mediaStore.snapshotCalls
         volumes.names = setOf("external_primary", "card")
         invalidations.emit(LibraryInvalidation.VolumesChanged)
@@ -429,6 +479,7 @@ class LibraryCoordinatorTest {
                 invalidations.registrations == FULL to setOf("external_primary", "card")
         }
         assertEquals(fullCallsBeforeRemount, mediaStore.snapshotCalls)
+        assertPresentation(3, 2, AccessPhase.READY, FULL)
     }
 
 
@@ -439,7 +490,7 @@ class LibraryCoordinatorTest {
             row("card", MediaKind.IMAGE, 2),
         )
         coordinator.start(this)
-        coordinator.state.first { it is LibraryState.Ready && it.timelineIndex.itemCount == 2 }
+        coordinator.state.first { it is LibraryState.Ready && it.itemCount == 2 }
         mediaStore.rows = mediaStore.rows + row(
             "external_primary",
             MediaKind.IMAGE,
@@ -469,173 +520,12 @@ class LibraryCoordinatorTest {
         assertEquals(2L, database.libraryDao().checkpoint("external_primary")?.durableGeneration)
     }
 
-    private suspend fun awaitCondition(condition: suspend () -> Boolean) {
-        withContext(Dispatchers.IO) {
-            withTimeout(3_000) {
-                while (!condition()) delay(10)
-            }
-        }
-    }
-
-    private class FakePermission(var scope: MediaAccessScope) : MediaPermissionGateway {
-        override fun currentScope() = scope
-    }
-
-    private class FakeVolumes(var names: Set<String>) : MountedVolumeGateway {
-        override suspend fun currentSpecificVolumes() = names
-    }
-
-    private class FakeMediaStore : MediaStoreGateway {
-        var rows: List<StagedMedia> = emptyList()
-        var failure: MediaStoreFailure? = null
-        var snapshotCalls = 0
-        var lastVolumes: Set<String> = emptySet()
-        var lastScope: MediaAccessScope? = null
-        var onSnapshot: () -> Unit = {}
-        var failureOnSecondSnapshot = false
-        var cancelAfterStage = false
-        var beforeSnapshot: suspend (call: Int) -> Unit = {}
-        var fence = SnapshotFence(
-            mapOf(
-                "external_primary" to VolumeFence("v1", 1),
-                "card" to VolumeFence("v1", 1),
-            ),
-        )
-
-        @Volatile var exactCalls = 0
-        @Volatile var canonicalCalls = 0
-        var beforeCanonical: suspend (volumeName: String, call: Int) -> Unit = { _, _ -> }
-        val canonicalFailureVolumes = mutableSetOf<String>()
-        val cancelCanonicalVolumes = mutableSetOf<String>()
-        override suspend fun stageFullReplacement(
-            volumeNames: Set<String>,
-            scope: MediaAccessScope,
-            runSink: SnapshotRunSink,
-        ): Either<MediaStoreFailure, SnapshotFence> {
-            snapshotCalls++
-            lastVolumes = volumeNames
-            lastScope = scope
-            failure?.let { return it.left() }
-            val snapshotRows = rows
-            beforeSnapshot(snapshotCalls)
-            runSink.stage(snapshotRows)
-            if (cancelAfterStage) throw CancellationException("controlled")
-            snapshotRows.groupBy { it.volumeName to it.kind }.forEach { (identity, values) ->
-                runSink.markAccessible(identity.first, identity.second, values.map { it.mediaStoreId })
-                runSink.discardInaccessible(identity.first, identity.second)
-            }
-            onSnapshot()
-            if (failureOnSecondSnapshot && snapshotCalls > 1) {
-                return MediaStoreFailure.QueryUnavailable("external_primary", null).left()
-            }
-            return SnapshotFence(fence.volumes.filterKeys { it in volumeNames }).right()
-        }
-        override suspend fun queryExact(
-            key: MediaKey,
-        ): Either<MediaStoreFailure, StagedMedia?> {
-            exactCalls += 1
-            return rows.firstOrNull {
-                it.volumeName == key.volumeName &&
-                    it.kind == key.kind &&
-                    it.mediaStoreId == key.mediaStoreId
-            }.right()
-        }
-
-        override suspend fun stageCanonicalDelta(
-            volumeName: String,
-            scope: MediaAccessScope,
-            opaqueVersion: String,
-            durableGeneration: Long,
-            runSink: SnapshotRunSink,
-        ): Either<MediaStoreFailure, VolumeFence> {
-            failure?.let { return it.left() }
-            canonicalCalls += 1
-            beforeCanonical(volumeName, canonicalCalls)
-            if (volumeName in cancelCanonicalVolumes) {
-                throw CancellationException("controlled canonical")
-            }
-            if (volumeName in canonicalFailureVolumes) {
-                return MediaStoreFailure.QueryUnavailable(volumeName, null).left()
-            }
-            val currentFence = requireNotNull(fence.volumes[volumeName])
-            if (
-                currentFence.opaqueVersion != opaqueVersion ||
-                currentFence.generation < durableGeneration
-            ) {
-                return MediaStoreFailure.StaleSnapshot(volumeName).left()
-            }
-            val volumeRows = rows.filter { it.volumeName == volumeName }
-            runSink.stage(volumeRows.filter { it.generationModified > durableGeneration })
-            MediaKind.entries.filter { kind ->
-                when (kind) {
-                    MediaKind.IMAGE -> !scope.imagesDenied
-                    MediaKind.VIDEO -> !scope.videosDenied
-                }
-            }.forEach { kind ->
-                runSink.markAccessible(
-                    volumeName,
-                    kind,
-                    volumeRows.filter {
-                        it.kind == kind && !it.isPending && !it.isTrashed
-                    }.map(StagedMedia::mediaStoreId),
-                )
-                runSink.discardInaccessible(volumeName, kind)
-            }
-            return currentFence.right()
-        }
-
-        override suspend fun currentFence(
-            volumeNames: Set<String>,
-        ): Either<MediaStoreFailure, SnapshotFence> =
-            SnapshotFence(fence.volumes.filterKeys { it in volumeNames }).right()
-    }
-
-    private class FakeInvalidations : LibraryInvalidationSource {
-        private var listener: ((LibraryInvalidation) -> Unit)? = null
-        var registrations: Pair<MediaAccessScope, Set<String>>? = null
-
-        override fun start(listener: (LibraryInvalidation) -> Unit) {
-            check(this.listener == null)
-            this.listener = listener
-        }
-
-        override fun updateRegistrations(scope: MediaAccessScope, volumes: Set<String>) {
-            registrations = scope to volumes
-        }
-
-        fun emit(invalidation: LibraryInvalidation) {
-            requireNotNull(listener).invoke(invalidation)
-        }
-    }
-
-    private companion object {
-        val FULL = MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL)
-        val DENIED = MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED)
-
-        fun key(volume: String, kind: MediaKind, id: Long): MediaKey =
-            requireNotNull(MediaKey.create(volume, kind, id).getOrNull())
-
-        fun SnapshotFence.withFence(
-            volumeName: String,
-            opaqueVersion: String,
-            generation: Long,
-        ): SnapshotFence = copy(
-            volumes = volumes + (volumeName to VolumeFence(opaqueVersion, generation)),
-        )
-
-        fun row(volume: String, kind: MediaKind, id: Long) = StagedMedia(
-            volumeName = volume,
-            kind = kind,
-            mediaStoreId = id,
-            displayName = "$id",
-            mimeType = if (kind == MediaKind.IMAGE) "image/jpeg" else "video/mp4",
-            width = 10,
-            height = 10,
-            durationMillis = 0,
-            timelineInstant = id,
-            dateAdded = id,
-            generationModified = 1,
-            size = 1,
-        )
+    private suspend fun assertPresentation(
+        revision: Long,
+        itemCount: Int,
+        phase: AccessPhase,
+        scope: MediaAccessScope,
+    ) {
+        fixture.assertPresentation(revision, itemCount, phase, scope)
     }
 }

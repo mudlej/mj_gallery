@@ -15,18 +15,19 @@ import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.R as DesignR
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
-import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
-import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
+import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import com.mudlej.mjgallery.feature.browse.R as BrowseR
 import com.mudlej.mjgallery.feature.browse.TimelineCallbacks
 import com.mudlej.mjgallery.feature.browse.TimelineEmptyReason
 import com.mudlej.mjgallery.feature.browse.TimelineGridConfiguration
 import com.mudlej.mjgallery.feature.browse.TimelineGridPreferenceWriteResult
 import com.mudlej.mjgallery.feature.browse.TimelinePreview
+import com.mudlej.mjgallery.feature.browse.TimelinePagingItem
 import com.mudlej.mjgallery.feature.browse.TimelineScreenState
 import com.mudlej.mjgallery.feature.memories.R as MemoriesR
+import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
@@ -53,19 +54,26 @@ class RootFeatureRouteTest {
             RootDestination.TRASH to BrowseR.string.browse_title_trash,
         )
         compose.setContent {
-            val items = remember { flowOf(PagingData.empty<MediaTile>()) }.collectAsLazyPagingItems()
+            val items = remember { flowOf(PagingData.empty<TimelinePagingItem>()) }
+                .collectAsLazyPagingItems()
             MjGalleryTheme {
                 RootFeatureRoute(
                     destination = destination.value,
                     deferredMediaAccessAvailable = false,
-                    timelineState = TimelineScreenState.PermissionRequired(DENIED),
-                    timelineItems = items,
-                    timelineGridConfiguration = GRID,
-                    timelineCallbacks = callbacks(
-                        request = { requests.incrementAndGet() },
-                        settings = { settingsRequests.incrementAndGet() },
-                    ),
-                    timelinePreview = EMPTY_PREVIEW,
+                    timelineContent = {
+                        com.mudlej.mjgallery.feature.browse.TimelineScreen(
+                            TimelineScreenState.PermissionRequired(DENIED),
+                            items,
+                            null,
+                            GRID,
+                            callbacks(
+                                request = { requests.incrementAndGet() },
+                                settings = { settingsRequests.incrementAndGet() },
+                            ),
+                            EMPTY_PREVIEW,
+                            EMPTY_PREFETCH,
+                        )
+                    },
                     onRequestDeferredMediaAccess = { requests.incrementAndGet() },
                     onOpenSettings = { settingsRequests.incrementAndGet() },
                 )
@@ -88,16 +96,23 @@ class RootFeatureRouteTest {
         val retries = AtomicInteger()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         compose.setContent {
-            val items = remember { flowOf(PagingData.empty<MediaTile>()) }.collectAsLazyPagingItems()
+            val items = remember { flowOf(PagingData.empty<TimelinePagingItem>()) }
+                .collectAsLazyPagingItems()
             MjGalleryTheme {
                 RootFeatureRoute(
                     destination = RootDestination.TIMELINE,
                     deferredMediaAccessAvailable = true,
-                    timelineState = state.value,
-                    timelineItems = items,
-                    timelineGridConfiguration = GRID,
-                    timelineCallbacks = callbacks(retry = { retries.incrementAndGet() }),
-                    timelinePreview = EMPTY_PREVIEW,
+                    timelineContent = {
+                        com.mudlej.mjgallery.feature.browse.TimelineScreen(
+                            state.value,
+                            items,
+                            null,
+                            GRID,
+                            callbacks(retry = { retries.incrementAndGet() }),
+                            EMPTY_PREVIEW,
+                            EMPTY_PREFETCH,
+                        )
+                    },
                     onRequestDeferredMediaAccess = {},
                     onOpenSettings = {},
                 )
@@ -127,16 +142,11 @@ class RootFeatureRouteTest {
             RootDestination.TRASH,
         )
         compose.setContent {
-            val items = remember { flowOf(PagingData.empty<MediaTile>()) }.collectAsLazyPagingItems()
             MjGalleryTheme {
                 RootFeatureRoute(
                     destination = destination.value,
                     deferredMediaAccessAvailable = true,
-                    timelineState = TimelineScreenState.Empty(TimelineEmptyReason.NO_ACCESSIBLE_MEDIA, FULL),
-                    timelineItems = items,
-                    timelineGridConfiguration = GRID,
-                    timelineCallbacks = callbacks(),
-                    timelinePreview = EMPTY_PREVIEW,
+                    timelineContent = {},
                     onRequestDeferredMediaAccess = {},
                     onOpenSettings = {},
                 )
@@ -156,20 +166,26 @@ class RootFeatureRouteTest {
         retry: () -> Unit = {},
         settings: () -> Unit = {},
     ) = TimelineCallbacks(
-        request,
-        request,
-        retry,
-        settings,
-        { _, _ -> TimelineGridPreferenceWriteResult.SAVED },
+        onRequestAccess = request,
+        onChangeAccess = request,
+        onRetry = retry,
+        onOpenSettings = settings,
+        onGridColumnsChanged = { _, _ -> TimelineGridPreferenceWriteResult.SAVED },
+        onNavigationRequested = { it },
+        onReflowRequested = { false },
+        onViewportAnchorChanged = {},
+        onPlacementAcknowledged = { _, _ -> },
+        onPlacementRejected = {},
     )
 
     private companion object {
+        val EMPTY_PREFETCH = PreviewPrefetchLifecycle { _, _ -> }
         val GRID = TimelineGridConfiguration(
             TimelineGridProfile.COMPACT,
             TimelineGridColumnChoice.AUTOMATIC,
         )
         val DENIED = MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED)
         val FULL = MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL)
-        val EMPTY_PREVIEW = TimelinePreview { _, _, _, _ -> }
+        val EMPTY_PREVIEW = TimelinePreview { _, _, _, _, _ -> }
     }
 }

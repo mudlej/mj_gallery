@@ -1,0 +1,301 @@
+package com.mudlej.mjgallery.feature.settings
+
+import androidx.lifecycle.SavedStateHandle
+import arrow.core.Either
+import arrow.core.left
+import arrow.core.right
+import com.mudlej.mjgallery.diagnostics.DiagnosticCapability
+import com.mudlej.mjgallery.diagnostics.DiagnosticExport
+import com.mudlej.mjgallery.diagnostics.DiagnosticExportFailure
+import com.mudlej.mjgallery.diagnostics.DiagnosticExportHandle
+import com.mudlej.mjgallery.diagnostics.DiagnosticExportRequest
+import com.mudlej.mjgallery.diagnostics.DiagnosticExportReview
+import com.mudlej.mjgallery.diagnostics.DiagnosticStoreFailure
+import com.mudlej.mjgallery.diagnostics.DiagnosticStoreFailureCode
+import com.mudlej.mjgallery.diagnostics.DiagnosticSummary
+import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
+import com.mudlej.mjgallery.domain.navigation.RootDestination
+import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
+import com.mudlej.mjgallery.preferences.AppLocale
+import com.mudlej.mjgallery.preferences.AppLocaleAdapter
+import com.mudlej.mjgallery.preferences.AppPalette
+import com.mudlej.mjgallery.preferences.AppPreferences
+import com.mudlej.mjgallery.preferences.AppTheme
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
+import com.mudlej.mjgallery.preferences.PreferenceUpdateFailure
+import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.preferences.TimelineGridProfile
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.extension.RegisterExtension
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class SettingsWorkflowViewModelTest {
+    @JvmField
+    @RegisterExtension
+    val main = MainDispatcherExtension()
+
+    @Test
+    fun `hub query is owned by saved state and Back clears it before navigation`() {
+        val handle = SavedStateHandle()
+        val model = SettingsHubViewModel(handle)
+        var backCalls = 0
+        model.updateQuery("theme")
+
+        val recreated = SettingsHubViewModel(handle)
+        assertEquals("theme", recreated.query.value)
+        recreated.requestBack { backCalls += 1 }
+        assertEquals("", recreated.query.value)
+        assertEquals(0, backCalls)
+        recreated.requestBack { backCalls += 1 }
+        assertEquals(1, backCalls)
+    }
+
+    @Test
+    fun `appearance admits one write and retries the same typed failed action`() =
+        runTest(main.dispatcher.scheduler) {
+            val store = FakePreferenceStore()
+            val firstWrite = CompletableDeferred<Either<PreferenceUpdateFailure, Unit>>()
+            store.nextWrite = firstWrite
+            val model = AppearanceViewModel(store, FakeLocaleAdapter())
+            runCurrent()
+
+            model.selectTheme(AppTheme.DARK)
+            model.selectPalette(AppPalette.ROSE)
+            runCurrent()
+            assertEquals(listOf("theme:DARK"), store.calls)
+            assertTrue(model.state.value.updating)
+
+            firstWrite.complete(preferenceFailure("theme-failed").left())
+            runCurrent()
+            assertEquals("theme-failed", model.state.value.updateFailure?.diagnosticId?.value)
+
+            store.nextWrite = CompletableDeferred(Unit.right())
+            model.retry()
+            runCurrent()
+            assertEquals(listOf("theme:DARK", "theme:DARK"), store.calls)
+            assertFalse(model.state.value.updating)
+        }
+
+    @Test
+    fun `feature locale action persists before applying locale`() = runTest(main.dispatcher.scheduler) {
+        val effects = mutableListOf<String>()
+        val store = FakePreferenceStore(effects)
+        val adapter = FakeLocaleAdapter(effects)
+        val model = AppearanceViewModel(store, adapter)
+        runCurrent()
+
+        model.selectLocale(AppLocale.ARABIC)
+        runCurrent()
+
+        assertEquals(listOf("write:ARABIC", "apply:ARABIC"), effects)
+    }
+
+    @Test
+    fun `appearance never exposes defaults as current after a preference read failure`() =
+        runTest(main.dispatcher.scheduler) {
+            val store = FakePreferenceStore()
+            val model = AppearanceViewModel(store, FakeLocaleAdapter())
+            runCurrent()
+
+            store.emit(
+                PreferenceLoadState.Failed(
+                    com.mudlej.mjgallery.preferences.PreferenceReadFailure(
+                        com.mudlej.mjgallery.preferences.PreferenceFailureCode.STORAGE_UNAVAILABLE,
+                        diagnosticId("read-failed"),
+                    ),
+                ),
+            )
+            runCurrent()
+
+            assertEquals(null, model.state.value.preferences)
+            model.selectTheme(AppTheme.DARK)
+            assertTrue(store.calls.isEmpty())
+
+            model.retry()
+            store.emit(PreferenceLoadState.Ready(AppPreferences(theme = AppTheme.LIGHT)))
+            runCurrent()
+            assertEquals(AppTheme.LIGHT, model.state.value.preferences?.theme)
+        }
+
+    @Test
+    fun `license list and exact details expose typed retry without duplicate in-flight reads`() =
+        runTest(main.dispatcher.scheduler) {
+            val reader = FakeLicenseReader()
+            reader.results += LicenseInventoryFailure.UNAVAILABLE.left()
+            reader.results += listOf(license("group:first:1"), license("group:second:2")).right()
+            val list = LicensesViewModel(reader)
+            runCurrent()
+            assertEquals(LicensesContent.Error, list.content.value)
+
+            list.retry()
+            list.retry()
+            runCurrent()
+            val ready = assertInstanceOf(LicensesContent.Ready::class.java, list.content.value)
+            assertEquals(listOf("group:first:1", "group:second:2"), ready.entries.map { it.stableId })
+            assertEquals(2, reader.calls)
+
+            val details = LicenseDetailsViewModel(reader)
+            reader.results += LicenseInventoryFailure.UNAVAILABLE.left()
+            details.show("group:second:2")
+            details.show("group:first:1")
+            runCurrent()
+            assertEquals(LicenseDetailsContent.Error, details.content.value)
+            details.show("group:second:2")
+            assertEquals(3, reader.calls, "route recreation must not retry failed I/O")
+
+            reader.results += listOf(license("group:first:1"), license("group:second:2")).right()
+            details.retry()
+            runCurrent()
+            val detail = assertInstanceOf(LicenseDetailsContent.Ready::class.java, details.content.value)
+            assertEquals("group:second:2", detail.entry.stableId)
+
+            details.sourceOpenFailed(LicenseSourceFailure.NO_HANDLER)
+            val sourceFailed = assertInstanceOf(
+                LicenseDetailsContent.Ready::class.java,
+                details.content.value,
+            )
+            assertEquals(LicenseSourceFailure.NO_HANDLER, sourceFailed.sourceFailure)
+        }
+
+    @Test
+    fun `diagnostics refreshes explicitly and Clear has one admitted typed failure`() =
+        runTest(main.dispatcher.scheduler) {
+            val diagnostics = FakeDiagnostics()
+            val model = DiagnosticsViewModel(diagnostics)
+            runCurrent()
+            assertEquals(1, diagnostics.refreshCalls)
+            assertFalse(model.state.value.loading)
+
+            val clear = CompletableDeferred<Either<DiagnosticStoreFailure, Unit>>()
+            diagnostics.nextClear = clear
+            model.clear()
+            model.clear()
+            runCurrent()
+            assertEquals(1, diagnostics.clearCalls)
+            assertTrue(model.state.value.actionInProgress)
+
+            clear.complete(storeFailure("clear-failed").left())
+            runCurrent()
+            assertEquals("clear-failed", model.state.value.failure?.diagnosticId?.value)
+
+            model.retry()
+            runCurrent()
+            assertEquals(2, diagnostics.refreshCalls)
+            assertEquals(null, model.state.value.failure)
+        }
+
+    private class FakePreferenceStore(
+        private val effects: MutableList<String>? = null,
+    ) : PreferenceStore {
+        private val mutablePreferences = MutableStateFlow<PreferenceLoadState>(
+            PreferenceLoadState.Ready(AppPreferences()),
+        )
+        override val state: Flow<PreferenceLoadState> = mutablePreferences
+        val calls = mutableListOf<String>()
+        var nextWrite = CompletableDeferred<Either<PreferenceUpdateFailure, Unit>>(Unit.right())
+
+        fun emit(state: PreferenceLoadState) {
+            mutablePreferences.value = state
+        }
+
+        override suspend fun updateNavigation(
+            selectedRoot: RootDestination,
+            secondaryRoutes: List<SecondaryRouteDescriptor>,
+        ): Either<PreferenceUpdateFailure, Unit> = Unit.right()
+
+        override suspend fun updateLocale(locale: AppLocale): Either<PreferenceUpdateFailure, Unit> {
+            effects?.add("write:$locale")
+            return nextWrite.await()
+        }
+
+        override suspend fun updateTheme(theme: AppTheme): Either<PreferenceUpdateFailure, Unit> {
+            calls += "theme:$theme"
+            return nextWrite.await()
+        }
+
+        override suspend fun updatePalette(palette: AppPalette): Either<PreferenceUpdateFailure, Unit> {
+            calls += "palette:$palette"
+            return nextWrite.await()
+        }
+
+        override suspend fun updateTimelineGridColumns(
+            profile: TimelineGridProfile,
+            choice: TimelineGridColumnChoice,
+        ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
+    }
+
+    private class FakeLocaleAdapter(
+        private val effects: MutableList<String>? = null,
+    ) : AppLocaleAdapter {
+        override val platformIsAuthoritative = true
+        override suspend fun currentLocale() = AppLocale.SYSTEM
+        override suspend fun applyLocale(locale: AppLocale) {
+            effects?.add("apply:$locale")
+        }
+    }
+
+    private class FakeLicenseReader : LicenseInventoryReader {
+        val results = ArrayDeque<Either<LicenseInventoryFailure, List<LicenseEntry>>>()
+        var calls = 0
+        override suspend fun load(): Either<LicenseInventoryFailure, List<LicenseEntry>> {
+            calls += 1
+            return results.removeFirst()
+        }
+    }
+
+    private inner class FakeDiagnostics : DiagnosticCapability {
+        override val summary: StateFlow<DiagnosticSummary> = MutableStateFlow(DiagnosticSummary.EMPTY)
+        var refreshCalls = 0
+        var clearCalls = 0
+        var nextClear = CompletableDeferred<Either<DiagnosticStoreFailure, Unit>>(Unit.right())
+
+        override fun record(event: com.mudlej.mjgallery.diagnostics.DiagnosticEvent) = Unit
+        override suspend fun refresh() {
+            refreshCalls += 1
+        }
+        override suspend fun clear(): Either<DiagnosticStoreFailure, Unit> {
+            clearCalls += 1
+            return nextClear.await()
+        }
+        override fun prepareExport() = object : DiagnosticExportRequest {}
+        override suspend fun createExport(
+            request: DiagnosticExportRequest,
+        ): Either<DiagnosticExportFailure, DiagnosticExport> = error("Not used")
+        override suspend fun discardExport(
+            request: DiagnosticExportRequest,
+        ): Either<DiagnosticExportFailure, Unit> = error("Not used")
+    }
+
+    private fun license(id: String) = LicenseEntry(
+        stableId = id,
+        componentName = id.substringBeforeLast(':'),
+        exactVersionOrRevision = id.substringAfterLast(':'),
+        copyrightNotice = "Copyright",
+        licenseName = "Apache-2.0",
+        sourceUrl = "https://example.invalid",
+        licenseText = "License text",
+    )
+
+    private fun diagnosticId(value: String) = DiagnosticId.create(value).getOrNull()!!
+    private fun preferenceFailure(value: String) = PreferenceUpdateFailure(
+        com.mudlej.mjgallery.preferences.PreferenceFailureCode.WRITE_REJECTED,
+        diagnosticId(value),
+    )
+    private fun storeFailure(value: String) = DiagnosticStoreFailure.Storage(
+        diagnosticId(value),
+        DiagnosticStoreFailureCode.WRITE_FAILED,
+    )
+    private fun exportHandle(value: String) = DiagnosticExportHandle.create(value).getOrNull()!!
+}

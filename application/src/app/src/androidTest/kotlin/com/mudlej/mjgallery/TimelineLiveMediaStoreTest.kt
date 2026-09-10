@@ -74,14 +74,20 @@ class TimelineLiveMediaStoreTest {
 
                 assertNotNull(
                     "Published MediaStore row did not appear within 3 seconds",
-                    device.wait(Until.findObject(By.desc(displayName)), LIVE_DEADLINE_MILLIS),
+                    device.wait(
+                        Until.findObject(By.descContains(displayName)),
+                        LIVE_DEADLINE_MILLIS,
+                    ),
                 )
 
                 resolver.delete(uri, null, null)
                 deleted = true
                 assertTrue(
                     "Deleted MediaStore row remained visible after 3 seconds",
-                    device.wait(Until.gone(By.desc(displayName)), LIVE_DEADLINE_MILLIS),
+                    device.wait(
+                        Until.gone(By.descContains(displayName)),
+                        LIVE_DEADLINE_MILLIS,
+                    ),
                 )
             } finally {
                 if (!deleted) runCatching { resolver.delete(uri, null, null) }

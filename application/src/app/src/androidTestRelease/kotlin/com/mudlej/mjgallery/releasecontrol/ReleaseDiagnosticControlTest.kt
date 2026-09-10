@@ -11,12 +11,12 @@ import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.mudlej.mjgallery.MjGalleryApplication
+import com.mudlej.mjgallery.diagnostics.DiagnosticComponent
+import com.mudlej.mjgallery.diagnostics.DiagnosticEvent
+import com.mudlej.mjgallery.diagnostics.DiagnosticExternalFailureCode
 import com.mudlej.mjgallery.diagnostics.DiagnosticShareRequestFactory
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticComponent
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticEvent
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExternalFailureCode
+import com.mudlej.mjgallery.diagnostics.DiagnosticSeverity
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticSeverity
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import kotlinx.coroutines.runBlocking
@@ -37,7 +37,7 @@ class ReleaseDiagnosticControlTest {
             context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0,
         )
         val application = context.applicationContext as MjGalleryApplication
-        application.localDiagnosticRecorder.clear().fold(
+        application.diagnostics.clear().fold(
             { failure -> throw AssertionError("could not clear release diagnostics: $failure") },
             {},
         )
@@ -54,7 +54,7 @@ class ReleaseDiagnosticControlTest {
             { failure -> throw AssertionError("release control ID was invalid: $failure") },
             { it },
         )
-        application.localDiagnosticRecorder.record(
+        application.diagnostics.record(
             DiagnosticEvent.ExternalFailure(
                 component = DiagnosticComponent.EXPORT,
                 failureCode = DiagnosticExternalFailureCode.MALFORMED_EXTERNAL_DATA,
@@ -63,7 +63,8 @@ class ReleaseDiagnosticControlTest {
                 mediaKey = mediaKey,
             ),
         )
-        val export = application.localDiagnosticRecorder.createExport().fold(
+        val exportRequest = application.diagnostics.prepareExport()
+        val export = application.diagnostics.createExport(exportRequest).fold(
             { failure -> throw AssertionError("production release export failed: $failure") },
             { it },
         )

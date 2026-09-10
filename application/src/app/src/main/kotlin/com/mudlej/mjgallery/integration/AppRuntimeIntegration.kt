@@ -1,22 +1,15 @@
 package com.mudlej.mjgallery.integration
 
 import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.LifecycleOwner
-import androidx.paging.compose.LazyPagingItems
+import com.mudlej.mjgallery.BuildConfig
 import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjPermissionScope
 import com.mudlej.mjgallery.design.MjRootDestination
-import com.mudlej.mjgallery.domain.diagnostics.ProcessRouteCategory
-import com.mudlej.mjgallery.domain.diagnostics.ProcessSummaryState
+import com.mudlej.mjgallery.diagnostics.ProcessRouteCategory
+import com.mudlej.mjgallery.diagnostics.ProcessSummaryState
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.feature.browse.BrowseCallbacks
 import com.mudlej.mjgallery.feature.browse.BrowseContent
@@ -61,64 +54,18 @@ internal fun AppNavKey.toStageZeroProcessSummary(): ProcessSummaryState = Proces
     representedOperations = emptyList(),
 )
 
-internal data class MediaAccessLauncher(
-    val request: (Set<com.mudlej.mjgallery.library.MediaAccessKind>) -> Unit,
-)
-
-@Composable
-internal fun rememberMediaAccessLauncher(
-    activity: Activity,
-    onPermissionResult: () -> Unit,
-    onResume: () -> Unit,
-): MediaAccessLauncher {
-    val currentPermissionResult = rememberUpdatedState(onPermissionResult)
-    val currentResume = rememberUpdatedState(onResume)
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        currentPermissionResult.value()
-    }
-    val lifecycleOwner = activity as LifecycleOwner
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) currentResume.value()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    return remember(launcher) {
-        MediaAccessLauncher { kinds ->
-            val permissions = com.mudlej.mjgallery.library.permissionsForMediaAccessRequest(
-                android.os.Build.VERSION.SDK_INT,
-                kinds,
-            )
-            if (permissions.isNotEmpty()) launcher.launch(permissions)
-        }
-    }
-}
-
 @Composable
 internal fun RootFeatureRoute(
     destination: RootDestination,
     deferredMediaAccessAvailable: Boolean,
-    timelineState: com.mudlej.mjgallery.feature.browse.TimelineScreenState,
-    timelineItems: LazyPagingItems<com.mudlej.mjgallery.domain.media.MediaTile>,
-    timelineGridConfiguration: com.mudlej.mjgallery.feature.browse.TimelineGridConfiguration,
-    timelineCallbacks: com.mudlej.mjgallery.feature.browse.TimelineCallbacks,
-    timelinePreview: com.mudlej.mjgallery.feature.browse.TimelinePreview,
+    timelineContent: @Composable () -> Unit,
     onRequestDeferredMediaAccess: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     layoutRegions: List<MjRootLayoutRegion> = emptyList(),
 ) {
     if (destination == RootDestination.TIMELINE) {
-        com.mudlej.mjgallery.feature.browse.TimelineScreen(
-            state = timelineState,
-            items = timelineItems,
-            gridConfiguration = timelineGridConfiguration,
-            callbacks = timelineCallbacks,
-            preview = timelinePreview,
-            modifier = modifier,
-            layoutRegions = layoutRegions,
-        )
+        timelineContent()
         return
     }
     if (destination == RootDestination.MEMORIES) {

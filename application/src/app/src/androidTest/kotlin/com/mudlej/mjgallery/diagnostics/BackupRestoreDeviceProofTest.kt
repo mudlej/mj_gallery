@@ -5,24 +5,29 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.MainActivity
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticComponent
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticEvent
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExternalFailureCode
+import com.mudlej.mjgallery.MjGalleryApplication
+import com.mudlej.mjgallery.diagnostics.DiagnosticCapability
+import com.mudlej.mjgallery.diagnostics.DiagnosticComponent
+import com.mudlej.mjgallery.diagnostics.DiagnosticEvent
+import com.mudlej.mjgallery.diagnostics.DiagnosticExternalFailureCode
+import com.mudlej.mjgallery.diagnostics.DiagnosticSeverity
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticSeverity
 import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.domain.preferences.AppLocale
-import com.mudlej.mjgallery.domain.preferences.AppPalette
-import com.mudlej.mjgallery.domain.preferences.AppPreferences
-import com.mudlej.mjgallery.domain.preferences.AppTheme
-import com.mudlej.mjgallery.domain.preferences.PreferenceLoadState
-import com.mudlej.mjgallery.domain.preferences.PreferenceStore
-import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
-import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
+import com.mudlej.mjgallery.preferences.AppLocale
+import com.mudlej.mjgallery.preferences.AppPalette
+import com.mudlej.mjgallery.preferences.AppPreferences
+import com.mudlej.mjgallery.preferences.AppTheme
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
+import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import java.io.File
+import java.io.BufferedInputStream
+import java.io.DataInputStream
 import java.security.MessageDigest
+import java.util.Base64
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -112,11 +117,8 @@ class BackupRestoreDeviceProofTest {
                 .edit().putString(MARKER_KEY, PROOF_MARKER).commit(),
         )
 
-        val diagnosticDirectory = File(context.noBackupFilesDir, DIAGNOSTIC_DIRECTORY)
-        val metadata = when (val read = DiagnosticMetadataStore(File(diagnosticDirectory, METADATA_FILE)).read()) {
-            is MetadataReadResult.Valid -> read.metadata
-            else -> throw AssertionError("Diagnostic metadata was not durably seeded: $read")
-        }
+        val diagnosticDirectory = File(context.noBackupFilesDir, DIAGNOSTIC_STORAGE_DIRECTORY)
+        val identity = readDiagnosticIdentity(File(diagnosticDirectory, DIAGNOSTIC_METADATA_FILE))
         val shards = diagnosticDirectory.listFiles()
             ?.filter { it.extension == "ndjson" }
             .orEmpty()
@@ -130,8 +132,8 @@ class BackupRestoreDeviceProofTest {
         val receipt = File(context.cacheDir, RECEIPT_FILE)
         receipt.writeText(
             buildString {
-                appendLine("epoch=${metadata.epochTag}")
-                appendLine("keyDigest=${sha256(metadata.hmacKey)}")
+                appendLine("epoch=${identity.epochTag}")
+                appendLine("keyDigest=${identity.keyDigest}")
                 appendLine("shards=${shards.joinToString(",") { it.name }}")
                 appendLine("marker=$PROOF_MARKER")
             },
@@ -164,13 +166,10 @@ class BackupRestoreDeviceProofTest {
 
         val recorder = controls.diagnostics
         recorder.refresh()
-        val diagnosticDirectory = File(context.noBackupFilesDir, DIAGNOSTIC_DIRECTORY)
-        val currentMetadata = when (val read = DiagnosticMetadataStore(File(diagnosticDirectory, METADATA_FILE)).read()) {
-            is MetadataReadResult.Valid -> read.metadata
-            else -> throw AssertionError("Fresh diagnostic metadata is unavailable: $read")
-        }
-        assertNotEquals("Seeded diagnostic token epoch was transferred", seededEpoch, currentMetadata.epochTag)
-        assertNotEquals("Seeded diagnostic token key was transferred", seededKeyDigest, sha256(currentMetadata.hmacKey))
+        val diagnosticDirectory = File(context.noBackupFilesDir, DIAGNOSTIC_STORAGE_DIRECTORY)
+        val currentIdentity = readDiagnosticIdentity(File(diagnosticDirectory, DIAGNOSTIC_METADATA_FILE))
+        assertNotEquals("Seeded diagnostic token epoch was transferred", seededEpoch, currentIdentity.epochTag)
+        assertNotEquals("Seeded diagnostic token key was transferred", seededKeyDigest, currentIdentity.keyDigest)
         val currentShards = diagnosticDirectory.listFiles()?.filter { it.extension == "ndjson" }.orEmpty()
         assertTrue("A seeded diagnostic shard was transferred", currentShards.none { it.name in seededShards })
         assertTrue("The seeded diagnostic record was transferred", currentShards.none { marker in it.readText() })
@@ -211,7 +210,10 @@ class BackupRestoreDeviceProofTest {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
             scenario.onActivity { activity ->
-                controls = AppControls(activity.preferenceStore, activity.diagnosticRecorder)
+                controls = AppControls(
+                    activity.preferenceStore,
+                    (activity.application as MjGalleryApplication).diagnostics,
+                )
             }
         } finally {
             scenario.close()
@@ -227,6 +229,23 @@ class BackupRestoreDeviceProofTest {
     private fun sha256(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
+    private fun readDiagnosticIdentity(file: File): DiagnosticIdentity = try {
+        DataInputStream(BufferedInputStream(file.inputStream())).use { input ->
+            require(input.readInt() == DIAGNOSTIC_METADATA_MAGIC)
+            require(input.readInt() in 1..2)
+            val epoch = ByteArray(input.readUnsignedByte().also { require(it == DIAGNOSTIC_EPOCH_BYTES) })
+                .also(input::readFully)
+            val key = ByteArray(input.readUnsignedByte().also { require(it == DIAGNOSTIC_HMAC_KEY_BYTES) })
+                .also(input::readFully)
+            DiagnosticIdentity(
+                epochTag = Base64.getUrlEncoder().withoutPadding().encodeToString(epoch),
+                keyDigest = sha256(key),
+            )
+        }
+    } catch (failure: Exception) {
+        throw AssertionError("Diagnostic metadata identity was unavailable", failure)
+    }
+
     private fun <L> assertRight(value: arrow.core.Either<L, Unit>) {
         value.fold(
             { throw AssertionError("App-owned seed API rejected state: $it") },
@@ -236,15 +255,21 @@ class BackupRestoreDeviceProofTest {
 
     private data class AppControls(
         val preferences: PreferenceStore,
-        val diagnostics: LocalDiagnosticRecorder,
+        val diagnostics: DiagnosticCapability,
+    )
+
+    private data class DiagnosticIdentity(
+        val epochTag: String,
+        val keyDigest: String,
     )
 
     private companion object {
         const val PROOF_MARKER = "BackupRestoreProof_20260817"
         const val MARKER_KEY = "marker"
         const val RECEIPT_FILE = "backup-proof-receipt.txt"
-        const val DIAGNOSTIC_DIRECTORY = "diagnostics"
-        const val METADATA_FILE = "metadata.bin"
+        const val DIAGNOSTIC_METADATA_MAGIC = 0x4D4A4447
+        const val DIAGNOSTIC_EPOCH_BYTES = 16
+        const val DIAGNOSTIC_HMAC_KEY_BYTES = 32
         const val CREDENTIAL_ROOT_MARKER = "stage-zero-root-marker"
         const val CREDENTIAL_FILE_MARKER = "stage-zero-file-marker"
         const val EXTERNAL_MARKER = "stage-zero-external-marker"

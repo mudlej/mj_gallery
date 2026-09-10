@@ -4,22 +4,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.snap
 import com.mudlej.mjgallery.design.MjRootDestination
-import com.mudlej.mjgallery.design.MjWindowWidthClass
-import arrow.core.Either
-import arrow.core.left
-import arrow.core.right
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExport
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExportFailure
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExportFailureCode
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExportHandle
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExportReview
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticStore
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticStoreFailure
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticSummary
-import com.mudlej.mjgallery.domain.diagnostics.ProcessRouteCategory
+import com.mudlej.mjgallery.ResumeRefreshGate
+import com.mudlej.mjgallery.ResumeRefreshLifetime
+import com.mudlej.mjgallery.diagnostics.ProcessRouteCategory
 import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
 import com.mudlej.mjgallery.navigation.AboutKey
 import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
 import com.mudlej.mjgallery.navigation.DiagnosticsKey
@@ -28,12 +16,7 @@ import com.mudlej.mjgallery.navigation.LicensesKey
 import com.mudlej.mjgallery.navigation.RootKey
 import com.mudlej.mjgallery.navigation.AppearanceKey
 import com.mudlej.mjgallery.navigation.SettingsKey
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -71,22 +54,6 @@ class AppRuntimeIntegrationTest {
     }
 
     @Test
-    fun `timeline grid profile uses compact below six hundred and expanded thereafter`() {
-        assertEquals(
-            TimelineGridProfile.COMPACT,
-            resolveTimelineGridProfile(MjWindowWidthClass.COMPACT),
-        )
-        assertEquals(
-            TimelineGridProfile.EXPANDED,
-            resolveTimelineGridProfile(MjWindowWidthClass.MEDIUM),
-        )
-        assertEquals(
-            TimelineGridProfile.EXPANDED,
-            resolveTimelineGridProfile(MjWindowWidthClass.EXPANDED),
-        )
-    }
-
-    @Test
     fun `shell routes atomically replace content without scale or timed fade`() {
         val transition = atomicShellRouteTransition()
 
@@ -94,55 +61,28 @@ class AppRuntimeIntegrationTest {
         assertEquals(fadeOut(animationSpec = snap()), transition.initialContentExit)
     }
 
-
-
-
-
     @Test
-    fun `cancel discards a ready unpublished export but retains one already shared`() = runBlocking {
-        val store = RecordingDiagnosticStore()
-        val export = diagnosticExport("ready")
+    fun `only configuration retained activity recreation suppresses its first resume refresh`() {
+        val retainedLifetime = ResumeRefreshLifetime()
+        val firstActivity = ResumeRefreshGate(skipFirstResume = retainedLifetime.hasResumed)
+        assertEquals(true, firstActivity.onResume())
+        retainedLifetime.markResumed()
+        assertEquals(true, firstActivity.onResume())
 
-        assertTrue(discardUnpublishedDiagnosticExport(store, export, published = false))
-        assertEquals(listOf(export), store.discarded)
+        val configurationRecreatedActivity = ResumeRefreshGate(
+            skipFirstResume = retainedLifetime.hasResumed,
+        )
+        assertEquals(false, configurationRecreatedActivity.onResume())
+        assertEquals(true, configurationRecreatedActivity.onResume())
 
-        assertTrue(discardUnpublishedDiagnosticExport(store, export, published = true))
-        assertEquals(listOf(export), store.discarded)
-
-        store.failDiscard = true
-        assertFalse(discardUnpublishedDiagnosticExport(store, diagnosticExport("failed"), published = false))
+        val restoredAfterDestruction = ResumeRefreshGate(
+            skipFirstResume = ResumeRefreshLifetime().hasResumed,
+        )
+        assertEquals(true, restoredAfterDestruction.onResume())
     }
 
-    private fun diagnosticExport(handle: String) = DiagnosticExport(
-        handle = DiagnosticExportHandle.create(handle).getOrNull()!!,
-        createdAtEpochMillis = 1,
-        expiresAtEpochMillis = Long.MAX_VALUE,
-        byteCount = 1,
-        eventCount = 0,
-        review = DiagnosticExportReview,
-    )
 
-    private class RecordingDiagnosticStore : DiagnosticStore {
-        override val summary: StateFlow<DiagnosticSummary> = MutableStateFlow(DiagnosticSummary.EMPTY)
-        val discarded = mutableListOf<DiagnosticExport>()
-        var failDiscard = false
 
-        override suspend fun clear(): Either<DiagnosticStoreFailure, Unit> = error("Not used")
 
-        override suspend fun createExport(): Either<DiagnosticExportFailure, DiagnosticExport> = error("Not used")
-
-        override suspend fun discardExport(
-            export: DiagnosticExport,
-        ): Either<DiagnosticExportFailure, Unit> {
-            if (failDiscard) {
-                return DiagnosticExportFailure.Storage(
-                    diagnosticId = DiagnosticId.create("discard-failure").getOrNull()!!,
-                    code = DiagnosticExportFailureCode.WRITE_FAILED,
-                ).left()
-            }
-            discarded += export
-            return Unit.right()
-        }
-    }
 
 }

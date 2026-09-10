@@ -12,13 +12,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         VolumeCheckpointEntity::class,
         MediaItemEntity::class,
         ReconcileStagingEntity::class,
+        TimelineSeekStateEntity::class,
+        TimelineSeekAnchorEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(LibraryTypeConverters::class)
 abstract class LibraryDatabase : RoomDatabase() {
-    abstract fun libraryDao(): LibraryDao
+    abstract fun libraryDao(): LibraryProjectionDao
+    abstract fun timelineDao(): TimelineDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -54,6 +57,129 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         )
         db.execSQL(
             "ALTER TABLE `reconcile_staging` ADD COLUMN `isTrashed` INTEGER NOT NULL DEFAULT 0",
+        )
+    }
+}
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "ALTER TABLE `access_state` ADD COLUMN `presentationRevision` INTEGER NOT NULL DEFAULT 0",
+        )
+        db.execSQL(
+            "ALTER TABLE `access_state` ADD COLUMN `timelineItemCount` INTEGER NOT NULL DEFAULT 0",
+        )
+        db.execSQL(
+            "ALTER TABLE `media_item` ADD COLUMN `timelineSortInstant` INTEGER NOT NULL DEFAULT 0",
+        )
+        db.execSQL(
+            "ALTER TABLE `media_item` ADD COLUMN `dateAddedSortValue` INTEGER NOT NULL DEFAULT 0",
+        )
+        db.execSQL(
+            "ALTER TABLE `media_item` ADD COLUMN `mediaStoreIdSortValue` INTEGER NOT NULL DEFAULT 0",
+        )
+        db.execSQL(
+            """
+            UPDATE `media_item`
+            SET `timelineSortInstant` = 9223372036854775807 - `timelineInstant`,
+                `dateAddedSortValue` = 9223372036854775807 - `dateAdded`,
+                `mediaStoreIdSortValue` = 9223372036854775807 - `mediaStoreId`
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE INDEX IF NOT EXISTS `index_media_item_active_timeline_seek`
+            ON `media_item` (
+                `accessEpoch`, `timelineSortInstant`, `dateAddedSortValue`,
+                `volumeName`, `kind`, `mediaStoreIdSortValue`
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            UPDATE `access_state`
+            SET `timelineItemCount` = CASE
+                WHEN `phase` != 'READY' THEN 0
+                ELSE (
+                    SELECT COUNT(*)
+                    FROM `media_item` AS m
+                    JOIN `volume_checkpoint` AS v
+                      ON v.`volumeName` = m.`volumeName`
+                     AND v.`mounted` = 1
+                     AND v.`reconcileState` = 'READY'
+                     AND v.`committedAccessEpoch` = `access_state`.`accessEpoch`
+                    WHERE m.`accessEpoch` = `access_state`.`accessEpoch`
+                      AND (
+                          (m.`kind` = 'IMAGE' AND `access_state`.`imageGrant` != 'DENIED')
+                          OR
+                          (m.`kind` = 'VIDEO' AND `access_state`.`videoGrant` != 'DENIED')
+                      )
+                )
+            END
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `timeline_seek_state` (
+                `singletonId` INTEGER NOT NULL,
+                `presentationRevision` INTEGER NOT NULL,
+                `accessEpoch` INTEGER NOT NULL,
+                `itemCount` INTEGER NOT NULL,
+                `stride` INTEGER NOT NULL,
+                `status` TEXT NOT NULL,
+                PRIMARY KEY(`singletonId`)
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `timeline_seek_anchor` (
+                `ordinal` INTEGER NOT NULL,
+                `presentationRevision` INTEGER NOT NULL,
+                `accessEpoch` INTEGER NOT NULL,
+                `timelineInstant` INTEGER NOT NULL,
+                `dateAdded` INTEGER NOT NULL,
+                `volumeName` TEXT NOT NULL,
+                `kind` TEXT NOT NULL,
+                `mediaStoreId` INTEGER NOT NULL,
+                `timelineSortInstant` INTEGER NOT NULL,
+                `dateAddedSortValue` INTEGER NOT NULL,
+                `mediaStoreIdSortValue` INTEGER NOT NULL,
+                PRIMARY KEY(`ordinal`)
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE INDEX IF NOT EXISTS `index_timeline_seek_anchor_position`
+            ON `timeline_seek_anchor` (
+                `presentationRevision` ASC,
+                `accessEpoch` ASC,
+                `timelineSortInstant` ASC,
+                `dateAddedSortValue` ASC,
+                `volumeName` ASC,
+                `kind` ASC,
+                `mediaStoreIdSortValue` ASC
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE INDEX IF NOT EXISTS `index_timeline_seek_anchor_ordinal`
+            ON `timeline_seek_anchor` (
+                `presentationRevision`, `accessEpoch`, `ordinal`
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO `timeline_seek_state` (
+                `singletonId`, `presentationRevision`, `accessEpoch`, `itemCount`, `stride`, `status`
+            )
+            SELECT 1, `presentationRevision`, `accessEpoch`, `timelineItemCount`, 512, 'DIRTY'
+            FROM `access_state`
+            WHERE `singletonId` = 1
+            """.trimIndent(),
         )
     }
 }

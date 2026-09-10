@@ -90,6 +90,8 @@ rootProject.name = "MJGallery"
 include(
     ":app",
     ":domain",
+    ":preferences",
+    ":diagnostics",
     ":library",
     ":media",
     ":design",
@@ -103,6 +105,8 @@ include(
 
 project(":app").projectDir = file("src/app")
 project(":domain").projectDir = file("src/domain")
+project(":preferences").projectDir = file("src/preferences")
+project(":diagnostics").projectDir = file("src/diagnostics")
 project(":library").projectDir = file("src/library")
 project(":media").projectDir = file("src/media")
 project(":design").projectDir = file("src/design")

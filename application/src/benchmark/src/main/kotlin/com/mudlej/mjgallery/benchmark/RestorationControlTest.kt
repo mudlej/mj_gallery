@@ -86,6 +86,87 @@ class RestorationControlTest {
         assertEquals(targetPackage, device.currentPackageName)
     }
 
+    @Test
+    fun seedRetainedSettingsQueryAndBackgroundTask() {
+        assertEquals("Success", device.executeShellCommand("pm clear $targetPackage").trim())
+        device.executeShellCommand("cmd locale set-app-locales $targetPackage --user 0 --locales en")
+        startTarget()
+        waitForRootNavigation()
+        click(SETTINGS)
+        waitFor(SETTINGS)
+        waitFor(SEARCH_SETTINGS)
+        val search = device.wait(
+            Until.findObject(By.clazz("android.widget.EditText")),
+            TIMEOUT_MILLIS,
+        )
+        assertNotNull("Settings search did not expose an editable field", search)
+        search!!.text = QUERY
+        val deadline = android.os.SystemClock.uptimeMillis() + TIMEOUT_MILLIS
+        var settled = false
+        do {
+            if (device.findObject(By.clazz("android.widget.EditText"))?.text == QUERY &&
+                device.findObject(COMPACT_GRID_SIZE.selector) != null &&
+                device.findObject(DIAGNOSTICS.selector) == null
+            ) {
+                settled = true
+                break
+            }
+            Thread.sleep(100)
+        } while (android.os.SystemClock.uptimeMillis() < deadline)
+        assertTrue("Retained query did not settle its exact input and filtered result", settled)
+        assertNotNull("Retained query did not expose its grid result", findWithScrolling(COMPACT_GRID_SIZE))
+        assertTrue("Retained query did not filter Settings", device.findObject(DIAGNOSTICS.selector) == null)
+        device.pressHome()
+        assertTrue(
+            "Seeded target task did not reach the background",
+            device.wait(Until.gone(By.pkg(targetPackage)), TIMEOUT_MILLIS),
+        )
+    }
+
+    @Test
+    fun verifyRetainedSettingsQueryRestored() {
+        startTarget()
+        waitFor(QUERY_TEXT)
+        assertNotNull("Process restoration lost the query result", findWithScrolling(COMPACT_GRID_SIZE))
+        assertTrue("Process restoration lost the Settings query filter", device.findObject(DIAGNOSTICS.selector) == null)
+        device.pressBack()
+        waitFor(APPEARANCE)
+        device.pressBack()
+        waitForRootNavigation()
+        assertEquals(targetPackage, device.currentPackageName)
+    }
+
+    @Test
+    fun seedReadyDiagnosticExportAndBackgroundTask() {
+        assertEquals("Success", device.executeShellCommand("pm clear $targetPackage").trim())
+        device.executeShellCommand("cmd locale set-app-locales $targetPackage --user 0 --locales en")
+        startTarget()
+        waitForRootNavigation()
+        click(SETTINGS)
+        waitFor(SETTINGS)
+        click(DIAGNOSTICS)
+        waitFor(RECORDER_HEALTH)
+        click(REVIEW_EXPORT)
+        waitFor(EXPORT_TITLE)
+        click(CREATE_EXPORT)
+        waitFor(EXPORT_READY)
+        device.pressHome()
+        assertTrue(
+            "Seeded target task did not reach the background",
+            device.wait(Until.gone(By.pkg(targetPackage)), TIMEOUT_MILLIS),
+        )
+    }
+
+    @Test
+    fun verifyDiagnosticExportRestoredToReview() {
+        startTarget()
+        waitFor(EXPORT_TITLE)
+        waitFor(CREATE_EXPORT)
+        assertTrue("Ready export state survived process death", device.findObject(EXPORT_READY.selector) == null)
+        assertTrue("Share action was restored without a fresh export", device.findObject(SHARE.selector) == null)
+        assertEquals(targetPackage, device.currentPackageName)
+    }
+
     private fun startTarget() {
         val launchIntent = instrumentation.context.packageManager
             .getLaunchIntentForPackage(targetPackage)
@@ -100,7 +181,7 @@ class RestorationControlTest {
     }
 
     private fun click(text: LocalizedText) {
-        val node = findWithScrolling(text)
+        val node = findWithScrolling(text) ?: device.findObject(text.descriptionSelector)
         assertNotNull("Target did not expose ${text.english} / ${text.arabic}", node)
         val target = clickableAncestor(node!!)
         assertNotNull("${text.english} / ${text.arabic} did not expose a click action", target)
@@ -182,7 +263,9 @@ class RestorationControlTest {
     }
 
     private class LocalizedText(val english: String, val arabic: String) {
-        val selector = By.text(Pattern.compile("^(?:${Pattern.quote(english)}|${Pattern.quote(arabic)})$"))
+        private val pattern = Pattern.compile("^(?:${Pattern.quote(english)}|${Pattern.quote(arabic)})$")
+        val selector = By.text(pattern)
+        val descriptionSelector = By.desc(pattern)
     }
 
     private companion object {
@@ -196,7 +279,21 @@ class RestorationControlTest {
         val MEMORIES = LocalizedText("Memories", "الذكريات")
         val SETTINGS = LocalizedText("Settings", "الإعدادات")
         val APPEARANCE = LocalizedText("Appearance", "المظهر")
+        val SEARCH_SETTINGS = LocalizedText("Search settings", "البحث في الإعدادات")
+        val COMPACT_GRID_SIZE = LocalizedText("Compact grid size", "حجم الشبكة المدمجة")
+        val QUERY_TEXT = LocalizedText(QUERY, QUERY)
+        val DIAGNOSTICS = LocalizedText("Diagnostics", "التشخيصات")
+        val RECORDER_HEALTH = LocalizedText("Recorder health", "حالة المسجل")
+        val REVIEW_EXPORT = LocalizedText("Review export", "مراجعة التصدير")
+        val EXPORT_TITLE = LocalizedText("Review diagnostic export", "مراجعة تصدير التشخيص")
+        val CREATE_EXPORT = LocalizedText("Create export", "إنشاء التصدير")
+        val EXPORT_READY = LocalizedText(
+            "Export is ready for the Android Sharesheet.",
+            "التصدير جاهز لواجهة المشاركة في Android.",
+        )
+        val SHARE = LocalizedText("Share", "مشاركة")
         const val ARABIC_APPEARANCE_TITLE = "المظهر"
+        const val QUERY = "folded"
         val DARK = LocalizedText("Dark", "داكن")
         val FOREST = LocalizedText("Forest", "غابي")
         val ARABIC = LocalizedText("العربية", "العربية")

@@ -20,15 +20,26 @@ import os
 import sys
 
 program = sys.argv[1]
+arguments = sys.argv[2:]
 with open(os.environ["COMMAND_TEST_EVENTS"], "a", encoding="utf-8") as events:
     events.write(json.dumps({
         "program": program,
-        "argv": sys.argv[2:],
+        "argv": arguments,
         "cwd": os.getcwd(),
     }) + "\\n")
 if program == "java":
     print(os.environ.get("COMMAND_TEST_JAVA_VERSION", 'openjdk version "17.0.12"'), file=sys.stderr)
-sys.exit(int(os.environ.get("COMMAND_TEST_" + program.upper() + "_STATUS", "0")))
+phase = ""
+if program == "gradle":
+    if "--write-verification-metadata" in arguments:
+        phase = "_WRITE"
+    elif "--dependency-verification" in arguments or "--dependency-verification=strict" in arguments:
+        phase = "_STRICT"
+status = os.environ.get(
+    "COMMAND_TEST_" + program.upper() + phase + "_STATUS",
+    os.environ.get("COMMAND_TEST_" + program.upper() + "_STATUS", "0"),
+)
+sys.exit(int(status))
 """
 
 
@@ -55,10 +66,17 @@ class GradleCommandsTest(unittest.TestCase):
             "justfile",
             "application/justfile",
             "application/settings.gradle.kts",
+            "application/scripts/check-kotlin-size.py",
+            "application/scripts/test-kotlin-size.py",
             "harness/scripts/run-gradle-command.sh",
         ):
+            (self.repository / relative).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(REPOSITORY / relative, self.repository / relative)
-        for module in ("app", "domain", "library", "feature/browse", "media", "benchmark", "unlisted"):
+        for module in (
+            "app", "domain", "preferences", "diagnostics", "library", "media", "design",
+            "feature/browse", "feature/viewer", "feature/memories", "feature/editor",
+            "feature/settings", "benchmark", "unlisted",
+        ):
             directory = self.application / "src" / module
             directory.mkdir(parents=True)
             (directory / "build.gradle.kts").write_text("// Fixture module.\n", encoding="utf-8")
@@ -73,6 +91,9 @@ class GradleCommandsTest(unittest.TestCase):
                 encoding="utf-8",
             )
             path.chmod(0o755)
+        reset = self.application / "scripts/reset-verification-metadata.py"
+        reset.parent.mkdir(parents=True, exist_ok=True)
+        reset.write_text('import sys\nsys.argv.insert(1, "reset")\n' + STUB, encoding="utf-8")
         self.events_file = self.temporary / "events.jsonl"
         self.environment = os.environ.copy()
         for key in tuple(self.environment):
@@ -106,6 +127,32 @@ class GradleCommandsTest(unittest.TestCase):
         )
         events = [json.loads(line) for line in self.events_file.read_text().splitlines()]
         return result, events
+
+    def instrument_size_checker(self):
+        checker = self.application / "scripts/check-kotlin-size.py"
+        implementation = checker.with_name("check-kotlin-size-implementation.py")
+        checker.rename(implementation)
+        checker.write_text(
+            """#!/usr/bin/env python3
+import json
+import os
+import pathlib
+import sys
+
+with open(os.environ["COMMAND_TEST_EVENTS"], "a", encoding="utf-8") as events:
+    events.write(json.dumps({
+        "program": "size",
+        "argv": sys.argv[1:],
+        "cwd": os.getcwd(),
+    }) + "\\n")
+status = os.environ.get("COMMAND_TEST_SIZE_STATUS")
+if status is not None:
+    raise SystemExit(int(status))
+implementation = pathlib.Path(__file__).with_name("check-kotlin-size-implementation.py")
+os.execv(sys.executable, [sys.executable, str(implementation), *sys.argv[1:]])
+""",
+            encoding="utf-8",
+        )
 
     def assert_gradle(self, result, events, expected, *, status=0):
         self.assertEqual(status, result.returncode, result.stdout + result.stderr)
@@ -206,13 +253,98 @@ class GradleCommandsTest(unittest.TestCase):
         ])
 
     def test_check_debug_is_one_narrow_gradle_invocation(self):
-        self.assert_cases([
-            (["check", "debug"], [":app:assembleDebug", "lintDebug", "testDebugUnitTest"]),
-            (["check", "debug", ":app"],
+        self.instrument_size_checker()
+        cases = (
+            (["check", "debug"], [], [":app:assembleDebug", "lintDebug", "testDebugUnitTest"]),
+            (["check", "debug", ":app"], [":app"],
              [":app:assembleDebug", ":app:lintDebug", ":app:testDebugUnitTest"]),
-            (["check", "debug", ":feature:browse"],
+            (["check", "debug", ":feature:browse"], [":feature:browse"],
              [":feature:browse:assembleDebug", ":feature:browse:lintDebug", ":feature:browse:testDebugUnitTest"]),
+        )
+        for frontend in FRONTENDS:
+            for arguments, size_arguments, expected in cases:
+                with self.subTest(frontend=frontend, arguments=arguments):
+                    result, events = self.invoke(frontend, arguments)
+                    self.assertEqual(
+                        ["size", "environment", "gradle"],
+                        [event["program"] for event in events],
+                        result.stdout + result.stderr,
+                    )
+                    self.assertEqual(size_arguments, events[0]["argv"])
+                    self.assert_gradle(result, events[1:], expected)
+
+    def test_check_debug_invalid_requests_run_no_size_environment_or_gradle_work(self):
+        self.instrument_size_checker()
+        self.assert_rejected([
+            ["check"],
+            ["check", "release"],
+            ["check", "debug", ""],
+            ["check", "debug", "app"],
+            ["check", "debug", ":missing"],
+            ["check", "debug", ":benchmark"],
+            ["check", "debug", ":app", "extra"],
+            ["check", "debug", "--offline"],
         ])
+
+    def test_check_debug_oversized_source_stops_before_environment_and_gradle(self):
+        self.instrument_size_checker()
+        oversized = self.application / "src/app/src/main/kotlin/Oversized.kt"
+        oversized.parent.mkdir(parents=True)
+        oversized.write_text("line\n" * 601, encoding="utf-8")
+        for frontend in FRONTENDS:
+            with self.subTest(frontend=frontend):
+                result, events = self.invoke(frontend, ["check", "debug", ":app"])
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn("Oversized.kt: 601 lines", result.stderr)
+                self.assertEqual(["size"], [event["program"] for event in events])
+                self.assertEqual([":app"], events[0]["argv"])
+
+    def test_check_debug_size_checker_failure_propagates_without_other_work(self):
+        self.instrument_size_checker()
+        for frontend in FRONTENDS:
+            with self.subTest(frontend=frontend):
+                result, events = self.invoke(
+                    frontend,
+                    ["check", "debug"],
+                    environment={"COMMAND_TEST_SIZE_STATUS": "43"},
+                )
+                self.assertEqual(43, result.returncode, result.stdout + result.stderr)
+                self.assertEqual(["size"], [event["program"] for event in events])
+                self.assertEqual([], events[0]["argv"])
+
+    def test_size_check_and_its_tests_need_no_android_gradle_or_device(self):
+        for frontend in FRONTENDS:
+            for arguments in (["size-check"], ["size-check", ":app"], ["size-check-test"]):
+                with self.subTest(frontend=frontend, arguments=arguments):
+                    result, events = self.invoke(frontend, arguments)
+                    self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                    self.assertEqual([], events, result.stdout + result.stderr)
+
+    def test_size_check_failure_and_invalid_arguments_propagate_without_other_work(self):
+        oversized = self.application / "src/app/src/main/kotlin/Oversized.kt"
+        oversized.parent.mkdir(parents=True)
+        oversized.write_text("line\n" * 601, encoding="utf-8")
+        for frontend in FRONTENDS:
+            with self.subTest(frontend=frontend, failure="violation"):
+                result, events = self.invoke(frontend, ["size-check", ":app"])
+                self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+                self.assertIn("Oversized.kt: 601 lines", result.stderr)
+                self.assertEqual([], events, result.stdout + result.stderr)
+            for arguments in (
+                ["size-check", ""],
+                ["size-check", "app"],
+                ["size-check", ":missing"],
+                ["size-check", "--baseline"],
+                ["size-check", ":app", "extra"],
+            ):
+                with self.subTest(frontend=frontend, arguments=arguments):
+                    result, events = self.invoke(frontend, arguments)
+                    self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+                    self.assertEqual([], events, result.stdout + result.stderr)
+
+            result, events = self.invoke(frontend, ["size-check-test", "extra"])
+            self.assertNotEqual(0, result.returncode, result.stdout + result.stderr)
+            self.assertEqual([], events, result.stdout + result.stderr)
 
     def test_check_release_is_unavailable_before_environment_or_gradle(self):
         self.assert_rejected([
@@ -277,6 +409,7 @@ class GradleCommandsTest(unittest.TestCase):
 
     def test_settings_member_must_have_a_source_module_build_file(self):
         (self.application / "src/media/build.gradle.kts").unlink()
+        (self.application / "src/design/build.gradle.kts").unlink()
         self.assert_rejected([
             [command, "debug", scope]
             for command in ("build", "check", "test", "lint")
@@ -348,6 +481,89 @@ class GradleCommandsTest(unittest.TestCase):
                         frontend, arguments, environment={"COMMAND_TEST_GRADLE_STATUS": "41"},
                     )
                     self.assert_gradle(result, events, expected, status=41)
+
+    def test_verification_write_dev_generates_then_strictly_checks_the_same_lifecycle(self):
+        for frontend in FRONTENDS:
+            with self.subTest(frontend=frontend):
+                result, events = self.invoke(frontend, ["verification-write-dev"])
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertEqual(
+                    ["environment", "reset", "gradle", "gradle"],
+                    [event["program"] for event in events],
+                )
+                self.assertEqual(["build"], events[0]["argv"])
+                self.assertEqual([], events[1]["argv"])
+
+                writer = events[2]["argv"]
+                postcheck = events[3]["argv"]
+                self.assertIn("--write-locks", writer)
+                self.assertIn("--write-verification-metadata", writer)
+                self.assertEqual("sha256", writer[writer.index("--write-verification-metadata") + 1])
+                self.assertNotIn("--dependency-verification", writer)
+                self.assertIn("--dependency-verification", postcheck)
+                self.assertEqual("strict", postcheck[postcheck.index("--dependency-verification") + 1])
+
+                ignored = {
+                    "-p", str(self.application), "--write-locks", "--write-verification-metadata",
+                    "sha256", "--dependency-verification", "strict", "--stacktrace",
+                }
+                writer_tasks = [argument for argument in writer if argument not in ignored]
+                postcheck_tasks = [argument for argument in postcheck if argument not in ignored]
+                self.assertTrue(writer_tasks)
+                self.assertEqual(writer_tasks, postcheck_tasks)
+
+    def test_verification_write_dev_prerequisite_failure_precedes_metadata_reset(self):
+        for frontend in FRONTENDS:
+            with self.subTest(frontend=frontend):
+                result, events = self.invoke(
+                    frontend,
+                    ["verification-write-dev"],
+                    environment={"COMMAND_TEST_ENVIRONMENT_STATUS": "37"},
+                )
+                self.assertEqual(37, result.returncode, result.stdout + result.stderr)
+                self.assertEqual(["environment"], [event["program"] for event in events])
+                self.assertEqual(["build"], events[0]["argv"])
+
+    def test_verification_write_dev_reset_writer_and_postcheck_errors_propagate(self):
+        cases = (
+            ({"COMMAND_TEST_RESET_STATUS": "39"}, 39, ["environment", "reset"]),
+            ({"COMMAND_TEST_GRADLE_WRITE_STATUS": "41"}, 41, ["environment", "reset", "gradle"]),
+            (
+                {"COMMAND_TEST_GRADLE_STRICT_STATUS": "43"},
+                43,
+                ["environment", "reset", "gradle", "gradle"],
+            ),
+        )
+        for frontend in FRONTENDS:
+            for environment, status, expected_programs in cases:
+                with self.subTest(frontend=frontend, status=status):
+                    result, events = self.invoke(
+                        frontend,
+                        ["verification-write-dev"],
+                        environment=environment,
+                    )
+                    self.assertEqual(status, result.returncode, result.stdout + result.stderr)
+                    self.assertEqual(expected_programs, [event["program"] for event in events])
+
+    def test_verification_write_dev_rejects_all_arguments_before_work(self):
+        self.assert_rejected([
+            ["verification-write-dev", "extra"],
+            ["verification-write-dev", "--write-verification-metadata"],
+            ["verification-write-dev", "--dependency-verification=off"],
+        ])
+
+    def test_release_dependency_commands_still_require_full_environment_attestation(self):
+        for frontend in FRONTENDS:
+            for command in ("locks-write", "verification-write", "verification-check"):
+                with self.subTest(frontend=frontend, command=command):
+                    result, events = self.invoke(
+                        frontend,
+                        [command],
+                        environment={"COMMAND_TEST_ENVIRONMENT_STATUS": "47"},
+                    )
+                    self.assertEqual(47, result.returncode, result.stdout + result.stderr)
+                    self.assertEqual(["environment"], [event["program"] for event in events])
+                    self.assertEqual([], events[0]["argv"])
 
     def test_dispatcher_resolves_application_from_its_location_not_cwd(self):
         result = subprocess.run(

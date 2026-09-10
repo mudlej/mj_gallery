@@ -2,9 +2,9 @@ package com.mudlej.mjgallery.integration
 
 import com.mudlej.mjgallery.design.MjPalette
 import com.mudlej.mjgallery.design.MjThemeMode
-import com.mudlej.mjgallery.domain.preferences.AppPalette
-import com.mudlej.mjgallery.domain.preferences.AppPreferences
-import com.mudlej.mjgallery.domain.preferences.AppTheme
+import com.mudlej.mjgallery.preferences.AppPalette
+import com.mudlej.mjgallery.preferences.AppPreferences
+import com.mudlej.mjgallery.preferences.AppTheme
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 

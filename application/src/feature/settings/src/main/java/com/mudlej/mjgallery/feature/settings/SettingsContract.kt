@@ -1,13 +1,13 @@
 package com.mudlej.mjgallery.feature.settings
 
 import androidx.compose.runtime.Immutable
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticExportReview
+import com.mudlej.mjgallery.diagnostics.DiagnosticExportReview
 import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
-import com.mudlej.mjgallery.domain.preferences.AppLocale
-import com.mudlej.mjgallery.domain.preferences.AppPalette
-import com.mudlej.mjgallery.domain.preferences.AppTheme
-import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
-import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
+import com.mudlej.mjgallery.preferences.AppLocale
+import com.mudlej.mjgallery.preferences.AppPalette
+import com.mudlej.mjgallery.preferences.AppTheme
+import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.preferences.TimelineGridProfile
 
 @Immutable
 sealed interface SettingsHubDestination {
@@ -23,8 +23,13 @@ sealed interface SettingsHubDestination {
 @Immutable
 data class SettingsHubCallbacks(
     val onBack: () -> Unit,
+    val onQueryChanged: (String) -> Unit,
+    val onClearQuery: () -> Unit,
     val onOpenDestination: (SettingsHubDestination) -> Unit,
 )
+
+@Immutable
+data class SettingsHubState(val query: String = "")
 
 @Immutable
 data class AppearanceState(
@@ -34,7 +39,9 @@ data class AppearanceState(
     val palette: AppPalette,
     val compactTimelineGridColumns: TimelineGridColumnChoice,
     val expandedTimelineGridColumns: TimelineGridColumnChoice,
+    val loading: Boolean = false,
     val updateInProgress: Boolean = false,
+    val failureMessage: String? = null,
 )
 
 @Immutable
@@ -44,6 +51,7 @@ data class AppearanceCallbacks(
     val onSelectTheme: (AppTheme) -> Unit,
     val onSelectPalette: (AppPalette) -> Unit,
     val onSelectTimelineGridColumns: (TimelineGridProfile, TimelineGridColumnChoice) -> Unit,
+    val onRetry: () -> Unit = {},
 )
 @Immutable
 data class AboutState(
@@ -61,7 +69,7 @@ data class AboutCallbacks(
 
 sealed interface LicensesContent {
     data object Loading : LicensesContent
-    @Immutable data class Error(val message: String) : LicensesContent
+    data object Error : LicensesContent
     @Immutable data class Ready(val entries: List<LicenseEntry>) : LicensesContent
 }
 
@@ -89,8 +97,23 @@ data class LicensesCallbacks(
 @Immutable
 data class LicenseDetailsCallbacks(
     val onBack: () -> Unit,
+    val onRetry: () -> Unit,
     val onOpenSource: (sourceUrl: String) -> Unit,
 )
+
+sealed interface LicenseDetailsContent {
+    data object Loading : LicenseDetailsContent
+    data object Error : LicenseDetailsContent
+    @Immutable data class Ready(
+        val entry: LicenseEntry,
+        val sourceFailure: LicenseSourceFailure? = null,
+    ) : LicenseDetailsContent
+}
+
+enum class LicenseSourceFailure { NO_HANDLER, SECURITY_REJECTED }
+
+@Immutable
+data class LicenseDetailsState(val content: LicenseDetailsContent)
 
 enum class DiagnosticHealth { HEALTHY, DEGRADED, UNAVAILABLE }
 
@@ -109,6 +132,8 @@ sealed interface DiagnosticsContent {
         val lastExitCategory: String?,
         val clearEnabled: Boolean,
         val exportEnabled: Boolean,
+        val actionInProgress: Boolean = false,
+        val failureMessage: String? = null,
     ) : DiagnosticsContent
 }
 
@@ -123,7 +148,18 @@ data class DiagnosticsCallbacks(
     val onReviewExport: () -> Unit,
 )
 
-enum class DiagnosticExportPhase { REVIEW, CREATING, READY_TO_SHARE, FAILED }
+enum class DiagnosticExportPhase {
+    REVIEW,
+    CREATING,
+    READY_TO_SHARE,
+    VALIDATING_SHARE,
+    HANDED_OFF,
+    CREATE_FAILED,
+    SHARE_FAILED,
+    EXITING,
+    CLEANUP_FAILED,
+    NAVIGATION_FAILED,
+}
 
 val DiagnosticExportPhase.mayShare: Boolean
     get() = this == DiagnosticExportPhase.READY_TO_SHARE
@@ -133,12 +169,20 @@ data class DiagnosticExportReviewState(
     val review: DiagnosticExportReview,
     val phase: DiagnosticExportPhase,
     val failureMessage: String? = null,
+    val cleanupLeftToExpiry: Boolean = false,
 )
 
 @Immutable
 data class DiagnosticExportReviewCallbacks(
     val onCancel: () -> Unit,
     val onCreateExport: () -> Unit,
-    val onCancelCreation: () -> Unit,
+    val onRetry: () -> Unit,
+    val onLeaveAnyway: () -> Unit,
     val onShare: () -> Unit,
 )
+
+enum class SettingsNavigationResult { SUCCEEDED, FAILED }
+
+fun interface SettingsBackNavigation {
+    fun request(onResult: (SettingsNavigationResult) -> Unit)
+}

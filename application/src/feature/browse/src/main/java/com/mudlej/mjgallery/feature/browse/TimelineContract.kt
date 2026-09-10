@@ -5,9 +5,13 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaTile
-import com.mudlej.mjgallery.domain.media.TimelineIndex
-import com.mudlej.mjgallery.domain.preferences.TimelineGridColumnChoice
-import com.mudlej.mjgallery.domain.preferences.TimelineGridProfile
+import com.mudlej.mjgallery.domain.media.TimelineDayIndex
+import com.mudlej.mjgallery.domain.media.TimelinePageItem
+import com.mudlej.mjgallery.domain.media.TimelinePosition
+import com.mudlej.mjgallery.domain.media.TimelineQuery
+import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.preferences.TimelineGridProfile
+import java.time.LocalDate
 import kotlin.math.floor
 internal const val TIMELINE_GRID_HORIZONTAL_PADDING_DP = 4f
 internal const val TIMELINE_GRID_ITEM_GAP_DP = 4f
@@ -16,6 +20,99 @@ internal const val TIMELINE_GRID_SAFE_EDGE_DP = 48f
 
 
 enum class TimelineEmptyReason { NO_ACCESSIBLE_MEDIA, SELECTED_SET_EMPTY }
+
+@JvmInline
+value class TimelineFractionMillionths(val value: Int) {
+    init {
+        require(value in 0..MAX_VALUE)
+    }
+
+    fun asProgress(): Float = value.toFloat() / MAX_VALUE
+
+    companion object {
+        const val MAX_VALUE = 1_000_000
+    }
+}
+
+@JvmInline
+value class TimelineDateTarget(val epochDay: Long) {
+    init {
+        LocalDate.ofEpochDay(epochDay)
+    }
+}
+
+@Immutable
+data class TimelineViewportAnchor(
+    val position: TimelinePosition,
+    val presentationRevision: Long,
+    val pixelOffset: Int,
+    val generationIdentity: TimelineGenerationIdentity,
+) {
+    init {
+        require(presentationRevision >= 0L)
+    }
+}
+
+@Immutable
+data class TimelineReflowTarget(
+    val anchor: TimelineViewportAnchor,
+    val globalOrdinal: Int,
+) {
+    init {
+        require(globalOrdinal >= 0)
+    }
+}
+
+@Immutable
+data class TimelineGenerationIdentity(
+    val generationId: Long,
+    val query: TimelineQuery,
+) {
+    init {
+        require(generationId > 0L)
+    }
+}
+
+@Immutable
+internal data class TimelineCollectionIdentity(
+    val attachmentId: Long,
+    val generationIdentity: TimelineGenerationIdentity,
+) {
+    init {
+        require(attachmentId > 0L)
+    }
+}
+
+@Immutable
+data class TimelinePagingItem(
+    val generationIdentity: TimelineGenerationIdentity,
+    val item: TimelinePageItem,
+)
+
+@Immutable
+data class TimelinePlacementTarget(
+    val position: TimelinePosition,
+    val globalOrdinal: Int,
+    val presentationRevision: Long,
+) {
+    init {
+        require(globalOrdinal >= 0)
+        require(presentationRevision >= 0L)
+    }
+}
+
+@Immutable
+data class TimelineSettledPlacement(
+    val placementId: Long,
+    val position: TimelinePlacementTarget,
+    val pixelOffset: Int,
+    val navigationRequestId: Long? = null,
+    val header: Boolean = false,
+) {
+    init {
+        require(placementId > 0L)
+    }
+}
 
 @Immutable
 data class TimelineGridConfiguration(
@@ -43,6 +140,25 @@ fun resolveTimelineColumnCount(
         requested,
         resolveTimelineMaximumColumnCount(availableWidthDp, configuration.profile),
     )
+}
+
+internal fun resolveTimelineTileEdgePx(
+    availableWidthPx: Int,
+    columns: Int,
+    horizontalPaddingPx: Int,
+    itemGapPx: Int,
+): Int {
+    require(availableWidthPx >= 0)
+    require(columns > 0)
+    require(horizontalPaddingPx >= 0)
+    require(itemGapPx >= 0)
+    val cellsWidth = (
+        availableWidthPx.toLong() - 2L * horizontalPaddingPx -
+            (columns - 1L) * itemGapPx
+        ).coerceAtLeast(1L)
+    return ((cellsWidth + columns - 1L) / columns)
+        .coerceAtMost(Int.MAX_VALUE.toLong())
+        .toInt()
 }
 
 internal fun resolveTimelineMaximumColumnCount(
@@ -81,9 +197,32 @@ sealed interface TimelineScreenState {
     data class PermissionRequired(val scope: MediaAccessScope) : TimelineScreenState
     data class Content(
         val scope: MediaAccessScope,
-        val timelineIndex: TimelineIndex,
+        val itemCount: Int,
+        val presentationRevision: Long,
+        val generationIdentity: TimelineGenerationIdentity,
+        val settledPlacement: TimelineSettledPlacement?,
         val refreshFailed: Boolean = false,
-    ) : TimelineScreenState
+        val navigationIndex: TimelineDayIndex? = null,
+        val navigationUnavailable: Boolean = false,
+        val navigationFailed: Boolean = false,
+        val navigationRequest: TimelineNavigationRequest? = null,
+        val acceptedRequestCursor: Long = 0L,
+    ) : TimelineScreenState {
+        init {
+            require(itemCount > 0)
+            require(presentationRevision >= 0L)
+            require(acceptedRequestCursor >= 0L)
+            require(navigationIndex == null || (
+                navigationIndex.presentationRevision == presentationRevision &&
+                    navigationIndex.timeZoneId == generationIdentity.query.timeZoneId &&
+                    navigationIndex.itemCount == itemCount
+                ))
+            require(
+                settledPlacement == null ||
+                    settledPlacement.position.presentationRevision == presentationRevision,
+            )
+        }
+    }
 
     data class Empty(val reason: TimelineEmptyReason, val scope: MediaAccessScope) : TimelineScreenState
     data object Unavailable : TimelineScreenState
@@ -98,7 +237,14 @@ data class TimelineCallbacks(
     val onOpenSettings: () -> Unit,
     val onGridColumnsChanged:
         suspend (TimelineGridProfile, TimelineGridColumnChoice) -> TimelineGridPreferenceWriteResult,
+    val onReflowRequested: (TimelineReflowTarget) -> Boolean,
+    val onViewportAnchorChanged: (TimelineViewportAnchor) -> Unit,
+    val onPlacementAcknowledged: (Long, TimelineViewportAnchor) -> Unit,
+    val onPlacementRejected: (Long) -> Unit,
+    val onNavigationRequested: (TimelineNavigationRequest) -> TimelineNavigationRequest?,
 )
+
+internal const val TIMELINE_PREVIEW_PREFETCH_ROWS = 2
 
 fun interface TimelinePreview {
     @Composable
@@ -106,6 +252,7 @@ fun interface TimelinePreview {
         tile: MediaTile,
         contentDescription: String,
         failureDescription: String,
+        settledTileEdgePx: Int,
         modifier: Modifier,
     )
 }

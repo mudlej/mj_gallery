@@ -19,6 +19,10 @@ import org.junit.jupiter.api.Test
 class MjThemeTest {
     @Test
     fun `named schemes match verified official Material role fingerprints`() {
+        assertEquals(
+            MjPalette.entries.filterNot { it == MjPalette.DYNAMIC },
+            ReviewedNamedColorSchemes.keys.toList(),
+        )
         expectedFingerprints.forEach { (key, expected) ->
             assertEquals(expected, fingerprint(namedSchemes.getValue(key)), key)
         }

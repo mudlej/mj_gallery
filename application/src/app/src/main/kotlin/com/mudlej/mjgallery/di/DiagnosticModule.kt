@@ -1,26 +1,18 @@
 package com.mudlej.mjgallery.di
 
 import android.content.Context
-import com.mudlej.mjgallery.diagnostics.AndroidDiagnosticClock
-import com.mudlej.mjgallery.diagnostics.AndroidProcessExitSource
-import com.mudlej.mjgallery.diagnostics.AndroidProcessSummaryPlatform
-import com.mudlej.mjgallery.diagnostics.BuildVariantDiagnosticMirror
-import com.mudlej.mjgallery.diagnostics.DiagnosticEncodedMirror
-import com.mudlej.mjgallery.diagnostics.LocalDiagnosticRecorder
-import com.mudlej.mjgallery.diagnostics.RandomDiagnosticIdGenerator
-import com.mudlej.mjgallery.diagnostics.SecureDiagnosticRandom
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticClock
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticIdGenerator
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticKeyMaterialSource
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticRandom
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticSink
-import com.mudlej.mjgallery.domain.diagnostics.DiagnosticStore
-import com.mudlej.mjgallery.domain.diagnostics.ProcessExitSource
-import com.mudlej.mjgallery.domain.diagnostics.ProcessSummaryPlatform
-import com.mudlej.mjgallery.domain.diagnostics.ProcessSummaryEncoder
-import com.mudlej.mjgallery.domain.diagnostics.ProcessSummaryStateMachine
-import com.mudlej.mjgallery.domain.media.MediaKeyCodec
-import dagger.Binds
+import com.mudlej.mjgallery.BuildConfig
+import com.mudlej.mjgallery.diagnostics.DiagnosticApplicationFacts
+import com.mudlej.mjgallery.diagnostics.DiagnosticCapability
+import com.mudlej.mjgallery.diagnostics.DiagnosticIdGenerator
+import com.mudlej.mjgallery.diagnostics.DiagnosticSink
+import com.mudlej.mjgallery.diagnostics.DiagnosticShareValidator
+import com.mudlej.mjgallery.diagnostics.DiagnosticStore
+import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
+import com.mudlej.mjgallery.diagnostics.createDiagnosticCapability
+import com.mudlej.mjgallery.diagnostics.createDiagnosticIdGenerator
+import com.mudlej.mjgallery.diagnostics.createDiagnosticShareValidator
+import com.mudlej.mjgallery.diagnostics.createProcessSummaryController
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -43,18 +35,6 @@ annotation class DiagnosticIo
 
 @Module
 @InstallIn(SingletonComponent::class)
-abstract class DiagnosticBindings {
-    @Binds
-    @Singleton
-    abstract fun bindDiagnosticSink(recorder: LocalDiagnosticRecorder): DiagnosticSink
-
-    @Binds
-    @Singleton
-    abstract fun bindDiagnosticStore(recorder: LocalDiagnosticRecorder): DiagnosticStore
-}
-
-@Module
-@InstallIn(SingletonComponent::class)
 object DiagnosticModule {
     @Provides
     @Singleton
@@ -67,47 +47,59 @@ object DiagnosticModule {
 
     @Provides
     @Singleton
-    fun diagnosticClock(): DiagnosticClock = AndroidDiagnosticClock
+    fun diagnosticApplicationFacts(): DiagnosticApplicationFacts = DiagnosticApplicationFacts(
+        applicationId = BuildConfig.APPLICATION_ID,
+        versionName = BuildConfig.VERSION_NAME,
+        buildType = BuildConfig.BUILD_TYPE,
+        mirrorToLogcat = BuildConfig.DEBUG,
+        collectBenchmarkCounts = BuildConfig.BUILD_TYPE == "benchmark",
+    )
 
     @Provides
     @Singleton
-    fun diagnosticRandom(): SecureDiagnosticRandom = SecureDiagnosticRandom()
-
-    @Provides
-    fun randomInterface(random: SecureDiagnosticRandom): DiagnosticRandom = random
-
-    @Provides
-    fun keyMaterialSource(random: SecureDiagnosticRandom): DiagnosticKeyMaterialSource = random
-
-    @Provides
-    @Singleton
-    fun diagnosticIdGenerator(random: DiagnosticRandom): DiagnosticIdGenerator = RandomDiagnosticIdGenerator(random)
-
-    @Provides
-    @Singleton
-    fun processExitSource(
+    fun diagnosticCapability(
         @ApplicationContext context: Context,
-        idGenerator: DiagnosticIdGenerator,
+        @ApplicationScope applicationScope: CoroutineScope,
         @DiagnosticIo ioDispatcher: CoroutineDispatcher,
-    ): ProcessExitSource = AndroidProcessExitSource(context, idGenerator, ioDispatcher)
-
-    @Provides
-    @Singleton
-    fun processSummaryPlatform(
-        @ApplicationContext context: Context,
+        applicationFacts: DiagnosticApplicationFacts,
         idGenerator: DiagnosticIdGenerator,
-    ): ProcessSummaryPlatform = AndroidProcessSummaryPlatform(context, idGenerator)
+    ): DiagnosticCapability = createDiagnosticCapability(
+        context = context,
+        processScope = applicationScope,
+        ioDispatcher = ioDispatcher,
+        applicationFacts = applicationFacts,
+        idGenerator = idGenerator,
+    )
 
     @Provides
     @Singleton
-    fun processSummaryStateMachine(platform: ProcessSummaryPlatform): ProcessSummaryStateMachine =
-        ProcessSummaryStateMachine(ProcessSummaryEncoder(), platform)
+    fun processSummaryController(
+        @ApplicationContext context: Context,
+        @DiagnosticIo ioDispatcher: CoroutineDispatcher,
+        idGenerator: DiagnosticIdGenerator,
+    ): ProcessSummaryController = createProcessSummaryController(context, ioDispatcher, idGenerator)
 
     @Provides
     @Singleton
-    fun mediaKeyCodec(): MediaKeyCodec = MediaKeyCodec()
+    fun diagnosticShareValidator(
+        @ApplicationContext context: Context,
+        @DiagnosticIo ioDispatcher: CoroutineDispatcher,
+        idGenerator: DiagnosticIdGenerator,
+        capability: DiagnosticCapability,
+    ): DiagnosticShareValidator = createDiagnosticShareValidator(
+        context,
+        ioDispatcher,
+        idGenerator,
+        capability,
+    )
+
+    @Provides
+    fun diagnosticSink(capability: DiagnosticCapability): DiagnosticSink = capability
+
+    @Provides
+    fun diagnosticStore(capability: DiagnosticCapability): DiagnosticStore = capability
 
     @Provides
     @Singleton
-    fun encodedMirror(): DiagnosticEncodedMirror = BuildVariantDiagnosticMirror()
+    fun diagnosticIdGenerator(): DiagnosticIdGenerator = createDiagnosticIdGenerator()
 }

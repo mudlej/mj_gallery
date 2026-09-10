@@ -5,15 +5,20 @@ import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.AppearanceRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.domain.navigation.SettingsRouteDescriptor
-import com.mudlej.mjgallery.domain.preferences.AppPreferences
+import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.navigation.AboutKey
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.RootKey
 import com.mudlej.mjgallery.navigation.AppearanceKey
 import com.mudlej.mjgallery.navigation.SettingsKey
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -23,24 +28,54 @@ import org.junit.jupiter.api.Test
 
 class NavigationCoordinatorTest {
     @Test
-    fun `reversed suspend timing persists the newer navigation after the stale completion`() {
-        val coordinator = LatestNavigationCoordinator()
-        val stale = NavigationRequest(listOf(RootKey(RootDestination.ALBUMS)))
-        val latest = NavigationRequest(listOf(RootKey(RootDestination.FOLDERS)))
+    fun `coordinator returns only the last durably accepted stack for application`() = runBlocking {
+        val writes = mutableListOf<NavigationRequest>()
+        val coordinator = LatestNavigationCoordinator { request ->
+            writes += request
+            request.selectedRoot != RootDestination.FOLDERS
+        }
+        val appliedFallback = NavigationRequest(listOf(RootKey(RootDestination.ALBUMS)))
+        val rejectedLatest = NavigationRequest(listOf(RootKey(RootDestination.FOLDERS)))
+        val callbacks = mutableListOf<String>()
 
-        assertEquals(stale, coordinator.request(stale))
-        assertNull(coordinator.request(latest))
+        val first = coordinator.request(appliedFallback) { callbacks += "fallback:$it" }!!
+        coordinator.request(rejectedLatest) { callbacks += "latest:$it" }
+        val outcome = coordinator.persist(first)
 
-        val afterStaleCompletion = coordinator.complete(stale, succeeded = true)
-        assertEquals(NavigationCompletion.Persist(latest), afterStaleCompletion)
-
-        val finalCompletion = coordinator.complete(latest, succeeded = true)
-        assertEquals(NavigationCompletion.Finished(latest, succeeded = true), finalCompletion)
+        assertEquals(listOf(appliedFallback, rejectedLatest), writes)
+        assertEquals(appliedFallback, outcome.acceptedRequest)
+        assertTrue(outcome.latestWriteFailed)
+        assertEquals(listOf("latest:false", "fallback:true"), callbacks)
     }
 
     @Test
-    fun `only the latest queued stack survives multiple rapid requests`() {
-        val coordinator = LatestNavigationCoordinator()
+    fun `reversed suspend timing persists the newer navigation after the stale completion`() = runBlocking {
+        val writes = mutableListOf<NavigationRequest>()
+        val coordinator = LatestNavigationCoordinator { request ->
+            writes += request
+            true
+        }
+        val stale = NavigationRequest(listOf(RootKey(RootDestination.ALBUMS)))
+        val latest = NavigationRequest(listOf(RootKey(RootDestination.FOLDERS)))
+
+        val staleSubmission = coordinator.request(stale)!!
+        assertEquals(stale, staleSubmission.request)
+        assertNull(coordinator.request(latest))
+
+        val outcome = coordinator.persist(staleSubmission)
+
+        assertEquals(listOf(stale, latest), writes)
+        assertEquals(latest, outcome.acceptedRequest)
+        assertFalse(outcome.latestWriteFailed)
+    }
+
+    @Test
+    fun `only the latest queued stack survives multiple rapid requests`() = runBlocking {
+        val writes = mutableListOf<NavigationRequest>()
+        val coordinator = LatestNavigationCoordinator { request ->
+            writes += request
+            true
+        }
         val first = NavigationRequest(listOf(RootKey(RootDestination.ALBUMS)))
         val superseded = NavigationRequest(
             listOf(
@@ -56,30 +91,151 @@ class NavigationCoordinatorTest {
                 AboutKey,
             ),
         )
-        assertSame(first, coordinator.request(first))
+        val firstSubmission = coordinator.request(first)!!
+        assertSame(first, firstSubmission.request)
         assertNull(coordinator.request(superseded))
         assertNull(coordinator.request(latest))
 
-        assertEquals(NavigationCompletion.Persist(latest), coordinator.complete(first, succeeded = true))
-        val finished = coordinator.complete(latest, succeeded = true)
-        assertEquals(NavigationCompletion.Finished(latest, succeeded = true), finished)
+        val outcome = coordinator.persist(firstSubmission)
+
+        assertEquals(listOf(first, latest), writes)
+        assertEquals(latest, outcome.acceptedRequest)
+        assertFalse(outcome.latestWriteFailed)
     }
 
     @Test
-    fun `a superseded failure is not reported as the latest result`() {
-        val coordinator = LatestNavigationCoordinator()
+    fun `a superseded failure is not reported as the latest result`() = runBlocking {
+        val coordinator = LatestNavigationCoordinator { false }
         val stale = NavigationRequest(listOf(RootKey(RootDestination.TRASH)))
         val latest = NavigationRequest(listOf(RootKey(RootDestination.TIMELINE)))
 
-        coordinator.request(stale)
+        val staleSubmission = coordinator.request(stale)!!
         coordinator.request(latest)
 
-        assertEquals(NavigationCompletion.Persist(latest), coordinator.complete(stale, succeeded = false))
-        val finished = coordinator.complete(latest, succeeded = false)
-        assertTrue(finished is NavigationCompletion.Finished)
-        finished as NavigationCompletion.Finished
-        assertEquals(latest, finished.request)
-        assertFalse(finished.succeeded)
+        val outcome = coordinator.persist(staleSubmission)
+
+        assertNull(outcome.acceptedRequest)
+        assertTrue(outcome.latestWriteFailed)
+    }
+
+    @Test
+    fun `result callback belongs to persisted final navigation and superseded request fails separately`() = runBlocking {
+        val writes = ArrayDeque(listOf(true, false))
+        val coordinator = LatestNavigationCoordinator { writes.removeFirst() }
+        val results = mutableListOf<String>()
+        val first = coordinator.request(
+            NavigationRequest(listOf(RootKey(RootDestination.ALBUMS))),
+        ) { results += "first:$it" }!!
+        coordinator.request(
+            NavigationRequest(listOf(RootKey(RootDestination.FOLDERS))),
+        ) { results += "superseded:$it" }
+        coordinator.request(
+            NavigationRequest(listOf(RootKey(RootDestination.TRASH))),
+        ) { results += "final:$it" }
+
+        assertEquals(listOf("superseded:false"), results)
+        val outcome = coordinator.persist(first)
+
+        assertEquals(
+            listOf("superseded:false", "final:false", "first:true"),
+            results,
+        )
+        assertEquals(NavigationRequest(listOf(RootKey(RootDestination.ALBUMS))), outcome.acceptedRequest)
+        assertTrue(outcome.latestWriteFailed)
+    }
+
+    @Test
+    fun `successful latest navigation fails older callback and completes latest callback`() = runBlocking {
+        val coordinator = LatestNavigationCoordinator { true }
+        val results = mutableListOf<String>()
+        val first = coordinator.request(
+            NavigationRequest(listOf(RootKey(RootDestination.ALBUMS))),
+        ) { results += "first:$it" }!!
+        coordinator.request(
+            NavigationRequest(listOf(RootKey(RootDestination.FOLDERS))),
+        ) { results += "latest:$it" }
+
+        val outcome = coordinator.persist(first)
+
+        assertEquals(listOf("first:false", "latest:true"), results)
+        assertEquals(NavigationRequest(listOf(RootKey(RootDestination.FOLDERS))), outcome.acceptedRequest)
+        assertFalse(outcome.latestWriteFailed)
+    }
+
+    @Test
+    fun `callback reentrancy cannot overwrite the newest queued navigation`() = runBlocking {
+        val writes = mutableListOf<NavigationRequest>()
+        val coordinator = LatestNavigationCoordinator { request ->
+            writes += request
+            true
+        }
+        val firstRequest = NavigationRequest(listOf(RootKey(RootDestination.ALBUMS)))
+        val supersededRequest = NavigationRequest(listOf(RootKey(RootDestination.FOLDERS)))
+        val callbackRequest = NavigationRequest(listOf(RootKey(RootDestination.MEMORIES)))
+        val outerRequest = NavigationRequest(listOf(RootKey(RootDestination.TRASH)))
+        var reentered = false
+
+        val first = coordinator.request(firstRequest)!!
+        coordinator.request(supersededRequest) {
+            if (!reentered) {
+                reentered = true
+                assertNull(coordinator.request(callbackRequest))
+            }
+        }
+        coordinator.request(outerRequest)
+
+        val outcome = coordinator.persist(first)
+
+        assertEquals(listOf(firstRequest, callbackRequest), writes)
+        assertEquals(callbackRequest, outcome.acceptedRequest)
+    }
+
+    @Test
+    fun `cancelled drain fails admitted callbacks and permits a new drain`() = runBlocking {
+        val writeStarted = CompletableDeferred<Unit>()
+        val neverComplete = CompletableDeferred<Unit>()
+        val coordinator = LatestNavigationCoordinator {
+            writeStarted.complete(Unit)
+            neverComplete.await()
+            true
+        }
+        val callbacks = mutableListOf<String>()
+        val first = coordinator.request(
+            NavigationRequest(listOf(RootKey(RootDestination.ALBUMS))),
+        ) { callbacks += "first:$it" }!!
+        coordinator.request(
+            NavigationRequest(listOf(RootKey(RootDestination.FOLDERS))),
+        ) { callbacks += "pending:$it" }
+
+        val drain = launch(start = CoroutineStart.UNDISPATCHED) { coordinator.persist(first) }
+        writeStarted.await()
+        drain.cancelAndJoin()
+
+        assertEquals(listOf("first:false", "pending:false"), callbacks)
+        assertTrue(drain.isCancelled)
+        assertTrue(
+            coordinator.request(NavigationRequest(listOf(RootKey(RootDestination.TRASH)))) != null,
+        )
+    }
+
+    @Test
+    fun `write defect propagates after failing callbacks and releasing the drain`() {
+        val callbacks = mutableListOf<Boolean>()
+        val coordinator = LatestNavigationCoordinator { error("write defect") }
+        val first = coordinator.request(
+            NavigationRequest(listOf(RootKey(RootDestination.ALBUMS))),
+            callbacks::add,
+        )!!
+
+        val failure = org.junit.jupiter.api.assertThrows<IllegalStateException> {
+            runBlocking { coordinator.persist(first) }
+        }
+
+        assertEquals("write defect", failure.message)
+        assertEquals(listOf(false), callbacks)
+        assertTrue(
+            coordinator.request(NavigationRequest(listOf(RootKey(RootDestination.TRASH)))) != null,
+        )
     }
 
     @Test

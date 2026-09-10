@@ -78,7 +78,7 @@ fun OpenSourceLicensesScreen(
                 modifier = Modifier.fillMaxSize(),
             )
             is LicensesContent.Error -> MjErrorState(
-                message = isolate(content.message),
+                message = stringResource(R.string.settings_license_inventory_unavailable),
                 onRetry = callbacks.onRetry,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -123,6 +123,7 @@ fun OpenSourceLicenseDetailsScreen(
     entry: LicenseEntry,
     callbacks: LicenseDetailsCallbacks,
     modifier: Modifier = Modifier,
+    sourceFailure: LicenseSourceFailure? = null,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         SettingsHeader(isolate(entry.componentName), callbacks.onBack)
@@ -130,6 +131,22 @@ fun OpenSourceLicenseDetailsScreen(
             contentPadding = PaddingValues(MjSpacing.md),
             verticalArrangement = Arrangement.spacedBy(MjSpacing.md),
         ) {
+            sourceFailure?.let { failure ->
+                item {
+                    SettingsCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = stringResource(
+                                when (failure) {
+                                    LicenseSourceFailure.NO_HANDLER -> R.string.settings_license_source_no_handler
+                                    LicenseSourceFailure.SECURITY_REJECTED -> R.string.settings_license_source_rejected
+                                },
+                            ),
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(MjSpacing.md),
+                        )
+                    }
+                }
+            }
             item {
                 LabeledValueCard(stringResource(R.string.settings_license_version), entry.exactVersionOrRevision)
             }
@@ -168,6 +185,37 @@ fun OpenSourceLicenseDetailsScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun OpenSourceLicenseDetailsRouteScreen(
+    state: LicenseDetailsState,
+    callbacks: LicenseDetailsCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    when (val content = state.content) {
+        LicenseDetailsContent.Loading -> Column(modifier.fillMaxSize()) {
+            SettingsHeader(stringResource(R.string.settings_open_source_licenses), callbacks.onBack)
+            MjLoadingState(
+                status = stringResource(R.string.settings_loading_licenses),
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        LicenseDetailsContent.Error -> Column(modifier.fillMaxSize()) {
+            SettingsHeader(stringResource(R.string.settings_open_source_licenses), callbacks.onBack)
+            MjErrorState(
+                message = stringResource(R.string.settings_license_inventory_unavailable),
+                onRetry = callbacks.onRetry,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        is LicenseDetailsContent.Ready -> OpenSourceLicenseDetailsScreen(
+            entry = content.entry,
+            callbacks = callbacks,
+            modifier = modifier,
+            sourceFailure = content.sourceFailure,
+        )
     }
 }
 

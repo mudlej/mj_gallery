@@ -66,5 +66,10 @@ case "$operation" in
   check) tasks=("${scope:-:app}:assembleDebug" "${prefix}lintDebug" "${prefix}testDebugUnitTest") ;;
 esac
 
+if [[ "$operation" == check ]]; then
+  size_arguments=()
+  [[ -n "$scope" ]] && size_arguments+=("$scope")
+  python3 "$ROOT_DIR/scripts/check-kotlin-size.py" "${size_arguments[@]}"
+fi
 bash "$REPOSITORY_ROOT/harness/scripts/check-android-environment.sh" build
 exec "$ROOT_DIR/gradlew" -p "$ROOT_DIR" "${tasks[@]}" --dependency-verification strict --stacktrace
