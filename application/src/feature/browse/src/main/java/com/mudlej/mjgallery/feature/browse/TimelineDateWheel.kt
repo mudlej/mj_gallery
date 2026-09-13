@@ -4,6 +4,12 @@ import android.text.format.DateFormat as AndroidDateFormat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,18 +23,33 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +71,26 @@ internal data class TimelineDateWheelGeometry(
     val dayWidth: Dp,
 )
 
+internal class TimelineDateWheelHitTargets {
+    var handleCoordinates: LayoutCoordinates? = null
+    private val targets = mutableMapOf<Any, Pair<TimelineScrollInteractionMode, LayoutCoordinates>>()
+
+    fun hit(position: Offset): TimelineScrollInteractionMode? {
+        val handle = handleCoordinates?.takeIf { it.isAttached } ?: return null
+        val rootPosition = handle.localToRoot(position)
+        return targets.values.firstOrNull { (_, coordinates) ->
+            coordinates.isAttached && coordinates.boundsInRoot().contains(rootPosition)
+        }?.first
+    }
+
+    @Composable
+    fun modifier(mode: TimelineScrollInteractionMode): Modifier {
+        val key = remember { Any() }
+        DisposableEffect(key) { onDispose { targets.remove(key) } }
+        return Modifier.onGloballyPositioned { targets[key] = mode to it }
+    }
+}
+
 private class TimelineDateColumn(
     val column: TimelineNavigationColumn,
     val locale: Locale,
@@ -67,6 +108,13 @@ internal fun TimelineDateWheel(
     interactionMode: TimelineScrollInteractionMode,
     wheelHeight: Dp,
     geometry: TimelineDateWheelGeometry,
+    hitTargets: TimelineDateWheelHitTargets,
+    onInteractionModeChanged: (TimelineScrollInteractionMode) -> Unit,
+    onPhysicalStops: (TimelineScrollInteractionMode, Int) -> Int,
+    onMoveChronologically: (TimelineScrollInteractionMode, Int) -> Boolean,
+    onMovePhysically: (TimelineScrollInteractionMode, Int) -> Boolean,
+    onInteractionStarted: () -> Unit,
+    onInteractionFinished: () -> Unit,
     modifier: Modifier,
 ) {
     val year = actualDateColumn(date, navigation, TimelineScrollInteractionMode.YEAR, locale)
@@ -80,10 +128,14 @@ internal fun TimelineDateWheel(
             TimelineScrollInteractionMode.DAY -> R.string.browse_timeline_scroll_mode_day
         },
     )
+    val dateDescription = formatTimelineDate(date, locale, "MMM d yyyy")
     Row(
         modifier = modifier
             .testTag("timeline-date-labels")
-            .semantics { stateDescription = modeDescription }
+            .semantics {
+                contentDescription = dateDescription
+                stateDescription = modeDescription
+            }
             .width(geometry.yearWidth + geometry.monthWidth + geometry.dayWidth)
             .height(wheelHeight)
             .clipToBounds(),
@@ -95,6 +147,13 @@ internal fun TimelineDateWheel(
             geometry.dayWidth,
             wheelHeight,
             "timeline-day-wheel",
+            hitTargets,
+            onInteractionModeChanged,
+            onPhysicalStops,
+            onMoveChronologically,
+            onMovePhysically,
+            onInteractionStarted,
+            onInteractionFinished,
         )
         TimelineDateWheelColumn(
             month,
@@ -103,6 +162,13 @@ internal fun TimelineDateWheel(
             geometry.monthWidth,
             wheelHeight,
             "timeline-month-wheel",
+            hitTargets,
+            onInteractionModeChanged,
+            onPhysicalStops,
+            onMoveChronologically,
+            onMovePhysically,
+            onInteractionStarted,
+            onInteractionFinished,
         )
         TimelineDateWheelColumn(
             year,
@@ -111,6 +177,13 @@ internal fun TimelineDateWheel(
             geometry.yearWidth,
             wheelHeight,
             "timeline-year-wheel",
+            hitTargets,
+            onInteractionModeChanged,
+            onPhysicalStops,
+            onMoveChronologically,
+            onMovePhysically,
+            onInteractionStarted,
+            onInteractionFinished,
         )
     }
 }
@@ -142,14 +215,21 @@ private fun TimelineDateWheelColumn(
     width: Dp,
     wheelHeight: Dp,
     testTag: String,
+    hitTargets: TimelineDateWheelHitTargets,
+    onInteractionModeChanged: (TimelineScrollInteractionMode) -> Unit,
+    onPhysicalStops: (TimelineScrollInteractionMode, Int) -> Int,
+    onMoveChronologically: (TimelineScrollInteractionMode, Int) -> Boolean,
+    onMovePhysically: (TimelineScrollInteractionMode, Int) -> Boolean,
+    onInteractionStarted: () -> Unit,
+    onInteractionFinished: () -> Unit,
 ) {
-    key(column.column.identity) {
-        val animatedIndex by animateFloatAsState(
-            column.selectedIndex.toFloat(),
-            tween(180),
-            label = "$testTag-position",
-        )
         val density = LocalDensity.current
+        val interactionSource = remember { MutableInteractionSource() }
+        val focused by interactionSource.collectIsFocusedAsState()
+        val currentOnModeChanged = rememberUpdatedState(onInteractionModeChanged)
+        val currentOnPhysicalStops = rememberUpdatedState(onPhysicalStops)
+        val currentOnInteractionStarted = rememberUpdatedState(onInteractionStarted)
+        val currentOnInteractionFinished = rememberUpdatedState(onInteractionFinished)
         val rowHeight = 32.dp * maxOf(1f, density.fontScale)
         val rowHeightPx = with(density) { rowHeight.toPx() }
         val active = interactionMode == TimelineScrollInteractionMode.HANDLE || interactionMode == mode
@@ -158,6 +238,20 @@ private fun TimelineDateWheelColumn(
                 TimelineScrollInteractionMode.YEAR -> R.string.browse_timeline_scroll_mode_year
                 TimelineScrollInteractionMode.MONTH -> R.string.browse_timeline_scroll_mode_month
                 else -> R.string.browse_timeline_scroll_mode_day
+            },
+        )
+        val earlierDescription = stringResource(
+            when (mode) {
+                TimelineScrollInteractionMode.YEAR -> R.string.browse_timeline_earlier_year
+                TimelineScrollInteractionMode.MONTH -> R.string.browse_timeline_earlier_month
+                else -> R.string.browse_timeline_earlier_day
+            },
+        )
+        val laterDescription = stringResource(
+            when (mode) {
+                TimelineScrollInteractionMode.YEAR -> R.string.browse_timeline_later_year
+                TimelineScrollInteractionMode.MONTH -> R.string.browse_timeline_later_month
+                else -> R.string.browse_timeline_later_day
             },
         )
         val visibleDistance = ((with(density) { wheelHeight.toPx() } - rowHeightPx) / (2f * rowHeightPx))
@@ -170,14 +264,74 @@ private fun TimelineDateWheelColumn(
                 .semantics {
                     contentDescription = description
                     stateDescription = column.label(column.selectedIndex)
+                    customActions = listOf(
+                        CustomAccessibilityAction(earlierDescription) {
+                            onMoveChronologically(mode, -1)
+                        },
+                        CustomAccessibilityAction(laterDescription) {
+                            onMoveChronologically(mode, 1)
+                        },
+                    )
+                }
+                .onKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) false else when (event.key) {
+                        Key.DirectionUp -> onMovePhysically(mode, -1)
+                        Key.DirectionDown -> onMovePhysically(mode, 1)
+                        else -> false
+                    }
+                }
+                .focusable(interactionSource = interactionSource)
+                .pointerInput(mode) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        currentOnModeChanged.value(mode)
+                        currentOnInteractionStarted.value()
+                        var previousY = down.position.y
+                        var remainder = 0f
+                        val stepDistance = TimelineWheelStepDistance.toPx()
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                change.consume()
+                                remainder -= change.position.y - previousY
+                                previousY = change.position.y
+                                val physicalStops = (remainder / stepDistance).toInt()
+                                if (physicalStops != 0) {
+                                    val applied = currentOnPhysicalStops.value(mode, physicalStops)
+                                    remainder = if (applied == physicalStops) {
+                                        remainder - physicalStops * stepDistance
+                                    } else {
+                                        0f
+                                    }
+                                }
+                            }
+                        } finally {
+                            currentOnInteractionFinished.value()
+                        }
+                    }
                 },
             contentAlignment = Alignment.Center,
         ) {
+            key(column.column.identity) {
+                val animatedIndex by animateFloatAsState(
+                    column.selectedIndex.toFloat(),
+                    tween(180),
+                    label = "$testTag-position",
+                )
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 2.dp)
-                    .height((rowHeight - 4.dp).coerceAtLeast(36.dp)),
+                    .height((rowHeight - 4.dp).coerceAtLeast(36.dp))
+                    .then(hitTargets.modifier(mode)),
+                border = if (focused) {
+                    androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.onPrimaryContainer)
+                } else {
+                    null
+                },
                 shape = RoundedCornerShape(percent = 50),
                 color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Black.copy(alpha = 0.76f),
             ) {}
@@ -214,11 +368,12 @@ private fun TimelineDateWheelColumn(
                             alpha = 1f - 0.08f * abs(distance).coerceAtMost(2f)
                             scaleX = 1.04f - 0.08f * abs(distance).coerceAtMost(2f)
                             scaleY = scaleX
-                        },
+                        }
+                        .then(if (index == column.selectedIndex) Modifier else hitTargets.modifier(mode)),
                 )
             }
+            }
         }
-    }
 }
 
 internal fun formatTimelineDate(date: LocalDate, locale: Locale, skeleton: String): String {

@@ -54,4 +54,5 @@
     <string name="browse_timeline_later_month">Later month</string>
     <string name="browse_timeline_earlier_day">Earlier day</string>
     <string name="browse_timeline_later_day">Later day</string>
+    <string name="browse_timeline_dismiss_date_wheels">Close date wheels</string>
 </resources>

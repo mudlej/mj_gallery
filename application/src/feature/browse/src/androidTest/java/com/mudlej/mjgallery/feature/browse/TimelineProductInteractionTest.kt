@@ -8,6 +8,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,18 +22,15 @@ class TimelineProductInteractionTest {
     private val fixture = TimelineProductInteractionFixture()
 
     @Test
-    fun newestFirstDownwardOlderDayRollsUpWithNewestLabelAboveOlderLabels() =
+    fun newestFirstUpwardOlderDayRollsUpWithNewestLabelAboveOlderLabels() =
         fixture.withTimeline("newest-first-wheel", fixture.DAYS) { library ->
-            val handle = node(HANDLE).bounds
-            val thumb = thumbBounds()
-            down(thumb.exactCenterX(), thumb.exactCenterY())
-            move(handle.left - 194f, thumb.exactCenterY())
+            val pinnedPanel = pinWheels()
             awaitDescription(LABELS, "Day")
             val before = dayRows()
-            val frozenThumb = thumbBounds().top
+            val day = beginWheelGesture("timeline-day-wheel")
             capture("before")
 
-            move(handle.left - 194f, thumb.exactCenterY() + 24f)
+            moveWheelStops(day, 1)
             val samples = mutableListOf<Map<String, Float>>()
             val until = SystemClock.uptimeMillis() + 350
             do {
@@ -44,17 +42,17 @@ class TimelineProductInteractionTest {
             capture("held")
 
             assertEquals(listOf(LocalDate.parse("2026-08-28")), library.dateTargets.toList())
-            assertEquals("Wheel selection must not move the thumb", frozenThumb, thumbBounds().top)
+            assertEquals("Wheel selection must not move the pinned panel", pinnedPanel, node(LABELS).bounds)
             assertTrue(
-                "NEWEST_FIRST downward 24dp must roll UP, with 31 above 28 above 23. " +
+                "NEWEST_FIRST upward 24dp must roll UP, with 31 above 28 above 23. " +
                     "Before=$before; samples=$samples; settled=$settled; selected=$selected",
                 selected == "28" && before.keys.toList() == listOf("31", "28", "23") &&
                     samples.any { rows ->
                         val newest = rows["31"]
                         val selectedRow = rows["28"]
                         newest != null && selectedRow != null &&
-                            newest < before.getValue("31") - 1f &&
-                            selectedRow > settled.getValue("28") + 1f
+                            newest < before.getValue("31") &&
+                            selectedRow > settled.getValue("28")
                     },
             )
             up()
@@ -66,15 +64,14 @@ class TimelineProductInteractionTest {
     @Test
     fun rapidFourStopManualDragDoesNotTreatTheDateWindowEdgeAsLibraryEnd() =
         fixture.withTimeline("four-stop-drag", fixture.DAYS) { library ->
-            val handle = node(HANDLE).bounds
-            val thumb = thumbBounds()
-            down(thumb.exactCenterX(), thumb.exactCenterY())
-            move(handle.left - 194f, thumb.exactCenterY())
+            val pinnedPanel = pinWheels()
             awaitDescription(LABELS, "Day")
-            repeat(4) { step -> move(handle.left - 194f, thumb.exactCenterY() + (step + 1) * 24f) }
+            val day = beginWheelGesture("timeline-day-wheel")
+            repeat(4) { step -> moveWheelStops(day, step + 1) }
             library.awaitDelayedLoad()
             capture("held")
             up()
+            assertEquals(pinnedPanel, node(LABELS).bounds)
             library.releasePages()
             library.awaitPlacement()
             awaitLeadingDate("2026-08-12")
@@ -122,57 +119,44 @@ class TimelineProductInteractionTest {
         }
 
     @Test
-    fun heldFullLGestureKeepsOnePointerThroughYearMonthDayAndBackToHandle() =
+    fun pinnedPanelAcceptsIndependentYearMonthDayGesturesUntilExplicitDismiss() =
         fixture.withTimeline("full-l-gesture", fixture.L_DATES) { library ->
-            val handle = node(HANDLE).bounds
-            val thumb = thumbBounds()
-            val y = thumb.exactCenterY()
-            down(thumb.exactCenterX(), y)
-            awaitDescription(LABELS, "Handle")
+            val originalThumb = thumbBounds()
+            val pinnedPanel = pinWheels("timeline-year-wheel")
             val modes = mutableListOf(node(LABELS).state)
             val dates = mutableListOf<String>()
-            val frozenThumb = thumbBounds().top
-            move(handle.left - 50f, y)
-            awaitDescription(LABELS, "Year")
-            modes += node(LABELS).state
-            move(handle.left - 50f, y + 24f)
+            dragWheel("timeline-year-wheel", 1)
             library.awaitDelayedLoad()
             awaitFrames()
-            dates += node(HANDLE).state
-            move(handle.left - 126f, y + 24f)
+            dates += node(LABELS).description
+            val month = beginWheelGesture("timeline-month-wheel")
             awaitDescription(LABELS, "Month")
             modes += node(LABELS).state
-            move(handle.left - 126f, y + 48f)
+            moveWheelStops(month, 1)
+            up()
             awaitFrames()
-            dates += node(HANDLE).state
-            move(handle.left - 194f, y + 48f)
+            dates += node(LABELS).description
+            val day = beginWheelGesture("timeline-day-wheel")
             awaitDescription(LABELS, "Day")
             modes += node(LABELS).state
-            move(handle.left - 194f, y + 72f)
+            moveWheelStops(day, 1)
+            up()
             awaitFrames()
-            dates += node(HANDLE).state
-            assertEquals("Precision lanes must freeze thumb position", frozenThumb, thumbBounds().top)
+            dates += node(LABELS).description
+            assertEquals("Selections must not move the pinned panel", pinnedPanel, node(LABELS).bounds)
             capture("precision-held")
             library.releasePages()
             library.awaitPlacement()
             val leading = leadingDate(nodes())
             assertEquals("Day", node(LABELS).state)
-            move(thumb.exactCenterX(), y)
-            awaitDescription(LABELS, "Handle")
-            awaitDescription(HANDLE, "Dec 31, 2026")
-            assertEquals(
-                "Returning at the frozen thumb Y must reselect that position",
-                LocalDate.parse("2026-12-31"),
-                library.dateTargets.last(),
-            )
-            move(thumb.exactCenterX(), y + 120f)
-            awaitDescription(LABELS, "Handle")
-            modes += node(LABELS).state
-            assertTrue("Returning to Handle must resume this pointer's thumb", thumbBounds().top > frozenThumb)
+            assertEquals(pinnedPanel, node(LABELS).bounds)
             capture("returned-to-handle")
-            up()
-            await("Release hides date wheels") { nodes().none { it.tag == LABELS } }
-            assertEquals(listOf("Handle", "Year", "Month", "Day", "Handle"), modes)
+            val targetCount = library.dateTargets.size
+            dismissWheels()
+            awaitDescription(HANDLE, "Feb 27, 2025")
+            assertEquals(targetCount, library.dateTargets.size)
+            assertTrue("Dismiss must restore the handle at the selected date", thumbBounds().top > originalThumb.top)
+            assertEquals(listOf("Year", "Month", "Day"), modes)
             assertEquals(
                 "One held pointer must refine the date even while the year page is loading",
                 listOf("Dec 30, 2025", "Feb 28, 2025", "Feb 27, 2025"),
@@ -182,16 +166,57 @@ class TimelineProductInteractionTest {
         }
 
     @Test
-    fun yearSelectionUsesAbsoluteNearestDateToTheRetainedMonthAndDay() =
-        fixture.withTimeline("year-nearest-date", fixture.PERIODS) { library ->
+    fun manualGridDragWhilePinnedMovesPanelAndDismissedHandleToTheViewportDate() =
+        fixture.withTimeline("pinned-grid-drag", fixture.DAYS, initialWindow = 84) { library ->
+            pinWheels()
+            dragWheel("timeline-day-wheel", 1)
+            awaitLeadingDate("2026-08-28")
+
+            dragGridUp()
+            await("Direct grid input moves beyond the selected pinned date") {
+                leadingDate(nodes())?.let { it != "2026-08-28" && it != "2026-08-31" } == true
+            }
+            val currentDate = requireNotNull(leadingDate(nodes()))
+            val expectedLabel = LocalDate.parse(currentDate).format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US))
+            await("Pinned wheels follow the manually owned viewport date") {
+                nodes().singleOrNull { it.tag == LABELS }?.description == expectedLabel
+            }
+
+            dismissWheels()
+            awaitDescription(HANDLE, expectedLabel)
+        }
+
+    @Test
+    fun failedHandleTargetPinnedBeforeADetentRemainsTheCurrentDismissDate() =
+        fixture.withTimeline("pinned-handle-failure", fixture.DAYS, PageFailure.ERROR) { library ->
             val handle = node(HANDLE).bounds
             val thumb = thumbBounds()
+            val requestedY = handle.top + (handle.height() - thumb.height()) * 0.75f + thumb.height() / 2f
             down(thumb.exactCenterX(), thumb.exactCenterY())
-            move(handle.left - 50f, thumb.exactCenterY())
-            awaitDescription(LABELS, "Year")
-            move(handle.left - 50f, thumb.exactCenterY() + 24f)
+            move(thumb.exactCenterX(), requestedY)
             library.awaitDelayedLoad()
+            val requestedDate = node(LABELS).description
+            val day = node("timeline-day-wheel").bounds
+            move(day.exactCenterX(), day.exactCenterY())
+            await("Handle target pins before a date-wheel detent") { nodes().none { it.tag == HANDLE } }
             up()
+            library.releasePages()
+            await("The delayed target fails") {
+                library.state.value.navigationRequest?.status == TimelineNavigationStatus.FAILED
+            }
+
+            assertEquals(requestedDate, node(LABELS).description)
+            dismissWheels()
+            awaitDescription(HANDLE, requestedDate)
+        }
+
+    @Test
+    fun yearSelectionUsesAbsoluteNearestDateToTheRetainedMonthAndDay() =
+        fixture.withTimeline("year-nearest-date", fixture.PERIODS) { library ->
+            pinWheels("timeline-year-wheel")
+            awaitDescription(LABELS, "Year")
+            dragWheel("timeline-year-wheel", 1)
+            library.awaitDelayedLoad()
             library.releasePages()
             library.awaitPlacement()
             awaitLeadingDate("2025-07-31")
@@ -211,21 +236,25 @@ class TimelineProductInteractionTest {
                 setLocale(Locale.forLanguageTag("ar"))
             }).resources
             val dayName = resources.getString(R.string.browse_timeline_scroll_mode_day)
-            val handle = node(HANDLE).bounds
             assertEquals(6, node(HANDLE).actions.size)
-            val thumb = thumbBounds()
-            down(thumb.exactCenterX(), thumb.exactCenterY())
-            move(handle.right + 194f, thumb.exactCenterY())
+            val panel = pinWheels()
             awaitDescription(LABELS, dayName)
             assertEquals(resources.getString(R.string.browse_timeline_scroll_mode_year), node("timeline-year-wheel").description)
             assertEquals(resources.getString(R.string.browse_timeline_scroll_mode_month), node("timeline-month-wheel").description)
             assertEquals(dayName, node("timeline-day-wheel").description)
-            move(handle.right + 194f, thumb.exactCenterY() + 24f)
+            assertEquals(2, node("timeline-year-wheel").actions.size)
+            assertEquals(2, node("timeline-month-wheel").actions.size)
+            assertEquals(2, node("timeline-day-wheel").actions.size)
+            val dismissDescription = resources.getString(R.string.browse_timeline_dismiss_date_wheels)
+            val dismiss = node("timeline-date-wheel-dismiss")
+            assertEquals(dismissDescription, dismiss.description)
+            assertTrue(dismiss.bounds.width() >= 48 && dismiss.bounds.height() >= 48)
+            dragWheel("timeline-day-wheel", 1)
             await("Arabic movement retains newest-first chronology") {
                 library.dateTargets.lastOrNull() == LocalDate.parse("2026-08-28")
             }
+            assertEquals(panel, node(LABELS).bounds)
             capture("held")
-            up()
             library.releasePages()
             library.awaitPlacement()
             awaitLeadingDate("2026-08-28")
@@ -258,11 +287,9 @@ class TimelineProductInteractionTest {
                     ?.description?.substringAfter("item ")?.substringBefore(" of")?.toIntOrNull()
                     ?.let { it > 85 } == true
             }
-            val thumb = thumbBounds()
-            val handle = node(HANDLE).bounds
-            down(thumb.exactCenterX(), thumb.exactCenterY())
-            move(handle.left - 194f, thumb.exactCenterY())
+            pinWheels()
             awaitDescription(LABELS, "Day")
+            val day = beginWheelGesture("timeline-day-wheel")
             instrumentation.runOnMainSync { library.replaceWindow(130) }
             library.awaitDelayedLoad()
             library.releasePages()
@@ -271,7 +298,7 @@ class TimelineProductInteractionTest {
             assertEquals("Day", node(LABELS).state)
             assertFalse(nodes().any { it.description.contains("parity-${dates[7]}-") })
             capture("held-replaced")
-            move(handle.left - 194f, thumb.exactCenterY() + 24f)
+            moveWheelStops(day, 1)
             await("Same pointer can still move after shrinking replacement") { library.dateTargets.size >= 2 }
             up()
         }
@@ -282,13 +309,8 @@ class TimelineProductInteractionTest {
         for (failure in PageFailure.entries) {
             fixture.withTimeline("page-${failure.name.lowercase()}", fixture.DAYS, failure) { library ->
                 fun selectNextDay() {
-                    val handle = node(HANDLE).bounds
-                    val thumb = thumbBounds()
-                    down(thumb.exactCenterX(), thumb.exactCenterY())
-                    move(handle.left - 194f, thumb.exactCenterY())
-                    awaitDescription(LABELS, "Day")
-                    move(handle.left - 194f, thumb.exactCenterY() + 24f)
-                    up()
+                    if (nodes().none { it.tag == LABELS }) pinWheels()
+                    dragWheel("timeline-day-wheel", 1)
                 }
                 selectNextDay()
                 library.awaitDelayedLoad()
@@ -313,14 +335,10 @@ class TimelineProductInteractionTest {
     @Test
     fun monthSelectionUsesAbsoluteNearestDayToTheRetainedDayOfMonth() =
         fixture.withTimeline("month-nearest-date", fixture.PERIODS) { library ->
-            val handle = node(HANDLE).bounds
-            val thumb = thumbBounds()
-            down(thumb.exactCenterX(), thumb.exactCenterY())
-            move(handle.left - 126f, thumb.exactCenterY())
+            pinWheels("timeline-month-wheel")
             awaitDescription(LABELS, "Month")
-            move(handle.left - 126f, thumb.exactCenterY() + 24f)
+            dragWheel("timeline-month-wheel", 1)
             library.awaitDelayedLoad()
-            up()
             library.releasePages()
             library.awaitPlacement()
             awaitLeadingDate("2026-06-14")

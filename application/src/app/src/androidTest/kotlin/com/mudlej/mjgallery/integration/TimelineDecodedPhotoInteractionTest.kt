@@ -19,7 +19,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TimelineDecodedPhotoInteractionTest {
     @Test
-    fun heldYearMonthDayStopsShowDecodedPhotosThenReleaseScrollAndSourceReturnStayCorrect() {
+    fun pinnedYearMonthDayGesturesShowDecodedPhotosThenDismissScrollAndSourceReturnStayCorrect() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val prefix = "mj-decoded-${UUID.randomUUID()}-"
@@ -59,30 +59,41 @@ class TimelineDecodedPhotoInteractionTest {
             }
             val startY = handle.top + 22 * interaction.density
             interaction.establishThumbColor(handle, startY)
-            val frozenThumb = interaction.thumbBounds()
-            fun lane(distanceDp: Float): Float = if (interaction.rtl) {
-                handle.right + distanceDp * interaction.density
-            } else {
-                handle.left - distanceDp * interaction.density
-            }
-
             interaction.pointer(MotionEvent.ACTION_DOWN, handleX, startY)
-            interaction.pointer(MotionEvent.ACTION_MOVE, lane(194f), startY)
+            interaction.await("Handle press shows the day wheel") {
+                interaction.nodes().any { it.description == interaction.dayDescription }
+            }
+            val firstDayWheel = interaction.node(interaction.dayDescription).bounds
+            val firstDayX = firstDayWheel.exactCenterX()
+            val firstDayY = firstDayWheel.exactCenterY()
+            interaction.pointer(MotionEvent.ACTION_MOVE, firstDayX, firstDayY)
             interaction.awaitMode(interaction.dayDescription)
+            interaction.await("Pinning hides the Timeline handle") {
+                interaction.nodes().none { it.description == interaction.handleDescription }
+            }
             val initialRows = interaction.wheelRows(interaction.dayDescription)
+            val pinnedWheelBounds = interaction.node(interaction.dayDescription).bounds
             interaction.assertRollOrder(
                 initialRows,
                 listOf(31, 28, 23).map { interaction.dateLabel(LocalDate.of(year, 12, it), "d") },
             )
             listOf(28, 23, 17, 12).forEachIndexed { index, day ->
-                interaction.pointer(MotionEvent.ACTION_MOVE, lane(194f), startY + (index + 1) * 24 * interaction.density)
+                interaction.pointer(
+                    MotionEvent.ACTION_MOVE,
+                    firstDayX,
+                    firstDayY - (index + 1) * 24 * interaction.density,
+                )
                 val date = LocalDate.of(year, 12, day)
                 interaction.awaitDecoded(date, "day-held-$day", held = true)
-                assertEquals("Precision selection must not move the held thumb", frozenThumb, interaction.thumbBounds())
+                assertEquals(
+                    "Precision selection must not move the pinned panel",
+                    pinnedWheelBounds,
+                    interaction.node(interaction.dayDescription).bounds,
+                )
                 if (index == 0) {
                     val newestLabel = interaction.dateLabel(dates.first(), "d")
                     val selectedLabel = interaction.dateLabel(date, "d")
-                    interaction.await("Newest-first downward movement rolls labels UP, without duplicate crossfades") {
+                    interaction.await("Newest-first upward movement rolls labels UP, without duplicate crossfades") {
                         val rows = interaction.wheelRows(interaction.dayDescription)
                         rows[newestLabel]?.let { it < initialRows.getValue(newestLabel) - interaction.density } == true &&
                             rows[selectedLabel]?.let { it < initialRows.getValue(selectedLabel) - interaction.density } == true
@@ -95,25 +106,30 @@ class TimelineDecodedPhotoInteractionTest {
                     )
                 }
             }
-            interaction.pointer(MotionEvent.ACTION_MOVE, lane(194f), startY)
+            interaction.pointer(MotionEvent.ACTION_MOVE, firstDayX, firstDayY)
             interaction.awaitDecoded(dates.first(), "day-reversed-held", held = true)
-            interaction.pointer(MotionEvent.ACTION_MOVE, lane(50f), startY)
+            interaction.pointer(MotionEvent.ACTION_UP)
+
+            val yearWheel = interaction.beginWheelGesture(interaction.yearDescription)
             interaction.awaitMode(interaction.yearDescription)
-            interaction.pointer(MotionEvent.ACTION_MOVE, lane(50f), startY + 24 * interaction.density)
+            interaction.moveWheelStops(yearWheel, 1)
             interaction.awaitDecoded(LocalDate.of(year - 1, 12, 30), "year-held", held = true)
-            interaction.pointer(MotionEvent.ACTION_MOVE, lane(126f), startY + 24 * interaction.density)
+            interaction.pointer(MotionEvent.ACTION_UP)
+
+            val monthWheel = interaction.beginWheelGesture(interaction.monthDescription)
             interaction.awaitMode(interaction.monthDescription)
             listOf(10, 8, 6).forEachIndexed { index, month ->
-                interaction.pointer(MotionEvent.ACTION_MOVE, lane(126f), startY + (index + 2) * 24 * interaction.density)
+                interaction.moveWheelStops(monthWheel, index + 1)
                 interaction.awaitDecoded(LocalDate.of(year - 1, month, 28), "month-held-$month", held = true)
             }
-            interaction.pointer(MotionEvent.ACTION_MOVE, lane(194f), startY + 4 * 24 * interaction.density)
+            interaction.pointer(MotionEvent.ACTION_UP)
+
+            val dayWheel = interaction.beginWheelGesture(interaction.dayDescription)
             interaction.awaitMode(interaction.dayDescription)
             listOf(25, 21, 16, 11).forEachIndexed { index, day ->
-                interaction.pointer(MotionEvent.ACTION_MOVE, lane(194f), startY + (index + 5) * 24 * interaction.density)
+                interaction.moveWheelStops(dayWheel, index + 1)
                 interaction.awaitDecoded(LocalDate.of(year - 1, 6, day), "refined-day-held-$day", held = true)
             }
-            assertEquals(frozenThumb, interaction.thumbBounds())
             val finalDate = LocalDate.of(year - 1, 6, 11)
             val heldTree = interaction.nodes()
             val wheelBounds = heldTree.filter {
@@ -131,16 +147,32 @@ class TimelineDecodedPhotoInteractionTest {
             val finalPointer = interaction.pointerPosition()
             interaction.pointer(MotionEvent.ACTION_UP)
             assertEquals("Finger-up must use the final pointer coordinates", finalPointer, interaction.pointerPosition())
-            interaction.await("Finger-up hides the wheels") {
-                interaction.nodes().none { it.description == interaction.dayDescription }
+            interaction.await("Finger-up keeps all date wheels pinned") {
+                interaction.nodes().any { it.description == interaction.dayDescription } &&
+                    interaction.nodes().none { it.description == interaction.handleDescription }
             }
-            interaction.awaitDecoded(finalDate, "released")
+            interaction.awaitDecoded(finalDate, "pinned-after-release")
+            interaction.dismissWheels()
+            assertEquals(
+                "Dismiss must restore the handle at the current date without navigation",
+                interaction.dateLabel(finalDate, "MMM d yyyy"),
+                interaction.node(interaction.handleDescription).state,
+            )
+            interaction.awaitDecoded(finalDate, "dismissed")
+            val dismissedGrid = interaction.visiblePhotos(interaction.nodes()).filter { it.first.name in heldGrid }
+                .associate { it.first.name to it.second.bounds }
+            assertEquals("Dismiss must retain the selected source identities", heldGrid.keys, dismissedGrid.keys)
+            heldGrid.forEach { (name, heldBounds) ->
+                val dismissedBounds = requireNotNull(dismissedGrid[name])
+                assertEquals("Dismiss must not move $name horizontally", heldBounds.left, dismissedBounds.left)
+                assertEquals("Dismiss must not move $name vertically", heldBounds.top, dismissedBounds.top)
+            }
             val releasedThumb = interaction.thumbBounds()
             val stableUntil = SystemClock.uptimeMillis() + 750
             do {
                 assertEquals(
-                    "Release snapped the source grid to an old request",
-                    heldGrid,
+                    "Dismiss snapped the source grid to an old request",
+                    dismissedGrid,
                     interaction.visiblePhotos(interaction.nodes()).filter { it.first.name in heldGrid }
                         .associate { it.first.name to it.second.bounds },
                 )

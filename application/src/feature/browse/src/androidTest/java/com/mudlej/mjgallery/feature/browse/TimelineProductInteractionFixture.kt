@@ -122,7 +122,7 @@ internal class TimelineProductInteractionFixture {
                     awaitLeadingDate(dates.first())
                     var previousThumbColor: Int? = null
                     await("Initial thumb pixels are drawn at the newest end") {
-                        val handle = node(HANDLE).bounds
+                        val handle = nodes().singleOrNull { it.tag == HANDLE }?.bounds ?: return@await false
                         val screenshot = requireNotNull(automation.takeScreenshot())
                         try {
                             val sampleX = if (rtl) handle.left + 4 else handle.right - 4
@@ -180,6 +180,54 @@ internal class TimelineProductInteractionFixture {
     }
     fun up() {
         try { inject(MotionEvent.ACTION_UP, pointerX, pointerY) } finally { downTime = null }
+    }
+
+    fun pinWheels(wheelTag: String = "timeline-day-wheel"): Rect {
+        val thumb = thumbBounds()
+        down(thumb.exactCenterX(), thumb.exactCenterY())
+        await("Handle press shows $wheelTag") { nodes().any { it.tag == wheelTag } }
+        val wheel = node(wheelTag).bounds
+        move(wheel.exactCenterX(), wheel.exactCenterY())
+        await("Entering $wheelTag hides the handle and pins all wheels") {
+            nodes().none { it.tag == HANDLE } && nodes().any { it.tag == "timeline-date-wheel-dismiss" }
+        }
+        val panel = node(LABELS).bounds
+        up()
+        await("Pinned panel remains after handle release") { nodes().singleOrNull { it.tag == LABELS }?.bounds == panel }
+        return panel
+    }
+
+    fun beginWheelGesture(wheelTag: String): Rect = node(wheelTag).bounds.also {
+        down(it.exactCenterX(), it.exactCenterY())
+    }
+
+    fun moveWheelStops(bounds: Rect, stops: Int) {
+        move(bounds.exactCenterX(), bounds.exactCenterY() - stops * 24f)
+    }
+
+    fun dragWheel(wheelTag: String, stops: Int) {
+        val bounds = beginWheelGesture(wheelTag)
+        moveWheelStops(bounds, stops)
+        up()
+    }
+
+    fun dragGridUp() {
+        val grid = node("timeline-grid").bounds
+        val x = grid.left + minOf(72, grid.width() / 4)
+        val start = grid.bottom - 72f
+        val distance = grid.height() - 144f
+        repeat(2) {
+            down(x.toFloat(), start)
+            repeat(4) { step -> move(x.toFloat(), start - distance * (step + 1) / 4f) }
+            up()
+        }
+    }
+
+    fun dismissWheels() {
+        val close = node("timeline-date-wheel-dismiss").bounds
+        down(close.exactCenterX(), close.exactCenterY())
+        up()
+        await("Dismiss restores the date handle") { nodes().any { it.tag == HANDLE } && nodes().none { it.tag == LABELS } }
     }
     private fun inject(action: Int, x: Float, y: Float) {
         val event = MotionEvent.obtain(requireNotNull(downTime), SystemClock.uptimeMillis(), action, x, y, 0)

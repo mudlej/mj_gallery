@@ -9,10 +9,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -226,6 +230,220 @@ class TimelineHandleInputTest {
     }
 
     @Test
+    fun enteringEachVisibleWheelPinsPanelAndFinishesOriginalHandleGesture() {
+        val starts = AtomicInteger()
+        val finishes = AtomicInteger()
+        compose.setContent {
+            MjGalleryTheme {
+                Box(Modifier.width(360.dp).height(360.dp)) {
+                    TimelineScrollHandle(
+                        activeFraction = TimelineFractionMillionths(500_000),
+                        navigation = remember { timelineTestNavigation(DAY_STOPS) },
+                        bottomOverlayClearanceDp = 0f,
+                        onPositionSelected = { position, content, handle ->
+                            timelineTestRequest(position, content, handle)
+                        },
+                        onInteractionStarted = { starts.incrementAndGet() },
+                        onInteractionFinished = { finishes.incrementAndGet() },
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
+                }
+            }
+        }
+        val root = compose.onRoot()
+        listOf("timeline-year-wheel", "timeline-month-wheel", "timeline-day-wheel").forEachIndexed { index, tag ->
+            val thumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
+            root.performTouchInput { down(thumb.center) }
+            val wheel = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+            root.performTouchInput { moveTo(wheel.center) }
+
+            compose.onNodeWithTag("timeline-scroll-handle").assertDoesNotExist()
+            root.performTouchInput { up() }
+            compose.onNodeWithTag("timeline-date-labels").assertExists()
+            compose.onNodeWithTag("timeline-year-wheel").assertExists()
+            compose.onNodeWithTag("timeline-month-wheel").assertExists()
+            compose.onNodeWithTag("timeline-day-wheel").assertExists()
+            assertEquals(index + 1, starts.get())
+            assertEquals(index + 1, finishes.get())
+
+            compose.onNodeWithTag("timeline-date-wheel-dismiss").performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNodeWithTag("timeline-scroll-handle").assertExists()
+        }
+    }
+
+    @Test
+    fun pinAfterVerticalScrubKeepsTheLivePanelPosition() {
+        val navigation = timelineTestNavigation((0L..20L).map { DEFAULT_DAY - it })
+        compose.setContent {
+            MjGalleryTheme {
+                Box(Modifier.width(360.dp).height(360.dp)) {
+                    TimelineScrollHandle(
+                        activeFraction = TimelineFractionMillionths(0),
+                        navigation = navigation,
+                        bottomOverlayClearanceDp = 0f,
+                        onPositionSelected = { position, content, handle ->
+                            timelineTestRequest(position, content, handle)
+                        },
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
+                }
+            }
+        }
+        val root = compose.onRoot()
+        val thumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { down(thumb.center) }
+        root.performTouchInput { moveTo(Offset(thumb.center.x, 300f)) }
+        val livePanel = compose.onNodeWithTag("timeline-date-labels").fetchSemanticsNode().boundsInRoot
+        val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
+
+        root.performTouchInput { moveTo(day.center) }
+
+        assertEquals(
+            "Pin acquisition must freeze the panel where the live scrub placed it",
+            livePanel,
+            compose.onNodeWithTag("timeline-date-labels").fetchSemanticsNode().boundsInRoot,
+        )
+        root.performTouchInput { up() }
+    }
+
+    @Test
+    fun originalHeldPointerSwitchesWheelsAndContinuesOutwardUntilRelease() {
+        val selected = mutableListOf<LocalDate>()
+        val dates = listOf(
+            LocalDate.of(2026, 12, 31),
+            LocalDate.of(2026, 11, 30),
+            LocalDate.of(2026, 11, 29),
+            LocalDate.of(2025, 12, 30),
+        )
+        val navigation = timelineTestNavigation(dates.map(LocalDate::toEpochDay))
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                MjGalleryTheme {
+                    Box(Modifier.width(360.dp).height(360.dp)) {
+                        TimelineScrollHandle(
+                            activeFraction = TimelineFractionMillionths(0),
+                            navigation = navigation,
+                            bottomOverlayClearanceDp = 0f,
+                            onPositionSelected = { position, content, handle ->
+                                selected += LocalDate.ofEpochDay(position.epochDay)
+                                timelineTestRequest(position, content, handle, selected.size.toLong())
+                            },
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                        )
+                    }
+                }
+            }
+        }
+        val root = compose.onRoot()
+        val thumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { down(thumb.center) }
+        val year = compose.onNodeWithTag("timeline-year-wheel").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { moveTo(year.center) }
+        val month = compose.onNodeWithTag("timeline-month-wheel").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { moveTo(month.center) }
+        val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { moveTo(day.center) }
+        root.performTouchInput { moveTo(month.center) }
+        root.performTouchInput { moveTo(Offset(thumb.center.x, month.center.y - 24f)) }
+
+        assertEquals(listOf(LocalDate.of(2026, 11, 30)), selected)
+        compose.onNodeWithTag("timeline-scroll-handle").assertDoesNotExist()
+        root.performTouchInput { up() }
+        compose.onNodeWithTag("timeline-date-labels").assertExists()
+    }
+
+    @Test
+    fun crossingWheelColumnOutsideItsVisibleHeightDoesNotPin() {
+        compose.setContent {
+            MjGalleryTheme {
+                Box(Modifier.width(360.dp).height(360.dp)) {
+                    TimelineScrollHandle(
+                        activeFraction = TimelineFractionMillionths(500_000),
+                        navigation = remember { timelineTestNavigation(DAY_STOPS) },
+                        bottomOverlayClearanceDp = 0f,
+                        onPositionSelected = { position, content, handle ->
+                            timelineTestRequest(position, content, handle)
+                        },
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                    )
+                }
+            }
+        }
+        val root = compose.onRoot()
+        val thumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
+
+        root.performTouchInput { down(thumb.center) }
+        val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { moveTo(Offset(day.center.x, day.top - 1f)) }
+        compose.onNodeWithTag("timeline-scroll-handle").assertExists()
+        root.performTouchInput { up() }
+
+        compose.onNodeWithTag("timeline-date-labels").assertDoesNotExist()
+        assertEquals(1, compose.onAllNodesWithTag("timeline-scroll-handle").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun pinnedColumnOwnsKeyboardAndAccessibilityActionsWithoutInvisibleHandle() = with(fixture) {
+        val selected = AtomicReference<TimelineDateTarget>()
+        val epochDay = LocalDate.of(2026, 8, 30).toEpochDay()
+        setTimeline(
+            content(itemCount = 100_000).copy(
+                navigationIndex = TimelineDayIndex.Builder(REVISION, "UTC").apply {
+                    append(epochDay - 1, 50_000)
+                    append(epochDay, 50_000)
+                }.build(),
+            ),
+            listOf(item(1, 0, epochDay = epochDay, startsDay = true)),
+            callbacks = callbacks(date = selected::set),
+        )
+        val root = compose.onRoot()
+        val thumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { down(thumb.center) }
+        val dayBounds = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { moveTo(dayBounds.center) }
+        root.performTouchInput { up() }
+
+        compose.onNodeWithTag("timeline-scroll-handle").assertDoesNotExist()
+        val day = compose.onNodeWithTag("timeline-day-wheel")
+        assertEquals(2, day.fetchSemanticsNode().config[SemanticsActions.CustomActions].size)
+        day.performSemanticsAction(SemanticsActions.RequestFocus)
+        day.performKeyInput {
+            keyDown(Key.DirectionDown)
+            keyUp(Key.DirectionDown)
+        }
+
+        assertEquals(TimelineDateTarget(epochDay - 1), selected.get())
+    }
+
+    @Test
+    fun escapeDismissesPinnedWheelsAndFocusesTheRestoredHandle() = with(fixture) {
+        setTimeline(
+            content(itemCount = 3),
+            listOf(
+                item(1, 0, epochDay = DEFAULT_DAY + 1, startsDay = true),
+                item(2, 1, epochDay = DEFAULT_DAY, startsDay = true),
+                item(3, 2, epochDay = DEFAULT_DAY - 1, startsDay = true),
+            ),
+        )
+        val root = compose.onRoot()
+        val thumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { down(thumb.center) }
+        val day = compose.onNodeWithTag("timeline-day-wheel")
+        root.performTouchInput { moveTo(day.fetchSemanticsNode().boundsInRoot.center) }
+        root.performTouchInput { up() }
+        day.performSemanticsAction(SemanticsActions.RequestFocus)
+
+        day.performKeyInput {
+            keyDown(Key.Escape)
+            keyUp(Key.Escape)
+        }
+
+        compose.onNodeWithTag("timeline-date-labels").assertDoesNotExist()
+        compose.onNodeWithTag("timeline-scroll-handle").assertIsFocused()
+        Unit
+    }
+
+    @Test
     fun semanticAndKeyTargetsEachStartOneInteraction() = with(fixture) {
         val interactionStarts = AtomicInteger()
         val fractionSelections = AtomicInteger()
@@ -266,6 +484,86 @@ class TimelineHandleInputTest {
     }
 
     @Test
+    fun physicalHandleAdmissionReplacesDismissedDateThroughOwnerFailure() =
+        dismissedDateYieldsToNewAdmission(NewAdmission.PHYSICAL)
+
+    @Test
+    fun keyboardAdmissionReplacesDismissedDateThroughOwnerFailure() =
+        dismissedDateYieldsToNewAdmission(NewAdmission.KEYBOARD)
+
+    @Test
+    fun semanticProgressAdmissionReplacesDismissedDateThroughOwnerFailure() =
+        dismissedDateYieldsToNewAdmission(NewAdmission.SEMANTIC)
+
+    private fun dismissedDateYieldsToNewAdmission(admission: NewAdmission) {
+        val dates = listOf(
+            LocalDate.of(2026, 8, 31),
+            LocalDate.of(2026, 8, 30),
+            LocalDate.of(2026, 8, 29),
+        )
+        val navigation = timelineTestNavigation(dates.map(LocalDate::toEpochDay))
+        val ownerRequest = mutableStateOf<TimelineNavigationRequest?>(null)
+        var accepted: TimelineNavigationRequest? = null
+        var requestId = 0L
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                MjGalleryTheme {
+                    Box(Modifier.width(360.dp).height(360.dp)) {
+                        TimelineScrollHandle(
+                            activeFraction = TimelineFractionMillionths(0),
+                            navigation = navigation,
+                            navigationRequest = ownerRequest.value,
+                            bottomOverlayClearanceDp = 0f,
+                            onPositionSelected = { position, content, handle ->
+                                timelineTestRequest(position, content, handle, ++requestId).also { accepted = it }
+                            },
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                        )
+                    }
+                }
+            }
+        }
+        val root = compose.onRoot()
+        val thumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { down(thumb.center) }
+        val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { moveTo(day.center) }
+        root.performTouchInput { moveTo(day.center + Offset(0f, -24f)) }
+        root.performTouchInput { up() }
+        compose.onNodeWithTag("timeline-date-wheel-dismiss")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        accepted = null
+
+        val handle = compose.onNodeWithTag("timeline-scroll-handle")
+        when (admission) {
+            NewAdmission.PHYSICAL -> {
+                val bounds = handle.fetchSemanticsNode().boundsInRoot
+                root.performTouchInput {
+                    down(Offset(bounds.right - 8f, bounds.bottom - 1f))
+                    up()
+                }
+            }
+            NewAdmission.KEYBOARD -> {
+                handle.performSemanticsAction(SemanticsActions.RequestFocus)
+                handle.performKeyInput { keyDown(Key.DirectionDown); keyUp(Key.DirectionDown) }
+            }
+            NewAdmission.SEMANTIC -> handle.performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+        }
+        val latest = requireNotNull(accepted)
+        assertEquals(dates[2].toEpochDay(), latest.position.epochDay)
+        assertEquals("Aug 29, 2026", handleState())
+        compose.runOnIdle { ownerRequest.value = latest }
+        assertEquals("Aug 29, 2026", handleState())
+        compose.runOnIdle { ownerRequest.value = latest.copy(status = TimelineNavigationStatus.FAILED) }
+        assertEquals("Aug 29, 2026", handleState())
+    }
+
+    private fun handleState(): String = compose.onNodeWithTag("timeline-scroll-handle")
+        .fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+
+    private enum class NewAdmission { PHYSICAL, KEYBOARD, SEMANTIC }
+
+    @Test
     fun rtlHandleMovesInwardToFiniteYearLane() = with(fixture) {
         setTimeline(
             content(itemCount = 1),
@@ -274,17 +572,20 @@ class TimelineHandleInputTest {
             density = Density(1f),
             layoutDirection = LayoutDirection.Rtl,
         )
-        val handle = compose.onNodeWithTag("timeline-scroll-handle")
-        val width = handle.fetchSemanticsNode().boundsInRoot.width
-        handle.performTouchInput { down(Offset(width / 2f, 2f)) }
-        handle.performTouchInput { moveTo(Offset(width + 50f, 2f)) }
+        val root = compose.onRoot()
+        val thumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { down(thumb.center) }
+        val year = compose.onNodeWithTag("timeline-year-wheel").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { moveTo(year.center) }
 
         assertEquals(
             "Year",
             compose.onNodeWithTag("timeline-date-labels")
                 .fetchSemanticsNode().config[SemanticsProperties.StateDescription],
         )
-        handle.performTouchInput { up() }
+        compose.onNodeWithTag("timeline-scroll-handle").assertDoesNotExist()
+        root.performTouchInput { up() }
+        compose.onNodeWithTag("timeline-date-labels").assertExists()
         Unit
     }
 }

@@ -199,7 +199,6 @@ class TimelineReaderProductInteractionTest {
                 val handle = node("timeline-scroll-handle").bounds
                 val startY = handle.top + 22 * density
                 val handleX = handle.right - 8 * density
-                val laneX = handle.left - 194 * density
                 val localY = startY + (handle.height() - 44 * density) * 0.002f
                 pointer(MotionEvent.ACTION_DOWN, handleX, startY)
                 val firstPhoto = leadingPhoto()
@@ -207,15 +206,21 @@ class TimelineReaderProductInteractionTest {
                 await("Ready local photos move while held") { leadingPhoto() != firstPhoto }
                 assertEquals("A loaded date must not open a reader generation", listOf(TimelineTarget.Start), attempts.toList())
                 assertEquals(initialGeneration, viewModel.presentation.value.generationId)
-                pointer(MotionEvent.ACTION_MOVE, laneX, localY)
-                await("Day lane") { nodes().singleOrNull { it.tag == "timeline-date-labels" }?.state == "Day" }
-                pointer(MotionEvent.ACTION_MOVE, laneX, localY + 24 * density)
+                val dayWheel = node("timeline-day-wheel").bounds
+                val wheelX = dayWheel.exactCenterX()
+                val wheelY = dayWheel.exactCenterY()
+                pointer(MotionEvent.ACTION_MOVE, wheelX, wheelY)
+                await("Day wheel pins and hides the handle") {
+                    nodes().singleOrNull { it.tag == "timeline-date-labels" }?.state == "Day" &&
+                        nodes().none { it.tag == "timeline-scroll-handle" }
+                }
+                pointer(MotionEvent.ACTION_MOVE, wheelX, wheelY - 24 * density)
                 var day = 1
                 await("Deep reader is blocked") { attempts.size > 1 }
                 val firstDeep = attempts.last()
                 repeat(3) {
                     day++
-                    pointer(MotionEvent.ACTION_MOVE, laneX, localY + day * 24 * density)
+                    pointer(MotionEvent.ACTION_MOVE, wheelX, wheelY - day * 24 * density)
                     val expected = newest.minusDays(day.toLong()).dayOfMonth.toString()
                     await("Requested date advances during generation delay") { nodes().singleOrNull { it.tag == "timeline-day-wheel" }?.state == expected }
                 }
@@ -234,7 +239,7 @@ class TimelineReaderProductInteractionTest {
                 assertEquals("Day", node("timeline-date-labels").state)
                 assertEquals(2L, readerFixture.counters().generationsOpened)
                 day++
-                pointer(MotionEvent.ACTION_MOVE, laneX, localY + day * 24 * density)
+                pointer(MotionEvent.ACTION_MOVE, wheelX, wheelY - day * 24 * density)
                 await("The same pointer continues after generation replacement") { leadingDate() == newest.minusDays(day.toLong()).toString() }
                 assertEquals(3L, readerFixture.counters().generationsOpened)
                 assertEquals(1L, readerFixture.counters().navigationBuilds)

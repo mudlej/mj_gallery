@@ -30,43 +30,6 @@ class TimelineSemanticNavigationTest {
     }
 
     @Test
-    fun `precision lanes retain hysteresis and allow direct finite date targeting`() {
-        assertEquals(
-            TimelineScrollInteractionMode.HANDLE,
-            resolveTimelineScrollInteractionMode(
-                TimelineScrollInteractionMode.HANDLE,
-                21f,
-                16f,
-                84f,
-                168f,
-                6f,
-            ),
-        )
-        assertEquals(
-            TimelineScrollInteractionMode.YEAR,
-            resolveTimelineScrollInteractionMode(
-                TimelineScrollInteractionMode.HANDLE,
-                22f,
-                16f,
-                84f,
-                168f,
-                6f,
-            ),
-        )
-        assertEquals(
-            TimelineScrollInteractionMode.DAY,
-            resolveTimelineScrollInteractionMode(
-                TimelineScrollInteractionMode.HANDLE,
-                174f,
-                16f,
-                84f,
-                168f,
-                6f,
-            ),
-        )
-    }
-
-    @Test
     fun `physical vertical movement follows query chronology without RTL input`() {
         assertEquals(
             -1,

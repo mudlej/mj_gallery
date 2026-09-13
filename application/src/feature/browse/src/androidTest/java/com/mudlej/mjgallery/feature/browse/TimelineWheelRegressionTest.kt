@@ -11,13 +11,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -160,15 +170,15 @@ class TimelineWheelRegressionTest {
     fun oneDayWheelStopSelectsAdjacentActualDate() {
         val selectedDate = AtomicReference<TimelineDateTarget>()
         setSparseTimeline(onDateSelected = selectedDate::set)
-        val handle = compose.onNodeWithTag(HANDLE_TAG)
-        val handleWidth = handle.fetchSemanticsNode().boundsInRoot.width
-        val fingerDown = Offset(handleWidth - 8f, 2f)
-        val dayLane = Offset(-194f, fingerDown.y)
+        val root = compose.onRoot()
+        val handle = compose.onNodeWithTag(HANDLE_TAG).fetchSemanticsNode().boundsInRoot
+        val fingerDown = Offset(handle.right - 8f, handle.top + 2f)
 
-        handle.performTouchInput { down(fingerDown) }
+        root.performTouchInput { down(fingerDown) }
         try {
-            handle.performTouchInput { moveTo(dayLane) }
-            handle.performTouchInput { moveTo(dayLane + Offset(0f, 24f)) }
+            val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot.center
+            root.performTouchInput { moveTo(day) }
+            root.performTouchInput { moveTo(day + Offset(0f, -24f)) }
 
             assertEquals(
                 "One stop from Aug 30 must select adjacent actual stop Aug 12, not Aug 29 or 31",
@@ -176,8 +186,152 @@ class TimelineWheelRegressionTest {
                 selectedDate.get(),
             )
         } finally {
-            handle.performTouchInput { up() }
+            root.performTouchInput { up() }
         }
+    }
+
+    @Test
+    fun pinnedColumnsAcceptIndependentGesturesAndDismissAtCurrentDate() {
+        val selectedDates = mutableListOf<LocalDate>()
+        val navigation = timelineTestNavigation(L_DATES.map(LocalDate::toEpochDay))
+        val request = mutableStateOf(
+            timelineTestRequest(navigation.dateTarget(0), navigation.fraction(0), 0f),
+        )
+        val configuration = usConfiguration()
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalConfiguration provides configuration,
+                LocalDensity provides Density(1f),
+                LocalLayoutDirection provides LayoutDirection.Ltr,
+            ) {
+                MjGalleryTheme {
+                    Box(Modifier.width(360.dp).height(360.dp)) {
+                        TimelineScrollHandle(
+                            activeFraction = TimelineFractionMillionths(0),
+                            navigation = navigation,
+                            navigationRequest = request.value,
+                            bottomOverlayClearanceDp = 0f,
+                            onPositionSelected = { position, content, handle ->
+                                selectedDates += LocalDate.ofEpochDay(position.epochDay)
+                                timelineTestRequest(
+                                    position,
+                                    content,
+                                    handle,
+                                    selectedDates.size.toLong() + 1L,
+                                ).also { request.value = it }
+                            },
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                        )
+                    }
+                }
+            }
+        }
+        val root = compose.onRoot()
+        val thumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { down(thumb.center) }
+        val initialDay = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { moveTo(initialDay.center) }
+        val pinnedBounds = compose.onNodeWithTag("timeline-date-labels").fetchSemanticsNode().boundsInRoot
+        assertEquals("Pin acquisition must not select or jump", emptyList<LocalDate>(), selectedDates)
+        root.performTouchInput { up() }
+
+        fun drag(tag: String) {
+            val center = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.center
+            root.performTouchInput {
+                down(center)
+                moveTo(center + Offset(0f, -24f))
+                up()
+            }
+            assertEquals(
+                "Pinned panel must not follow selection or a released pointer",
+                pinnedBounds,
+                compose.onNodeWithTag("timeline-date-labels").fetchSemanticsNode().boundsInRoot,
+            )
+        }
+
+        drag("timeline-year-wheel")
+        drag("timeline-month-wheel")
+        drag("timeline-day-wheel")
+
+        assertEquals(
+            listOf(
+                LocalDate.of(2025, 12, 30),
+                LocalDate.of(2025, 2, 28),
+                LocalDate.of(2025, 2, 27),
+            ),
+            selectedDates,
+        )
+        assertEquals("27", stateDescription("timeline-day-wheel"))
+        compose.onNodeWithTag("timeline-date-wheel-dismiss").performClick()
+        compose.onNodeWithTag(HANDLE_TAG).fetchSemanticsNode()
+        assertEquals("Feb 27, 2025", stateDescription(HANDLE_TAG))
+        assertEquals(3, selectedDates.size)
+    }
+
+    @Test
+    fun restoredPinnedSelectionAndModeDismissBackToAFocusedCurrentHandle() {
+        val selectedDates = mutableListOf<LocalDate>()
+        lateinit var inputModeManager: InputModeManager
+        val dates = listOf(
+            LocalDate.of(2026, 8, 31),
+            LocalDate.of(2026, 8, 30),
+            LocalDate.of(2026, 8, 29),
+            LocalDate.of(2026, 8, 28),
+        )
+        val index = TimelineDayIndex.Builder(7, "UTC").apply {
+            dates.asReversed().forEach { append(it.toEpochDay(), 1) }
+        }.build()
+        val navigation = TimelineNavigation(index, TimelineDirection.NEWEST_FIRST, 3, 115f, 360f, 4f, 4f, 40f, 4f)
+        assertEquals(1f, navigation.fraction(3))
+        assertTrue(navigation.target(1f).epochDay != dates[3].toEpochDay())
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            inputModeManager = LocalInputModeManager.current
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                MjGalleryTheme {
+                    Box(Modifier.width(360.dp).height(360.dp)) {
+                        TimelineScrollHandle(
+                            activeFraction = TimelineFractionMillionths(0),
+                            navigation = navigation,
+                            bottomOverlayClearanceDp = 0f,
+                            onPositionSelected = { position, content, handle ->
+                                selectedDates += LocalDate.ofEpochDay(position.epochDay)
+                                timelineTestRequest(position, content, handle, selectedDates.size.toLong())
+                            },
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                        )
+                    }
+                }
+            }
+        }
+        val root = compose.onRoot()
+        val thumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { down(thumb.center) }
+        val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot.center
+        root.performTouchInput { moveTo(day) }
+        root.performTouchInput { moveTo(day + Offset(0f, -72f)) }
+        root.performTouchInput { up() }
+        assertEquals(listOf(LocalDate.of(2026, 8, 28)), selectedDates)
+        assertEquals("28", stateDescription("timeline-day-wheel"))
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.onNodeWithTag(HANDLE_TAG).assertDoesNotExist()
+        assertEquals("Day", stateDescription("timeline-date-labels"))
+        assertEquals("28", stateDescription("timeline-day-wheel"))
+        val dismiss = compose.onNodeWithTag("timeline-date-wheel-dismiss")
+        compose.runOnIdle { assertTrue(inputModeManager.requestInputMode(InputMode.Keyboard)) }
+        dismiss.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+        compose.waitForIdle()
+        dismiss.assertIsFocused()
+        dismiss.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.onNodeWithTag(HANDLE_TAG).assertIsFocused()
+        assertEquals("Aug 28, 2026", stateDescription(HANDLE_TAG))
+        compose.onNodeWithTag(HANDLE_TAG).performKeyInput {
+            keyDown(Key.DirectionUp)
+            keyUp(Key.DirectionUp)
+        }
+        assertEquals(LocalDate.of(2026, 8, 29), selectedDates.last())
     }
 
     private fun setHandle(
@@ -353,6 +507,19 @@ class TimelineWheelRegressionTest {
             AUGUST_12,
             LocalDate.of(2026, 7, 4),
             LocalDate.of(2026, 1, 2),
+        )
+        val L_DATES: List<LocalDate> = listOf(
+            LocalDate.of(2026, 12, 31),
+            LocalDate.of(2026, 11, 30),
+            LocalDate.of(2026, 11, 29),
+            LocalDate.of(2026, 8, 12),
+            LocalDate.of(2026, 4, 8),
+            LocalDate.of(2026, 2, 2),
+            LocalDate.of(2025, 12, 30),
+            LocalDate.of(2025, 2, 28),
+            LocalDate.of(2025, 2, 27),
+            LocalDate.of(2025, 2, 12),
+            LocalDate.of(2024, 7, 4),
         )
         val SPARSE_INDEX = TimelineDayIndex.Builder(REVISION, "UTC").apply {
             ACTUAL_DATES.asReversed().forEach { append(it.toEpochDay(), 1) }

@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -59,29 +60,27 @@ class TimelineInteractionParityTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun newestFirstDownwardOlderDayRollsUpWithNewestLabelAboveOlderLabels() {
+    fun newestFirstUpwardOlderDayRollsUpWithNewestLabelAboveOlderLabels() {
         val library = showTimeline(DAYS)
-        val handle = compose.onNodeWithTag(HANDLE)
-        val grab = thumbGrab()
-        handle.performTouchInput { down(grab) }
+        val panel = pinWheels()
+        val root = compose.onRoot()
+        val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot.center
+        root.performTouchInput { down(day) }
         try {
-            handle.performTouchInput { moveTo(Offset(-194f, grab.y)) }
             val before = dayRows()
-            val frozenThumb = thumbTop()
             compose.mainClock.autoAdvance = false
-            handle.performTouchInput { moveTo(Offset(-194f, grab.y + 24f)) }
+            root.performTouchInput { moveTo(day + Offset(0f, -24f)) }
             compose.mainClock.advanceTimeBy(70)
             val moving = dayRows()
             val selected = description("timeline-day-wheel")
-            val movingThumb = thumbTop()
             compose.mainClock.advanceTimeBy(200)
             val settled = dayRows()
 
             assertEquals("28", selected)
             assertEquals(listOf(LocalDate.parse("2026-08-28")), library.dateTargets)
-            assertEquals("Wheel selection must not move the thumb", frozenThumb, movingThumb, 0.5f)
+            assertEquals("Wheel selection must not move the panel", panel, panelBounds())
             assertTrue(
-                "NEWEST_FIRST downward 24dp must roll UP, with 31 above 28 above 23. " +
+                "NEWEST_FIRST upward 24dp must roll UP, with 31 above 28 above 23. " +
                     "Before=$before; moving=$moving; settled=$settled",
                 before.keys.toList() == listOf("31", "28", "23") &&
                     moving.getValue("31") < before.getValue("31") - 1f &&
@@ -89,7 +88,7 @@ class TimelineInteractionParityTest {
             )
         } finally {
             compose.mainClock.autoAdvance = true
-            handle.performTouchInput { up() }
+            root.performTouchInput { up() }
             library.releasePages()
         }
     }
@@ -97,14 +96,10 @@ class TimelineInteractionParityTest {
     @Test
     fun yearSelectionUsesAbsoluteNearestDateToTheRetainedMonthAndDay() {
         val library = showTimeline(PERIODS)
-        val handle = compose.onNodeWithTag(HANDLE)
-        val grab = thumbGrab()
-        handle.performTouchInput { down(grab) }
+        pinWheels("timeline-year-wheel")
         try {
-            handle.performTouchInput { moveTo(Offset(-50f, grab.y)) }
-            handle.performTouchInput { moveTo(Offset(-50f, grab.y + 24f)) }
+            dragWheel("timeline-year-wheel", 1)
         } finally {
-            handle.performTouchInput { up() }
             library.releasePages()
         }
         library.awaitPlacement()
@@ -116,14 +111,10 @@ class TimelineInteractionParityTest {
     @Test
     fun monthSelectionUsesAbsoluteNearestDayToTheRetainedDayOfMonth() {
         val library = showTimeline(PERIODS)
-        val handle = compose.onNodeWithTag(HANDLE)
-        val grab = thumbGrab()
-        handle.performTouchInput { down(grab) }
+        pinWheels("timeline-month-wheel")
         try {
-            handle.performTouchInput { moveTo(Offset(-126f, grab.y)) }
-            handle.performTouchInput { moveTo(Offset(-126f, grab.y + 24f)) }
+            dragWheel("timeline-month-wheel", 1)
         } finally {
-            handle.performTouchInput { up() }
             library.releasePages()
         }
         library.awaitPlacement()
@@ -133,50 +124,47 @@ class TimelineInteractionParityTest {
     }
 
     @Test
-    fun heldFullLGestureKeepsOnePointerThroughYearMonthDayAndBackToHandle() {
+    fun pinnedPanelAcceptsIndependentYearMonthDayGesturesUntilDismissed() {
         val library = showTimeline(L_DATES)
-        val handle = compose.onNodeWithTag(HANDLE)
-        val grab = thumbGrab()
-        val modes = mutableListOf<String>()
+        val originalThumb = thumbTop()
+        val panel = pinWheels("timeline-year-wheel")
+        val modes = mutableListOf(description("timeline-date-labels"))
         val dates = mutableListOf<String>()
-        handle.performTouchInput { down(grab) }
         try {
-            modes += description("timeline-date-labels")
-            val frozenThumb = thumbTop()
-            handle.performTouchInput { moveTo(Offset(-50f, grab.y)) }
-            modes += description("timeline-date-labels")
-            handle.performTouchInput { moveTo(Offset(-50f, grab.y + 24f)) }
+            dragWheel("timeline-year-wheel", 1)
             library.awaitDelayedLoad()
-            dates += description(HANDLE)
-            handle.performTouchInput { moveTo(Offset(-126f, grab.y + 24f)) }
+            dates += panelDate()
+            dragWheel("timeline-month-wheel", 1)
             modes += description("timeline-date-labels")
-            handle.performTouchInput { moveTo(Offset(-126f, grab.y + 48f)) }
-            dates += description(HANDLE)
-            handle.performTouchInput { moveTo(Offset(-194f, grab.y + 48f)) }
+            dates += panelDate()
+            dragWheel("timeline-day-wheel", 1)
             modes += description("timeline-date-labels")
-            handle.performTouchInput { moveTo(Offset(-194f, grab.y + 72f)) }
-            dates += description(HANDLE)
-            assertEquals("Precision lanes must freeze thumb position", frozenThumb, thumbTop(), 0.5f)
-
-            library.releasePages()
-            library.awaitPlacement()
-            compose.onNodeWithTag("timeline-date-labels").assertIsDisplayed()
-            val leadingDate = leadingDate()
-            handle.performTouchInput { moveTo(grab) }
-            assertEquals("Dec 31, 2026", description(HANDLE))
-            assertEquals(LocalDate.parse("2026-12-31"), library.dateTargets.last())
-            handle.performTouchInput { moveTo(Offset(grab.x, grab.y + 120f)) }
-            modes += description("timeline-date-labels")
-            assertTrue("Returning to Handle must resume this pointer's thumb", thumbTop() > frozenThumb)
-            assertEquals(listOf("Handle", "Year", "Month", "Day", "Handle"), modes)
+            dates += panelDate()
+            assertEquals("Selections must not move the pinned panel", panel, panelBounds())
             assertEquals(
-                "One held pointer must refine the date even while the year page is loading",
+                "Independent gestures must supersede through the current navigation callback",
                 listOf("Dec 30, 2025", "Feb 28, 2025", "Feb 27, 2025"),
                 dates,
             )
+            assertEquals(
+                LocalDate.of(2025, 2, 27).toEpochDay(),
+                library.state.value.navigationRequest?.position?.epochDay,
+            )
+
+            library.releasePages()
+            compose.waitUntil(5_000) {
+                runCatching { leadingDate() == "2025-02-27" }.getOrDefault(false)
+            }
+            compose.onNodeWithTag("timeline-date-labels").assertIsDisplayed()
+            val leadingDate = leadingDate()
+            val requestsBeforeDismiss = library.dateTargets.size
+            dismissWheels()
+            assertEquals("Feb 27, 2025", description(HANDLE))
+            assertEquals(requestsBeforeDismiss, library.dateTargets.size)
+            assertTrue("Dismiss must restore the handle at the selected date", thumbTop() > originalThumb)
+            assertEquals(listOf("Year", "Month", "Day"), modes)
             assertEquals("2025-02-27", leadingDate)
         } finally {
-            handle.performTouchInput { up() }
             library.releasePages()
         }
         compose.onNodeWithTag("timeline-date-labels").assertDoesNotExist()
@@ -185,19 +173,19 @@ class TimelineInteractionParityTest {
     @Test
     fun rapidFourStopManualDragDoesNotTreatTheDateWindowEdgeAsLibraryEnd() {
         val library = showTimeline(DAYS)
-        val handle = compose.onNodeWithTag(HANDLE)
-        val grab = thumbGrab()
-        handle.performTouchInput { down(grab) }
+        pinWheels()
+        val root = compose.onRoot()
+        val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot.center
+        root.performTouchInput { down(day) }
         try {
-            handle.performTouchInput { moveTo(Offset(-194f, grab.y)) }
-            handle.performTouchInput {
+            root.performTouchInput {
                 repeat(4) { step ->
-                    moveTo(Offset(-194f, grab.y + (step + 1) * 24f), delayMillis = 16)
+                    moveTo(day + Offset(0f, -(step + 1) * 24f), delayMillis = 16)
                 }
             }
             library.awaitDelayedLoad()
         } finally {
-            handle.performTouchInput { up() }
+            root.performTouchInput { up() }
             library.releasePages()
         }
         library.awaitPlacement()
@@ -376,6 +364,39 @@ class TimelineInteractionParityTest {
         compose.onNodeWithTag(HANDLE).fetchSemanticsNode().boundsInRoot.topLeft
 
     private fun thumbTop(): Float = compose.onNodeWithTag(THUMB).fetchSemanticsNode().boundsInRoot.top
+
+    private fun pinWheels(wheelTag: String = "timeline-day-wheel") = compose.onRoot().let { root ->
+        val thumb = compose.onNodeWithTag(THUMB).fetchSemanticsNode().boundsInRoot.center
+        root.performTouchInput { down(thumb) }
+        val wheel = compose.onNodeWithTag(wheelTag).fetchSemanticsNode().boundsInRoot.center
+        root.performTouchInput { moveTo(wheel) }
+        val panel = panelBounds()
+        root.performTouchInput { up() }
+        panel
+    }
+
+    private fun dragWheel(wheelTag: String, stops: Int) {
+        val root = compose.onRoot()
+        val center = compose.onNodeWithTag(wheelTag).fetchSemanticsNode().boundsInRoot.center
+        root.performTouchInput { down(center) }
+        root.performTouchInput { moveTo(center + Offset(0f, -stops * 24f)) }
+        root.performTouchInput { up() }
+        compose.waitForIdle()
+    }
+
+    private fun dismissWheels() {
+        val root = compose.onRoot()
+        val center = compose.onNodeWithTag("timeline-date-wheel-dismiss").fetchSemanticsNode().boundsInRoot.center
+        root.performTouchInput {
+            down(center)
+            up()
+        }
+    }
+
+    private fun panelBounds() = compose.onNodeWithTag("timeline-date-labels").fetchSemanticsNode().boundsInRoot
+
+    private fun panelDate(): String = compose.onNodeWithTag("timeline-date-labels")
+        .fetchSemanticsNode().config[SemanticsProperties.ContentDescription].single()
 
     private fun description(tag: String): String = compose.onNodeWithTag(tag)
         .fetchSemanticsNode().config[SemanticsProperties.StateDescription]

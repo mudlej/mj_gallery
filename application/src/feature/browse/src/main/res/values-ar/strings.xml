@@ -54,4 +54,5 @@
     <string name="browse_timeline_later_month">شهر لاحق</string>
     <string name="browse_timeline_earlier_day">يوم أسبق</string>
     <string name="browse_timeline_later_day">يوم لاحق</string>
+    <string name="browse_timeline_dismiss_date_wheels">إغلاق عجلات التاريخ</string>
 </resources>

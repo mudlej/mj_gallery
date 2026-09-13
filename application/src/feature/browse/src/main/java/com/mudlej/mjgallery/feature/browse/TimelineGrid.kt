@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
@@ -83,6 +84,7 @@ internal fun TimelineGrid(
     val locale = LocalConfiguration.current.locales[0]
     var provisionalColumns by remember { mutableStateOf<Int?>(null) }
     var densityGeneration by remember { mutableLongStateOf(0L) }
+    var viewportInputEpoch by remember { mutableLongStateOf(0L) }
     var placedPlacementId by remember(content.presentationRevision) { mutableStateOf<Long?>(null) }
     var navigationSequence by remember { mutableLongStateOf(content.acceptedRequestCursor) }
     val prefetchEligibility = remember { TimelinePrefetchEligibility() }
@@ -232,10 +234,14 @@ internal fun TimelineGrid(
                             layout = { currentLayout.value },
                             gridState = gridState,
                             generationIdentity = content.generationIdentity,
-                            onScrollGestureStarted = { prefetchEligibility.begin(TimelinePrefetchInput.GRID) },
+                            onScrollGestureStarted = {
+                                viewportInputEpoch += 1L
+                                prefetchEligibility.begin(TimelinePrefetchInput.GRID)
+                            },
                             onPointerGestureFinished = { prefetchEligibility.finish(TimelinePrefetchInput.GRID) },
                             onStep = { columns, anchor ->
                                 prefetchEligibility.begin(TimelinePrefetchInput.GRID)
+                                viewportInputEpoch += 1L
                                 densityGeneration += 1L
                                 provisionalColumns = columns
                                 if (anchor != null) currentCallbacks.value.onReflowRequested(anchor)
@@ -346,6 +352,7 @@ internal fun TimelineGrid(
                 activeFraction = activeFraction.toMillionths(),
                 navigation = handleNavigationModel,
                 navigationRequest = content.navigationRequest.takeIf { currentNavigationModel != null },
+                viewportInputEpoch = viewportInputEpoch,
                 bottomOverlayClearanceDp = bottomOverlayClearanceDp,
                 onInteractionStarted = { prefetchEligibility.begin(TimelinePrefetchInput.HANDLE) },
                 onInteractionFinished = { prefetchEligibility.finish(TimelinePrefetchInput.HANDLE) },
@@ -381,7 +388,7 @@ internal fun TimelineGrid(
                         ),
                     )
                 },
-                modifier = Modifier.align(Alignment.CenterEnd),
+                modifier = Modifier.align(Alignment.CenterEnd).zIndex(1f),
             )
         }
         if (content.navigationFailed || content.navigationUnavailable ||

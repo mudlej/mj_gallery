@@ -74,6 +74,8 @@ internal class DecodedPhotoInteractionFixture(
         private set
     var dayDescription = ""
         private set
+    var dismissWheelsDescription = ""
+        private set
     private var thumbColor = 0
 
     fun preparePreferencesAndPermissions() {
@@ -125,6 +127,9 @@ internal class DecodedPhotoInteractionFixture(
             yearDescription = resources.getString(com.mudlej.mjgallery.feature.browse.R.string.browse_timeline_scroll_mode_year)
             monthDescription = resources.getString(com.mudlej.mjgallery.feature.browse.R.string.browse_timeline_scroll_mode_month)
             dayDescription = resources.getString(com.mudlej.mjgallery.feature.browse.R.string.browse_timeline_scroll_mode_day)
+            dismissWheelsDescription = resources.getString(
+                com.mudlej.mjgallery.feature.browse.R.string.browse_timeline_dismiss_date_wheels,
+            )
             settingsDescription = resources.getString(com.mudlej.mjgallery.design.R.string.design_settings)
         }
     }
@@ -195,8 +200,41 @@ internal class DecodedPhotoInteractionFixture(
         assertTrue("Newest accessibility action was rejected", visit(requireNotNull(automation.rootInActiveWindow)))
     }
 
-    fun awaitMode(description: String) = await("Held precision lane must be $description") {
-        nodes().any { it.description.isEmpty() && it.state == description }
+    fun awaitMode(description: String) = await("Active date wheel must be $description") {
+        nodes().any { it.state == description }
+    }
+
+    fun pinWheels(wheelDescription: String): Rect {
+        val handle = node(handleDescription).bounds
+        val startX = if (rtl) handle.left + 8 * density else handle.right - 8 * density
+        val startY = thumbBounds().exactCenterY()
+        pointer(MotionEvent.ACTION_DOWN, startX, startY)
+        await("Handle press shows all date wheels") { nodes().any { it.description == wheelDescription } }
+        val wheel = node(wheelDescription).bounds
+        pointer(MotionEvent.ACTION_MOVE, wheel.exactCenterX(), wheel.exactCenterY())
+        await("Entering a visible wheel hides the handle and pins the panel") {
+            nodes().none { it.description == handleDescription } &&
+                nodes().any { it.description == dismissWheelsDescription }
+        }
+        return wheel
+    }
+
+    fun beginWheelGesture(wheelDescription: String): Rect = node(wheelDescription).bounds.also { wheel ->
+        pointer(MotionEvent.ACTION_DOWN, wheel.exactCenterX(), wheel.exactCenterY())
+    }
+
+    fun moveWheelStops(wheel: Rect, stops: Int) {
+        pointer(MotionEvent.ACTION_MOVE, wheel.exactCenterX(), wheel.exactCenterY() - stops * 24 * density)
+    }
+
+    fun dismissWheels() {
+        val close = node(dismissWheelsDescription).bounds
+        pointer(MotionEvent.ACTION_DOWN, close.exactCenterX(), close.exactCenterY())
+        pointer(MotionEvent.ACTION_UP)
+        await("Explicit close restores the Timeline handle") {
+            nodes().any { it.description == handleDescription } &&
+                nodes().none { it.description == dismissWheelsDescription }
+        }
     }
 
     fun dateLabel(date: LocalDate, skeleton: String): String = SimpleDateFormat(
@@ -228,7 +266,10 @@ internal class DecodedPhotoInteractionFixture(
             val dateMatches = date == null || (
                 visible.firstOrNull()?.first?.name == corpus.photos.first { it.date == date }.name &&
                     (!held || (
-                        before.singleOrNull { it.description == handleDescription }?.state == dateLabel(date, "MMM d yyyy") &&
+                        before.singleOrNull {
+                            it.description == dateLabel(date, "MMM d yyyy") &&
+                                it.state in listOf(yearDescription, monthDescription, dayDescription)
+                        } != null &&
                             wheels.singleOrNull { it.description == yearDescription }?.state == dateLabel(date, "y") &&
                             wheels.singleOrNull { it.description == monthDescription }?.state == dateLabel(date, "MMM") &&
                             wheels.singleOrNull { it.description == dayDescription }?.state == dateLabel(date, "d")
