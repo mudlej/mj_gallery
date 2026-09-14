@@ -71,6 +71,8 @@ import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryUpdate
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.feature.browse.TimelineRoute
+import com.mudlej.mjgallery.feature.browse.AlbumsRoute
+import com.mudlej.mjgallery.feature.browse.AlbumDetailRoute
 import com.mudlej.mjgallery.library.LibraryCoordinator
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.MediaAccessKind
@@ -98,6 +100,7 @@ import com.mudlej.mjgallery.feature.settings.SettingsHubRoute
 import com.mudlej.mjgallery.feature.settings.SettingsNavigationResult
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.AboutKey
+import com.mudlej.mjgallery.navigation.AlbumKey
 import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
 import com.mudlej.mjgallery.navigation.DiagnosticsKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
@@ -376,9 +379,30 @@ internal fun AppShell(
                                     renderIdentityMarkers = BuildConfig.BUILD_TYPE == "benchmark",
                                 )
                             },
+                            albumsContent = {
+                                AlbumsRoute(
+                                    hiltViewModelFactory = hiltViewModelFactory,
+                                    initialPreferences = initialPreferences,
+                                    preferenceStore = preferenceStore,
+                                    previewRenderer = previewRenderer,
+                                    onOpenAlbum = { navigate(AlbumKey(it)) },
+                                    onOpenSettings = { navigate(SettingsKey) },
+                                    layoutRegions = rootLayoutRegions,
+                                )
+                            },
                             onRequestDeferredMediaAccess = requestDeferredMediaAccess,
                             onOpenSettings = { navigate(SettingsKey) },
                             layoutRegions = rootLayoutRegions,
+                        )
+                    }
+                    entry<AlbumKey> { key ->
+                        AlbumDetailRoute(
+                            album = key.album,
+                            hiltViewModelFactory = hiltViewModelFactory,
+                            initialPreferences = initialPreferences,
+                            preferenceStore = preferenceStore,
+                            previewRenderer = previewRenderer,
+                            onBack = { pop() },
                         )
                     }
                     entry<SettingsKey> {
@@ -481,6 +505,8 @@ internal fun AppShell(
         }
     }
 }
+
+internal fun AppNavKey?.showsRootNavigation(): Boolean = this is RootKey
 
 internal fun atomicShellRouteTransition() =
     fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())

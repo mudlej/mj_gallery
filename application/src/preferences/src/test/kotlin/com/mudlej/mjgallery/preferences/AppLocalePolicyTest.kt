@@ -182,7 +182,8 @@ class AppLocalePolicyTest {
 
         override suspend fun updatePalette(palette: AppPalette): Either<PreferenceUpdateFailure, Unit> = error("Not used")
 
-        override suspend fun updateTimelineGridColumns(
+        override suspend fun updateGridColumns(
+            surface: GridPreferenceSurface,
             profile: TimelineGridProfile,
             choice: TimelineGridColumnChoice,
         ): Either<PreferenceUpdateFailure, Unit> = error("Not used")

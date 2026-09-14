@@ -107,6 +107,7 @@ data class StagedMedia(
     val volumeName: String,
     val kind: MediaKind,
     val mediaStoreId: Long,
+    val relativePath: String? = null,
     val displayName: String,
     val mimeType: String,
     val width: Int,

@@ -1,0 +1,365 @@
+package com.mudlej.mjgallery.feature.browse
+
+import android.text.BidiFormatter
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.paging.LoadState
+import androidx.paging.compose.LazyPagingItems
+import com.mudlej.mjgallery.design.MjEmptyState
+import com.mudlej.mjgallery.design.MjErrorState
+import com.mudlej.mjgallery.design.MjIconGlyph
+import com.mudlej.mjgallery.design.MjLoadingState
+import com.mudlej.mjgallery.design.MjPermissionScope
+import com.mudlej.mjgallery.design.MjPermissionState
+import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
+import com.mudlej.mjgallery.design.MjRootLayoutRegion
+import com.mudlej.mjgallery.design.MjSpacing
+import com.mudlej.mjgallery.design.MjTopAppBar
+import com.mudlej.mjgallery.design.MjTopAppBarIconButton
+import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.library.AlbumCatalogItem
+import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.preferences.TimelineGridProfile
+import java.text.NumberFormat
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+
+@Composable
+internal fun AlbumsScreen(
+    state: AlbumsScreenState,
+    items: LazyPagingItems<AlbumCatalogPagingItem>,
+    pagingIdentity: AlbumCatalogIdentity?,
+    preview: TimelinePreview,
+    onOpenAlbum: (AlbumId) -> Unit,
+    onOpenSettings: () -> Unit,
+    onRequestAccess: () -> Unit,
+    onRetry: () -> Unit,
+    onAnchorChanged: (AlbumLandingAnchor) -> Unit,
+    layoutRegions: List<MjRootLayoutRegion>,
+    gridConfiguration: TimelineGridConfiguration = TimelineGridConfiguration(
+        TimelineGridProfile.COMPACT,
+        TimelineGridColumnChoice.AUTOMATIC,
+    ),
+    onGridColumnsChanged:
+        suspend (TimelineGridProfile, TimelineGridColumnChoice) -> TimelineGridPreferenceWriteResult =
+        { _, _ -> TimelineGridPreferenceWriteResult.SAVED },
+) {
+    val content = state as? AlbumsScreenState.Content
+    val pageRefreshFailed = content != null && !content.catalogOutdated && pagingIdentity == content.identity &&
+        items.loadState.refresh is LoadState.Error
+    val retry = if (pageRefreshFailed) items::retry else onRetry
+    MjRegionAwareRootLayout(
+        layoutRegions = layoutRegions,
+        ready = false,
+        header = {
+            MjTopAppBar(
+                title = stringResource(R.string.browse_title_albums),
+                actions = {
+                    if (content?.scope?.isPartial == true) {
+                        MjTopAppBarIconButton(
+                            MjIconGlyph.MANAGE_ACCESS,
+                            stringResource(R.string.browse_albums_change_access),
+                            onRequestAccess,
+                        )
+                    }
+                    if (content?.refreshFailed == true || pageRefreshFailed) {
+                        MjTopAppBarIconButton(
+                            MjIconGlyph.REFRESH,
+                            stringResource(R.string.browse_albums_retry),
+                            retry,
+                        )
+                    }
+                    MjTopAppBarIconButton(
+                        MjIconGlyph.SETTINGS,
+                        stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
+                        onOpenSettings,
+                    )
+                },
+            )
+        },
+    ) { _, _, bottomClearance, regionModifier ->
+        BrowseRefreshOverlay(content?.refreshing == true && !pageRefreshFailed, regionModifier) { modifier ->
+            when (state) {
+                AlbumsScreenState.Opening -> Box(modifier)
+                AlbumsScreenState.Bootstrapping -> MjLoadingState(
+                    stringResource(R.string.browse_albums_loading),
+                    modifier = modifier,
+                )
+                is AlbumsScreenState.PermissionRequired -> MjPermissionState(
+                    MjPermissionScope.IMAGES_AND_VIDEOS,
+                    onRequestAccess,
+                    modifier,
+                )
+                is AlbumsScreenState.Empty -> MjEmptyState(
+                    stringResource(R.string.browse_albums_empty_title),
+                    stringResource(R.string.browse_albums_empty_message),
+                    modifier,
+                )
+                AlbumsScreenState.Unavailable -> MjErrorState(
+                    message = stringResource(R.string.browse_albums_unavailable),
+                    onRetry = onRetry,
+                    modifier = modifier,
+                )
+                is AlbumsScreenState.Content -> if (pageRefreshFailed) {
+                    MjErrorState(
+                        message = stringResource(R.string.browse_albums_page_unavailable),
+                        onRetry = items::retry,
+                        modifier = modifier,
+                    )
+                } else {
+                    AlbumsGrid(
+                        state,
+                        items,
+                        pagingIdentity,
+                        preview,
+                        onOpenAlbum,
+                        onAnchorChanged,
+                        bottomClearance,
+                        modifier,
+                        gridConfiguration,
+                        onGridColumnsChanged,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumsGrid(
+    content: AlbumsScreenState.Content,
+    items: LazyPagingItems<AlbumCatalogPagingItem>,
+    pagingIdentity: AlbumCatalogIdentity?,
+    preview: TimelinePreview,
+    onOpenAlbum: (AlbumId) -> Unit,
+    onAnchorChanged: (AlbumLandingAnchor) -> Unit,
+    bottomClearanceDp: Float,
+    modifier: Modifier,
+    gridConfiguration: TimelineGridConfiguration,
+    onGridColumnsChanged:
+        suspend (TimelineGridProfile, TimelineGridColumnChoice) -> TimelineGridPreferenceWriteResult,
+) {
+    val pagedValues = items.itemSnapshotList.items
+    val usingSeed = pagingIdentity != content.identity || pagedValues.isEmpty()
+    val pageValues by rememberUpdatedState(if (usingSeed) content.initialItems else pagedValues)
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = content.initialItems.indexOfFirst {
+            it.item.summary.id == content.resolvedAnchor.album
+        }.coerceAtLeast(0),
+        initialFirstVisibleItemScrollOffset = content.resolvedAnchor.pixelOffset.toScrollOffset(),
+    )
+    var placementAcknowledged by remember(content.identity) { mutableStateOf(false) }
+    LaunchedEffect(content.identity, pagingIdentity) {
+        if (placementAcknowledged || pagingIdentity != content.identity) return@LaunchedEffect
+        val values = snapshotFlow { pageValues }
+            .first { values ->
+                values.any { it.identity == content.identity && it.item.summary.id == content.resolvedAnchor.album }
+            }
+        val index = values.indexOfFirst {
+            it.identity == content.identity && it.item.summary.id == content.resolvedAnchor.album
+        }
+        val targetKey = content.resolvedAnchor.album.stableKey()
+        val beforePlacement = gridState.layoutInfo
+        gridState.requestScrollToItem(index, content.resolvedAnchor.pixelOffset.toScrollOffset())
+        snapshotFlow {
+            val layout = gridState.layoutInfo
+            layout !== beforePlacement && layout.visibleItemsInfo.any { it.key == targetKey }
+        }.first { it }
+        val visible = gridState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@LaunchedEffect
+        val measured = pageValues.getOrNull(visible.index)
+            ?.takeIf { it.identity == content.identity }
+            ?: return@LaunchedEffect
+        placementAcknowledged = true
+        onAnchorChanged(
+            AlbumLandingAnchor(
+                measured.item.summary.id,
+                measured.item.globalOrdinal,
+                visible.offset.y,
+                content.identity,
+            ),
+        )
+    }
+    LaunchedEffect(gridState, content.identity, pagingIdentity, placementAcknowledged) {
+        snapshotFlow {
+            if (
+                !placementAcknowledged || gridState.isScrollInProgress ||
+                pagingIdentity != content.identity
+            ) return@snapshotFlow null
+            val visible = gridState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@snapshotFlow null
+            val value = pageValues.getOrNull(visible.index) ?: return@snapshotFlow null
+            value.takeIf { it.identity == content.identity }?.let {
+                AlbumLandingAnchor(
+                    it.item.summary.id,
+                    it.item.globalOrdinal,
+                    visible.offset.y,
+                    content.identity,
+                )
+            }
+        }.filterNotNull().distinctUntilChanged().collect(onAnchorChanged)
+    }
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val densityLayout = rememberGridDensityLayout(
+            configuration = gridConfiguration,
+            contentGeneration = content.identity,
+            availableWidthDp = maxWidth.value,
+            anchorAt = { centroid ->
+                gridState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
+                    pageValues.getOrNull(info.index)?.takeIf { it.identity == content.identity }?.let { value ->
+                        val key = value.item.summary.id.stableKey()
+                        if (key == info.key) info to key else null
+                    }
+                }.minByOrNull { (info, _) ->
+                    val dx = info.offset.x + info.size.width / 2f - centroid.x
+                    val dy = info.offset.y + info.size.height / 2f - centroid.y
+                    dx * dx + dy * dy
+                }?.let { (info, key) -> GridDensityAnchor(key, info.index, info.offset.y) }
+            },
+            gestureAllowed = { placementAcknowledged && pagingIdentity == content.identity },
+            onReflow = { anchor ->
+                val key = pageValues.getOrNull(anchor.index)?.takeIf { it.identity == content.identity }
+                    ?.item?.summary?.id?.stableKey()
+                if (key == anchor.key) {
+                    gridState.requestScrollToItem(anchor.index, anchor.pixelOffset.toScrollOffset())
+                }
+            },
+            onPersist = onGridColumnsChanged,
+        )
+        val columns = densityLayout.columns
+        val density = LocalDensity.current
+        val tileEdgePx = resolveTimelineTileEdgePx(
+            constraints.maxWidth,
+            columns,
+            with(density) { 8.dp.roundToPx() },
+            with(density) { TIMELINE_GRID_ITEM_GAP_DP.dp.roundToPx() },
+        )
+        val names = resolvedAlbumDisplayNames(content.albumIds)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            state = gridState,
+            modifier = densityLayout.inputModifier.testTag("albums-grid"),
+            contentPadding = PaddingValues(
+                start = 4.dp,
+                top = 4.dp,
+                end = 4.dp,
+                bottom = if (bottomClearanceDp > 0f) bottomClearanceDp.dp else 4.dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            items(
+                count = pageValues.size,
+                key = { index -> pageValues.getOrNull(index)?.item?.summary?.id?.stableKey() ?: "album:$index" },
+            ) { index ->
+                val value = if (usingSeed || content.catalogOutdated) pageValues.getOrNull(index) else items[index]
+                if (value != null && value.identity == content.identity) {
+                    AlbumCard(
+                        value.item,
+                        names[value.item.summary.id] ?: value.item.summary.id.ordinaryDisplayName(),
+                        tileEdgePx,
+                        preview,
+                        onOpenAlbum,
+                    )
+                } else {
+                    Box(Modifier.fillMaxWidth().aspectRatio(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlbumCard(
+    item: AlbumCatalogItem,
+    name: String,
+    tileEdgePx: Int,
+    preview: TimelinePreview,
+    onOpenAlbum: (AlbumId) -> Unit,
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    val count = NumberFormat.getIntegerInstance(locale).format(item.summary.itemCount)
+    val countText = pluralStringResource(
+        R.plurals.browse_album_item_count,
+        item.summary.itemCount,
+        count,
+    )
+    val context = item.summary.id.displayContext()
+    val description = stringResource(R.string.browse_album_description, name, countText, context)
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button) { onOpenAlbum(item.summary.id) }
+            .focusable()
+            .semantics(mergeDescendants = true) { contentDescription = description },
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column {
+            Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                preview(
+                    item.summary.cover,
+                    description,
+                    stringResource(R.string.browse_timeline_preview_unavailable),
+                    tileEdgePx,
+                    Modifier.fillMaxSize(),
+                )
+            }
+            Column(Modifier.padding(MjSpacing.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(countText, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+internal fun AlbumId.displayName(): String = ordinaryDisplayName()
+
+internal fun AlbumId.displayContext(): String {
+    val bidi = BidiFormatter.getInstance()
+    val path = if (relativePath.isEmpty()) "/" else relativePath
+        .split('/')
+        .filter(String::isNotEmpty)
+        .joinToString("/") { bidi.unicodeWrap(it) }
+    return "$path - ${bidi.unicodeWrap(volumeName)}"
+}
+
+internal fun AlbumId.stableKey() = "${volumeName.length}:$volumeName:${relativePath.length}:$relativePath"
+
+private fun Int.toScrollOffset() = if (this == Int.MIN_VALUE) Int.MAX_VALUE else -this

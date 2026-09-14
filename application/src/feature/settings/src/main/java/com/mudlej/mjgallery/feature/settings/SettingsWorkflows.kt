@@ -40,6 +40,7 @@ import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceReadFailure
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import com.mudlej.mjgallery.preferences.PreferenceUpdateFailure
+import com.mudlej.mjgallery.preferences.GridPreferenceSurface
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import com.mudlej.mjgallery.preferences.persistAndApplyLocale
@@ -103,6 +104,7 @@ internal sealed interface AppearanceAction {
     data class Theme(val value: AppTheme) : AppearanceAction
     data class Palette(val value: AppPalette) : AppearanceAction
     data class Grid(
+        val surface: GridPreferenceSurface,
         val profile: TimelineGridProfile,
         val value: TimelineGridColumnChoice,
     ) : AppearanceAction
@@ -162,7 +164,13 @@ internal class AppearanceViewModel @Inject constructor(
     fun selectPalette(value: AppPalette) = admit(AppearanceAction.Palette(value))
 
     fun selectGrid(profile: TimelineGridProfile, value: TimelineGridColumnChoice) =
-        admit(AppearanceAction.Grid(profile, value))
+        selectGrid(GridPreferenceSurface.TIMELINE, profile, value)
+
+    fun selectGrid(
+        surface: GridPreferenceSurface,
+        profile: TimelineGridProfile,
+        value: TimelineGridColumnChoice,
+    ) = admit(AppearanceAction.Grid(surface, profile, value))
 
     fun retry() {
         if (mutableState.value.readFailure != null) {
@@ -186,7 +194,7 @@ internal class AppearanceViewModel @Inject constructor(
                 is AppearanceAction.Locale -> persistAndApplyLocale(action.value, store, localeAdapter)
                 is AppearanceAction.Theme -> store.updateTheme(action.value)
                 is AppearanceAction.Palette -> store.updatePalette(action.value)
-                is AppearanceAction.Grid -> store.updateTimelineGridColumns(action.profile, action.value)
+                is AppearanceAction.Grid -> store.updateGridColumns(action.surface, action.profile, action.value)
             }
             mutableState.update {
                 it.copy(
@@ -245,6 +253,10 @@ fun AppearanceRoute(
             palette = preferences.palette,
             compactTimelineGridColumns = preferences.compactTimelineGridColumns,
             expandedTimelineGridColumns = preferences.expandedTimelineGridColumns,
+            compactAlbumsGridColumns = preferences.compactAlbumsGridColumns,
+            expandedAlbumsGridColumns = preferences.expandedAlbumsGridColumns,
+            compactAlbumContentGridColumns = preferences.compactAlbumContentGridColumns,
+            expandedAlbumContentGridColumns = preferences.expandedAlbumContentGridColumns,
             loading = workflow.loading,
             updateInProgress = workflow.updating,
             failureMessage = failureId?.let {
@@ -260,6 +272,7 @@ fun AppearanceRoute(
             onSelectTheme = model::selectTheme,
             onSelectPalette = model::selectPalette,
             onSelectTimelineGridColumns = model::selectGrid,
+            onSelectGridColumns = model::selectGrid,
             onRetry = model::retry,
         ),
     )

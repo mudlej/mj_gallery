@@ -9,6 +9,7 @@ import android.database.sqlite.SQLiteReadOnlyDatabaseException
 import android.database.sqlite.SQLiteTableLockedException
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
+import androidx.paging.PagingSource
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
@@ -96,6 +97,12 @@ class RoomTimelineReader @Inject internal constructor(
         if (!afterResolution.matches(snapshot)) {
             return TimelineReaderFailure.STALE_GENERATION.left()
         }
+        val initialPage = when (val result = TimelinePagingSource(dao, query, snapshot, mutableCounters)
+            .load(PagingSource.LoadParams.Refresh(resolved, DEEP_TIMELINE_PAGE_SIZE, false))) {
+            is PagingSource.LoadResult.Page -> result
+            is PagingSource.LoadResult.Error -> throw result.throwable
+            is PagingSource.LoadResult.Invalid -> return TimelineReaderFailure.STALE_GENERATION.left()
+        }
         mutableCounters.semanticTargetsResolved.incrementAndGet()
         mutableCounters.generationsOpened.incrementAndGet()
         val readerSnapshot = snapshot.toReaderSnapshot(query)
@@ -113,9 +120,12 @@ class RoomTimelineReader @Inject internal constructor(
                         query = query,
                         generation = snapshot,
                         counters = mutableCounters,
+                        initialKey = resolved,
+                        initialPage = initialPage,
                     )
                 },
             ),
+            initialItems = initialPage.data,
         ).right()
     } catch (cancelled: CancellationException) {
         throw cancelled

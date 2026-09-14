@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.domain.navigation
 
+import com.mudlej.mjgallery.domain.media.AlbumId
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -38,5 +39,14 @@ class RoutesTest {
                 AboutRouteDescriptor,
             ).isValidSecondaryRouteStack(),
         )
+    }
+
+    @Test
+    fun `exact album route is admitted only beneath Albums`() {
+        val routes = listOf(AlbumRouteDescriptor(AlbumId("external_primary", "DCIM/Camera/")))
+
+        assertTrue(routes.isValidForRoot(RootDestination.ALBUMS))
+        assertFalse(routes.isValidForRoot(RootDestination.TIMELINE))
+        assertFalse(routes.isValidSecondaryRouteStack())
     }
 }

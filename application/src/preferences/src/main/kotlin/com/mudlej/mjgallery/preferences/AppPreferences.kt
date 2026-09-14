@@ -43,6 +43,12 @@ enum class TimelineGridProfile(val maximumColumns: Int) {
     EXPANDED(maximumColumns = 10),
 }
 
+enum class GridPreferenceSurface {
+    TIMELINE,
+    ALBUMS,
+    ALBUM_CONTENT,
+}
+
 @Serializable
 enum class TimelineGridColumnChoice(val columns: Int?) {
     AUTOMATIC(columns = null),
@@ -74,11 +80,30 @@ data class AppPreferences(
     val palette: AppPalette = AppPalette.DYNAMIC,
     val compactTimelineGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
     val expandedTimelineGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
+    val compactAlbumsGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
+    val expandedAlbumsGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
+    val compactAlbumContentGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
+    val expandedAlbumContentGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
     val secondaryRoutes: List<SecondaryRouteDescriptor> = emptyList(),
 ) {
     fun timelineGridColumns(profile: TimelineGridProfile): TimelineGridColumnChoice = when (profile) {
         TimelineGridProfile.COMPACT -> compactTimelineGridColumns
         TimelineGridProfile.EXPANDED -> expandedTimelineGridColumns
+    }
+
+    fun gridColumns(
+        surface: GridPreferenceSurface,
+        profile: TimelineGridProfile,
+    ): TimelineGridColumnChoice = when (surface) {
+        GridPreferenceSurface.TIMELINE -> timelineGridColumns(profile)
+        GridPreferenceSurface.ALBUMS -> when (profile) {
+            TimelineGridProfile.COMPACT -> compactAlbumsGridColumns
+            TimelineGridProfile.EXPANDED -> expandedAlbumsGridColumns
+        }
+        GridPreferenceSurface.ALBUM_CONTENT -> when (profile) {
+            TimelineGridProfile.COMPACT -> compactAlbumContentGridColumns
+            TimelineGridProfile.EXPANDED -> expandedAlbumContentGridColumns
+        }
     }
 }
 
@@ -118,8 +143,15 @@ interface PreferenceStore {
 
     suspend fun updatePalette(palette: AppPalette): Either<PreferenceUpdateFailure, Unit>
 
-    suspend fun updateTimelineGridColumns(
+    suspend fun updateGridColumns(
+        surface: GridPreferenceSurface,
         profile: TimelineGridProfile,
         choice: TimelineGridColumnChoice,
     ): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun updateTimelineGridColumns(
+        profile: TimelineGridProfile,
+        choice: TimelineGridColumnChoice,
+    ): Either<PreferenceUpdateFailure, Unit> =
+        updateGridColumns(GridPreferenceSurface.TIMELINE, profile, choice)
 }

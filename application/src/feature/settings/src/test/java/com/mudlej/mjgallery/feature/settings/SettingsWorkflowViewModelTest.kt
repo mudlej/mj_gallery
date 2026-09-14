@@ -26,6 +26,7 @@ import com.mudlej.mjgallery.preferences.PreferenceStore
 import com.mudlej.mjgallery.preferences.PreferenceUpdateFailure
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
+import com.mudlej.mjgallery.preferences.GridPreferenceSurface
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -101,6 +102,23 @@ class SettingsWorkflowViewModelTest {
 
         assertEquals(listOf("write:ARABIC", "apply:ARABIC"), effects)
     }
+
+    @Test
+    fun `appearance routes album grid choices to their independent surface and profile`() =
+        runTest(main.dispatcher.scheduler) {
+            val store = FakePreferenceStore()
+            val model = AppearanceViewModel(store, FakeLocaleAdapter())
+            runCurrent()
+
+            model.selectGrid(
+                GridPreferenceSurface.ALBUM_CONTENT,
+                TimelineGridProfile.EXPANDED,
+                TimelineGridColumnChoice.NINE,
+            )
+            runCurrent()
+
+            assertEquals(listOf("grid:ALBUM_CONTENT:EXPANDED:NINE"), store.calls)
+        }
 
     @Test
     fun `appearance never exposes defaults as current after a preference read failure`() =
@@ -230,10 +248,14 @@ class SettingsWorkflowViewModelTest {
             return nextWrite.await()
         }
 
-        override suspend fun updateTimelineGridColumns(
+        override suspend fun updateGridColumns(
+            surface: GridPreferenceSurface,
             profile: TimelineGridProfile,
             choice: TimelineGridColumnChoice,
-        ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
+        ): Either<PreferenceUpdateFailure, Unit> {
+            calls += "grid:$surface:$profile:$choice"
+            return nextWrite.await()
+        }
     }
 
     private class FakeLocaleAdapter(

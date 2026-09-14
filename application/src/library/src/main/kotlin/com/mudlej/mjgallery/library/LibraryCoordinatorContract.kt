@@ -10,6 +10,8 @@ sealed interface LibraryState {
         val itemCount: Int,
         val presentationRevision: Long,
         val refreshFailed: Boolean = false,
+        val refreshing: Boolean = false,
+        val visibility: LibraryVisibility? = null,
     ) : LibraryState {
         init {
             require(itemCount >= 0)
@@ -19,5 +21,7 @@ sealed interface LibraryState {
 
     data class Unavailable(val scope: MediaAccessScope?, val diagnosticId: String?) : LibraryState
 }
+
+data class LibraryVisibility(val accessEpoch: Long, val volumeVersions: Map<String, String>)
 
 enum class RefreshTrigger { PROCESS_START, RESUME, PERMISSION_RESULT, RETRY }

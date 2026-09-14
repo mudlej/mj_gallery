@@ -5,8 +5,10 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import com.mudlej.mjgallery.library.db.LibraryDatabase
 import com.mudlej.mjgallery.library.db.LibraryProjectionDao
+import com.mudlej.mjgallery.library.db.AlbumDao
 import com.mudlej.mjgallery.library.db.MIGRATION_1_2
 import com.mudlej.mjgallery.library.db.MIGRATION_2_3
+import com.mudlej.mjgallery.library.db.MIGRATION_3_4
 import com.mudlej.mjgallery.library.db.TimelineDao
 import dagger.Binds
 import dagger.Module
@@ -38,6 +40,7 @@ abstract class LibraryAuthorityBindings {
         source: AndroidLibraryInvalidationSource,
     ): LibraryInvalidationSource
     @Binds abstract fun bindTimelineReader(reader: RoomTimelineReader): TimelineReader
+    @Binds abstract fun bindAlbumReader(reader: RoomAlbumReader): AlbumReader
 }
 
 @Module
@@ -56,7 +59,7 @@ object LibraryModule {
     fun libraryDatabase(@ApplicationContext context: Context): LibraryDatabase =
         Room.databaseBuilder(context, LibraryDatabase::class.java, "mj-library.db")
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
     @Provides
@@ -64,4 +67,7 @@ object LibraryModule {
 
     @Provides
     fun timelineDao(database: LibraryDatabase): TimelineDao = database.timelineDao()
+
+    @Provides
+    fun albumDao(database: LibraryDatabase): AlbumDao = database.albumDao()
 }

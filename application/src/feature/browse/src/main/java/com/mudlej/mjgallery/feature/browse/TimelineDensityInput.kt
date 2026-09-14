@@ -47,6 +47,28 @@ internal suspend fun PointerInputScope.detectTimelineGridZoom(
     onPointerGestureFinished: () -> Unit,
     onStep: (Int, TimelineReflowTarget?) -> Long,
     onFinished: (TimelineGridProfile, Int, TimelineReflowTarget?, Long) -> Unit,
+) = detectDiscreteGridZoom(
+    profileAtStart = { configuration().profile },
+    renderedColumns = renderedColumns,
+    maximumColumns = maximumColumns,
+    anchorAt = { centroid -> gridState.densityAnchor(layout(), centroid, generationIdentity) },
+    gestureAllowed = { layout().generationMatches },
+    onScrollGestureStarted = onScrollGestureStarted,
+    onPointerGestureFinished = onPointerGestureFinished,
+    onStep = onStep,
+    onFinished = onFinished,
+)
+
+internal suspend fun <A> PointerInputScope.detectDiscreteGridZoom(
+    profileAtStart: () -> TimelineGridProfile,
+    renderedColumns: () -> Int,
+    maximumColumns: () -> Int,
+    anchorAt: (Offset) -> A?,
+    gestureAllowed: () -> Boolean,
+    onScrollGestureStarted: () -> Unit = {},
+    onPointerGestureFinished: () -> Unit = {},
+    onStep: (Int, A?) -> Long,
+    onFinished: (TimelineGridProfile, Int, A?, Long) -> Unit,
 ) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false)
@@ -55,7 +77,7 @@ internal suspend fun PointerInputScope.detectTimelineGridZoom(
         var columns = 1
         var previousSpan = 0f
         var accumulatedScale = 1f
-        var anchor: TimelineReflowTarget? = null
+        var anchor: A? = null
         var generation: Long? = null
         var changed = false
         var singlePointerTravel = Offset.Zero
@@ -73,17 +95,16 @@ internal suspend fun PointerInputScope.detectTimelineGridZoom(
                 }
             }
             if (pointerIds == null && pressed.size >= 2) {
-                val currentLayout = layout()
-                if (!currentLayout.generationMatches) {
+                if (!gestureAllowed()) {
                     onPointerGestureFinished()
                     return@awaitEachGesture
                 }
                 val participants = pressed.take(2)
                 pointerIds = participants.map(PointerInputChange::id)
-                profile = configuration().profile
+                profile = profileAtStart()
                 columns = renderedColumns()
                 val centroid = participants.timelineCentroid()
-                anchor = gridState.densityAnchor(currentLayout, centroid, generationIdentity)
+                anchor = anchorAt(centroid)
                 previousSpan = participants.timelineSpan(centroid)
                 event.changes.forEach(PointerInputChange::consume)
                 continue
@@ -112,7 +133,7 @@ internal suspend fun PointerInputScope.detectTimelineGridZoom(
             }
 
             val captured = participants.filterNotNull()
-            if (!layout().generationMatches) {
+            if (!gestureAllowed()) {
                 onPointerGestureFinished()
                 return@awaitEachGesture
             }

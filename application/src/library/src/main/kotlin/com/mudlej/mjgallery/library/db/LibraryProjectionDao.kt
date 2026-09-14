@@ -18,7 +18,7 @@ abstract class LibraryProjectionDao {
     @Query(
         """
         SELECT imageGrant, videoGrant, accessEpoch, phase, diagnosticId,
-               presentationRevision, timelineItemCount AS itemCount
+               presentationRevision, timelineItemCount AS itemCount, albumMetadataReady
         FROM access_state
         WHERE singletonId = 1
         """,
@@ -74,6 +74,7 @@ abstract class LibraryProjectionDao {
                 diagnosticId = null,
                 presentationRevision = presentationRevision,
                 timelineItemCount = 0,
+                albumMetadataReady = false,
             ),
         )
         writeTimelineSeekState(
@@ -137,6 +138,7 @@ abstract class LibraryProjectionDao {
             presentationRevision = snapshot.presentationRevision,
             checkpoints = checkpoints(snapshot.accessEpoch),
             itemCount = snapshot.itemCount,
+            albumMetadataReady = snapshot.albumMetadataReady,
         )
     }
 
@@ -179,11 +181,11 @@ abstract class LibraryProjectionDao {
     @Query(
         """
         INSERT OR REPLACE INTO media_item (
-            volumeName, kind, mediaStoreId, displayName, mimeType, width, height,
+            volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, accessEpoch,
             timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue
         )
-        SELECT volumeName, kind, mediaStoreId, displayName, mimeType, width, height,
+        SELECT volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, candidateAccessEpoch,
             9223372036854775807 - timelineInstant,
             9223372036854775807 - dateAdded,
@@ -217,11 +219,11 @@ abstract class LibraryProjectionDao {
     @Query(
         """
         INSERT INTO media_item (
-            volumeName, kind, mediaStoreId, displayName, mimeType, width, height,
+            volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, accessEpoch,
             timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue
         )
-        SELECT volumeName, kind, mediaStoreId, displayName, mimeType, width, height,
+        SELECT volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, candidateAccessEpoch,
             9223372036854775807 - timelineInstant,
             9223372036854775807 - dateAdded,
@@ -257,8 +259,11 @@ abstract class LibraryProjectionDao {
         videoGrant: MediaGrant,
     ): Boolean
 
-    @Query("UPDATE access_state SET phase = 'READY', diagnosticId = NULL WHERE singletonId = 1 AND accessEpoch = :expectedEpoch AND phase = 'EVALUATING'")
+    @Query("UPDATE access_state SET phase = 'READY', diagnosticId = NULL, albumMetadataReady = 1 WHERE singletonId = 1 AND accessEpoch = :expectedEpoch AND phase = 'EVALUATING'")
     protected abstract suspend fun setReady(expectedEpoch: Long): Int
+
+    @Query("UPDATE access_state SET albumMetadataReady = 1 WHERE singletonId = 1 AND accessEpoch = :expectedEpoch AND phase = 'READY'")
+    protected abstract suspend fun markAlbumMetadataReady(expectedEpoch: Long): Int
 
     @Transaction
     open suspend fun publishSnapshot(
@@ -297,7 +302,7 @@ abstract class LibraryProjectionDao {
         val readyVolumeNames = volumes
             .filter { it.isTimelineReady(expectedEpoch) }
             .map(VolumeCheckpointEntity::volumeName)
-        val presentationChanged = replacementRowsDiffer(
+        val presentationChanged = !current.albumMetadataReady || replacementRowsDiffer(
             runId = runId,
             expectedEpoch = expectedEpoch,
             volumeName = null,
@@ -309,6 +314,7 @@ abstract class LibraryProjectionDao {
         copyPublishedRun(runId)
         clearVolumeCheckpoints()
         if (volumes.isNotEmpty()) insertVolumeCheckpoints(volumes)
+        check(markAlbumMetadataReady(expectedEpoch) == 1)
         discardRun(runId)
         if (presentationChanged) advancePresentationRevision()
         return true
@@ -349,9 +355,9 @@ abstract class LibraryProjectionDao {
             )
             existing != item
         }
-        if (item == null) {
+        if (item == null && existing != null) {
             deleteMediaItem(expectedFence.volumeName, keyKind, keyId)
-        } else if (presentationChanged) {
+        } else if (item != null && presentationChanged) {
             upsertMediaItem(item)
         }
         if (presentationChanged) advancePresentationRevision()
@@ -384,13 +390,14 @@ abstract class LibraryProjectionDao {
         }
         val currentReady = checkpoint.isTimelineReady(expectedEpoch)
         val nextReady = volumeFence.isTimelineReady(expectedEpoch)
-        var rowsChanged = currentReady && nextReady && stagedVolumeRowsDiffer(
+        val stagedRowsChanged = stagedVolumeRowsDiffer(
             runId = runId,
             volumeName = volumeFence.volumeName,
             expectedEpoch = expectedEpoch,
             imageGrant = expectedScope.images,
             videoGrant = expectedScope.videos,
         )
+        var rowsChanged = currentReady && nextReady && stagedRowsChanged
         volumeMediaIdentities(volumeFence.volumeName, expectedEpoch).forEach { identity ->
             val activeKindIds = activeIds[identity.kind] ?: return@forEach
             if (identity.mediaStoreId !in activeKindIds) {
@@ -398,8 +405,8 @@ abstract class LibraryProjectionDao {
                 if (currentReady) rowsChanged = true
             }
         }
-        copyVolumeRun(runId, volumeFence.volumeName)
-        insertVolumeCheckpoints(listOf(volumeFence))
+        if (stagedRowsChanged) copyVolumeRun(runId, volumeFence.volumeName)
+        if (checkpoint != volumeFence) insertVolumeCheckpoints(listOf(volumeFence))
         discardRun(runId)
         if (
             rowsChanged ||
@@ -511,60 +518,3 @@ private fun checkpointsDiffer(
     accessEpoch: Long,
 ): Boolean = current.mapNotNull { it.presentationAt(accessEpoch) }.toSet() !=
     replacement.mapNotNull { it.presentationAt(accessEpoch) }.toSet()
-
-private const val REPLACEMENT_ROWS_DIFFER = """
-    WITH active_rows AS (
-        SELECT m.volumeName, m.kind, m.mediaStoreId, m.displayName, m.mimeType,
-               m.width, m.height, m.durationMillis, m.timelineInstant, m.dateAdded,
-               m.generationModified, m.size
-        FROM media_item AS m
-        JOIN access_state AS a
-          ON a.singletonId = 1 AND a.phase = 'READY'
-         AND a.accessEpoch = :expectedEpoch AND a.accessEpoch = m.accessEpoch
-        JOIN volume_checkpoint AS v
-          ON v.volumeName = m.volumeName AND v.mounted = 1
-         AND v.reconcileState = 'READY' AND v.committedAccessEpoch = a.accessEpoch
-        WHERE (:volumeName IS NULL OR m.volumeName = :volumeName)
-          AND ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
-            OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
-    ), staged_rows AS (
-        SELECT s.volumeName, s.kind, s.mediaStoreId, s.displayName, s.mimeType,
-               s.width, s.height, s.durationMillis, s.timelineInstant, s.dateAdded,
-               s.generationModified, s.size
-        FROM reconcile_staging AS s
-        WHERE s.runId = :runId AND s.candidateAccessEpoch = :expectedEpoch
-          AND s.isPending = 0 AND s.isTrashed = 0
-          AND (:volumeName IS NULL OR s.volumeName = :volumeName)
-          AND s.volumeName IN (:readyVolumeNames)
-          AND ((s.kind = 'IMAGE' AND :imageGrant != 'DENIED')
-            OR (s.kind = 'VIDEO' AND :videoGrant != 'DENIED'))
-    )
-    SELECT EXISTS(SELECT * FROM active_rows EXCEPT SELECT * FROM staged_rows)
-        OR EXISTS(SELECT * FROM staged_rows EXCEPT SELECT * FROM active_rows)
-"""
-
-private const val STAGED_VOLUME_ROWS_DIFFER = """
-    SELECT EXISTS(
-        SELECT 1
-        FROM reconcile_staging AS s
-        WHERE s.runId = :runId AND s.volumeName = :volumeName
-          AND s.candidateAccessEpoch = :expectedEpoch
-          AND s.isPending = 0 AND s.isTrashed = 0
-          AND ((s.kind = 'IMAGE' AND :imageGrant != 'DENIED')
-            OR (s.kind = 'VIDEO' AND :videoGrant != 'DENIED'))
-          AND NOT EXISTS(
-              SELECT 1
-              FROM media_item AS m
-              WHERE m.volumeName = s.volumeName AND m.kind = s.kind
-                AND m.mediaStoreId = s.mediaStoreId
-                AND m.accessEpoch = s.candidateAccessEpoch
-                AND m.displayName = s.displayName AND m.mimeType = s.mimeType
-                AND m.width = s.width AND m.height = s.height
-                AND m.durationMillis = s.durationMillis
-                AND m.timelineInstant = s.timelineInstant
-                AND m.dateAdded = s.dateAdded
-                AND m.generationModified = s.generationModified
-                AND m.size = s.size
-          )
-    )
-"""

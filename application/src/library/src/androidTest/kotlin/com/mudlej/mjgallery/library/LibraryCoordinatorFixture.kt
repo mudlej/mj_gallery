@@ -19,11 +19,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 
-internal class LibraryCoordinatorFixture {
-    val database = Room.inMemoryDatabaseBuilder(
-        ApplicationProvider.getApplicationContext<Context>(),
-        LibraryDatabase::class.java,
-    ).build()
+internal class LibraryCoordinatorFixture(databaseName: String? = null) {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    val database = if (databaseName == null) {
+        Room.inMemoryDatabaseBuilder(context, LibraryDatabase::class.java).build()
+    } else {
+        Room.databaseBuilder(context, LibraryDatabase::class.java, databaseName).build()
+    }
     val permission = FakePermission(FULL)
     val volumes = FakeVolumes(setOf("external_primary", "card"))
     val invalidations = FakeInvalidations()
@@ -89,6 +91,11 @@ internal class FakeMediaStore : MediaStoreGateway {
     @Volatile var exactCalls = 0
     @Volatile var canonicalCalls = 0
     var beforeCanonical: suspend (volumeName: String, call: Int) -> Unit = { _, _ -> }
+    var afterCanonical: suspend (volumeName: String) -> Unit = {}
+    var beforeFence: suspend (volumes: Set<String>) -> Unit = {}
+    var fenceFailure: MediaStoreFailure? = null
+    var canonicalRowsRead = 0
+    var idSweepCalls = 0
     val canonicalFailureVolumes = mutableSetOf<String>()
     val cancelCanonicalVolumes = mutableSetOf<String>()
 
@@ -101,12 +108,15 @@ internal class FakeMediaStore : MediaStoreGateway {
         lastVolumes = volumeNames
         lastScope = scope
         failure?.let { return it.left() }
-        val snapshotRows = rows
+        val snapshotRows = rows.filter { it.volumeName in volumeNames && scope.allows(it.kind) }
         beforeSnapshot(snapshotCalls)
         runSink.stage(snapshotRows)
         if (cancelAfterStage) throw CancellationException("controlled")
         snapshotRows.groupBy { it.volumeName to it.kind }.forEach { (identity, values) ->
-            runSink.markAccessible(identity.first, identity.second, values.map { it.mediaStoreId })
+            runSink.markAccessible(
+                identity.first, identity.second,
+                values.filterNot { it.isPending || it.isTrashed }.map { it.mediaStoreId },
+            )
             runSink.discardInaccessible(identity.first, identity.second)
         }
         onSnapshot()
@@ -131,9 +141,9 @@ internal class FakeMediaStore : MediaStoreGateway {
         durableGeneration: Long,
         runSink: SnapshotRunSink,
     ): Either<MediaStoreFailure, VolumeFence> {
-        failure?.let { return it.left() }
         canonicalCalls += 1
         beforeCanonical(volumeName, canonicalCalls)
+        failure?.let { return it.left() }
         if (volumeName in cancelCanonicalVolumes) throw CancellationException("controlled canonical")
         if (volumeName in canonicalFailureVolumes) {
             return MediaStoreFailure.QueryUnavailable(volumeName, null).left()
@@ -142,14 +152,19 @@ internal class FakeMediaStore : MediaStoreGateway {
         if (currentFence.opaqueVersion != opaqueVersion || currentFence.generation < durableGeneration) {
             return MediaStoreFailure.StaleSnapshot(volumeName).left()
         }
-        val volumeRows = rows.filter { it.volumeName == volumeName }
-        runSink.stage(volumeRows.filter { it.generationModified > durableGeneration })
+        val volumeRows = rows.filter { it.volumeName == volumeName && scope.allows(it.kind) }
+        val delta = volumeRows.filter {
+            it.generationModified > durableGeneration && it.generationModified <= currentFence.generation
+        }
+        canonicalRowsRead += delta.size
+        runSink.stage(delta)
         MediaKind.entries.filter { kind ->
             when (kind) {
                 MediaKind.IMAGE -> !scope.imagesDenied
                 MediaKind.VIDEO -> !scope.videosDenied
             }
         }.forEach { kind ->
+            idSweepCalls++
             runSink.markAccessible(
                 volumeName,
                 kind,
@@ -158,13 +173,17 @@ internal class FakeMediaStore : MediaStoreGateway {
             )
             runSink.discardInaccessible(volumeName, kind)
         }
+        afterCanonical(volumeName)
         return currentFence.right()
     }
 
     override suspend fun currentFence(
         volumeNames: Set<String>,
-    ): Either<MediaStoreFailure, SnapshotFence> =
-        SnapshotFence(fence.volumes.filterKeys { it in volumeNames }).right()
+    ): Either<MediaStoreFailure, SnapshotFence> {
+        beforeFence(volumeNames)
+        fenceFailure?.let { return it.left() }
+        return SnapshotFence(fence.volumes.filterKeys { it in volumeNames }).right()
+    }
 }
 
 internal class FakeInvalidations : LibraryInvalidationSource {

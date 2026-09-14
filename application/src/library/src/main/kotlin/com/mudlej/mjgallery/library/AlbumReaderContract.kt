@@ -1,0 +1,105 @@
+package com.mudlej.mjgallery.library
+
+import androidx.paging.PagingData
+import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.TimelinePageItem
+import com.mudlej.mjgallery.domain.media.TimelinePosition
+import java.time.ZoneId
+import kotlinx.coroutines.flow.Flow
+
+interface AlbumReader {
+    suspend fun openCatalog(
+        target: AlbumCatalogTarget? = null,
+    ): Either<AlbumReaderFailure, AlbumCatalogGeneration>
+
+    suspend fun openAlbum(
+        album: AlbumId,
+        timeZoneId: String,
+        target: AlbumContentTarget = AlbumContentTarget.Start,
+    ): Either<AlbumReaderFailure, AlbumContentGeneration>
+}
+
+enum class AlbumReaderFailure {
+    NOT_READY,
+    METADATA_BACKFILL_REQUIRED,
+    STALE_GENERATION,
+    DATABASE_BUSY,
+    DATABASE_IO,
+    DATABASE_FULL,
+    DATABASE_UNAVAILABLE,
+}
+
+data class AlbumSummary(
+    val id: AlbumId,
+    val itemCount: Int,
+    val newestTimelineInstant: Long,
+    val pinned: Boolean,
+    val cover: MediaTile,
+)
+
+data class AlbumCatalogItem(
+    val summary: AlbumSummary,
+    val globalOrdinal: Int,
+    val presentationRevision: Long,
+)
+
+data class AlbumCatalogTarget(
+    val album: AlbumId,
+    val fallbackOrdinal: Int,
+) {
+    init {
+        require(fallbackOrdinal >= 0)
+    }
+}
+
+class AlbumCatalogGeneration(
+    val presentationRevision: Long,
+    val itemCount: Int,
+    val resolvedTarget: AlbumCatalogItem?,
+    val pages: Flow<PagingData<AlbumCatalogItem>>,
+    val albumIds: List<AlbumId> = emptyList(),
+    val initialItems: List<AlbumCatalogItem> = emptyList(),
+) {
+    init {
+        require(itemCount >= 0)
+        require((resolvedTarget == null) == (itemCount == 0))
+        require(initialItems.size <= 60)
+        require(initialItems.all { it.presentationRevision == presentationRevision && it.globalOrdinal in 0 until itemCount })
+    }
+}
+
+sealed interface AlbumContentTarget {
+    data object Start : AlbumContentTarget
+
+    data class Media(
+        val position: TimelinePosition,
+        val fallbackOrdinal: Int,
+    ) : AlbumContentTarget {
+        init {
+            require(fallbackOrdinal >= 0)
+        }
+    }
+}
+
+data class AlbumResolvedMedia(
+    val position: TimelinePosition,
+    val globalOrdinal: Int,
+)
+
+class AlbumContentGeneration(
+    val album: AlbumId,
+    val timeZoneId: String,
+    val presentationRevision: Long,
+    val itemCount: Int,
+    val resolvedTarget: AlbumResolvedMedia?,
+    val pages: Flow<PagingData<TimelinePageItem>>,
+    val albumIds: List<AlbumId> = listOf(album),
+) {
+    init {
+        ZoneId.of(timeZoneId)
+        require(itemCount >= 0)
+        require((resolvedTarget == null) == (itemCount == 0))
+    }
+}

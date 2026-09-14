@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.integration
 import androidx.navigation3.runtime.NavKey
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
+import com.mudlej.mjgallery.domain.navigation.isValidForRoot
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.RootKey
 import com.mudlej.mjgallery.navigation.toAppNavKey
@@ -20,7 +21,7 @@ internal data class NavigationRequest(val stack: List<AppNavKey>) {
         require(stack.firstOrNull() is RootKey) {
             "A navigation request must retain one root at index zero"
         }
-        require(secondaryRoutes.isValidSecondaryRouteStack()) {
+        require(secondaryRoutes.isValidForRoot((stack.first() as RootKey).destination)) {
             "A navigation request contained an invalid secondary route stack"
         }
     }

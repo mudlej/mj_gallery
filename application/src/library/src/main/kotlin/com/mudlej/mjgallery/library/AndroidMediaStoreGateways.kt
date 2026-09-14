@@ -358,6 +358,7 @@ class AndroidMediaStoreGateway @Inject constructor(
             volumeName = volume,
             kind = kind,
             mediaStoreId = id,
+            relativePath = getString(getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)),
             displayName = getString(getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)).orEmpty(),
             mimeType = getString(getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)).orEmpty(),
             width = getInt(getColumnIndexOrThrow(MediaStore.MediaColumns.WIDTH)).coerceAtLeast(0),
@@ -389,6 +390,7 @@ class AndroidMediaStoreGateway @Inject constructor(
         val ID_PROJECTION = arrayOf(MediaStore.MediaColumns._ID)
         val ROW_PROJECTION = arrayOf(
             MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.RELATIVE_PATH,
             MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.MIME_TYPE,
             MediaStore.MediaColumns.WIDTH,

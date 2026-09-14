@@ -41,6 +41,7 @@ import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.preferences.AppLocale
 import com.mudlej.mjgallery.preferences.AppPalette
 import com.mudlej.mjgallery.preferences.AppTheme
+import com.mudlej.mjgallery.preferences.GridPreferenceSurface
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
 
@@ -182,42 +183,56 @@ fun AppearanceScreen(
                             )
                         }
                         AppearanceTarget.COMPACT_GRID -> {
-                            DialogChoiceSection(
-                                title = stringResource(item.titleResource),
-                                choices = TimelineGridColumnChoice.entries.filter {
-                                    it.isValidFor(TimelineGridProfile.COMPACT)
-                                },
-                                selected = state.compactTimelineGridColumns,
-                                enabled = !state.updateInProgress,
-                                itemKey = TimelineGridColumnChoice::name,
-                                label = { gridChoiceLabel(it) },
-                                onSelect = {
-                                    callbacks.onSelectTimelineGridColumns(
-                                        TimelineGridProfile.COMPACT,
-                                        it,
-                                    )
-                                },
-                                modifier = targetModifier,
-                            )
+                            GridChoiceSection(
+                                item, TimelineGridProfile.COMPACT,
+                                state.compactTimelineGridColumns, state, targetModifier,
+                            ) { callbacks.onSelectTimelineGridColumns(TimelineGridProfile.COMPACT, it) }
                         }
                         AppearanceTarget.EXPANDED_GRID -> {
-                            DialogChoiceSection(
-                                title = stringResource(item.titleResource),
-                                choices = TimelineGridColumnChoice.entries.filter {
-                                    it.isValidFor(TimelineGridProfile.EXPANDED)
-                                },
-                                selected = state.expandedTimelineGridColumns,
-                                enabled = !state.updateInProgress,
-                                itemKey = TimelineGridColumnChoice::name,
-                                label = { gridChoiceLabel(it) },
-                                onSelect = {
-                                    callbacks.onSelectTimelineGridColumns(
-                                        TimelineGridProfile.EXPANDED,
-                                        it,
-                                    )
-                                },
-                                modifier = targetModifier,
-                            )
+                            GridChoiceSection(
+                                item, TimelineGridProfile.EXPANDED,
+                                state.expandedTimelineGridColumns, state, targetModifier,
+                            ) { callbacks.onSelectTimelineGridColumns(TimelineGridProfile.EXPANDED, it) }
+                        }
+                        AppearanceTarget.COMPACT_ALBUMS_GRID -> {
+                            GridChoiceSection(
+                                item, TimelineGridProfile.COMPACT,
+                                state.compactAlbumsGridColumns, state, targetModifier,
+                            ) {
+                                callbacks.onSelectGridColumns(
+                                    GridPreferenceSurface.ALBUMS, TimelineGridProfile.COMPACT, it,
+                                )
+                            }
+                        }
+                        AppearanceTarget.EXPANDED_ALBUMS_GRID -> {
+                            GridChoiceSection(
+                                item, TimelineGridProfile.EXPANDED,
+                                state.expandedAlbumsGridColumns, state, targetModifier,
+                            ) {
+                                callbacks.onSelectGridColumns(
+                                    GridPreferenceSurface.ALBUMS, TimelineGridProfile.EXPANDED, it,
+                                )
+                            }
+                        }
+                        AppearanceTarget.COMPACT_ALBUM_CONTENT_GRID -> {
+                            GridChoiceSection(
+                                item, TimelineGridProfile.COMPACT,
+                                state.compactAlbumContentGridColumns, state, targetModifier,
+                            ) {
+                                callbacks.onSelectGridColumns(
+                                    GridPreferenceSurface.ALBUM_CONTENT, TimelineGridProfile.COMPACT, it,
+                                )
+                            }
+                        }
+                        AppearanceTarget.EXPANDED_ALBUM_CONTENT_GRID -> {
+                            GridChoiceSection(
+                                item, TimelineGridProfile.EXPANDED,
+                                state.expandedAlbumContentGridColumns, state, targetModifier,
+                            ) {
+                                callbacks.onSelectGridColumns(
+                                    GridPreferenceSurface.ALBUM_CONTENT, TimelineGridProfile.EXPANDED, it,
+                                )
+                            }
                         }
                     }
                 }
@@ -254,6 +269,27 @@ fun AppearanceScreen(
             }
         }
     }
+}
+
+@Composable
+private fun GridChoiceSection(
+    item: AppearanceCatalogItem,
+    profile: TimelineGridProfile,
+    selected: TimelineGridColumnChoice,
+    state: AppearanceState,
+    modifier: Modifier,
+    onSelect: (TimelineGridColumnChoice) -> Unit,
+) {
+    DialogChoiceSection(
+        title = stringResource(item.titleResource),
+        choices = TimelineGridColumnChoice.entries.filter { it.isValidFor(profile) },
+        selected = selected,
+        enabled = !state.updateInProgress,
+        itemKey = TimelineGridColumnChoice::name,
+        label = { gridChoiceLabel(it) },
+        onSelect = onSelect,
+        modifier = modifier,
+    )
 }
 
 @Composable

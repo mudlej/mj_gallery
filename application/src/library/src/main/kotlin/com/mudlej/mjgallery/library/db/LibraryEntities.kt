@@ -40,6 +40,8 @@ data class AccessStateEntity(
     val presentationRevision: Long = 0,
     @ColumnInfo(defaultValue = "0")
     val timelineItemCount: Int = 0,
+    @ColumnInfo(defaultValue = "0")
+    val albumMetadataReady: Boolean = false,
 ) {
     internal fun matches(expectedEpoch: Long, expectedScope: MediaAccessScope): Boolean =
         accessEpoch == expectedEpoch &&
@@ -88,6 +90,18 @@ internal data class CheckpointPresentation(
             orders = [Index.Order.ASC, Index.Order.DESC, Index.Order.DESC, Index.Order.ASC, Index.Order.ASC, Index.Order.DESC],
         ),
         Index(
+            name = "index_media_item_active_album",
+            value = [
+                "accessEpoch",
+                "volumeName",
+                "relativePath",
+                "timelineSortInstant",
+                "dateAddedSortValue",
+                "kind",
+                "mediaStoreIdSortValue",
+            ],
+        ),
+        Index(
             name = "index_media_item_active_timeline_seek",
             value = [
                 "accessEpoch",
@@ -104,6 +118,7 @@ data class MediaItemEntity(
     val volumeName: String,
     val kind: MediaKind,
     val mediaStoreId: Long,
+    val relativePath: String? = null,
     val displayName: String,
     val mimeType: String,
     val width: Int,
@@ -189,6 +204,7 @@ data class ReconcileStagingEntity(
     val volumeName: String,
     val kind: MediaKind,
     val mediaStoreId: Long,
+    val relativePath: String? = null,
     val displayName: String,
     val mimeType: String,
     val width: Int,
@@ -212,6 +228,7 @@ data class PublishedProjection(
     val presentationRevision: Long,
     val checkpoints: List<VolumeCheckpointEntity>,
     val itemCount: Int,
+    val albumMetadataReady: Boolean,
 )
 
 data class TimelinePresentationSnapshot(
@@ -222,6 +239,7 @@ data class TimelinePresentationSnapshot(
     val diagnosticId: String?,
     val presentationRevision: Long,
     val itemCount: Int,
+    val albumMetadataReady: Boolean,
 ) {
     val scope: com.mudlej.mjgallery.domain.media.MediaAccessScope
         get() = com.mudlej.mjgallery.domain.media.MediaAccessScope(imageGrant, videoGrant)
@@ -260,6 +278,30 @@ data class TimelinePageRow(
     val dateAdded: Long,
     val generationModified: Long,
     val size: Long,
+)
+
+data class AlbumSummaryRow(
+    val volumeName: String,
+    val relativePath: String,
+    val itemCount: Int,
+    val newestTimelineInstant: Long,
+    val pinRank: Int,
+    val coverKind: MediaKind,
+    val coverMediaStoreId: Long,
+    val coverDisplayName: String,
+    val coverMimeType: String,
+    val coverWidth: Int,
+    val coverHeight: Int,
+    val coverDurationMillis: Long,
+    val coverTimelineInstant: Long,
+    val coverDateAdded: Long,
+    val coverGenerationModified: Long,
+    val coverSize: Long,
+)
+
+data class AlbumIdentityRow(
+    val volumeName: String,
+    val relativePath: String,
 )
 
 data class TimelineSeekRow(

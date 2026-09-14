@@ -84,6 +84,7 @@ class TimelineGeneration(
     val snapshot: TimelineReaderSnapshot,
     val resolvedTarget: TimelineResolvedTarget?,
     val pages: Flow<PagingData<TimelinePageItem>>,
+    val initialItems: List<TimelinePageItem> = emptyList(),
 ) {
     val query: TimelineQuery get() = snapshot.query
     val presentationRevision: Long get() = snapshot.presentationRevision
@@ -92,6 +93,12 @@ class TimelineGeneration(
     init {
         require((resolvedTarget == null) == (itemCount == 0))
         require(resolvedTarget == null || resolvedTarget.snapshot == snapshot)
+        require(initialItems.size <= DEEP_TIMELINE_PAGE_SIZE)
+        require(initialItems.all { it.presentationRevision == presentationRevision && it.globalOrdinal in 0 until itemCount })
+        require(initialItems.zipWithNext().all { (a, b) -> b.globalOrdinal == a.globalOrdinal + 1 })
+        require(initialItems.isEmpty() || initialItems.any {
+            it.position == resolvedTarget?.position && it.globalOrdinal == resolvedTarget?.globalOrdinal
+        })
     }
 }
 

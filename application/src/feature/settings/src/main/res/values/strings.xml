@@ -124,7 +124,7 @@
     <string name="settings_no_results">No settings found</string>
     <string name="settings_no_results_message">Try a different search.</string>
     <string name="settings_language_summary">Choose the language used by MJ Gallery.</string>
-    <string name="settings_appearance_summary">Language, theme, color palette, and Timeline grid</string>
+    <string name="settings_appearance_summary">Language, theme, color palette, and grid sizes</string>
     <string name="settings_theme_summary">Use the system, light, or dark theme.</string>
     <string name="settings_palette_summary">Choose the app color palette.</string>
     <string name="settings_diagnostics_summary">Review local diagnostic information</string>
@@ -132,11 +132,15 @@
     <string name="settings_compact_grid_summary">Used in narrow and folded windows.</string>
     <string name="settings_expanded_grid">Expanded grid size</string>
     <string name="settings_expanded_grid_summary">Used in wide, unfolded, and tablet windows.</string>
+    <string name="settings_compact_albums_grid">Albums compact grid size</string>
+    <string name="settings_expanded_albums_grid">Albums expanded grid size</string>
+    <string name="settings_compact_album_content_grid">Album media compact grid size</string>
+    <string name="settings_expanded_album_content_grid">Album media expanded grid size</string>
     <string name="settings_automatic">Automatic</string>
     <string name="settings_keywords_language">language locale regional Arabic English system</string>
     <string name="settings_keywords_theme">theme light dark system appearance</string>
     <string name="settings_keywords_palette">color palette appearance dynamic violet blue</string>
-    <string name="settings_keywords_grid">grid columns zoom pinch thumbnails folded unfolded phone tablet timeline</string>
+    <string name="settings_keywords_grid">grid columns zoom pinch thumbnails folded unfolded phone tablet timeline albums media</string>
     <string name="settings_keywords_diagnostics">diagnostics logs export health local</string>
     <string name="settings_keywords_about">about version licenses open source build</string>
     <plurals name="settings_columns">

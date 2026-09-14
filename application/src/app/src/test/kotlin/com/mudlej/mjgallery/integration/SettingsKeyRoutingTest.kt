@@ -3,6 +3,8 @@ package com.mudlej.mjgallery.integration
 import com.mudlej.mjgallery.diagnostics.ProcessRouteCategory
 import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.navigation.AppNavKey
+import com.mudlej.mjgallery.navigation.AlbumKey
+import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.navigation.AppearanceKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 import kotlinx.serialization.decodeFromString
@@ -36,4 +38,11 @@ class SettingsKeyRoutingTest {
         }
     }
 
+    @Test
+    fun `root navigation is hidden for an album detail`() {
+        assertEquals(false, AlbumKey(AlbumId("external_primary", "DCIM/Camera/")).showsRootNavigation())
+        assertEquals(true, com.mudlej.mjgallery.navigation.RootKey(
+            com.mudlej.mjgallery.domain.navigation.RootDestination.ALBUMS,
+        ).showsRootNavigation())
+    }
 }

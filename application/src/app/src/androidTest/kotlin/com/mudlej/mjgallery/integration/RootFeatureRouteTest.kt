@@ -26,6 +26,12 @@ import com.mudlej.mjgallery.feature.browse.TimelineGridPreferenceWriteResult
 import com.mudlej.mjgallery.feature.browse.TimelinePreview
 import com.mudlej.mjgallery.feature.browse.TimelinePagingItem
 import com.mudlej.mjgallery.feature.browse.TimelineScreenState
+import com.mudlej.mjgallery.feature.browse.BrowseCallbacks
+import com.mudlej.mjgallery.feature.browse.BrowseContent
+import com.mudlej.mjgallery.feature.browse.BrowseLayout
+import com.mudlej.mjgallery.feature.browse.BrowseRoot
+import com.mudlej.mjgallery.feature.browse.BrowseScreen
+import com.mudlej.mjgallery.feature.browse.BrowseState
 import com.mudlej.mjgallery.feature.memories.R as MemoriesR
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
 import java.util.concurrent.atomic.AtomicInteger
@@ -72,6 +78,21 @@ class RootFeatureRouteTest {
                             ),
                             EMPTY_PREVIEW,
                             EMPTY_PREFETCH,
+                        )
+                    },
+                    albumsContent = {
+                        BrowseScreen(
+                            BrowseState<Any>(
+                                BrowseRoot.ALBUMS,
+                                BrowseLayout.GRID,
+                                BrowseContent.PermissionRequired(
+                                    com.mudlej.mjgallery.design.MjPermissionScope.IMAGES_AND_VIDEOS,
+                                ),
+                            ),
+                            BrowseCallbacks(
+                                {}, {}, {}, {}, { settingsRequests.incrementAndGet() }, {}, {}, {}, {}, {},
+                                { requests.incrementAndGet() }, {},
+                            ),
                         )
                     },
                     onRequestDeferredMediaAccess = { requests.incrementAndGet() },

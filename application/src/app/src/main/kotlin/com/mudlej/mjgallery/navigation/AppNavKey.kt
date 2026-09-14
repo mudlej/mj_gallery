@@ -2,6 +2,8 @@ package com.mudlej.mjgallery.navigation
 
 import androidx.navigation3.runtime.NavKey
 import com.mudlej.mjgallery.domain.navigation.AboutRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.AlbumRouteDescriptor
+import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.navigation.AppearanceRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.DiagnosticExportReviewRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
@@ -18,6 +20,9 @@ sealed interface AppNavKey : NavKey
 
 @Serializable
 data class RootKey(val destination: RootDestination) : AppNavKey
+
+@Serializable
+data class AlbumKey(val album: AlbumId) : AppNavKey
 
 @Serializable
 data object SettingsKey : AppNavKey
@@ -44,6 +49,7 @@ data object DiagnosticExportReviewKey : AppNavKey
 
 internal fun AppNavKey.toSecondaryRouteDescriptor(): SecondaryRouteDescriptor? = when (this) {
     is RootKey -> null
+    is AlbumKey -> AlbumRouteDescriptor(album)
     SettingsKey -> SettingsRouteDescriptor
     is AppearanceKey -> AppearanceRouteDescriptor(target)
     AboutKey -> AboutRouteDescriptor
@@ -54,6 +60,7 @@ internal fun AppNavKey.toSecondaryRouteDescriptor(): SecondaryRouteDescriptor? =
 }
 
 internal fun SecondaryRouteDescriptor.toAppNavKey(): AppNavKey = when (this) {
+    is AlbumRouteDescriptor -> AlbumKey(album)
     SettingsRouteDescriptor -> SettingsKey
     is AppearanceRouteDescriptor -> AppearanceKey(target)
     AboutRouteDescriptor -> AboutKey

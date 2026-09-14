@@ -20,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -28,6 +29,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.selects.select
 
 @Singleton
 class LibraryCoordinator @Inject constructor(
@@ -52,6 +54,10 @@ class LibraryCoordinator @Inject constructor(
     private val mountedVolumeNames = AtomicReference<Set<String>>(emptySet())
     private val volumeJobs = ConcurrentHashMap<String, Job>()
     private val volumeGates = VolumeGateRegistry()
+    private var stagingCleaned = false
+    private val reconciliation = ProjectionReconciliation(
+        permissionGateway, mountedVolumeGateway, mediaStoreGateway, dao, volumeGates,
+    )
     private lateinit var processScope: CoroutineScope
 
     fun start(scope: CoroutineScope) {
@@ -86,9 +92,9 @@ class LibraryCoordinator @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SQLiteException) {
-                publishUnexpectedFailure()
+                refreshMutex.withLock { publishUnexpectedFailure() }
             } catch (_: SecurityException) {
-                publishUnexpectedFailure()
+                refreshMutex.withLock { publishUnexpectedFailure() }
             }
         }
     }
@@ -99,13 +105,41 @@ class LibraryCoordinator @Inject constructor(
         refreshMutex.withLock { refreshWithOneStaleRetry(trigger) }
     }
 
-    private suspend fun refreshWithOneStaleRetry(trigger: RefreshTrigger) {
-        if (refreshOnce(trigger) != RefreshOutcome.STALE) return
-        if (refreshOnce(trigger) == RefreshOutcome.STALE) publishUnexpectedFailure()
+    private suspend fun refreshWithOneStaleRetry(
+        trigger: RefreshTrigger,
+        priorFailure: Boolean = false,
+    ) {
+        var failed = priorFailure
+        try {
+            if (!stagingCleaned) {
+                dao.discardAllStaging()
+                stagingCleaned = true
+            }
+            repeat(2) {
+                val result = refreshOnce(trigger)
+                failed = failed || result.failed
+                if (!result.stale) {
+                    if (failed) publishUnexpectedFailure() else publishLiveProjection(refreshFailed = false)
+                    return
+                }
+            }
+            publishUnexpectedFailure()
+        } catch (cancelled: CancellationException) {
+            val ready = mutableState.value as? LibraryState.Ready
+            if (ready != null) {
+                withContext(NonCancellable) {
+                    gateUnsafeProjection()
+                    publishLiveProjection(failed || ready.refreshFailed)
+                }
+            }
+            throw cancelled
+        } finally {
+            val ready = mutableState.value as? LibraryState.Ready
+            if (ready?.refreshing == true) mutableState.value = ready.copy(refreshing = false)
+        }
     }
 
-    @Suppress("UNUSED_PARAMETER")
-    private suspend fun refreshOnce(trigger: RefreshTrigger): RefreshOutcome {
+    private suspend fun refreshOnce(trigger: RefreshTrigger): RefreshResult {
         val initialScope = permissionGateway.currentScope()
         val initialVolumes = mountedVolumeGateway.currentSpecificVolumes()
         mountedVolumeNames.set(initialVolumes)
@@ -116,128 +150,93 @@ class LibraryCoordinator @Inject constructor(
             updateRegistrations(initialScope, emptySet())
             if (published?.scope == initialScope) {
                 mutableState.value = LibraryState.Denied(initialScope)
-                return RefreshOutcome.COMPLETE
+                return RefreshResult()
             }
             mutableState.value = LibraryState.Bootstrapping
             val epoch = dao.beginScopeReplacement(initialScope)
             if (dao.commitDenied(epoch)) mutableState.value = LibraryState.Denied(initialScope)
-            return RefreshOutcome.COMPLETE
+            return RefreshResult()
         }
 
         val backgroundProjection = published?.takeIf {
-            it.scope == initialScope && !initialScope.hasSelectedAccess
+            it.scope == initialScope && !initialScope.hasSelectedAccess && it.albumMetadataReady
         }
-        updateRegistrations(
-            scope = initialScope,
-            volumes = backgroundProjection?.readyVolumeNames(initialVolumes).orEmpty(),
-        )
-        val replacingScope = backgroundProjection == null
-        val epoch = if (backgroundProjection != null) {
-            mutableState.value = LibraryState.Ready(
-                scope = initialScope,
-                itemCount = backgroundProjection.itemCount,
-                presentationRevision = backgroundProjection.presentationRevision,
-            )
-            backgroundProjection.accessEpoch
-        } else {
-            mutableState.value = LibraryState.Bootstrapping
-            dao.beginScopeReplacement(initialScope)
-        }
-
-        val run = FullReplacementRun(dao, epoch)
-        try {
-            val candidate = mediaStoreGateway.stageFullReplacement(initialVolumes, initialScope, run)
-            if (candidate is Either.Left) {
-                if (candidate.value is MediaStoreFailure.StaleSnapshot) {
-                    run.discard()
-                    return RefreshOutcome.STALE
-                }
-                refreshFailed(run, epoch, initialScope, replacingScope)
-                return RefreshOutcome.COMPLETE
+        if (backgroundProjection != null) {
+            val fence = mediaStoreGateway.currentFence(initialVolumes)
+            if (trigger == RefreshTrigger.PROCESS_START) {
+                pendingRefresh.compareAndSet(RefreshTrigger.RESUME, null)
             }
-            val candidateFence = (candidate as Either.Right).value
-            val currentScope = permissionGateway.currentScope()
-            val currentVolumes = mountedVolumeGateway.currentSpecificVolumes()
-            if (currentScope != initialScope || currentVolumes != initialVolumes) {
-                run.discard()
-                return RefreshOutcome.STALE
-            }
-            val currentFence = mediaStoreGateway.currentFence(currentVolumes)
-            if (currentFence is Either.Left) {
-                refreshFailed(run, epoch, currentScope, replacingScope)
-                return RefreshOutcome.COMPLETE
-            }
-            if ((currentFence as Either.Right).value != candidateFence) {
-                run.discard()
-                return RefreshOutcome.STALE
-            }
-            val volumes = candidateFence.volumes.entries.sortedBy { it.key }.map { (name, fence) ->
-                VolumeCheckpointEntity(
-                    volumeName = name,
-                    mounted = true,
-                    opaqueVersion = fence.opaqueVersion,
-                    durableGeneration = fence.generation,
-                    reconcileState = ReconcileState.READY,
-                    committedAccessEpoch = epoch,
+            if (
+                mountedVolumeGateway.currentSpecificVolumes() != initialVolumes ||
+                permissionGateway.currentScope() != initialScope
+            ) return RefreshResult(stale = true)
+            if (fence is Either.Right && backgroundProjection.compatibleWith(fence.value, initialVolumes)) {
+                updateRegistrations(initialScope, initialVolumes)
+                mutableState.value = LibraryState.Ready(
+                    scope = initialScope,
+                    itemCount = backgroundProjection.itemCount,
+                    presentationRevision = backgroundProjection.presentationRevision,
+                    refreshFailed = (mutableState.value as? LibraryState.Ready)?.refreshFailed == true,
+                    refreshing = true,
+                    visibility = backgroundProjection.visibility(),
                 )
+                return reconcileCanonicalBatch(initialVolumes)
             }
-            val committed = if (replacingScope) {
-                dao.publishSnapshot(run.id, epoch, volumes)
-            } else {
-                dao.publishBackgroundSnapshot(run.id, epoch, initialScope, volumes)
-            }
-            if (!committed) {
-                run.discard()
-                return RefreshOutcome.STALE
-            }
-            mountedVolumeNames.set(currentVolumes)
-            updateRegistrations(currentScope, currentVolumes)
-            publishLiveProjection(refreshFailed = false)
-            return RefreshOutcome.COMPLETE
-        } catch (cancelled: CancellationException) {
-            withContext(NonCancellable) { run.discard() }
-            throw cancelled
-        } catch (_: RoomStagingException) {
-            refreshFailed(run, epoch, initialScope, replacingScope)
-            return RefreshOutcome.COMPLETE
-        } catch (_: SQLiteException) {
-            refreshFailed(run, epoch, initialScope, replacingScope)
-            return RefreshOutcome.COMPLETE
-        } catch (_: SecurityException) {
-            refreshFailed(run, epoch, initialScope, replacingScope)
-            return RefreshOutcome.COMPLETE
         }
-    }
-
-    private suspend fun refreshFailed(
-        run: ReconciliationRun,
-        epoch: Long,
-        scope: MediaAccessScope,
-        replacingScope: Boolean,
-    ) {
-        run.discard()
-        if (replacingScope) {
-            dao.markUnavailable(epoch, null)
-            mutableState.value = LibraryState.Unavailable(scope, null)
-        } else {
-            publishUnexpectedFailure()
-        }
+        mutableState.value = LibraryState.Bootstrapping
+        val epoch = dao.beginScopeReplacement(initialScope)
+        updateRegistrations(initialScope, initialVolumes)
+        val outcome = reconciliation.replace(initialScope, initialVolumes, epoch)
+        if (outcome == ReconciliationOutcome.FAILED) dao.markUnavailable(epoch, null)
+        return RefreshResult(
+            stale = outcome != ReconciliationOutcome.COMPLETE && outcome != ReconciliationOutcome.FAILED,
+            failed = outcome == ReconciliationOutcome.FAILED,
+        )
     }
 
     private suspend fun publishUnexpectedFailure() {
-        val projection = dao.readPublishedProjection()
-        mutableState.value = if (projection != null && projection.itemCount > 0) {
-            LibraryState.Ready(
-                scope = projection.scope,
-                itemCount = projection.itemCount,
-                presentationRevision = projection.presentationRevision,
-                refreshFailed = true,
-            )
-        } else {
-            LibraryState.Unavailable(permissionGateway.currentScope(), null)
-        }
-
+        gateUnsafeProjection()
+        publishLiveProjection(refreshFailed = true)
     }
+
+    private suspend fun gateUnsafeProjection(
+        resetRequired: Boolean = false,
+        recheckFence: Boolean = true,
+    ) {
+        val projection = dao.readPublishedProjection() ?: return
+        var scope = permissionGateway.currentScope()
+        if (resetRequired || projection.scope != scope) {
+            mutableState.value = LibraryState.Bootstrapping
+            dao.beginScopeReplacement(scope)
+            return
+        }
+        val ready = mutableState.value as? LibraryState.Ready
+        val refreshing = ready?.refreshing == true
+        val refreshFailed = ready?.refreshFailed == true
+        publishLiveProjection(refreshFailed, refreshing)
+        if (!recheckFence || dao.readPublishedProjection() == null || scope.bothDenied) return
+        val volumes = mountedVolumeNames.get()
+        val fence = try {
+            mediaStoreGateway.currentFence(volumes).getOrNull()
+        } catch (_: SQLiteException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+        publishLiveProjection(refreshFailed, refreshing)
+        if (dao.readPublishedProjection() == null) return
+        scope = permissionGateway.currentScope()
+        val stillMounted = volumes.intersect(mountedVolumeNames.get())
+        val liveFence = fence?.let { SnapshotFence(it.volumes.filterKeys(stillMounted::contains)) }
+        if (
+            projection.scope != scope || liveFence == null ||
+            !projection.compatibleWith(liveFence, stillMounted)
+        ) {
+            mutableState.value = LibraryState.Bootstrapping
+            dao.beginScopeReplacement(scope)
+        }
+    }
+
     private fun updateRegistrations(scope: MediaAccessScope, volumes: Set<String>) {
         if (started.get()) invalidationSource.updateRegistrations(scope, volumes)
     }
@@ -249,10 +248,7 @@ class LibraryCoordinator @Inject constructor(
                 canonicalInvalidations.add(invalidation.volumeName)
             LibraryInvalidation.VolumesChanged -> volumesChanged.set(true)
         }
-        if (
-            invalidation !is LibraryInvalidation.VolumesChanged &&
-            mutableState.value is LibraryState.Ready
-        ) {
+        if (mutableState.value is LibraryState.Ready) {
             val refreshJob = activeRefreshJob.get()
             val refreshTrigger = activeRefreshTrigger.get()
             if (refreshJob != null && refreshTrigger != null) {
@@ -275,9 +271,24 @@ class LibraryCoordinator @Inject constructor(
                     refreshMutex.withLock {
                         if (hadVolumeChange) reconcileMountedVolumes()
                         reconcileExactBatch(exactBatch)
-                        reconcileCanonicalBatch(canonicalBatch + drainSet(canonicalInvalidations))
+                        val result = reconcileCanonicalBatch(
+                            canonicalBatch + drainSet(canonicalInvalidations),
+                        )
+                        if (result.stale) {
+                            refreshWithOneStaleRetry(RefreshTrigger.RETRY, result.failed)
+                        } else if (result.failed) {
+                            publishUnexpectedFailure()
+                        } else {
+                            publishLiveProjection(refreshFailed = false)
+                        }
                     }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: SQLiteException) {
+                refreshMutex.withLock { publishUnexpectedFailure() }
+            } catch (_: SecurityException) {
+                refreshMutex.withLock { publishUnexpectedFailure() }
             } finally {
                 drainRunning.set(false)
                 if (
@@ -300,8 +311,8 @@ class LibraryCoordinator @Inject constructor(
             volumeJobs.remove(volume)?.cancel()
         }
         dao.gateMountedVolumes(currentVolumes)
-        val scope = permissionGateway.currentScope()
         val projection = dao.readPublishedProjection()
+        val scope = permissionGateway.currentScope()
         if (projection != null && projection.scope != scope) {
             pendingRefresh.set(RefreshTrigger.PERMISSION_RESULT)
             requestRefresh(RefreshTrigger.PERMISSION_RESULT)
@@ -356,8 +367,10 @@ class LibraryCoordinator @Inject constructor(
             durableGeneration = fence.generation,
         )
         val committed = volumeGates.withVolume(key.volumeName) {
+            val commitFence = mediaStoreGateway.currentFence(setOf(key.volumeName))
             if (
-                key.volumeName !in mountedVolumeNames.get() ||
+                commitFence != currentFence ||
+                key.volumeName !in mountedVolumeGateway.currentSpecificVolumes() ||
                 permissionGateway.currentScope() != scope
             ) {
                 false
@@ -376,141 +389,60 @@ class LibraryCoordinator @Inject constructor(
         canonicalInvalidations.add(key.volumeName)
     }
 
-    private suspend fun reconcileCanonicalBatch(volumeNames: Set<String>) {
-        if (volumeNames.isEmpty()) return
-        supervisorScope {
-            volumeNames.sorted().map { volumeName ->
-                launchTrackedVolume(volumeName) { reconcileCanonical(volumeName) }
-            }.joinAll()
+    private suspend fun reconcileCanonicalBatch(volumeNames: Set<String>): RefreshResult {
+        if (volumeNames.isEmpty()) return RefreshResult()
+        val projection = dao.readPublishedProjection() ?: return RefreshResult(stale = true)
+        if (projection.scope != permissionGateway.currentScope() || !projection.albumMetadataReady) {
+            return RefreshResult(stale = true)
         }
-    }
-
-    private suspend fun reconcileCanonical(volumeName: String) {
-        if (volumeName !in mountedVolumeNames.get()) return
-        val projection = dao.readPublishedProjection() ?: return
-        val scope = permissionGateway.currentScope()
-        if (projection.scope != scope || scope.bothDenied) return
-        val checkpoint = dao.checkpoint(volumeName)
-        if (checkpoint == null || checkpoint.opaqueVersion.isEmpty()) {
-            reconcileFullVolume(volumeName, projection.accessEpoch, scope)
-            return
-        }
-
-        val run = CanonicalDeltaRun(dao, projection.accessEpoch, volumeName)
-        try {
-            val candidate = mediaStoreGateway.stageCanonicalDelta(
-                volumeName = volumeName,
-                scope = scope,
-                opaqueVersion = checkpoint.opaqueVersion,
-                durableGeneration = checkpoint.durableGeneration,
-                runSink = run,
-            )
-            if (candidate is Either.Left) {
-                run.discard()
-                if (candidate.value is MediaStoreFailure.StaleSnapshot) {
-                    reconcileFullVolume(volumeName, projection.accessEpoch, scope)
-                } else {
-                    publishLiveProjection(refreshFailed = true)
-                }
-                return
-            }
-            val fence = (candidate as Either.Right).value
-            val remounting =
-                !checkpoint.mounted || checkpoint.reconcileState != ReconcileState.READY
-            val nextCheckpoint = checkpoint.copy(
-                opaqueVersion = fence.opaqueVersion,
-                durableGeneration = fence.generation,
-                mounted = true,
-                reconcileState = ReconcileState.READY,
-                committedAccessEpoch = projection.accessEpoch,
-            )
-            val committed = volumeGates.withVolume(volumeName) {
-                if (
-                    volumeName !in mountedVolumeNames.get() ||
-                    permissionGateway.currentScope() != scope
-                ) {
-                    false
-                } else {
-                    dao.commitCanonicalDelta(
-                        runId = run.id,
-                        expectedEpoch = projection.accessEpoch,
-                        expectedScope = scope,
-                        remounting = remounting,
-                        volumeFence = nextCheckpoint,
-                        activeIds = run.activeIds(),
-                    )
+        val failureObserved = AtomicBoolean(false)
+        val outcomes = try {
+            supervisorScope {
+                val pending = volumeNames.intersect(mountedVolumeNames.get()).sorted().associateWith { volume ->
+                    async {
+                        reconciliation.canonical(volume, projection).also {
+                            if (it == ReconciliationOutcome.FAILED) failureObserved.set(true)
+                        }
+                    }
+                }.toMutableMap()
+                buildList<ReconciliationOutcome> {
+                    while (pending.isNotEmpty()) {
+                        val (volume, outcome) = select<Pair<String, ReconciliationOutcome>> {
+                            pending.forEach { (volume, work) -> work.onAwait { volume to it } }
+                        }
+                        pending.remove(volume)
+                        add(outcome)
+                        if (outcome == ReconciliationOutcome.COMPLETE) {
+                            val ready = mutableState.value as? LibraryState.Ready
+                            if (ready != null) {
+                                publishLiveProjection(
+                                    refreshFailed = ready.refreshFailed || failureObserved.get(),
+                                    refreshing = ready.refreshing,
+                                )
+                            }
+                        } else {
+                            if (outcome == ReconciliationOutcome.UNMOUNTED) {
+                                dao.gateMountedVolumes(mountedVolumeNames.get() - volume)
+                            }
+                            gateUnsafeProjection(
+                                resetRequired = outcome == ReconciliationOutcome.RESET_REQUIRED,
+                                recheckFence = false,
+                            )
+                        }
+                    }
                 }
             }
-            if (!committed) run.discard()
-            publishLiveProjection(refreshFailed = !committed)
         } catch (cancelled: CancellationException) {
-            withContext(NonCancellable) { run.discard() }
+            val ready = mutableState.value as? LibraryState.Ready
+            if (ready != null && failureObserved.get()) {
+                mutableState.value = ready.copy(refreshFailed = true)
+            }
             throw cancelled
         }
-    }
-
-    private suspend fun reconcileFullVolume(
-        volumeName: String,
-        accessEpoch: Long,
-        scope: MediaAccessScope,
-    ) {
-        if (volumeName !in mountedVolumeNames.get()) return
-        val run = FullReplacementRun(dao, accessEpoch)
-        try {
-            val candidate = mediaStoreGateway.stageFullReplacement(
-                volumeNames = setOf(volumeName),
-                scope = scope,
-                runSink = run,
-            )
-            if (candidate is Either.Left) {
-                run.discard()
-                publishLiveProjection(refreshFailed = true)
-                return
-            }
-            val candidateFence = (candidate as Either.Right).value
-            val currentFence = mediaStoreGateway.currentFence(setOf(volumeName))
-            if (
-                currentFence is Either.Left ||
-                (currentFence as Either.Right).value != candidateFence
-            ) {
-                run.discard()
-                publishLiveProjection(refreshFailed = true)
-                return
-            }
-            val fence = candidateFence.volumes[volumeName]
-            if (fence == null) {
-                run.discard()
-                return
-            }
-            val checkpoint = VolumeCheckpointEntity(
-                volumeName = volumeName,
-                opaqueVersion = fence.opaqueVersion,
-                durableGeneration = fence.generation,
-                mounted = true,
-                reconcileState = ReconcileState.READY,
-                committedAccessEpoch = accessEpoch,
-            )
-            val committed = volumeGates.withVolume(volumeName) {
-                if (
-                    volumeName !in mountedVolumeNames.get() ||
-                    permissionGateway.currentScope() != scope
-                ) {
-                    false
-                } else {
-                    dao.commitVolumeReplacement(
-                        runId = run.id,
-                        expectedEpoch = accessEpoch,
-                        expectedScope = scope,
-                        volumeFence = checkpoint,
-                    )
-                }
-            }
-            if (!committed) run.discard()
-            publishLiveProjection(refreshFailed = !committed)
-        } catch (cancelled: CancellationException) {
-            withContext(NonCancellable) { run.discard() }
-            throw cancelled
-        }
+        return RefreshResult(
+            stale = outcomes.any { it != ReconciliationOutcome.COMPLETE && it != ReconciliationOutcome.FAILED },
+            failed = ReconciliationOutcome.FAILED in outcomes,
+        )
     }
 
     private fun CoroutineScope.launchTrackedVolume(
@@ -532,15 +464,26 @@ class LibraryCoordinator @Inject constructor(
         }
     }
 
-    private suspend fun publishLiveProjection(refreshFailed: Boolean) {
+    private suspend fun publishLiveProjection(refreshFailed: Boolean, refreshing: Boolean = false) {
+        val volumes = mountedVolumeGateway.currentSpecificVolumes()
+        mountedVolumeNames.set(volumes)
+        dao.gateMountedVolumes(volumes)
         val projection = dao.readPublishedProjection()
-        if (projection == null) {
-            mutableState.value = LibraryState.Unavailable(permissionGateway.currentScope(), null)
+        val scope = permissionGateway.currentScope()
+        if (projection == null || projection.scope != scope) {
+            if (projection != null) {
+                val epoch = dao.beginScopeReplacement(scope)
+                dao.markUnavailable(epoch, null)
+            }
+            updateRegistrations(scope, emptySet())
+            mutableState.value = LibraryState.Unavailable(scope, null)
             return
         }
         val readyVolumes = projection.readyVolumeNames(mountedVolumeNames.get())
         updateRegistrations(projection.scope, readyVolumes)
-        mutableState.value = if (refreshFailed && projection.itemCount == 0) {
+        mutableState.value = if (scope.bothDenied) {
+            LibraryState.Denied(scope)
+        } else if (refreshFailed && projection.itemCount == 0) {
             LibraryState.Unavailable(projection.scope, null)
         } else {
             LibraryState.Ready(
@@ -548,6 +491,8 @@ class LibraryCoordinator @Inject constructor(
                 itemCount = projection.itemCount,
                 presentationRevision = projection.presentationRevision,
                 refreshFailed = refreshFailed,
+                refreshing = refreshing,
+                visibility = projection.visibility(),
             )
         }
     }
@@ -570,6 +515,12 @@ class LibraryCoordinator @Inject constructor(
         .map(VolumeCheckpointEntity::volumeName)
         .toSet()
 
-    private enum class RefreshOutcome { COMPLETE, STALE }
+    private data class RefreshResult(val stale: Boolean = false, val failed: Boolean = false)
+
+    private fun com.mudlej.mjgallery.library.db.PublishedProjection.visibility() = LibraryVisibility(
+        accessEpoch,
+        checkpoints.filter { it.isTimelineReady(accessEpoch) }
+            .associate { it.volumeName to it.opaqueVersion },
+    )
 
 }

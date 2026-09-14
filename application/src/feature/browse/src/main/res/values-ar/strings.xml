@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="browse_library_refreshing">جار تحديث المكتبة</string>
     <string name="browse_preference_update_failed">تعذر حفظ هذا الإعداد. حاول مرة أخرى.</string>
+    <string name="browse_album_volume_internal">داخلي</string>
+    <string name="browse_album_volume_external">خارجي</string>
     <string name="browse_timeline_target_loading">جار تحميل التاريخ المطلوب. لا تزال الصور السابقة ظاهرة.</string>
     <string name="browse_timeline_loading">جار تحميل الصور.</string>
     <string name="browse_timeline_navigation_unavailable">التنقل حسب التاريخ غير متاح. لا يزال بإمكانك تمرير صورك.</string>
@@ -55,4 +58,27 @@
     <string name="browse_timeline_earlier_day">يوم أسبق</string>
     <string name="browse_timeline_later_day">يوم لاحق</string>
     <string name="browse_timeline_dismiss_date_wheels">إغلاق عجلات التاريخ</string>
+    <string name="browse_albums_loading">جار العثور على الألبومات.</string>
+    <string name="browse_albums_change_access">وصول محدد أو محدود. إدارة الوصول.</string>
+    <string name="browse_albums_retry">إعادة محاولة تحديث الألبومات</string>
+    <string name="browse_albums_empty_title">لا توجد ألبومات</string>
+    <string name="browse_albums_empty_message">لا توجد صور أو فيديوهات يمكن الوصول إليها داخل ألبوم فعلي.</string>
+    <string name="browse_albums_unavailable">تعذر التحقق من الألبومات الحالية. لا تظهر أي مجموعة قديمة.</string>
+    <string name="browse_albums_page_unavailable">تعذر تحميل الألبومات. لا تظهر أي مجموعة لم يتم التحقق منها.</string>
+    <string name="browse_album_description">%1$s، %2$s، %3$s</string>
+    <plurals name="browse_album_item_count">
+        <item quantity="zero">%1$s عنصر</item>
+        <item quantity="one">عنصر واحد</item>
+        <item quantity="two">عنصران</item>
+        <item quantity="few">%1$s عناصر</item>
+        <item quantity="many">%1$s عنصرًا</item>
+        <item quantity="other">%1$s عنصر</item>
+    </plurals>
+    <string name="browse_back_to_albums">الرجوع إلى الألبومات</string>
+    <string name="browse_album_retry">إعادة محاولة هذا الألبوم</string>
+    <string name="browse_album_loading">جار تحميل الألبوم.</string>
+    <string name="browse_album_empty_title">الألبوم فارغ</string>
+    <string name="browse_album_empty_message">لا توجد صور أو فيديوهات يمكن الوصول إليها في هذا الألبوم المحدد.</string>
+    <string name="browse_album_unavailable">تعذر التحقق من هذا الألبوم المحدد. لا تظهر أي وسائط قديمة.</string>
+    <string name="browse_album_page_unavailable">تعذر تحميل هذا الألبوم المحدد. لا تظهر أي وسائط لم يتم التحقق منها.</string>
 </resources>

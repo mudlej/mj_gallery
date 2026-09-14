@@ -73,7 +73,7 @@ class TimelineRestorationTest {
     }
 
     @Test
-    fun retainedRouteReattachmentReopensTheExactConfirmedAnchorAndOffset() = runBlocking {
+    fun retainedRouteReattachmentReusesTheExactConfirmedAnchorAndOffset() = runBlocking {
         val store = ViewModelStore()
         val reader = Reader()
         val saved = SavedStateHandle()
@@ -99,9 +99,10 @@ class TimelineRestorationTest {
             lateinit var secondAttachment: TimelineRouteAttachment
             onMain { secondAttachment = model.routeAttached() }
 
-            val reopened = awaitContent(model, 2)
-            assertEquals(1L, secondAttachment.waitForGenerationAfter)
-            assertEquals(confirmed.position.key, (reader.targets.last() as TimelineTarget.Media).key)
+            val reopened = awaitContent(model, 1)
+            assertNull(secondAttachment.waitForGenerationAfter)
+            assertEquals(1, reader.targets.size)
+            assertEquals(confirmed.position.key, reopened.settledPlacement!!.position.position.key)
             assertEquals(-29, reopened.settledPlacement!!.pixelOffset)
             assertEquals(confirmed, saved.readTimelineAnchor())
         } finally {
@@ -207,7 +208,7 @@ class TimelineRestorationTest {
     }
 
     @Test
-    fun reattachmentReopensAPendingLocalPlacementInsteadOfRecollectingItsOldWindow() = runBlocking {
+    fun reattachmentReusesTheCachedWindowForAPendingLocalPlacement() = runBlocking {
         val store = ViewModelStore()
         val reader = Reader()
         try {
@@ -247,9 +248,10 @@ class TimelineRestorationTest {
             lateinit var secondAttachment: TimelineRouteAttachment
             onMain { secondAttachment = model.routeAttached() }
 
-            assertEquals(1L, secondAttachment.waitForGenerationAfter)
-            val reopened = awaitContent(model, 2)
-            assertEquals(localAnchor.position.key, (reader.targets.last() as TimelineTarget.Media).key)
+            assertNull(secondAttachment.waitForGenerationAfter)
+            val reopened = awaitContent(model, 1)
+            assertEquals(1, reader.targets.size)
+            assertEquals(localAnchor.position.key, reopened.settledPlacement!!.position.position.key)
             assertEquals(request.position, reopened.navigationRequest?.position)
             assertEquals(-19, reopened.settledPlacement?.pixelOffset)
             assertEquals(true, reopened.settledPlacement?.header)
@@ -274,7 +276,8 @@ class TimelineRestorationTest {
                 model.routeAttached()
             }
 
-            val reopened = awaitContent(model, 2)
+            val reopened = awaitContent(model, 1)
+            assertEquals(1, reader.targets.size)
             assertEquals(true, reopened.settledPlacement?.header)
             assertEquals(first.settledPlacement?.pixelOffset, reopened.settledPlacement?.pixelOffset)
             assertNull(reopened.navigationRequest)

@@ -1,0 +1,268 @@
+package com.mudlej.mjgallery.feature.browse
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.paging.PagingData
+import androidx.paging.map
+import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.TimelinePosition
+import com.mudlej.mjgallery.library.AlbumContentTarget
+import com.mudlej.mjgallery.library.AlbumReader
+import com.mudlej.mjgallery.library.AlbumReaderFailure
+import com.mudlej.mjgallery.library.LibraryCoordinator
+import com.mudlej.mjgallery.library.LibraryState
+import com.mudlej.mjgallery.library.RefreshTrigger
+import dagger.hilt.android.lifecycle.HiltViewModel
+import java.time.ZoneId
+import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+
+@HiltViewModel
+internal class AlbumDetailViewModel private constructor(
+    private val libraryStates: StateFlow<LibraryState>,
+    private val reader: AlbumReader,
+    private val savedStateHandle: SavedStateHandle,
+    private val retryLibrary: () -> Unit,
+    private val requestRefresh: (RefreshTrigger) -> Unit,
+) : ViewModel() {
+    @Inject
+    constructor(
+        coordinator: LibraryCoordinator,
+        reader: AlbumReader,
+        savedStateHandle: SavedStateHandle,
+    ) : this(
+        coordinator.state,
+        reader,
+        savedStateHandle,
+        coordinator::retry,
+        coordinator::requestRefresh,
+    )
+
+    internal constructor(
+        libraryStates: StateFlow<LibraryState>,
+        reader: AlbumReader,
+        savedStateHandle: SavedStateHandle,
+    ) : this(libraryStates, reader, savedStateHandle, {}, {})
+
+    private val album = MutableStateFlow<AlbumId?>(null)
+    private val timeZoneId = MutableStateFlow(ZoneId.systemDefault().id)
+    private val mutablePresentation = MutableStateFlow(EMPTY_DETAIL_PRESENTATION)
+    val presentation = mutablePresentation.asStateFlow()
+    val state = presentation.map { it.state }
+    private var generationSequence = 0L
+    private var openSequence = 0L
+    private var anchor = savedStateHandle.readAlbumMediaAnchor()
+
+    init {
+        viewModelScope.launch {
+            combine(libraryStates, album, timeZoneId) { library, currentAlbum, zone ->
+                Triple(library, currentAlbum, zone)
+            }.onEach { (library, currentAlbum, zone) ->
+                val current = presentation.value.state as? AlbumDetailScreenState.Content
+                if (library is LibraryState.Ready && current != null &&
+                    current.identity.presentationRevision == library.presentationRevision &&
+                    current.scope == library.scope && current.album == currentAlbum &&
+                    current.identity.timeZoneId == zone
+                ) {
+                    mutablePresentation.value = presentation.value.copy(
+                        state = current.copy(refreshing = library.refreshing),
+                    )
+                }
+            }.distinctUntilChanged { old, new ->
+                old.second == new.second && old.third == new.third &&
+                    old.first.sameExceptRefreshActivity(new.first)
+            }.collectLatest { (library, currentAlbum, zone) ->
+                if (currentAlbum != null) open(library, currentAlbum, zone)
+            }
+        }
+    }
+
+    fun attach(album: AlbumId) {
+        if (this.album.value != album) {
+            anchor = anchor?.takeIf { it.identity.album == album }
+            this.album.value = album
+        }
+    }
+
+    fun updateTimeZone(zone: String) {
+        ZoneId.of(zone)
+        timeZoneId.value = zone
+    }
+
+    private suspend fun open(library: LibraryState, album: AlbumId, zone: String) {
+        val request = ++openSequence
+        if (library !is LibraryState.Ready) {
+            mutablePresentation.value = EMPTY_DETAIL_PRESENTATION.copy(
+                state = library.toAlbumDetailState(album),
+            )
+            return
+        }
+        val current = presentation.value.state as? AlbumDetailScreenState.Content
+        if (
+            current?.identity?.presentationRevision == library.presentationRevision &&
+            current.identity.album == album && current.identity.timeZoneId == zone
+        ) {
+            mutablePresentation.value = presentation.value.copy(
+                state = current.copy(
+                    scope = library.scope,
+                    refreshFailed = library.refreshFailed,
+                    refreshing = library.refreshing,
+                ),
+            )
+            return
+        }
+        mutablePresentation.value = EMPTY_DETAIL_PRESENTATION
+        val restoredAnchor = anchor
+        val target = restoredAnchor?.let {
+            AlbumContentTarget.Media(it.position, it.globalOrdinal)
+        } ?: AlbumContentTarget.Start
+        val placement = if (restoredAnchor == null) {
+            AlbumDetailPlacement.START_GROUP_HEADER
+        } else {
+            AlbumDetailPlacement.RESTORED_MEDIA
+        }
+        val opened = reader.openAlbum(album, zone, target)
+        currentCoroutineContext().ensureActive()
+        val latest = libraryStates.value as? LibraryState.Ready ?: return
+        if (
+            request != openSequence || !library.sameExceptRefreshActivity(latest) ||
+            this.album.value != album || timeZoneId.value != zone
+        ) return
+        val generation = opened.getOrNull()
+        if (
+            generation == null || generation.presentationRevision != library.presentationRevision ||
+            generation.album != album || generation.timeZoneId != zone
+        ) {
+            mutablePresentation.value = EMPTY_DETAIL_PRESENTATION.copy(
+                state = if (generation == null) {
+                    opened.leftOrNull().toAlbumDetailFailureState(album, library)
+                } else AlbumDetailScreenState.Unavailable(album),
+            )
+            return
+        }
+        if (generation.itemCount == 0) {
+            mutablePresentation.value = EMPTY_DETAIL_PRESENTATION.copy(
+                state = if (library.refreshFailed) AlbumDetailScreenState.Unavailable(album)
+                else AlbumDetailScreenState.Empty(album, library.scope),
+            )
+            return
+        }
+        val resolved = requireNotNull(generation.resolvedTarget)
+        val identity = AlbumContentIdentity(
+            ++generationSequence,
+            generation.presentationRevision,
+            album,
+            zone,
+        )
+        val resolvedAnchor = AlbumMediaAnchor(
+            resolved.position,
+            resolved.globalOrdinal,
+            anchor?.pixelOffset ?: 0,
+            identity,
+        )
+        mutablePresentation.value = AlbumDetailUiPresentation(
+            AlbumDetailScreenState.Content(
+                album,
+                library.scope,
+                generation.itemCount,
+                identity,
+                resolvedAnchor,
+                placement,
+                library.refreshFailed,
+                generation.albumIds,
+                latest.refreshing,
+            ),
+            generation.pages.map { page -> page.map { AlbumMediaPagingItem(identity, it) } },
+        )
+    }
+
+    fun updateAnchor(updated: AlbumMediaAnchor) {
+        val content = presentation.value.state as? AlbumDetailScreenState.Content ?: return
+        if (updated.identity != content.identity || updated.globalOrdinal !in 0 until content.itemCount) return
+        anchor = updated
+        savedStateHandle.writeAlbumMediaAnchor(updated)
+        mutablePresentation.value = presentation.value.copy(
+            state = content.copy(
+                resolvedAnchor = updated,
+                placement = AlbumDetailPlacement.RESTORED_MEDIA,
+            ),
+        )
+    }
+
+    fun permissionResult() = requestRefresh(RefreshTrigger.PERMISSION_RESULT)
+    fun retry() = retryLibrary()
+}
+
+private fun LibraryState.toAlbumDetailState(album: AlbumId): AlbumDetailScreenState = when (this) {
+    LibraryState.Bootstrapping -> AlbumDetailScreenState.Bootstrapping
+    is LibraryState.Denied -> AlbumDetailScreenState.PermissionRequired(scope)
+    is LibraryState.Unavailable -> AlbumDetailScreenState.Unavailable(album)
+    is LibraryState.Ready -> AlbumDetailScreenState.Empty(album, scope)
+}
+
+private fun AlbumReaderFailure?.toAlbumDetailFailureState(
+    album: AlbumId,
+    library: LibraryState.Ready,
+) = when (this) {
+    AlbumReaderFailure.NOT_READY, AlbumReaderFailure.METADATA_BACKFILL_REQUIRED ->
+        if (library.refreshFailed) AlbumDetailScreenState.Unavailable(album)
+        else AlbumDetailScreenState.Bootstrapping
+    else -> AlbumDetailScreenState.Unavailable(album)
+}
+
+private val EMPTY_DETAIL_PRESENTATION = AlbumDetailUiPresentation(
+    AlbumDetailScreenState.Bootstrapping,
+    flowOf(PagingData.empty()),
+)
+
+private const val DETAIL_VOLUME = "album.detail.volume"
+private const val DETAIL_PATH = "album.detail.path"
+private const val DETAIL_KIND = "album.detail.kind"
+private const val DETAIL_ID = "album.detail.id"
+private const val DETAIL_INSTANT = "album.detail.instant"
+private const val DETAIL_ADDED = "album.detail.added"
+private const val DETAIL_ORDINAL = "album.detail.ordinal"
+private const val DETAIL_OFFSET = "album.detail.offset"
+
+private fun SavedStateHandle.readAlbumMediaAnchor(): AlbumMediaAnchor? {
+    val volume = get<String>(DETAIL_VOLUME) ?: return null
+    val path = get<String>(DETAIL_PATH) ?: return null
+    val kind = get<String>(DETAIL_KIND)?.let { runCatching { MediaKind.valueOf(it) }.getOrNull() }
+        ?: return null
+    val id = get<Long>(DETAIL_ID) ?: return null
+    val instant = get<Long>(DETAIL_INSTANT) ?: return null
+    val added = get<Long>(DETAIL_ADDED) ?: return null
+    val ordinal = get<Int>(DETAIL_ORDINAL) ?: return null
+    val offset = get<Int>(DETAIL_OFFSET) ?: return null
+    val key = MediaKey.create(volume, kind, id).getOrNull() ?: return null
+    if (ordinal < 0 || instant < 0 || added < 0) return null
+    val album = AlbumId(volume, path)
+    val identity = AlbumContentIdentity(0, 0, album, ZoneId.systemDefault().id)
+    return AlbumMediaAnchor(TimelinePosition(instant, added, key), ordinal, offset, identity)
+}
+
+private fun SavedStateHandle.writeAlbumMediaAnchor(anchor: AlbumMediaAnchor) {
+    val key = anchor.position.key
+    this[DETAIL_VOLUME] = key.volumeName
+    this[DETAIL_PATH] = anchor.identity.album.relativePath
+    this[DETAIL_KIND] = key.kind.name
+    this[DETAIL_ID] = key.mediaStoreId
+    this[DETAIL_INSTANT] = anchor.position.timelineInstant
+    this[DETAIL_ADDED] = anchor.position.dateAdded
+    this[DETAIL_ORDINAL] = anchor.globalOrdinal
+    this[DETAIL_OFFSET] = anchor.pixelOffset
+}

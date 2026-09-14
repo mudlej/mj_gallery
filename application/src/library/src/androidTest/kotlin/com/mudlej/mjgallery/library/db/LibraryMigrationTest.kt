@@ -1,9 +1,14 @@
 package com.mudlej.mjgallery.library.db
 
+import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.mudlej.mjgallery.domain.media.MediaAccessScope
+import com.mudlej.mjgallery.domain.media.MediaGrant
+import com.mudlej.mjgallery.domain.media.MediaKind
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -21,7 +26,7 @@ class LibraryMigrationTest {
     )
 
     @Test
-    fun versionOneCheckpointAndStagingTruthMigratesThroughVersionThree() {
+    fun versionOneCheckpointAndStagingTruthMigratesThroughCurrentVersion() {
         helper.createDatabase(VERSION_ONE_DATABASE, 1).apply {
             execSQL(
                 """
@@ -54,10 +59,11 @@ class LibraryMigrationTest {
 
         val migrated = helper.runMigrationsAndValidate(
             VERSION_ONE_DATABASE,
-            3,
+            4,
             true,
             MIGRATION_1_2,
             MIGRATION_2_3,
+            MIGRATION_3_4,
         )
         migrated.query(
             """
@@ -121,9 +127,10 @@ class LibraryMigrationTest {
 
         val migrated = helper.runMigrationsAndValidate(
             VERSION_TWO_READY_DATABASE,
-            3,
+            4,
             true,
             MIGRATION_2_3,
+            MIGRATION_3_4,
         )
         migrated.query(
             "SELECT presentationRevision, timelineItemCount FROM access_state WHERE singletonId = 1",
@@ -176,9 +183,10 @@ class LibraryMigrationTest {
 
         val migrated = helper.runMigrationsAndValidate(
             VERSION_TWO_UNAVAILABLE_DATABASE,
-            3,
+            4,
             true,
             MIGRATION_2_3,
+            MIGRATION_3_4,
         )
         migrated.query(
             """
@@ -195,6 +203,120 @@ class LibraryMigrationTest {
         assertDirtySeekState(migrated, revision = 0, epoch = 9, itemCount = 0)
         assertDisposableAnchorsEmpty(migrated)
         migrated.close()
+    }
+
+    @Test
+    fun versionThreeRowsAwaitAuthoritativeAlbumMetadataBackfillWithoutFakePaths() {
+        helper.createDatabase(VERSION_THREE_DATABASE, 3).apply {
+            execSQL(
+                """
+                INSERT INTO access_state (
+                    singletonId, imageGrant, videoGrant, accessEpoch, phase, diagnosticId,
+                    presentationRevision, timelineItemCount
+                ) VALUES (1, 'FULL', 'FULL', 11, 'READY', NULL, 4, 1)
+                """.trimIndent(),
+            )
+            execSQL(
+                """
+                INSERT INTO volume_checkpoint (
+                    volumeName, opaqueVersion, durableGeneration, mounted,
+                    reconcileState, committedAccessEpoch
+                ) VALUES ('external_primary', 'v3', 17, 1, 'READY', 11)
+                """.trimIndent(),
+            )
+            execSQL(
+                """
+                INSERT INTO media_item (
+                    volumeName, kind, mediaStoreId, displayName, mimeType, width, height,
+                    durationMillis, timelineInstant, dateAdded, generationModified, size,
+                    accessEpoch, timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue
+                ) VALUES (
+                    'external_primary', 'IMAGE', 8, 'eight.jpg', 'image/jpeg', 1, 1,
+                    0, 800, 8, 17, 2, 11,
+                    9223372036854775007, 9223372036854775799, 9223372036854775799
+                )
+                """.trimIndent(),
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            VERSION_THREE_DATABASE,
+            4,
+            true,
+            MIGRATION_3_4,
+        )
+        migrated.query(
+            "SELECT albumMetadataReady, presentationRevision, timelineItemCount FROM access_state",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0, cursor.getInt(0))
+            assertEquals(4L, cursor.getLong(1))
+            assertEquals(1, cursor.getInt(2))
+        }
+        migrated.query(
+            "SELECT volumeName, kind, mediaStoreId, relativePath FROM media_item",
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("external_primary", cursor.getString(0))
+            assertEquals("IMAGE", cursor.getString(1))
+            assertEquals(8L, cursor.getLong(2))
+            assertTrue(cursor.isNull(3))
+        }
+        migrated.close()
+
+        val database = Room.databaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            LibraryDatabase::class.java,
+            VERSION_THREE_DATABASE,
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+        try {
+            runBlocking {
+                val dao = database.libraryDao()
+                val before = requireNotNull(dao.readPublishedProjection())
+                assertEquals(1, before.itemCount)
+                assertEquals(false, before.albumMetadataReady)
+                assertTrue(dao.mediaRowsForTest().single().relativePath == null)
+
+                val run = "migration-album-backfill"
+                dao.insertStaging(
+                    listOf(
+                        ReconcileStagingEntity(
+                            runId = run,
+                            volumeName = "external_primary",
+                            kind = MediaKind.IMAGE,
+                            mediaStoreId = 8,
+                            relativePath = "DCIM/Camera/",
+                            displayName = "eight.jpg",
+                            mimeType = "image/jpeg",
+                            width = 1,
+                            height = 1,
+                            durationMillis = 0,
+                            timelineInstant = 800,
+                            dateAdded = 8,
+                            generationModified = 17,
+                            size = 2,
+                            candidateAccessEpoch = 11,
+                        ),
+                    ),
+                )
+                val checkpoint = requireNotNull(dao.checkpoint("external_primary"))
+                assertTrue(
+                    dao.publishBackgroundSnapshot(
+                        run,
+                        11,
+                        MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL),
+                        listOf(checkpoint),
+                    ),
+                )
+                val after = requireNotNull(dao.readPublishedProjection())
+                assertEquals(1, after.itemCount)
+                assertTrue(after.albumMetadataReady)
+                assertEquals("DCIM/Camera/", dao.mediaRowsForTest().single().relativePath)
+            }
+        } finally {
+            database.close()
+        }
     }
 
     private fun assertDirtySeekState(
@@ -257,5 +379,6 @@ class LibraryMigrationTest {
         const val VERSION_ONE_DATABASE = "library-migration-v1-test"
         const val VERSION_TWO_READY_DATABASE = "library-migration-v2-ready-test"
         const val VERSION_TWO_UNAVAILABLE_DATABASE = "library-migration-v2-unavailable-test"
+        const val VERSION_THREE_DATABASE = "library-migration-v3-album-test"
     }
 }

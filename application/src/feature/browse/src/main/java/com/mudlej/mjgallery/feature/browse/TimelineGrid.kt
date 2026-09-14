@@ -78,7 +78,6 @@ internal fun TimelineGrid(
     val localLayout = remember(windowLayout, navigation, content.generationIdentity) {
         windowLayout.forGeneration(content.generationIdentity).aligned(navigation)
     }
-    val gridState = rememberLazyGridState()
     val coroutineScope = rememberCoroutineScope()
     val currentCallbacks = rememberUpdatedState(callbacks)
     val locale = LocalConfiguration.current.locales[0]
@@ -93,6 +92,10 @@ internal fun TimelineGrid(
     val placementSlot = mediaSlot?.let {
         if (placement.header && localLayout.slots.getOrNull(it - 1) is TimelineLocalSlot.Header) it - 1 else it
     }
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = placementSlot ?: 0,
+        initialFirstVisibleItemScrollOffset = placement?.pixelOffset?.toLazyGridScrollOffset() ?: 0,
+    )
     var gridCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var laidOutPlacement by remember { mutableStateOf<TimelineLaidOutPlacement?>(null) }
     val placementPending = placement != null && placedPlacementId != placement.placementId
@@ -110,7 +113,7 @@ internal fun TimelineGrid(
     ) {
         val requested = placement ?: return@LaunchedEffect
         if (pagingGenerationIdentity != content.generationIdentity) return@LaunchedEffect
-        val presented = items.itemSnapshotList.items
+        val presented = items.itemSnapshotList.items.ifEmpty { content.initialItems }
         val entriesMatchGeneration = presented.isNotEmpty() && presented.all { entry ->
             entry.generationIdentity == content.generationIdentity
         }
@@ -218,12 +221,49 @@ internal fun TimelineGrid(
         if (localLayout.slots.isEmpty()) {
             TimelineSkeletonGrid(gridConfiguration, bottomOverlayClearanceDp, Modifier.fillMaxSize())
         }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(renderedColumns),
+        val mediaGridSlots = remember(localLayout.slots) {
+            localLayout.slots.map { slot ->
+                when (slot) {
+                    is TimelineLocalSlot.LeadingCells -> MediaGridSlot.LeadingCells(slot.count, slot.key)
+                    is TimelineLocalSlot.Header -> MediaGridSlot.Header(slot.epochDay, slot.key)
+                    is TimelineLocalSlot.Media -> MediaGridSlot.Media(slot.pageIndex, slot.item, slot.key)
+                }
+            }
+        }
+        SharedMediaGrid(
+            slots = mediaGridSlots,
+            columns = renderedColumns,
             state = gridState,
+            itemCount = content.itemCount,
+            settledTileEdgePx = settledTileEdgePx,
+            preview = preview,
+            locale = locale,
+            contentPadding = timelineContentPadding(bottomOverlayClearanceDp),
+            mediaAt = { slot ->
+                items.takeUnless { content.contentOutdated }?.checkedItem(slot.pageIndex, content.generationIdentity, slot.fallback)?.item
+                    ?: slot.fallback
+            },
+            itemModifier = { slotIndex, _ ->
+                if (slotIndex == placementSlot) {
+                    val requestedPlacement = requireNotNull(placement)
+                    Modifier.onGloballyPositioned { coordinates ->
+                        val grid = gridCoordinates?.takeIf { it.isAttached } ?: return@onGloballyPositioned
+                        val info = gridState.layoutInfo
+                        laidOutPlacement = TimelineLaidOutPlacement(
+                            requestedPlacement.placementId,
+                            localLayout.slots[slotIndex].key,
+                            (grid.localPositionOf(coordinates, Offset.Zero).y - info.beforeContentPadding).roundToInt(),
+                            info,
+                        )
+                    }
+                } else Modifier
+            },
+            appendFailed = !content.contentOutdated && items.loadState.append is LoadState.Error,
+            onRetryAppend = items::retry,
+            renderIdentityMarkers = renderIdentityMarkers,
+            testTag = "timeline-grid",
             modifier = Modifier
                 .fillMaxSize()
-                .testTag("timeline-grid")
                 .onGloballyPositioned { gridCoordinates = it }
                 .pointerInput(gridState, content.generationIdentity) {
                     try {
@@ -261,62 +301,7 @@ internal fun TimelineGrid(
                         prefetchEligibility.finish(TimelinePrefetchInput.GRID)
                     }
                 },
-            contentPadding = timelineContentPadding(bottomOverlayClearanceDp),
-            horizontalArrangement = Arrangement.spacedBy(TIMELINE_GRID_ITEM_GAP_DP.dp),
-            verticalArrangement = Arrangement.spacedBy(TIMELINE_GRID_ITEM_GAP_DP.dp),
-        ) {
-            items(
-                count = localLayout.slots.size,
-                key = { localLayout.slots[it].key },
-                span = { slotIndex ->
-                    when (val slot = localLayout.slots[slotIndex]) {
-                        is TimelineLocalSlot.Header -> GridItemSpan(maxLineSpan)
-                        is TimelineLocalSlot.LeadingCells -> GridItemSpan(slot.count.coerceAtMost(maxLineSpan))
-                        else -> GridItemSpan(1)
-                    }
-                },
-            ) { slotIndex ->
-                val placementModifier = if (slotIndex == placementSlot) {
-                    val requestedPlacement = requireNotNull(placement)
-                    Modifier.onGloballyPositioned { coordinates ->
-                        val grid = gridCoordinates?.takeIf { it.isAttached } ?: return@onGloballyPositioned
-                        val info = gridState.layoutInfo
-                        laidOutPlacement = TimelineLaidOutPlacement(
-                            requestedPlacement.placementId,
-                            localLayout.slots[slotIndex].key,
-                            (grid.localPositionOf(coordinates, Offset.Zero).y - info.beforeContentPadding).roundToInt(),
-                            info,
-                        )
-                    }
-                } else Modifier
-                when (val slot = localLayout.slots[slotIndex]) {
-                    is TimelineLocalSlot.LeadingCells -> Box(Modifier)
-                    is TimelineLocalSlot.Header -> TimelineDayHeader(slot.epochDay, locale, placementModifier)
-                    is TimelineLocalSlot.Media -> {
-                        val rendered = items.checkedItem(slot.pageIndex, content.generationIdentity, slot)?.item
-                            ?: slot.item
-                        TimelineTile(
-                            rendered,
-                            content.itemCount,
-                            preview,
-                            settledTileEdgePx,
-                            renderIdentityMarkers,
-                            placementModifier,
-                        )
-                    }
-                }
-            }
-            if (items.loadState.append is LoadState.Error) {
-                item(key = "append-error", span = { GridItemSpan(maxLineSpan) }) {
-                    Button(
-                        onClick = items::retry,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = MjSizes.minimumTouchTarget),
-                    ) {
-                        Text(stringResource(R.string.browse_timeline_retry_more))
-                    }
-                }
-            }
-        }
+        )
 
         val currentNavigationModel = navigation?.takeIf {
             it.days === index && it.direction == content.generationIdentity.query.direction
@@ -418,13 +403,13 @@ internal fun TimelineGrid(
 private fun LazyPagingItems<TimelinePagingItem>.checkedItem(
     index: Int,
     generationIdentity: TimelineGenerationIdentity,
-    expected: TimelineLocalSlot.Media,
+    expected: TimelinePageItem,
 ): TimelinePagingItem? {
-    if (expected.generationIdentity != generationIdentity || index !in 0 until itemCount) return null
+    if (index !in 0 until itemCount) return null
     val snapshot = itemSnapshotList[index] ?: return null
-    if (snapshot.generationIdentity != generationIdentity || snapshot.item.media.key != expected.item.media.key) return null
+    if (snapshot.generationIdentity != generationIdentity || snapshot.item.media.key != expected.media.key) return null
     return this[index]?.takeIf { item ->
-        item.generationIdentity == generationIdentity && item.item.media.key == expected.item.media.key
+        item.generationIdentity == generationIdentity && item.item.media.key == expected.media.key
     }
 }
 
@@ -449,6 +434,7 @@ private fun LazyGridState.viewportAnchor(
         visible.second.presentationRevision,
         visible.first.offset.y,
         generationIdentity,
+        visible.second.globalOrdinal,
     )
 }
 

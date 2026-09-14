@@ -22,6 +22,7 @@ import com.mudlej.mjgallery.feature.memories.MemoriesContent
 import com.mudlej.mjgallery.feature.memories.MemoriesScreen
 import com.mudlej.mjgallery.feature.memories.MemoriesState
 import com.mudlej.mjgallery.navigation.AboutKey
+import com.mudlej.mjgallery.navigation.AlbumKey
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
 import com.mudlej.mjgallery.navigation.DiagnosticsKey
@@ -42,6 +43,7 @@ internal fun AppNavKey.processRouteCategory(): ProcessRouteCategory = when (this
         RootDestination.MEMORIES -> ProcessRouteCategory.MEMORIES
         RootDestination.TRASH -> ProcessRouteCategory.TRASH
     }
+    is AlbumKey -> ProcessRouteCategory.ALBUMS
     SettingsKey, is AppearanceKey -> ProcessRouteCategory.SETTINGS
     AboutKey -> ProcessRouteCategory.ABOUT
     LicensesKey, is LicenseDetailsKey -> ProcessRouteCategory.LICENSES
@@ -59,6 +61,7 @@ internal fun RootFeatureRoute(
     destination: RootDestination,
     deferredMediaAccessAvailable: Boolean,
     timelineContent: @Composable () -> Unit,
+    albumsContent: @Composable () -> Unit = {},
     onRequestDeferredMediaAccess: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -66,6 +69,10 @@ internal fun RootFeatureRoute(
 ) {
     if (destination == RootDestination.TIMELINE) {
         timelineContent()
+        return
+    }
+    if (destination == RootDestination.ALBUMS) {
+        albumsContent()
         return
     }
     if (destination == RootDestination.MEMORIES) {

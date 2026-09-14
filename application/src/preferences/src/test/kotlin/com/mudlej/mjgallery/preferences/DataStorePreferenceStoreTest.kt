@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
 import com.mudlej.mjgallery.domain.navigation.AppearanceRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.AlbumRouteDescriptor
+import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.RootDestination
@@ -85,6 +87,8 @@ class DataStorePreferenceStoreTest {
         listOf(
             "timeline_grid_compact_columns" to "SIX",
             "timeline_grid_expanded_columns" to "UNKNOWN",
+            "albums_grid_compact_columns" to "TEN",
+            "album_content_grid_expanded_columns" to "UNKNOWN",
         ).forEachIndexed { index, (key, value) ->
             val file = preferencesFile("malformed-$index")
             seed(file, mutablePreferencesOf(stringPreferencesKey(key) to value))
@@ -160,6 +164,53 @@ class DataStorePreferenceStoreTest {
 
         assertEquals(TimelineGridColumnChoice.FOUR, preferences.compactTimelineGridColumns)
         assertEquals(TimelineGridColumnChoice.NINE, preferences.expandedTimelineGridColumns)
+    }
+
+    @Test
+    fun `album surfaces persist independently across reopen and reject invalid compact values`() = runBlocking {
+        val file = preferencesFile("album-grid-reopen")
+        val first = createStore(file)
+        val writes = listOf(
+            Triple(GridPreferenceSurface.ALBUMS, TimelineGridProfile.COMPACT, TimelineGridColumnChoice.THREE),
+            Triple(GridPreferenceSurface.ALBUMS, TimelineGridProfile.EXPANDED, TimelineGridColumnChoice.NINE),
+            Triple(GridPreferenceSurface.ALBUM_CONTENT, TimelineGridProfile.COMPACT, TimelineGridColumnChoice.FOUR),
+            Triple(GridPreferenceSurface.ALBUM_CONTENT, TimelineGridProfile.EXPANDED, TimelineGridColumnChoice.TEN),
+        )
+        writes.forEach { (surface, profile, choice) ->
+            assertTrue(first.updateGridColumns(surface, profile, choice) is Either.Right)
+        }
+        assertTrue(
+            first.updateGridColumns(
+                GridPreferenceSurface.ALBUMS,
+                TimelineGridProfile.COMPACT,
+                TimelineGridColumnChoice.SIX,
+            ) is Either.Left,
+        )
+
+        restartScope()
+        val reopened = ready(createStore(file))
+
+        writes.forEach { (surface, profile, choice) ->
+            assertEquals(choice, reopened.gridColumns(surface, profile))
+        }
+        assertEquals(TimelineGridColumnChoice.AUTOMATIC, reopened.compactTimelineGridColumns)
+        assertEquals(TimelineGridColumnChoice.AUTOMATIC, reopened.expandedTimelineGridColumns)
+    }
+
+    @Test
+    fun `exact album route persists only beneath Albums`() = runBlocking {
+        val file = preferencesFile("album-route")
+        val store = createStore(file)
+        val route = AlbumRouteDescriptor(AlbumId("card", "Pictures/Trips/"))
+
+        assertTrue(store.updateNavigation(RootDestination.ALBUMS, listOf(route)) is Either.Right)
+        assertEquals(listOf(route), ready(store).secondaryRoutes)
+        assertTrue(store.updateNavigation(RootDestination.TIMELINE, listOf(route)) is Either.Left)
+
+        restartScope()
+        val reopened = ready(createStore(file))
+        assertEquals(RootDestination.ALBUMS, reopened.selectedRoot)
+        assertEquals(listOf(route), reopened.secondaryRoutes)
     }
 
     @Test
@@ -242,6 +293,13 @@ class DataStorePreferenceStoreTest {
         assertTrue(update is Either.Left)
         update as Either.Left
         assertEquals(PreferenceFailureCode.WRITE_REJECTED, update.value.code)
+        assertTrue(
+            store.updateGridColumns(
+                GridPreferenceSurface.ALBUM_CONTENT,
+                TimelineGridProfile.EXPANDED,
+                TimelineGridColumnChoice.EIGHT,
+            ) is Either.Left,
+        )
     }
 
     @Test

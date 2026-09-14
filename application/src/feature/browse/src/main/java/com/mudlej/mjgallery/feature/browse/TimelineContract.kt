@@ -3,15 +3,18 @@ package com.mudlej.mjgallery.feature.browse
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
+import androidx.paging.PagingData
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.TimelineQuery
+import com.mudlej.mjgallery.library.LibraryVisibility
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import java.time.LocalDate
+import kotlinx.coroutines.flow.Flow
 import kotlin.math.floor
 internal const val TIMELINE_GRID_HORIZONTAL_PADDING_DP = 4f
 internal const val TIMELINE_GRID_ITEM_GAP_DP = 4f
@@ -47,9 +50,11 @@ data class TimelineViewportAnchor(
     val presentationRevision: Long,
     val pixelOffset: Int,
     val generationIdentity: TimelineGenerationIdentity,
+    val globalOrdinal: Int? = null,
 ) {
     init {
         require(presentationRevision >= 0L)
+        require(globalOrdinal == null || globalOrdinal >= 0)
     }
 }
 
@@ -194,6 +199,7 @@ private fun fitTimelineColumns(
 
 sealed interface TimelineScreenState {
     data object Bootstrapping : TimelineScreenState
+    data object Opening : TimelineScreenState
     data class PermissionRequired(val scope: MediaAccessScope) : TimelineScreenState
     data class Content(
         val scope: MediaAccessScope,
@@ -207,6 +213,10 @@ sealed interface TimelineScreenState {
         val navigationFailed: Boolean = false,
         val navigationRequest: TimelineNavigationRequest? = null,
         val acceptedRequestCursor: Long = 0L,
+        val refreshing: Boolean = false,
+        val initialItems: List<TimelinePagingItem> = emptyList(),
+        val visibility: LibraryVisibility? = null,
+        val contentOutdated: Boolean = false,
     ) : TimelineScreenState {
         init {
             require(itemCount > 0)
@@ -227,6 +237,23 @@ sealed interface TimelineScreenState {
     data class Empty(val reason: TimelineEmptyReason, val scope: MediaAccessScope) : TimelineScreenState
     data object Unavailable : TimelineScreenState
 }
+
+internal data class TimelineUiPresentation(
+    val state: TimelineScreenState,
+    val pages: Flow<PagingData<TimelinePagingItem>>,
+    val generationId: Long,
+)
+
+internal data class TimelineRouteAttachment(
+    val attachmentId: Long,
+    val waitForGenerationAfter: Long? = null,
+) {
+    init {
+        require(attachmentId > 0L)
+        require(waitForGenerationAfter == null || waitForGenerationAfter >= 0L)
+    }
+}
+
 enum class TimelineGridPreferenceWriteResult { SAVED, FAILED }
 
 

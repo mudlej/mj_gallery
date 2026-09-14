@@ -6,6 +6,7 @@ import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.preferences.AppLocale
 import com.mudlej.mjgallery.preferences.AppPalette
 import com.mudlej.mjgallery.preferences.AppTheme
+import com.mudlej.mjgallery.preferences.GridPreferenceSurface
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
 
@@ -39,6 +40,10 @@ data class AppearanceState(
     val palette: AppPalette,
     val compactTimelineGridColumns: TimelineGridColumnChoice,
     val expandedTimelineGridColumns: TimelineGridColumnChoice,
+    val compactAlbumsGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
+    val expandedAlbumsGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
+    val compactAlbumContentGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
+    val expandedAlbumContentGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
     val loading: Boolean = false,
     val updateInProgress: Boolean = false,
     val failureMessage: String? = null,
@@ -51,6 +56,8 @@ data class AppearanceCallbacks(
     val onSelectTheme: (AppTheme) -> Unit,
     val onSelectPalette: (AppPalette) -> Unit,
     val onSelectTimelineGridColumns: (TimelineGridProfile, TimelineGridColumnChoice) -> Unit,
+    val onSelectGridColumns:
+        (GridPreferenceSurface, TimelineGridProfile, TimelineGridColumnChoice) -> Unit = { _, _, _ -> },
     val onRetry: () -> Unit = {},
 )
 @Immutable

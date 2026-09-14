@@ -7,6 +7,8 @@ import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.domain.navigation.SettingsRouteDescriptor
 import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.navigation.AboutKey
+import com.mudlej.mjgallery.navigation.AlbumKey
+import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.RootKey
 import com.mudlej.mjgallery.navigation.AppearanceKey
@@ -282,5 +284,15 @@ class NavigationCoordinatorTest {
         assertSame(root, backStack[0])
         assertSame(settings, backStack[1])
         assertSame(appearance, backStack[2])
+    }
+
+    @Test
+    fun `album route preserves exact identity through navigation restoration`() {
+        val album = AlbumId("card", "Pictures/Camera/")
+        val keys: List<AppNavKey> = listOf(RootKey(RootDestination.ALBUMS), AlbumKey(album))
+        val restored = Json.decodeFromString<List<AppNavKey>>(Json.encodeToString(keys))
+
+        assertEquals(keys, restored)
+        assertEquals(NavigationRequest(keys), NavigationRequest(restored))
     }
 }

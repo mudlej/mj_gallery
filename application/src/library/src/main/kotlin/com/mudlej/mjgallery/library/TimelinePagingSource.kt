@@ -100,6 +100,8 @@ internal class TimelinePagingSource(
     private val generation: TimelinePresentationSnapshot,
     private val counters: MutableTimelineReaderCounters,
     private val loadObserver: TimelineLoadObserver = TimelineLoadObserver {},
+    private val initialKey: TimelinePageKey? = null,
+    private val initialPage: LoadResult.Page<TimelinePageKey, TimelinePageItem>? = null,
 ) : PagingSource<TimelinePageKey, TimelinePageItem>() {
     private val zoneId = query.zoneId()
 
@@ -122,9 +124,12 @@ internal class TimelinePagingSource(
             currentCoroutineContext().ensureActive()
 
             val loadSize = params.loadSize.coerceAtMost(DEEP_TIMELINE_PAGE_SIZE)
-            activeRows = loadSize + if (params.key == null) 0 else 1
+            val seed = initialPage.takeIf {
+                params is LoadParams.Refresh && params.key == initialKey && loadSize == DEEP_TIMELINE_PAGE_SIZE
+            }
+            activeRows = if (seed != null) 0 else loadSize + if (params.key == null) 0 else 1
             counters.rowsStarted(activeRows)
-            val page = when (params) {
+            val page = seed ?: when (params) {
                 is LoadParams.Refresh -> loadRefresh(params.key, loadSize)
                 is LoadParams.Append -> loadAppend(params.key, loadSize)
                 is LoadParams.Prepend -> loadPrepend(params.key, loadSize)
@@ -132,7 +137,7 @@ internal class TimelinePagingSource(
             loadObserver.reached(TimelineLoadBoundary.AFTER_ROWS)
             currentCoroutineContext().ensureActive()
             if (!dao.presentationSnapshot().matches(generation)) return invalid()
-            counters.pageRowsRead.addAndGet(page.data.size.toLong())
+            if (seed == null) counters.pageRowsRead.addAndGet(page.data.size.toLong())
             page
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -301,7 +306,7 @@ internal fun TimelinePageRow.position(): TimelinePosition = TimelinePosition(
     key = persistedMediaKey(volumeName, kind, mediaStoreId),
 )
 
-private fun TimelinePageRow.media(): MediaTile = MediaTile(
+internal fun TimelinePageRow.media(): MediaTile = MediaTile(
     key = persistedMediaKey(volumeName, kind, mediaStoreId),
     displayName = displayName,
     mimeType = mimeType,
@@ -314,7 +319,7 @@ private fun TimelinePageRow.media(): MediaTile = MediaTile(
     size = size,
 )
 
-private fun persistedMediaKey(
+internal fun persistedMediaKey(
     volumeName: String,
     kind: com.mudlej.mjgallery.domain.media.MediaKind,
     mediaStoreId: Long,

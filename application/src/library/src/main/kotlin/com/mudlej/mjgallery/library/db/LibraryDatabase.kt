@@ -15,13 +15,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TimelineSeekStateEntity::class,
         TimelineSeekAnchorEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 @TypeConverters(LibraryTypeConverters::class)
 abstract class LibraryDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryProjectionDao
     abstract fun timelineDao(): TimelineDao
+    abstract fun albumDao(): AlbumDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -179,6 +180,23 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
             SELECT 1, `presentationRevision`, `accessEpoch`, `timelineItemCount`, 512, 'DIRTY'
             FROM `access_state`
             WHERE `singletonId` = 1
+            """.trimIndent(),
+        )
+    }
+}
+
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `access_state` ADD COLUMN `albumMetadataReady` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE `media_item` ADD COLUMN `relativePath` TEXT")
+        db.execSQL("ALTER TABLE `reconcile_staging` ADD COLUMN `relativePath` TEXT")
+        db.execSQL(
+            """
+            CREATE INDEX IF NOT EXISTS `index_media_item_active_album`
+            ON `media_item` (
+                `accessEpoch`, `volumeName`, `relativePath`, `timelineSortInstant`,
+                `dateAddedSortValue`, `kind`, `mediaStoreIdSortValue`
+            )
             """.trimIndent(),
         )
     }

@@ -124,7 +124,7 @@
     <string name="settings_no_results">لم يتم العثور على إعدادات</string>
     <string name="settings_no_results_message">جرّب عبارة بحث مختلفة.</string>
     <string name="settings_language_summary">اختر اللغة المستخدمة في معرض إم جي.</string>
-    <string name="settings_appearance_summary">اللغة والسمة ولوحة الألوان وشبكة المخطط الزمني</string>
+    <string name="settings_appearance_summary">اللغة والسمة ولوحة الألوان وأحجام الشبكات</string>
     <string name="settings_theme_summary">استخدم سمة النظام أو السمة الفاتحة أو الداكنة.</string>
     <string name="settings_palette_summary">اختر لوحة ألوان التطبيق.</string>
     <string name="settings_diagnostics_summary">مراجعة معلومات التشخيص المحلية</string>
@@ -132,11 +132,15 @@
     <string name="settings_compact_grid_summary">تُستخدم في النوافذ الضيقة وعند طي الجهاز.</string>
     <string name="settings_expanded_grid">حجم الشبكة الموسّعة</string>
     <string name="settings_expanded_grid_summary">تُستخدم في النوافذ الواسعة والأجهزة اللوحية وعند فتح الجهاز.</string>
+    <string name="settings_compact_albums_grid">حجم شبكة الألبومات المدمجة</string>
+    <string name="settings_expanded_albums_grid">حجم شبكة الألبومات الموسّعة</string>
+    <string name="settings_compact_album_content_grid">حجم شبكة وسائط الألبوم المدمجة</string>
+    <string name="settings_expanded_album_content_grid">حجم شبكة وسائط الألبوم الموسّعة</string>
     <string name="settings_automatic">تلقائي</string>
     <string name="settings_keywords_language">لغة محلية إقليمية العربية الإنجليزية النظام</string>
     <string name="settings_keywords_theme">سمة فاتح داكن النظام المظهر</string>
     <string name="settings_keywords_palette">لون ألوان لوحة المظهر ديناميكية بنفسجي أزرق</string>
-    <string name="settings_keywords_grid">شبكة أعمدة تكبير قرص صور مصغرة مطوي مفتوح هاتف جهاز لوحي مخطط زمني</string>
+    <string name="settings_keywords_grid">شبكة أعمدة تكبير قرص صور مصغرة مطوي مفتوح هاتف جهاز لوحي مخطط زمني ألبومات وسائط</string>
     <string name="settings_keywords_diagnostics">تشخيصات سجلات تصدير صحة محلي</string>
     <string name="settings_keywords_about">حول إصدار تراخيص مصادر مفتوحة بنية</string>
     <plurals name="settings_columns">

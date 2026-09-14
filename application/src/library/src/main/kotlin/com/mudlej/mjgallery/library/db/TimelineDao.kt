@@ -12,7 +12,7 @@ abstract class TimelineDao {
     @Query(
         """
         SELECT imageGrant, videoGrant, accessEpoch, phase, diagnosticId,
-               presentationRevision, timelineItemCount AS itemCount
+               presentationRevision, timelineItemCount AS itemCount, albumMetadataReady
         FROM access_state
         WHERE singletonId = 1
         """,

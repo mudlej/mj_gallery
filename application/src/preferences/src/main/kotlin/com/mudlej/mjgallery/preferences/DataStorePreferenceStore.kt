@@ -17,6 +17,7 @@ import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
+import com.mudlej.mjgallery.domain.navigation.isValidForRoot
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -189,7 +190,7 @@ internal class DataStorePreferenceStore(
         selectedRoot: RootDestination,
         secondaryRoutes: List<SecondaryRouteDescriptor>,
     ): Either<PreferenceUpdateFailure, Unit> {
-        if (!secondaryRoutes.isValidSecondaryRouteStack()) {
+        if (!secondaryRoutes.isValidForRoot(selectedRoot)) {
             return PreferenceUpdateFailure(
                 code = PreferenceFailureCode.WRITE_REJECTED,
                 diagnosticId = nextDiagnosticId(),
@@ -213,17 +214,14 @@ internal class DataStorePreferenceStore(
         it[Keys.palette] = palette.name
     }
 
-    override suspend fun updateTimelineGridColumns(
+    override suspend fun updateGridColumns(
+        surface: GridPreferenceSurface,
         profile: TimelineGridProfile,
         choice: TimelineGridColumnChoice,
     ): Either<PreferenceUpdateFailure, Unit> {
         if (!choice.isValidFor(profile)) return writeFailure().left()
         return update {
-            val key = when (profile) {
-                TimelineGridProfile.COMPACT -> Keys.compactTimelineGridColumns
-                TimelineGridProfile.EXPANDED -> Keys.expandedTimelineGridColumns
-            }
-            it[key] = choice.name
+            it[Keys.gridColumns(surface, profile)] = choice.name
         }
     }
 
@@ -254,7 +252,7 @@ internal class DataStorePreferenceStore(
 
     private fun decode(stored: Preferences): AppPreferences? {
         val root = stored.enumValue(Keys.selectedRoot, RootDestination.TIMELINE) ?: return null
-        val secondaryRoutes = stored.secondaryRoutes() ?: return null
+        val secondaryRoutes = stored.secondaryRoutes(root) ?: return null
         val locale = stored.enumValue(Keys.locale, AppLocale.SYSTEM) ?: return null
         val theme = stored.enumValue(Keys.theme, AppTheme.SYSTEM) ?: return null
         val palette = stored.enumValue(Keys.palette, AppPalette.DYNAMIC) ?: return null
@@ -266,6 +264,22 @@ internal class DataStorePreferenceStore(
             storedValue = stored[Keys.expandedTimelineGridColumns],
             profile = TimelineGridProfile.EXPANDED,
         ) ?: return null
+        val compactAlbumsGridColumns = stored.gridColumns(
+            GridPreferenceSurface.ALBUMS,
+            TimelineGridProfile.COMPACT,
+        ) ?: return null
+        val expandedAlbumsGridColumns = stored.gridColumns(
+            GridPreferenceSurface.ALBUMS,
+            TimelineGridProfile.EXPANDED,
+        ) ?: return null
+        val compactAlbumContentGridColumns = stored.gridColumns(
+            GridPreferenceSurface.ALBUM_CONTENT,
+            TimelineGridProfile.COMPACT,
+        ) ?: return null
+        val expandedAlbumContentGridColumns = stored.gridColumns(
+            GridPreferenceSurface.ALBUM_CONTENT,
+            TimelineGridProfile.EXPANDED,
+        ) ?: return null
         return AppPreferences(
             selectedRoot = root,
             locale = locale,
@@ -273,15 +287,24 @@ internal class DataStorePreferenceStore(
             palette = palette,
             compactTimelineGridColumns = compactTimelineGridColumns,
             expandedTimelineGridColumns = expandedTimelineGridColumns,
+            compactAlbumsGridColumns = compactAlbumsGridColumns,
+            expandedAlbumsGridColumns = expandedAlbumsGridColumns,
+            compactAlbumContentGridColumns = compactAlbumContentGridColumns,
+            expandedAlbumContentGridColumns = expandedAlbumContentGridColumns,
             secondaryRoutes = secondaryRoutes,
         )
     }
 
-    private fun Preferences.secondaryRoutes(): List<SecondaryRouteDescriptor>? {
+    private fun Preferences.gridColumns(
+        surface: GridPreferenceSurface,
+        profile: TimelineGridProfile,
+    ) = decodeTimelineGridColumnChoice(this[Keys.gridColumns(surface, profile)], profile)
+
+    private fun Preferences.secondaryRoutes(root: RootDestination): List<SecondaryRouteDescriptor>? {
         val encoded = this[Keys.secondaryRoutes] ?: return emptyList()
         return try {
             Json.decodeFromString<List<SecondaryRouteDescriptor>>(encoded)
-                .takeIf { it.isValidSecondaryRouteStack() }
+                .takeIf { it.isValidForRoot(root) }
         } catch (_: SerializationException) {
             null
         }
@@ -311,6 +334,23 @@ internal class DataStorePreferenceStore(
         val palette = stringPreferencesKey("palette")
         val compactTimelineGridColumns = stringPreferencesKey("timeline_grid_compact_columns")
         val expandedTimelineGridColumns = stringPreferencesKey("timeline_grid_expanded_columns")
+        val compactAlbumsGridColumns = stringPreferencesKey("albums_grid_compact_columns")
+        val expandedAlbumsGridColumns = stringPreferencesKey("albums_grid_expanded_columns")
+        val compactAlbumContentGridColumns = stringPreferencesKey("album_content_grid_compact_columns")
+        val expandedAlbumContentGridColumns = stringPreferencesKey("album_content_grid_expanded_columns")
+
+        fun gridColumns(
+            surface: GridPreferenceSurface,
+            profile: TimelineGridProfile,
+        ): Preferences.Key<String> = when (surface to profile) {
+            GridPreferenceSurface.TIMELINE to TimelineGridProfile.COMPACT -> compactTimelineGridColumns
+            GridPreferenceSurface.TIMELINE to TimelineGridProfile.EXPANDED -> expandedTimelineGridColumns
+            GridPreferenceSurface.ALBUMS to TimelineGridProfile.COMPACT -> compactAlbumsGridColumns
+            GridPreferenceSurface.ALBUMS to TimelineGridProfile.EXPANDED -> expandedAlbumsGridColumns
+            GridPreferenceSurface.ALBUM_CONTENT to TimelineGridProfile.COMPACT -> compactAlbumContentGridColumns
+            GridPreferenceSurface.ALBUM_CONTENT to TimelineGridProfile.EXPANDED -> expandedAlbumContentGridColumns
+            else -> error("Unknown grid preference profile")
+        }
     }
 
     private class MalformedStoredPreferences : IOException()

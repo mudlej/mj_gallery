@@ -125,6 +125,7 @@ class LibraryCoordinatorTest {
         assertTrue(coordinator.state.value is LibraryState.Unavailable)
         assertEquals(0, database.libraryDao().timelineCount())
         assertPresentation(1, 0, AccessPhase.UNAVAILABLE, FULL)
+        assertEquals(false, database.libraryDao().accessState()?.albumMetadataReady)
 
         mediaStore.failure = null
         mediaStore.rows = emptyList()
@@ -145,7 +146,7 @@ class LibraryCoordinatorTest {
             fence = fence
                 .withFence("external_primary", "v1", 2)
                 .withFence("card", "v1", 2)
-            beforeSnapshot = {
+            beforeCanonical = { _, _ ->
                 providerStarted.complete(Unit)
                 releaseProvider.await()
             }
@@ -163,6 +164,7 @@ class LibraryCoordinatorTest {
         val cachedReady = recreated.state.value as LibraryState.Ready
         assertEquals(FULL, cachedReady.scope)
         assertEquals(1, cachedReady.itemCount)
+        assertTrue(cachedReady.refreshing)
         assertEquals(1, database.libraryDao().timelineCount())
         releaseProvider.complete(Unit)
         awaitCondition {
@@ -183,9 +185,11 @@ class LibraryCoordinatorTest {
             fence = fence
                 .withFence("external_primary", "v1", 2)
                 .withFence("card", "v1", 2)
-            beforeSnapshot = {
-                providerStarted.complete(Unit)
-                releaseProvider.await()
+            beforeCanonical = { _, call ->
+                if (call == 1) {
+                    providerStarted.complete(Unit)
+                    releaseProvider.await()
+                }
             }
         }
         val recreated = LibraryCoordinator(
@@ -216,7 +220,8 @@ class LibraryCoordinatorTest {
         } finally {
             releaseProvider.complete(Unit)
         }
-        awaitCondition { refreshingStore.snapshotCalls == 2 }
+        awaitCondition { refreshingStore.canonicalCalls >= 3 }
+        assertEquals(0, refreshingStore.snapshotCalls)
     }
 
     @Test
@@ -267,11 +272,9 @@ class LibraryCoordinatorTest {
         mediaStore.rows = listOf(row("external_primary", MediaKind.IMAGE, 1))
         val providerStarted = CompletableDeferred<Unit>()
         val releaseProvider = CompletableDeferred<Unit>()
-        mediaStore.beforeSnapshot = { call ->
-            if (call == 2) {
-                providerStarted.complete(Unit)
-                releaseProvider.await()
-            }
+        mediaStore.beforeCanonical = { _, _ ->
+            providerStarted.complete(Unit)
+            releaseProvider.await()
         }
 
         val refresh = launch { coordinator.refreshForTest(RefreshTrigger.RESUME) }
@@ -343,6 +346,44 @@ class LibraryCoordinatorTest {
         }
         assertTrue(cancelled)
         assertEquals(0, database.libraryDao().timelineCount())
+        assertEquals(false, database.libraryDao().accessState()?.albumMetadataReady)
+    }
+
+    @Test
+    fun relativePathFlowsThroughFullCanonicalAndExactPublication() = runTest {
+        mediaStore.rows = listOf(
+            row("external_primary", MediaKind.IMAGE, 1).copy(relativePath = "Pictures/Full/"),
+        )
+        coordinator.start(this)
+        coordinator.state.first { it is LibraryState.Ready && it.itemCount == 1 }
+        assertEquals("Pictures/Full/", database.libraryDao().mediaRowsForTest().single().relativePath)
+        assertTrue(requireNotNull(database.libraryDao().accessState()).albumMetadataReady)
+
+        mediaStore.rows = listOf(
+            row("external_primary", MediaKind.IMAGE, 1).copy(
+                relativePath = "Pictures/Canonical/",
+                generationModified = 2,
+            ),
+        )
+        mediaStore.fence = mediaStore.fence.withFence("external_primary", "v1", 2)
+        invalidations.emit(LibraryInvalidation.Collection("external_primary", MediaKind.IMAGE))
+        awaitCondition {
+            database.libraryDao().mediaRowsForTest().single().relativePath == "Pictures/Canonical/"
+        }
+
+        mediaStore.rows = listOf(
+            row("external_primary", MediaKind.IMAGE, 1).copy(
+                relativePath = "Pictures/Exact/",
+                generationModified = 3,
+            ),
+        )
+        mediaStore.fence = mediaStore.fence.withFence("external_primary", "v1", 3)
+        invalidations.emit(LibraryInvalidation.Exact(key("external_primary", MediaKind.IMAGE, 1)))
+        awaitCondition {
+            database.libraryDao().mediaRowsForTest().single().relativePath == "Pictures/Exact/"
+        }
+        assertTrue(mediaStore.exactCalls > 0)
+        assertTrue(mediaStore.canonicalCalls > 0)
     }
 
     @Test
@@ -431,7 +472,7 @@ class LibraryCoordinatorTest {
     }
 
     @Test
-    fun versionChangeUsesFullVolumeReplacementBeforePublishingNewRows() = runTest {
+    fun versionChangeUsesBlockingReplacementBeforePublishingNewRows() = runTest {
         mediaStore.rows = listOf(row("external_primary", MediaKind.IMAGE, 1))
         coordinator.start(this)
         coordinator.state.first { it is LibraryState.Ready }
@@ -439,7 +480,9 @@ class LibraryCoordinatorTest {
         mediaStore.fence = mediaStore.fence.withFence("external_primary", "v2", 1)
 
         invalidations.emit(LibraryInvalidation.Collection("external_primary", MediaKind.IMAGE))
-        awaitCondition { mediaStore.snapshotCalls == 2 }
+        awaitCondition {
+            (coordinator.state.value as? LibraryState.Ready)?.presentationRevision == 3L
+        }
 
         assertEquals(2, mediaStore.snapshotCalls)
         assertEquals(
@@ -449,7 +492,7 @@ class LibraryCoordinatorTest {
                 .map { it.mediaStoreId },
         )
         assertEquals("v2", database.libraryDao().checkpoint("external_primary")?.opaqueVersion)
-        assertPresentation(2, 1, AccessPhase.READY, FULL)
+        assertPresentation(3, 1, AccessPhase.READY, FULL)
     }
 
     @Test
@@ -478,8 +521,8 @@ class LibraryCoordinatorTest {
             database.libraryDao().checkpoint("card")?.mounted == true &&
                 invalidations.registrations == FULL to setOf("external_primary", "card")
         }
-        assertEquals(fullCallsBeforeRemount, mediaStore.snapshotCalls)
-        assertPresentation(3, 2, AccessPhase.READY, FULL)
+        assertEquals(fullCallsBeforeRemount + 1, mediaStore.snapshotCalls)
+        assertPresentation(4, 2, AccessPhase.READY, FULL)
     }
 
 

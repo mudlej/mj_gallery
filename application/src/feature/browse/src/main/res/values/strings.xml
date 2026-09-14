@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="browse_library_refreshing">Updating library</string>
     <string name="browse_preference_update_failed">Couldn’t save that setting. Try again.</string>
+    <string name="browse_album_volume_internal">Internal</string>
+    <string name="browse_album_volume_external">External</string>
     <string name="browse_timeline_target_loading">Loading requested date. Previous photos remain visible.</string>
     <string name="browse_timeline_loading">Loading photos.</string>
     <string name="browse_timeline_navigation_unavailable">Date navigation unavailable. You can still scroll your photos.</string>
@@ -55,4 +58,23 @@
     <string name="browse_timeline_earlier_day">Earlier day</string>
     <string name="browse_timeline_later_day">Later day</string>
     <string name="browse_timeline_dismiss_date_wheels">Close date wheels</string>
+    <string name="browse_albums_loading">Finding albums.</string>
+    <string name="browse_albums_change_access">Selected or limited access. Manage access.</string>
+    <string name="browse_albums_retry">Retry refreshing Albums</string>
+    <string name="browse_albums_empty_title">No albums</string>
+    <string name="browse_albums_empty_message">No accessible photos or videos are inside a physical album.</string>
+    <string name="browse_albums_unavailable">The current albums could not be verified. No stale collection is shown.</string>
+    <string name="browse_albums_page_unavailable">Albums could not be loaded. No unverified collection is shown.</string>
+    <string name="browse_album_description">%1$s, %2$s, %3$s</string>
+    <plurals name="browse_album_item_count">
+        <item quantity="one">%1$s item</item>
+        <item quantity="other">%1$s items</item>
+    </plurals>
+    <string name="browse_back_to_albums">Back to Albums</string>
+    <string name="browse_album_retry">Retry this album</string>
+    <string name="browse_album_loading">Loading album.</string>
+    <string name="browse_album_empty_title">Album is empty</string>
+    <string name="browse_album_empty_message">This exact album has no accessible photos or videos.</string>
+    <string name="browse_album_unavailable">This exact album could not be verified. No stale media is shown.</string>
+    <string name="browse_album_page_unavailable">This exact album could not be loaded. No unverified media is shown.</string>
 </resources>

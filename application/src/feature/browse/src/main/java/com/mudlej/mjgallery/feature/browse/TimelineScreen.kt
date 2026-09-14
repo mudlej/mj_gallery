@@ -76,6 +76,7 @@ fun TimelineScreen(
 ) {
     val contentState = state as? TimelineScreenState.Content
     val pagingRefreshFailed = contentState != null &&
+        !contentState.contentOutdated &&
         pagingGenerationIdentity == contentState.generationIdentity &&
         items.loadState.refresh is LoadState.Error
     val partialScope = when (state) {
@@ -116,18 +117,20 @@ fun TimelineScreen(
             )
         },
     ) { _, _, bottomOverlayClearanceDp, regionModifier ->
-        TimelineBody(
-            state,
-            items,
-            pagingGenerationIdentity,
-            gridConfiguration,
-            callbacks,
-            preview,
-            previewPrefetchLifecycle,
-            renderIdentityMarkers,
-            bottomOverlayClearanceDp,
-            regionModifier,
-        )
+        BrowseRefreshOverlay(contentState?.refreshing == true && !pagingRefreshFailed, regionModifier) { bodyModifier ->
+            TimelineBody(
+                state,
+                items,
+                pagingGenerationIdentity,
+                gridConfiguration,
+                callbacks,
+                preview,
+                previewPrefetchLifecycle,
+                renderIdentityMarkers,
+                bottomOverlayClearanceDp,
+                bodyModifier,
+            )
+        }
     }
 }
 
@@ -145,6 +148,7 @@ private fun TimelineBody(
     modifier: Modifier,
 ) {
     when (state) {
+        TimelineScreenState.Opening -> Box(modifier.fillMaxSize())
         TimelineScreenState.Bootstrapping -> TimelineSkeletonGrid(
             gridConfiguration,
             bottomOverlayClearanceDp,
@@ -172,7 +176,7 @@ private fun TimelineBody(
             modifier = modifier,
         )
         is TimelineScreenState.Content -> {
-            val pageValues = items.itemSnapshotList.items
+            val pageValues = items.itemSnapshotList.items.ifEmpty { state.initialItems }
             val candidateLayout = remember(
                 pageValues,
                 items.itemCount,

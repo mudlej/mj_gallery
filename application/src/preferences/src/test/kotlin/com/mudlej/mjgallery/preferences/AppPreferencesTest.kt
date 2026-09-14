@@ -36,6 +36,25 @@ class AppPreferencesTest {
     }
 
     @Test
+    fun `all grid surfaces own independent compact and expanded choices`() {
+        val preferences = AppPreferences(
+            compactTimelineGridColumns = TimelineGridColumnChoice.TWO,
+            expandedTimelineGridColumns = TimelineGridColumnChoice.SIX,
+            compactAlbumsGridColumns = TimelineGridColumnChoice.THREE,
+            expandedAlbumsGridColumns = TimelineGridColumnChoice.SEVEN,
+            compactAlbumContentGridColumns = TimelineGridColumnChoice.FOUR,
+            expandedAlbumContentGridColumns = TimelineGridColumnChoice.EIGHT,
+        )
+
+        assertEquals(TimelineGridColumnChoice.TWO, preferences.gridColumns(GridPreferenceSurface.TIMELINE, TimelineGridProfile.COMPACT))
+        assertEquals(TimelineGridColumnChoice.SIX, preferences.gridColumns(GridPreferenceSurface.TIMELINE, TimelineGridProfile.EXPANDED))
+        assertEquals(TimelineGridColumnChoice.THREE, preferences.gridColumns(GridPreferenceSurface.ALBUMS, TimelineGridProfile.COMPACT))
+        assertEquals(TimelineGridColumnChoice.SEVEN, preferences.gridColumns(GridPreferenceSurface.ALBUMS, TimelineGridProfile.EXPANDED))
+        assertEquals(TimelineGridColumnChoice.FOUR, preferences.gridColumns(GridPreferenceSurface.ALBUM_CONTENT, TimelineGridProfile.COMPACT))
+        assertEquals(TimelineGridColumnChoice.EIGHT, preferences.gridColumns(GridPreferenceSurface.ALBUM_CONTENT, TimelineGridProfile.EXPANDED))
+    }
+
+    @Test
     fun `timeline grid choices expose exact valid sets per profile`() {
         assertEquals(
             listOf(

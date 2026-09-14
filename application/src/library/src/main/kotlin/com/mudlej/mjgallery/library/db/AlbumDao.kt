@@ -1,0 +1,109 @@
+package com.mudlej.mjgallery.library.db
+
+import androidx.room.Dao
+import androidx.room.Query
+import com.mudlej.mjgallery.domain.media.MediaKind
+
+@Dao
+interface AlbumDao {
+    @Query(
+        """
+        SELECT imageGrant, videoGrant, accessEpoch, phase, diagnosticId,
+               presentationRevision, timelineItemCount AS itemCount, albumMetadataReady
+        FROM access_state WHERE singletonId = 1
+        """,
+    )
+    suspend fun presentationSnapshot(): TimelinePresentationSnapshot?
+
+    @Query(AlbumSql.CATALOG_COUNT)
+    suspend fun catalogCount(expectedRevision: Long): Int
+
+    @Query(AlbumSql.CATALOG_IDENTITIES)
+    suspend fun catalogIdentities(expectedRevision: Long): List<AlbumIdentityRow>
+
+    @Query(AlbumSql.CATALOG_PAGE)
+    suspend fun catalogPage(expectedRevision: Long, limit: Int, offset: Int): List<AlbumSummaryRow>
+
+    @Query(AlbumSql.CATALOG_EXACT)
+    suspend fun catalogExact(
+        expectedRevision: Long,
+        volumeName: String,
+        relativePath: String,
+    ): AlbumSummaryRow?
+
+    @Query(AlbumSql.CATALOG_ORDINAL)
+    suspend fun catalogOrdinal(
+        expectedRevision: Long,
+        pinRank: Int,
+        newestTimelineInstant: Long,
+        volumeName: String,
+        relativePath: String,
+    ): Int
+
+    @Query(AlbumSql.CONTENT_COUNT)
+    suspend fun contentCount(expectedRevision: Long, volumeName: String, relativePath: String): Int
+
+    @Query(AlbumSql.CONTENT_START)
+    suspend fun contentStart(
+        expectedRevision: Long,
+        volumeName: String,
+        relativePath: String,
+        limit: Int,
+    ): List<TimelinePageRow>
+
+    @Query(AlbumSql.CONTENT_AFTER)
+    suspend fun contentAfter(
+        expectedRevision: Long,
+        volumeName: String,
+        relativePath: String,
+        timelineSortInstant: Long,
+        dateAddedSortValue: Long,
+        kind: MediaKind,
+        mediaStoreIdSortValue: Long,
+        limit: Int,
+    ): List<TimelinePageRow>
+
+    @Query(AlbumSql.CONTENT_AT_OR_AFTER)
+    suspend fun contentAtOrAfter(
+        expectedRevision: Long,
+        volumeName: String,
+        relativePath: String,
+        timelineSortInstant: Long,
+        dateAddedSortValue: Long,
+        kind: MediaKind,
+        mediaStoreIdSortValue: Long,
+        limit: Int,
+    ): List<TimelinePageRow>
+
+    @Query(AlbumSql.CONTENT_BEFORE)
+    suspend fun contentBefore(
+        expectedRevision: Long,
+        volumeName: String,
+        relativePath: String,
+        timelineSortInstant: Long,
+        dateAddedSortValue: Long,
+        kind: MediaKind,
+        mediaStoreIdSortValue: Long,
+        limit: Int,
+    ): List<TimelinePageRow>
+
+    @Query(AlbumSql.CONTENT_EXACT)
+    suspend fun contentExact(
+        expectedRevision: Long,
+        volumeName: String,
+        relativePath: String,
+        kind: MediaKind,
+        mediaStoreId: Long,
+    ): TimelinePageRow?
+
+    @Query(AlbumSql.CONTENT_COUNT_BEFORE)
+    suspend fun contentCountBefore(
+        expectedRevision: Long,
+        volumeName: String,
+        relativePath: String,
+        timelineSortInstant: Long,
+        dateAddedSortValue: Long,
+        kind: MediaKind,
+        mediaStoreIdSortValue: Long,
+    ): Int
+}

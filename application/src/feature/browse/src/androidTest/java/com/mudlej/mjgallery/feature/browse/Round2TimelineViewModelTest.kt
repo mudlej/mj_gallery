@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.feature.browse
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
 import androidx.paging.PagingData
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -42,11 +43,59 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class Round2TimelineViewModelTest {
+    @Test
+    fun refreshCompletionDuringOpenUsesLatestActivityWithoutReopeningTimeline() = runBlocking {
+        val library = MutableStateFlow<LibraryState>(LibraryState.Ready(FULL, 100, 7, refreshing = true))
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var opens = 0
+        val reader = object : SingleDayTimelineReader() {
+            override suspend fun open(query: TimelineQuery, target: TimelineTarget): Either<TimelineReaderFailure, TimelineGeneration> {
+                opens++
+                started.complete(Unit)
+                release.await()
+                return generation(query, TimelinePosition(400, 390, key(40)), 10, flowOf(PagingData.empty())).right()
+            }
+            override fun counters() = EMPTY_COUNTERS
+        }
+        val store = ViewModelStore()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        lateinit var model: TimelineViewModel
+        instrumentation.runOnMainSync {
+            model = TimelineViewModel(library, reader, SavedStateHandle())
+            store.put("refresh-timeline", model)
+        }
+        try {
+            withTimeout(5_000) { started.await() }
+            instrumentation.runOnMainSync { library.value = LibraryState.Ready(FULL, 100, 7) }
+            release.complete(Unit)
+            val initial = withTimeout(5_000) {
+                model.presentation.first { it.state is TimelineScreenState.Content }
+            }
+            assertFalse((initial.state as TimelineScreenState.Content).refreshing)
+            library.value = LibraryState.Ready(FULL, 100, 7, refreshing = true)
+            withTimeout(5_000) {
+                model.presentation.first { (it.state as? TimelineScreenState.Content)?.refreshing == true }
+            }
+            library.value = LibraryState.Ready(FULL, 100, 7)
+            withTimeout(5_000) {
+                model.presentation.first { (it.state as? TimelineScreenState.Content)?.refreshing == false }
+            }
+            assertSame(initial.pages, model.presentation.value.pages)
+            assertEquals(1, opens)
+        } finally {
+            release.complete(Unit)
+            instrumentation.runOnMainSync { store.clear() }
+        }
+    }
+
     @Test
     fun retryReopensReaderFailureAgainstUnchangedReadyProjection() = runBlocking {
         val restored = TimelineViewportAnchor(
