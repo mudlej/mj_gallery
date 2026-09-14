@@ -1,0 +1,66 @@
+package com.mudlej.mjgallery.feature.browse
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mudlej.mjgallery.design.MjRootLayoutRegion
+import com.mudlej.mjgallery.domain.media.FolderId
+import com.mudlej.mjgallery.library.FolderQuery
+import com.mudlej.mjgallery.library.MediaAccessKind
+import com.mudlej.mjgallery.library.permissionsForMediaAccessRequest
+import com.mudlej.mjgallery.media.PreviewRenderer
+import com.mudlej.mjgallery.media.PreviewRequest
+import java.time.ZoneId
+
+@Composable
+fun FoldersRoute(
+    folder: FolderId?,
+    hiltViewModelFactory: ViewModelProvider.Factory,
+    previewRenderer: PreviewRenderer,
+    onOpenFolder: (FolderId) -> Unit,
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onResolveFolder: (FolderId?, (Boolean) -> Unit) -> Unit,
+    layoutRegions: List<MjRootLayoutRegion> = emptyList(),
+) {
+    val model: FoldersViewModel = viewModel(factory = hiltViewModelFactory)
+    var zone by remember { mutableStateOf(ZoneId.systemDefault().id) }
+    TimelineTimeZoneEffect(LocalContext.current, LocalLifecycleOwner.current.lifecycle, onTimeZoneChanged = { zone = it })
+    val query = FolderQuery(folder, LocalConfiguration.current.locales[0].toLanguageTag(), zone)
+    LifecycleStartEffect(query, model) {
+        model.attach(query)
+        onStopOrDispose { model.detach() }
+    }
+    val presentation by model.presentation.collectAsStateWithLifecycle()
+    val paging = PagingCollection((presentation.state as? FoldersState.Content)?.identity, presentation.pages)
+        .collectAsPresentedPagingCollection()
+    val redirect = presentation.state as? FoldersState.Redirect
+    LaunchedEffect(redirect) {
+        if (redirect != null) onResolveFolder(redirect.folder) { success -> if (!success) model.resolutionFailed() }
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { model.permissionResult() }
+    val requestAccess = {
+        val permissions = permissionsForMediaAccessRequest(android.os.Build.VERSION.SDK_INT,
+            setOf(MediaAccessKind.IMAGE, MediaAccessKind.VIDEO))
+        if (permissions.isNotEmpty()) permission.launch(permissions)
+    }
+    val preview = remember(previewRenderer) {
+        TimelinePreview { tile, description, failure, edge, modifier ->
+            previewRenderer(PreviewRequest(tile.toPreviewSource(edge), description, failure), modifier)
+        }
+    }
+    FoldersScreen(folder, presentation.state, paging.items, paging.identity, preview, onOpenFolder, onBack,
+        onOpenSettings, requestAccess, model::retry, model::updateAnchor, layoutRegions)
+}

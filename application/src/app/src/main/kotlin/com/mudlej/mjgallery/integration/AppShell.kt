@@ -73,6 +73,9 @@ import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.feature.browse.TimelineRoute
 import com.mudlej.mjgallery.feature.browse.AlbumsRoute
 import com.mudlej.mjgallery.feature.browse.AlbumDetailRoute
+import com.mudlej.mjgallery.feature.browse.FoldersRoute
+import com.mudlej.mjgallery.domain.media.FolderId
+import com.mudlej.mjgallery.navigation.FolderKey
 import com.mudlej.mjgallery.library.LibraryCoordinator
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.MediaAccessKind
@@ -237,6 +240,11 @@ internal fun AppShell(
     val navigate: (AppNavKey) -> Unit = { route ->
         requestNavigation(backStack.map { it as AppNavKey } + route)
     }
+    fun resolveFolder(folder: FolderId?, completed: (Boolean) -> Unit) {
+        val index = if (folder == null) 0 else backStack.indexOf(FolderKey(folder))
+        if (index < 0) completed(false)
+        else requestNavigation(backStack.take(index + 1).map { it as AppNavKey }, completed)
+    }
     fun pop(onCompleted: ((Boolean) -> Unit)? = null) {
         if (backStack.size > 1) {
             requestNavigation(backStack.dropLast(1).map { it as AppNavKey }, onCompleted)
@@ -390,6 +398,18 @@ internal fun AppShell(
                                     layoutRegions = rootLayoutRegions,
                                 )
                             },
+                            foldersContent = {
+                                FoldersRoute(
+                                    folder = null,
+                                    hiltViewModelFactory = hiltViewModelFactory,
+                                    previewRenderer = previewRenderer,
+                                    onOpenFolder = { navigate(FolderKey(it)) },
+                                    onBack = { pop() },
+                                    onOpenSettings = { navigate(SettingsKey) },
+                                    onResolveFolder = ::resolveFolder,
+                                    layoutRegions = rootLayoutRegions,
+                                )
+                            },
                             onRequestDeferredMediaAccess = requestDeferredMediaAccess,
                             onOpenSettings = { navigate(SettingsKey) },
                             layoutRegions = rootLayoutRegions,
@@ -403,6 +423,20 @@ internal fun AppShell(
                             preferenceStore = preferenceStore,
                             previewRenderer = previewRenderer,
                             onBack = { pop() },
+                        )
+                    }
+                    entry<FolderKey> { key ->
+                        FoldersRoute(
+                            folder = key.folder,
+                            hiltViewModelFactory = hiltViewModelFactory,
+                            previewRenderer = previewRenderer,
+                            onOpenFolder = { navigate(FolderKey(it)) },
+                            onBack = { pop() },
+                            onOpenSettings = { navigate(SettingsKey) },
+                            onResolveFolder = ::resolveFolder,
+                            layoutRegions = decision.contentRegions.map {
+                                it.copy(bottomOverlayClearanceDp = 0f).relativeTo(routeBounds)
+                            },
                         )
                     }
                     entry<SettingsKey> {

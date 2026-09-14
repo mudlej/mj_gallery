@@ -41,6 +41,7 @@ abstract class LibraryAuthorityBindings {
     ): LibraryInvalidationSource
     @Binds abstract fun bindTimelineReader(reader: RoomTimelineReader): TimelineReader
     @Binds abstract fun bindAlbumReader(reader: RoomAlbumReader): AlbumReader
+    @Binds abstract fun bindFolderReader(reader: RoomFolderReader): FolderReader
 }
 
 @Module

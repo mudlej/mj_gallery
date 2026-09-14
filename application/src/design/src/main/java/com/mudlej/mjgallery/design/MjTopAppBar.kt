@@ -9,6 +9,7 @@ import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
@@ -37,6 +38,7 @@ enum class MjIconGlyph {
     LIST,
     SORT,
     FAVORITE,
+    FOLDER,
     MANAGE_ACCESS,
     REFRESH,
     SETTINGS,
@@ -114,6 +116,7 @@ private fun MjIconGlyph.imageVector(selected: Boolean): ImageVector = when (this
     MjIconGlyph.LIST -> Icons.AutoMirrored.Outlined.ViewList
     MjIconGlyph.SORT -> Icons.AutoMirrored.Outlined.Sort
     MjIconGlyph.FAVORITE -> if (selected) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
+    MjIconGlyph.FOLDER -> Icons.Outlined.Folder
     MjIconGlyph.MANAGE_ACCESS -> Icons.Outlined.PermMedia
     MjIconGlyph.REFRESH -> Icons.Outlined.Refresh
     MjIconGlyph.SETTINGS -> Icons.Outlined.Settings

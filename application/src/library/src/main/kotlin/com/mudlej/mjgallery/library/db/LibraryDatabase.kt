@@ -23,6 +23,7 @@ abstract class LibraryDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryProjectionDao
     abstract fun timelineDao(): TimelineDao
     abstract fun albumDao(): AlbumDao
+    abstract fun folderDao(): FolderDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {

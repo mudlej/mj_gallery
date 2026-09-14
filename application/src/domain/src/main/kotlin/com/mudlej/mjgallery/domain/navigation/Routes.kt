@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.domain.navigation
 
 import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.FolderId
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 
@@ -67,6 +68,10 @@ data object DiagnosticExportReviewRouteDescriptor : SecondaryRouteDescriptor
 @SerialName("album")
 data class AlbumRouteDescriptor(val album: AlbumId) : SecondaryRouteDescriptor
 
+@Serializable
+@SerialName("folder")
+data class FolderRouteDescriptor(val folder: FolderId) : SecondaryRouteDescriptor
+
 fun List<SecondaryRouteDescriptor>.isValidSecondaryRouteStack(): Boolean {
     if (size > MAX_SECONDARY_ROUTE_DEPTH) return false
     if (any { it is LicenseDetailsRouteDescriptor && (it.stableId.isBlank() || it.stableId.length > 256) }) {
@@ -87,12 +92,19 @@ fun List<SecondaryRouteDescriptor>.isValidSecondaryRouteStack(): Boolean {
             DiagnosticsRouteDescriptor -> child is DiagnosticExportReviewRouteDescriptor
             DiagnosticExportReviewRouteDescriptor -> false
             is AlbumRouteDescriptor -> false
+            is FolderRouteDescriptor -> false
         }
     }
 }
 
-fun List<SecondaryRouteDescriptor>.isValidForRoot(root: RootDestination): Boolean =
-    if (singleOrNull() is AlbumRouteDescriptor) root == RootDestination.ALBUMS
-    else isValidSecondaryRouteStack()
+fun List<SecondaryRouteDescriptor>.isValidForRoot(root: RootDestination): Boolean = when {
+    firstOrNull() is FolderRouteDescriptor -> root == RootDestination.FOLDERS &&
+        (first() as FolderRouteDescriptor).folder.parent == null &&
+        all { it is FolderRouteDescriptor } && zipWithNext().all { (parent, child) ->
+            (child as FolderRouteDescriptor).folder.parent == (parent as FolderRouteDescriptor).folder
+        }
+    singleOrNull() is AlbumRouteDescriptor -> root == RootDestination.ALBUMS
+    else -> isValidSecondaryRouteStack()
+}
 
 private const val MAX_SECONDARY_ROUTE_DEPTH = 4

@@ -81,16 +81,21 @@ class TimelineFreshnessLatencyTest {
             publish(pending(seedName))
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 assertNotNull(visible(seedName, 5_000))
-                for (mode in listOf("foreground", "tab-return", "activity-opening")) {
+                for (mode in listOf("foreground", "tab-return", "folders-return", "activity-opening", "albums-foreground")) {
                     repeat(3) { iteration ->
                         val name = "mj-latency-$mode-${System.nanoTime()}.png"
                         val uri = pending(name)
                         if (mode == "tab-return") root(DesignR.string.design_nav_albums)
+                        if (mode == "folders-return") root(DesignR.string.design_nav_folders)
+                        if (mode == "albums-foreground") root(DesignR.string.design_nav_albums)
                         if (mode == "activity-opening") scenario.recreate()
                         val started = SystemClock.elapsedRealtimeNanos()
                         publish(uri)
-                        if (mode == "tab-return") root(DesignR.string.design_nav_timeline)
-                        val tile = visible(name, 3_000)
+                        if (mode == "tab-return" || mode == "folders-return") root(DesignR.string.design_nav_timeline)
+                        val expected = if (mode == "albums-foreground") {
+                            "MJTimelineLatency, ${uris.size} items"
+                        } else name
+                        val tile = visible(expected, 3_000)
                         if (tile == null) {
                             scenario.onActivity { activity ->
                                 timings += "failure mode=$mode iteration=$iteration library=${(activity.application as MjGalleryApplication).libraryCoordinator.state.value}"
@@ -103,6 +108,7 @@ class TimelineFreshnessLatencyTest {
                         assertNotNull("$mode/$iteration: published image did not reach the grid", tile)
                         val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
                         timings += "mode=$mode iteration=$iteration visibleMs=$elapsedMs"
+                        if (mode == "albums-foreground") root(DesignR.string.design_nav_timeline)
                     }
                 }
             }

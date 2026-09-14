@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="browse_folder_back">Back to parent folder</string>
+    <string name="browse_folder_open">Open folder</string>
+    <string name="browse_folder_retry">Retry this folder</string>
+    <string name="browse_folders_loading">Loading folders.</string>
+    <string name="browse_folders_empty">No accessible folders</string>
+    <string name="browse_folders_empty_message">No accessible photos or videos have a known folder here.</string>
+    <string name="browse_folders_unavailable">Folders could not be verified. Try again or go back.</string>
+    <string name="browse_folder_description">Folder %1$s, %2$s, %3$s</string>
+    <string name="browse_folder_external_volume">External (%1$s)</string>
+    <string name="browse_folder_context">%1$s / %2$s</string>
     <string name="browse_library_refreshing">Updating library</string>
     <string name="browse_preference_update_failed">Couldn’t save that setting. Try again.</string>
     <string name="browse_album_volume_internal">Internal</string>

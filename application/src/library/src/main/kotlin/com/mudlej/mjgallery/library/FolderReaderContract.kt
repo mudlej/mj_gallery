@@ -1,0 +1,56 @@
+package com.mudlej.mjgallery.library
+
+import androidx.paging.PagingData
+import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.FolderId
+import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.TimelinePageItem
+import com.mudlej.mjgallery.domain.media.TimelinePosition
+import kotlinx.coroutines.flow.Flow
+
+interface FolderReader {
+    suspend fun open(query: FolderQuery, target: FolderTarget? = null): Either<FolderReaderFailure, FolderGeneration>
+}
+
+data class FolderQuery(val folder: FolderId?, val localeTag: String, val timeZoneId: String)
+
+enum class FolderReaderFailure {
+    NOT_READY, STALE_GENERATION, DATABASE_BUSY, DATABASE_IO, DATABASE_FULL, DATABASE_UNAVAILABLE,
+}
+
+sealed interface FolderEntry {
+    val stableKey: String
+
+    data class Volume(val volumeName: String) : FolderEntry {
+        override val stableKey = "volume:$volumeName"
+    }
+
+    data class Directory(val id: FolderId, val itemCount: Int, val cover: MediaTile) : FolderEntry {
+        override val stableKey get() = id.stableKey
+    }
+
+    data class Media(val item: TimelinePageItem, val directItemCount: Int) : FolderEntry {
+        override val stableKey get() = with(item.media.key) { "media:${volumeName.length}:$volumeName:$kind:$mediaStoreId" }
+    }
+}
+
+data class FolderPageItem(val entry: FolderEntry, val globalOrdinal: Int, val presentationRevision: Long)
+
+data class FolderTarget(val stableKey: String, val fallbackOrdinal: Int, val mediaPosition: TimelinePosition? = null) {
+    init { require(fallbackOrdinal >= 0) }
+}
+
+class FolderGeneration(
+    val query: FolderQuery,
+    val presentationRevision: Long,
+    val itemCount: Int,
+    val resolvedTarget: FolderPageItem?,
+    val initialItems: List<FolderPageItem>,
+    val pages: Flow<PagingData<FolderPageItem>>,
+) {
+    init {
+        require(itemCount >= 0 && (resolvedTarget == null) == (itemCount == 0))
+        require(initialItems.size <= 60)
+        require(initialItems.all { it.presentationRevision == presentationRevision && it.globalOrdinal in 0 until itemCount })
+    }
+}
