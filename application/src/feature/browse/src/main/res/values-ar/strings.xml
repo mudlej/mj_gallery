@@ -14,7 +14,6 @@
     <string name="browse_preference_update_failed">تعذر حفظ هذا الإعداد. حاول مرة أخرى.</string>
     <string name="browse_album_volume_internal">داخلي</string>
     <string name="browse_album_volume_external">خارجي</string>
-    <string name="browse_timeline_target_loading">جار تحميل التاريخ المطلوب. لا تزال الصور السابقة ظاهرة.</string>
     <string name="browse_timeline_loading">جار تحميل الصور.</string>
     <string name="browse_timeline_navigation_unavailable">التنقل حسب التاريخ غير متاح. لا يزال بإمكانك تمرير صورك.</string>
     <string name="browse_title_timeline">زمنيا</string>

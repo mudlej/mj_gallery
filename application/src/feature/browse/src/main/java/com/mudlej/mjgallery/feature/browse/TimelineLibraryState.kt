@@ -1,0 +1,36 @@
+package com.mudlej.mjgallery.feature.browse
+
+import com.mudlej.mjgallery.domain.media.MediaAccessScope
+import com.mudlej.mjgallery.library.LibraryState
+import com.mudlej.mjgallery.library.MediaAccessKind
+import com.mudlej.mjgallery.library.TimelineTarget
+
+internal fun LibraryState.sameOpenGeneration(other: LibraryState): Boolean = when {
+    this is LibraryState.Ready && other is LibraryState.Ready ->
+        scope == other.scope && itemCount == other.itemCount &&
+            presentationRevision == other.presentationRevision && visibility == other.visibility
+    else -> this == other
+}
+
+internal fun TimelineScreenState.Content.matches(library: LibraryState): Boolean = library is LibraryState.Ready &&
+    scope == library.scope && presentationRevision == library.presentationRevision &&
+    itemCount == library.itemCount && visibility == library.visibility && !contentOutdated
+
+internal fun LibraryState.toScreenState(): TimelineScreenState = when (this) {
+    LibraryState.Bootstrapping -> TimelineScreenState.Bootstrapping
+    is LibraryState.Denied -> TimelineScreenState.PermissionRequired(scope)
+    is LibraryState.Ready -> when {
+        refreshFailed && itemCount == 0 -> TimelineScreenState.Unavailable
+        itemCount == 0 -> TimelineScreenState.Empty(
+            if (scope.hasSelectedAccess) TimelineEmptyReason.SELECTED_SET_EMPTY else TimelineEmptyReason.NO_ACCESSIBLE_MEDIA, scope)
+        else -> TimelineScreenState.Bootstrapping
+    }
+    is LibraryState.Unavailable -> TimelineScreenState.Unavailable
+}
+
+internal fun TimelineViewportAnchor.toReaderTarget() = TimelineTarget.Media(position.key, position)
+
+internal fun MediaAccessScope.missingKinds(): Set<MediaAccessKind> = buildSet(2) {
+    if (imagesDenied) add(MediaAccessKind.IMAGE)
+    if (videosDenied) add(MediaAccessKind.VIDEO)
+}

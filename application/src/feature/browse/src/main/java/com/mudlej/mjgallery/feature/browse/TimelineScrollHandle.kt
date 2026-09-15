@@ -64,9 +64,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.domain.media.TimelineDirection
+import kotlin.math.roundToInt
 
 internal enum class TimelineScrollInteractionMode { HANDLE, YEAR, MONTH, DAY }
 
@@ -95,6 +97,7 @@ internal fun TimelineScrollHandle(
     viewportInputEpoch: Long = 0L,
     onInteractionStarted: () -> Unit = {},
     onInteractionFinished: () -> Unit = {},
+    viewportFraction: () -> Float = { activeFraction.asProgress() },
 ) {
     val direction = navigation.direction
     val density = LocalDensity.current
@@ -115,6 +118,7 @@ internal fun TimelineScrollHandle(
     val currentOnInteractionStarted = rememberUpdatedState(onInteractionStarted)
     val currentOnInteractionFinished = rememberUpdatedState(onInteractionFinished)
     val currentNavigation by rememberUpdatedState(navigation)
+    val currentViewportFraction by rememberUpdatedState(viewportFraction)
     var gestureRequest by remember(navigation.days, direction) { mutableStateOf<TimelineNavigationRequest?>(null) }
     var pinnedSelection by remember(navigation.days, direction) { mutableStateOf<TimelineNavigationRequest?>(null) }
     var restoredSelection by remember(navigation.days, direction) { mutableStateOf<TimelineNavigationRequest?>(null) }
@@ -283,10 +287,7 @@ internal fun TimelineScrollHandle(
         val travel = (maxHeight - thumbHeight).coerceAtLeast(0.dp)
         val travelPx = with(density) { travel.toPx() }
         val currentRenderedTravel by rememberUpdatedState(travelPx)
-        val detentPx = with(density) { 12.dp.toPx() }
-        val displayedHandleFraction = draggedFraction ?: requested?.handleFraction
-            ?: navigation.handleFraction(displayedFraction, travelPx, detentPx)
-        val currentHandleFraction by rememberUpdatedState(displayedHandleFraction)
+        val displayedHandleFraction = viewportFraction()
         val thumbOffset = travel * displayedHandleFraction
         val wheelHeight = minOf(maxHeight, 160.dp * maxOf(1f, density.fontScale))
         val movingWheelOffset = (thumbOffset + thumbHeight / 2f - wheelHeight / 2f).coerceIn(
@@ -328,7 +329,7 @@ internal fun TimelineScrollHandle(
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(y = thumbOffset)
+                    .offset { IntOffset(0, (travelPx * currentViewportFraction()).roundToInt()) }
                     .width(thumbWidth)
                     .height(thumbHeight)
                     .border(
@@ -465,7 +466,7 @@ internal fun TimelineScrollHandle(
                         val thumbWidthPx = thumbWidth.toPx()
                         val thumbHeightPx = thumbHeight.toPx()
                         val renderedTravelPx = currentRenderedTravel.coerceAtLeast(1f)
-                        val startingFraction = currentHandleFraction
+                        val startingFraction = currentViewportFraction()
                         val thumbTopPx = renderedTravelPx * startingFraction
                         val thumbStartPx = when (layoutDirection) {
                             LayoutDirection.Ltr -> size.width - thumbWidthPx
@@ -483,10 +484,9 @@ internal fun TimelineScrollHandle(
                             val progress = ((pointerY - grabOffsetPx) / renderedTravelPx).coerceIn(0f, 1f)
                             if (force || progress != draggedFraction) {
                                 val model = currentNavigation
-                                val contentFraction = model.contentFraction(progress, renderedTravelPx, 12.dp.toPx())
                                 val accepted = currentOnPositionSelected.value(
-                                    model.target(contentFraction),
-                                    contentFraction,
+                                    model.target(progress),
+                                    progress,
                                     progress,
                                 )
                                 if (retainAccepted(accepted)) {

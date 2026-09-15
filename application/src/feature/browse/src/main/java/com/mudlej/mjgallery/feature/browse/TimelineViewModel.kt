@@ -104,6 +104,7 @@ internal class TimelineViewModel private constructor(
     private var routeWasAttached = false
     private var routeAttachmentSequence = 0L
     private var currentRouteAttachmentId: Long? = null
+    private var demandedOrdinal: Int? = null
     private val gridPreferenceWriteMutex = Mutex()
 
     init {
@@ -128,6 +129,7 @@ internal class TimelineViewModel private constructor(
                     preparationFailed = false
                     preparation = null
                     readerSnapshot = null
+                    demandedOrdinal = null
                     pageLifetime?.cancel()
                     pageLifetime = null
                     if (library !is LibraryState.Ready || library.itemCount == 0) {
@@ -215,14 +217,39 @@ internal class TimelineViewModel private constructor(
         return request
     }
 
+    internal fun beginDirectScroll(attachmentId: Long) {
+        if (!isCurrentRouteAttachment(attachmentId)) return
+        if ((presentation.value.state as? TimelineScreenState.Content)?.contentOutdated == true) return
+        if (demandedOrdinal == null) {
+            intentSequence++
+            openJob?.cancel()
+        }
+        updateContent { it.copy(navigationRequest = null, settledPlacement = null) }
+    }
+
+    internal fun demandMedia(attachmentId: Long, ordinal: Int, identity: TimelineGenerationIdentity, revision: Long) {
+        if (!isCurrentRouteAttachment(attachmentId)) return
+        val content = presentation.value.state as? TimelineScreenState.Content ?: return
+        if (!content.matches(libraryStates.value) || revision != content.presentationRevision ||
+            identity.query != content.generationIdentity.query || ordinal !in 0 until content.itemCount) return
+        if (demandedOrdinal?.div(60) == ordinal / 60 && (openJob?.isActive == true || content.navigationFailed)) return
+        val snapshot = currentReaderSnapshot(content) ?: return
+        demandedOrdinal = ordinal
+        open(TimelineTarget.Ordinal(ordinal, snapshot), null, viewportOnly = true)
+    }
+
     private fun open(
         destination: TimelineTarget,
         navigation: TimelineNavigationRequest?,
         pixelOffset: Int? = null,
         header: Boolean? = null,
+        viewportOnly: Boolean = false,
     ) {
-        target = destination
-        targetPixelOffset = pixelOffset
+        if (!viewportOnly) {
+            demandedOrdinal = null
+            target = destination
+            targetPixelOffset = pixelOffset
+        }
         val intent = ++intentSequence
         val capturedQuery = query.value
         val library = libraryStates.value as? LibraryState.Ready ?: return
@@ -279,7 +306,7 @@ internal class TimelineViewModel private constructor(
                     itemCount = generation.itemCount,
                     presentationRevision = generation.presentationRevision,
                     generationIdentity = identity,
-                    settledPlacement = TimelineSettledPlacement(
+                    settledPlacement = if (viewportOnly) null else TimelineSettledPlacement(
                         placementId = ++placementSequence,
                         position = TimelinePlacementTarget(
                             resolved.position,
@@ -481,6 +508,10 @@ internal class TimelineViewModel private constructor(
     fun retry() {
         val library = libraryStates.value as? LibraryState.Ready
         val content = presentation.value.state as? TimelineScreenState.Content
+        if (content?.navigationFailed == true && demandedOrdinal != null) {
+            currentReaderSnapshot(content)?.let { open(TimelineTarget.Ordinal(requireNotNull(demandedOrdinal), it), null, viewportOnly = true) }
+            return
+        }
         if (navigationIndex == null && library != null) {
             preparationFailed = false
             preparation?.cancel()
@@ -553,32 +584,6 @@ internal class TimelineViewModel private constructor(
     private companion object {
         val EMPTY_PRESENTATION = TimelineUiPresentation(TimelineScreenState.Bootstrapping, flowOf(PagingData.empty()), 0)
     }
-}
-
-private fun LibraryState.sameOpenGeneration(other: LibraryState): Boolean = when {
-    this is LibraryState.Ready && other is LibraryState.Ready -> scope == other.scope && itemCount == other.itemCount && presentationRevision == other.presentationRevision && visibility == other.visibility
-    else -> this == other
-}
-
-private fun TimelineScreenState.Content.matches(library: LibraryState): Boolean = library is LibraryState.Ready &&
-    scope == library.scope && presentationRevision == library.presentationRevision && itemCount == library.itemCount && visibility == library.visibility && !contentOutdated
-
-internal fun LibraryState.toScreenState(): TimelineScreenState = when (this) {
-    LibraryState.Bootstrapping -> TimelineScreenState.Bootstrapping
-    is LibraryState.Denied -> TimelineScreenState.PermissionRequired(scope)
-    is LibraryState.Ready -> when {
-        refreshFailed && itemCount == 0 -> TimelineScreenState.Unavailable
-        itemCount == 0 -> TimelineScreenState.Empty(if (scope.hasSelectedAccess) TimelineEmptyReason.SELECTED_SET_EMPTY else TimelineEmptyReason.NO_ACCESSIBLE_MEDIA, scope)
-        else -> TimelineScreenState.Bootstrapping
-    }
-    is LibraryState.Unavailable -> TimelineScreenState.Unavailable
-}
-
-private fun TimelineViewportAnchor.toReaderTarget() = TimelineTarget.Media(position.key, position)
-
-private fun MediaAccessScope.missingKinds(): Set<MediaAccessKind> = buildSet(2) {
-    if (imagesDenied) add(MediaAccessKind.IMAGE)
-    if (videosDenied) add(MediaAccessKind.VIDEO)
 }
 
 internal const val LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY =

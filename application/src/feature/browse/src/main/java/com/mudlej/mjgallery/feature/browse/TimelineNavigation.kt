@@ -16,16 +16,22 @@ internal class TimelineNavigation(
     val bottomPaddingPx: Float,
     val headerHeightPx: Float,
     val gapPx: Float,
+    val firstOrdinal: Int = 0,
+    private val headerHeightsPx: IntArray? = null,
 ) {
     private val ordinals = IntArray(days.size + 1)
-    private val offsets = FloatArray(days.size + 1)
+    private val offsets = DoubleArray(days.size + 1)
+    private val lines = IntArray(days.size + 1)
     private val years: IntArray
     private val months: IntArray
-    private val detents: FloatArray
-    val maxScrollOffset: Float
+    val scrollRangePx: Double
+    val maxScrollOffset: Float get() = scrollRangePx.toFloat()
+    val lineCount: Int get() = lines.last()
 
     init {
         require(days.size > 0 && columns > 0)
+        require(headerHeightsPx == null || headerHeightsPx.size == days.size)
+        ordinals[0] = firstOrdinal
         val yearStarts = IntArray(days.size)
         val monthStarts = IntArray(days.size)
         var yearCount = 0
@@ -39,24 +45,15 @@ internal class TimelineNavigation(
             }
             previous = date
             ordinals[i + 1] = ordinals[i] + count(i)
-            offsets[i + 1] = offsets[i] + headerHeightPx + gapPx +
-                ((count(i) + columns - 1) / columns) * (tileEdgePx + gapPx)
+            val rows = (count(i) + columns - 1) / columns
+            lines[i + 1] = lines[i] + 1 + rows
+            offsets[i + 1] = offsets[i] + headerHeight(i) + gapPx +
+                rows.toDouble() * (tileEdgePx + gapPx)
         }
         years = yearStarts.copyOf(yearCount)
         months = monthStarts.copyOf(monthCount)
-        maxScrollOffset = (topPaddingPx + offsets.last() - gapPx + bottomPaddingPx - viewportHeightPx)
-            .coerceAtLeast(0f)
-        val internal = FloatArray(days.size)
-        var used = 0
-        var previousFraction = -1f
-        for (i in 0 until days.size) {
-            val fraction = fraction(i)
-            if (fraction > EPSILON && fraction < 1f - EPSILON && abs(fraction - previousFraction) > EPSILON) {
-                internal[used++] = fraction
-                previousFraction = fraction
-            }
-        }
-        detents = internal.copyOf(used)
+        scrollRangePx = (topPaddingPx + offsets.last() - gapPx + bottomPaddingPx - viewportHeightPx)
+            .coerceAtLeast(0.0)
     }
 
     private fun canonical(index: Int): Int = if (direction == TimelineDirection.NEWEST_FIRST) days.size - 1 - index else index
@@ -66,7 +63,25 @@ internal class TimelineNavigation(
     fun ordinal(index: Int): Int = ordinals[index]
     fun indexOf(epochDay: Long): Int = days.indexOf(epochDay).let { if (it < 0) -1 else canonical(it) }
     fun dayAtOrdinal(ordinal: Int): Int = floorIndex(ordinals, ordinal).coerceAtMost(days.size - 1)
-    fun fraction(index: Int): Float = if (maxScrollOffset == 0f) 0f else (offsets[index] / maxScrollOffset).coerceIn(0f, 1f)
+    fun fraction(index: Int): Float = if (scrollRangePx == 0.0) 0f else (offsets[index] / scrollRangePx).toFloat().coerceIn(0f, 1f)
+    fun headerHeight(day: Int): Float = headerHeightsPx?.get(day)?.toFloat() ?: headerHeightPx
+    fun dayAtLine(line: Int): Int = floorIndex(lines, line).coerceAtMost(days.size - 1)
+    fun isHeader(line: Int): Boolean = lines[dayAtLine(line)] == line
+    fun ordinalAtLine(line: Int): Int {
+        val day = dayAtLine(line)
+        return ordinals[day] + (line - lines[day] - 1).coerceAtLeast(0) * columns
+    }
+    fun lineAt(ordinal: Int, header: Boolean = false): Int {
+        val day = dayAtOrdinal(ordinal)
+        return lines[day] + if (header) 0 else 1 + (ordinal - ordinals[day]) / columns
+    }
+    fun lineOffset(line: Int): Double {
+        val day = dayAtLine(line)
+        val row = line - lines[day] - 1
+        return offsets[day] + if (row < 0) 0.0 else headerHeight(day) + gapPx + row.toDouble() * (tileEdgePx + gapPx)
+    }
+    fun fractionAtLine(line: Int, offset: Int): Float = if (scrollRangePx == 0.0) 0f else
+        ((lineOffset(line) + offset) / scrollRangePx).toFloat().coerceIn(0f, 1f)
 
     fun column(mode: TimelineScrollInteractionMode, index: Int): TimelineNavigationColumn {
         val starts = when (mode) {
@@ -121,16 +136,16 @@ internal class TimelineNavigation(
         (starts.getOrNull(index + 1) ?: days.size)
 
     fun target(contentFraction: Float): TimelineNavigationPosition {
-        val offset = contentFraction.coerceIn(0f, 1f) * maxScrollOffset
+        val offset = contentFraction.coerceIn(0f, 1f).toDouble() * scrollRangePx
         val day = (upperBound(offsets, offset) - 1).coerceIn(0, days.size - 1)
-        val tileOffset = offsets[day] + headerHeightPx + gapPx
+        val tileOffset = offsets[day] + headerHeight(day) + gapPx
         if (offset < tileOffset) return TimelineNavigationPosition(
-            epochDay(day), ordinals[day], (offset - offsets[day]).coerceAtLeast(0f).roundToInt(), true,
+            epochDay(day), ordinals[day], (offset - offsets[day]).coerceAtLeast(0.0).roundToInt(), true,
         )
         val row = ((offset - tileOffset) / (tileEdgePx + gapPx)).toInt()
             .coerceIn(0, (count(day) - 1) / columns)
         return TimelineNavigationPosition(epochDay(day), ordinals[day] + row * columns,
-            (offset - tileOffset - row * (tileEdgePx + gapPx)).coerceAtLeast(0f).roundToInt(), false)
+            (offset - tileOffset - row.toDouble() * (tileEdgePx + gapPx)).coerceAtLeast(0.0).roundToInt(), false)
     }
 
     fun dateTarget(index: Int) = TimelineNavigationPosition(epochDay(index), ordinal(index), 0, true)
@@ -138,44 +153,17 @@ internal class TimelineNavigation(
     fun viewportFraction(ordinal: Int, header: Boolean, scrollOffset: Float): Float {
         if (maxScrollOffset == 0f) return 0f
         val day = dayAtOrdinal(ordinal)
-        val line = if (header) offsets[day] else offsets[day] + headerHeightPx + gapPx +
-            ((ordinal - ordinals[day]) / columns) * (tileEdgePx + gapPx)
-        return ((line + scrollOffset) / maxScrollOffset).coerceIn(0f, 1f)
-    }
-
-    fun contentFraction(handleFraction: Float, trackPx: Float, detentPx: Float): Float {
-        if (trackPx <= 0 || detents.isEmpty()) return handleFraction.coerceIn(0f, 1f)
-        val width = minOf(detentPx.coerceAtLeast(0f), trackPx / (detents.size * 2f))
-        val continuous = trackPx - width * detents.size
-        val pointer = handleFraction.coerceIn(0f, 1f) * trackPx
-        var low = 0
-        var high = detents.size
-        while (low < high) {
-            val mid = (low + high) ushr 1
-            if (detents[mid] * continuous + mid * width <= pointer) low = mid + 1 else high = mid
-        }
-        val passed = low
-        if (passed > 0 && pointer <= detents[passed - 1] * continuous + passed * width) return detents[passed - 1]
-        return ((pointer - passed * width) / continuous).coerceIn(0f, 1f)
-    }
-
-    fun handleFraction(contentFraction: Float, trackPx: Float, detentPx: Float): Float {
-        val content = contentFraction.coerceIn(0f, 1f)
-        if (trackPx <= 0 || detents.isEmpty()) return content
-        val width = minOf(detentPx.coerceAtLeast(0f), trackPx / (detents.size * 2f))
-        val continuous = trackPx - width * detents.size
-        val passed = upperBound(detents, content - EPSILON)
-        val centered = passed < detents.size && abs(content - detents[passed]) <= EPSILON
-        return ((content * continuous + passed * width + if (centered) width / 2 else 0f) / trackPx).coerceIn(0f, 1f)
+        val line = if (header) offsets[day] else offsets[day] + headerHeight(day) + gapPx +
+            ((ordinal - ordinals[day]) / columns).toDouble() * (tileEdgePx + gapPx)
+        return ((line + scrollOffset) / scrollRangePx).toFloat().coerceIn(0f, 1f)
     }
 
     private companion object {
-        const val EPSILON = 0.0001f
         fun floorIndex(values: IntArray, value: Int): Int {
             val result = values.binarySearch(value)
             return if (result >= 0) result else (-result - 2).coerceAtLeast(0)
         }
-        fun upperBound(values: FloatArray, value: Float): Int {
+        fun upperBound(values: DoubleArray, value: Double): Int {
             var low = 0
             var high = values.size
             while (low < high) {

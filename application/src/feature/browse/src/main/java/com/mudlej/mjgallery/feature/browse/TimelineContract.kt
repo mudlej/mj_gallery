@@ -269,6 +269,8 @@ data class TimelineCallbacks(
     val onPlacementAcknowledged: (Long, TimelineViewportAnchor) -> Unit,
     val onPlacementRejected: (Long) -> Unit,
     val onNavigationRequested: (TimelineNavigationRequest) -> TimelineNavigationRequest?,
+    val onViewportDemand: (Int, TimelineGenerationIdentity, Long) -> Unit = { _, _, _ -> },
+    val onScrollStarted: () -> Unit = {},
 )
 
 internal const val TIMELINE_PREVIEW_PREFETCH_ROWS = 2

@@ -56,7 +56,7 @@ class TimelinePlacementAndGeometryTest {
             index,
             TimelineDirection.NEWEST_FIRST,
             3,
-            344f / 3,
+            115f,
             436f,
             4f,
             4f,
@@ -67,7 +67,7 @@ class TimelinePlacementAndGeometryTest {
     }
 
     @Test
-    fun deepScrubEmitsResolvedPixelPositionWithoutScrollingToGlobalOrdinal() = with(fixture) {
+    fun deepScrubPlacesGlobalRowsWithoutNavigationRequests() = with(fixture) {
         val selected = AtomicReference<TimelineNavigationRequest>()
         setTimeline(
             content(itemCount = 100_000),
@@ -87,18 +87,20 @@ class TimelinePlacementAndGeometryTest {
             index,
             TimelineDirection.NEWEST_FIRST,
             3,
-            344f / 3,
+            115f,
             436f,
             4f,
             4f,
             40f,
             4f,
         )
-        assertEquals(model.target(0.875f), selected.get().position)
+        val target = model.target(0.875f)
+        compose.onNodeWithTag("timeline-row:${target.globalOrdinal}").assertIsDisplayed()
+        assertEquals(null, selected.get())
     }
 
     @Test
-    fun rejectedProgrammaticRequestCannotScrollThePresentedWindow() = with(fixture) {
+    fun directScrollingDoesNotDependOnNavigationAdmission() = with(fixture) {
         val rejected = AtomicReference<TimelineNavigationRequest>()
         setTimeline(
             content(itemCount = 100_000),
@@ -116,13 +118,15 @@ class TimelinePlacementAndGeometryTest {
         compose.onNodeWithTag("timeline-scroll-handle")
             .performSemanticsAction(SemanticsActions.SetProgress) { action -> action(0.875f) }
 
-        assertNotNull(rejected.get())
-        compose.onNodeWithContentDescription("1, item 11 of 100000").assertIsDisplayed()
+        assertEquals(null, rejected.get())
+        val range = compose.onNodeWithTag("timeline-scroll-handle")
+            .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(0.875f, range.current, 0.000001f)
         Unit
     }
 
     @Test
-    fun remountedGridStartsAfterTheRetainedAcceptedRequestCursor() = with(fixture) {
+    fun retainedNavigationCursorDoesNotControlDirectScrolling() = with(fixture) {
         val selected = AtomicReference<TimelineNavigationRequest>()
         setTimeline(
             content(itemCount = 100_000).copy(acceptedRequestCursor = 70),
@@ -137,7 +141,10 @@ class TimelinePlacementAndGeometryTest {
                 assertTrue(action(0.875f))
             }
 
-        assertEquals(71L, selected.get().requestId)
+        assertEquals(null, selected.get())
+        val range = compose.onNodeWithTag("timeline-scroll-handle")
+            .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(0.875f, range.current, 0.000001f)
     }
 
     @Test

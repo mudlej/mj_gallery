@@ -53,50 +53,30 @@ class TimelineNavigationTest {
     }
 
     @Test
-    fun pixelAndDetentMappingMatchesOriginalLinearModelForEveryThousandth() {
+    fun proportionalPixelMappingAndInverseAgreeForEveryThousandth() {
         val dates = listOf("2026-08-31", "2026-08-28", "2026-08-23", "2026-08-17", "2026-08-12", "2026-08-06", "2026-08-02").map(LocalDate::parse)
         val model = model(dates)
-        val tile = 344f / 3
+        val tile = 115f
         val dayHeight = 40f + 4 + ceil(12f / 3) * (tile + 4)
         val maxScroll = 4 + dayHeight * 7 - 4 + 4 - 436
-        val fractions = dates.indices.map { (it * dayHeight / maxScroll).coerceIn(0f, 1f) }
-        val detents = fractions.filter { it > 0.0001f && it < 0.9999f }.distinct()
         for (i in 0..1000) {
-            val handle = i / 1000f
-            val expected = originalDetent(handle, detents, 376f, 12f)
-            assertEquals(expected, model.contentFraction(handle, 376f, 12f), 0.00001f)
-            val offset = expected * maxScroll
+            val fraction = i / 1000f
+            val offset = fraction * maxScroll
             val day = dates.indices.last { it * dayHeight <= offset }
             val afterHeader = offset - day * dayHeight - 44f
             val header = afterHeader < 0
             val row = if (header) 0 else (afterHeader / (tile + 4)).toInt().coerceIn(0, 3)
             val scroll = if (header) offset - day * dayHeight else afterHeader - row * (tile + 4)
-            assertEquals(TimelineNavigationPosition(dates[day].toEpochDay(), day * 12 + row * 3, scroll.roundToInt(), header), model.target(expected))
+            val target = model.target(fraction)
+            assertEquals(TimelineNavigationPosition(dates[day].toEpochDay(), day * 12 + row * 3, scroll.roundToInt(), header), target)
+            assertEquals(fraction, model.viewportFraction(target.globalOrdinal, target.header, target.scrollOffset.toFloat()), 1f / maxScroll)
         }
-        val old75 = originalDetent(0.75f, detents, 376f, 12f)
-        assertEquals(LocalDate.parse("2026-08-12").toEpochDay(), model.target(old75).epochDay)
-        assertEquals(54, model.target(old75).globalOrdinal)
-    }
-
-    private fun originalDetent(handle: Float, stops: List<Float>, track: Float, size: Float): Float {
-        val width = minOf(size, track / (stops.size * 2f))
-        val continuous = track - width * stops.size
-        val pointer = handle * track
-        var cursor = 0f
-        var previous = 0f
-        for (stop in stops) {
-            val segment = (stop - previous) * continuous
-            if (pointer < cursor + segment) return previous + (pointer - cursor) / continuous
-            cursor += segment
-            if (pointer <= cursor + width) return stop
-            cursor += width
-            previous = stop
-        }
-        return (previous + (pointer - cursor) / continuous).coerceIn(0f, 1f)
+        assertEquals(LocalDate.parse("2026-08-12").toEpochDay(), model.target(0.75f).epochDay)
+        assertEquals(54, model.target(0.75f).globalOrdinal)
     }
 
     private fun model(dates: List<LocalDate>, direction: TimelineDirection = TimelineDirection.NEWEST_FIRST): TimelineNavigation {
         val index = TimelineDayIndex.Builder(7, "UTC").apply { dates.sorted().forEach { append(it.toEpochDay(), 12) } }.build()
-        return TimelineNavigation(index, direction, 3, 344f / 3, 436f, 4f, 4f, 40f, 4f)
+        return TimelineNavigation(index, direction, 3, 115f, 436f, 4f, 4f, 40f, 4f)
     }
 }

@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.LazyListState
 import com.mudlej.mjgallery.media.PREVIEW_VIEWPORT_MAX_CANDIDATES
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
 import com.mudlej.mjgallery.media.PreviewViewportDemand
@@ -44,7 +44,8 @@ internal class TimelinePrefetchEligibility {
 
 @Composable
 internal fun TimelineViewportDemandEffect(
-    gridState: LazyGridState,
+    gridState: LazyListState,
+    navigation: TimelineNavigation,
     localLayout: TimelineLocalLayout,
     generationIdentity: TimelineGenerationIdentity,
     settledTileEdgePx: Int,
@@ -76,8 +77,13 @@ internal fun TimelineViewportDemandEffect(
             if (gridState.isScrollInProgress || interactionEligibility.active) {
                 null
             } else {
-                val visible = gridState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
-                    localLayout.mediaAtSlot(info.index)?.let { item -> info.index to item }
+                val visible = gridState.layoutInfo.visibleItemsInfo.flatMap { info ->
+                    if (info.index >= navigation.lineCount || navigation.isHeader(info.index)) emptyList() else {
+                        val first = navigation.ordinalAtLine(info.index)
+                        (first until minOf(first + columns, navigation.ordinal(navigation.dayAtLine(info.index) + 1))).mapNotNull { ordinal ->
+                            localLayout.mediaSlot(ordinal)?.let { slot -> localLayout.mediaAtSlot(slot)?.let { slot to it } }
+                        }
+                    }
                 }
                 if (visible.isEmpty()) null else TimelineVisibleWindow(
                     firstOrdinal = visible.minOf { (_, item) -> item.globalOrdinal },

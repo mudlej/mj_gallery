@@ -14,7 +14,6 @@
     <string name="browse_preference_update_failed">Couldn’t save that setting. Try again.</string>
     <string name="browse_album_volume_internal">Internal</string>
     <string name="browse_album_volume_external">External</string>
-    <string name="browse_timeline_target_loading">Loading requested date. Previous photos remain visible.</string>
     <string name="browse_timeline_loading">Loading photos.</string>
     <string name="browse_timeline_navigation_unavailable">Date navigation unavailable. You can still scroll your photos.</string>
     <string name="browse_title_timeline">Timeline</string>

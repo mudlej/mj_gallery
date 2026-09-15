@@ -78,7 +78,8 @@ fun TimelineScreen(
     val pagingRefreshFailed = contentState != null &&
         !contentState.contentOutdated &&
         pagingGenerationIdentity == contentState.generationIdentity &&
-        items.loadState.refresh is LoadState.Error
+        (items.loadState.refresh is LoadState.Error || items.loadState.append is LoadState.Error ||
+            items.loadState.prepend is LoadState.Error)
     val partialScope = when (state) {
         is TimelineScreenState.Content -> state.scope
         is TimelineScreenState.Empty -> state.scope
@@ -105,7 +106,7 @@ fun TimelineScreen(
                         MjTopAppBarIconButton(
                             glyph = MjIconGlyph.REFRESH,
                             contentDescription = stringResource(R.string.browse_timeline_retry),
-                            onClick = callbacks.onRetry,
+                            onClick = { items.retry(); callbacks.onRetry() },
                         )
                     }
                     MjTopAppBarIconButton(
@@ -371,7 +372,7 @@ internal fun Float.toMillionths(): TimelineFractionMillionths = TimelineFraction
     (coerceIn(0f, 1f) * TimelineFractionMillionths.MAX_VALUE).roundToInt(),
 )
 
-private fun dayLabel(
+internal fun dayLabel(
     epochDay: Long,
     locale: Locale,
     todayLabel: String,

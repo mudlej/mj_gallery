@@ -162,6 +162,10 @@ fun TimelineRoute(
         onNavigationRequested = { request ->
             attachment?.attachmentId?.let { model.navigateFromRoute(it, request) }
         },
+        onViewportDemand = { ordinal, identity, revision ->
+            attachment?.attachmentId?.let { model.demandMedia(it, ordinal, identity, revision) }
+        },
+        onScrollStarted = { attachment?.attachmentId?.let(model::beginDirectScroll) },
     )
     val preview = remember(previewRenderer) {
         TimelinePreview { tile, description, failure, settledTileEdgePx, previewModifier ->

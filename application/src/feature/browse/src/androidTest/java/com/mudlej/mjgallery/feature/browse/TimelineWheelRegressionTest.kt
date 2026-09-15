@@ -168,8 +168,7 @@ class TimelineWheelRegressionTest {
 
     @Test
     fun oneDayWheelStopSelectsAdjacentActualDate() {
-        val selectedDate = AtomicReference<TimelineDateTarget>()
-        setSparseTimeline(onDateSelected = selectedDate::set)
+        setSparseTimeline()
         val root = compose.onRoot()
         val handle = compose.onNodeWithTag(HANDLE_TAG).fetchSemanticsNode().boundsInRoot
         val fingerDown = Offset(handle.right - 8f, handle.top + 2f)
@@ -182,9 +181,12 @@ class TimelineWheelRegressionTest {
 
             assertEquals(
                 "One stop from Aug 30 must select adjacent actual stop Aug 12, not Aug 29 or 31",
-                TimelineDateTarget(AUGUST_12.toEpochDay()),
-                selectedDate.get(),
+                "12",
+                stateDescription("timeline-day-wheel"),
             )
+            val header = compose.onNodeWithTag("timeline-day:${AUGUST_12.toEpochDay()}").fetchSemanticsNode().boundsInRoot
+            val grid = compose.onNodeWithTag("timeline-grid").fetchSemanticsNode().boundsInRoot
+            assertEquals("Selected date header is actually placed at the top", grid.top + 4, header.top, 1f)
         } finally {
             root.performTouchInput { up() }
         }
