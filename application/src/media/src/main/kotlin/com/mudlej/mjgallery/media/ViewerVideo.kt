@@ -1,0 +1,162 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.mudlej.mjgallery.media
+
+import android.content.Context
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.compose.ContentFrame
+import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
+import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaTile
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class ViewerVideoState(
+    val key: MediaKey? = null,
+    val playing: Boolean = false,
+    val firstFrame: Boolean = false,
+    val ended: Boolean = false,
+    val muted: Boolean = false,
+    val positionMs: Long = 0,
+    val durationMs: Long = 0,
+    val failed: Boolean = false,
+    val playbackRequested: Boolean = false,
+)
+
+@Singleton
+class ViewerVideoFactory @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    private val positions = LinkedHashMap<MediaKey, Long>()
+    fun create(): ViewerVideo = ViewerVideo(context, positions)
+}
+
+class ViewerVideo internal constructor(context: Context, private val positions: LinkedHashMap<MediaKey, Long>) {
+    private val player = ExoPlayer.Builder(context.applicationContext).build()
+    private val mutableState = MutableStateFlow(ViewerVideoState())
+    val state = mutableState.asStateFlow()
+    private var selected: MediaTile? = null
+    private var foreground = false
+    private var closed = false
+    private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
+    private var listener: Player.Listener? = null
+    private var selection = 0L
+
+    init {
+        player.setAudioAttributes(audio, false)
+        player.setHandleAudioBecomingNoisy(true)
+        player.repeatMode = Player.REPEAT_MODE_OFF
+    }
+
+    fun select(source: MediaTile?) {
+        if (closed || source == selected) return
+        pause()
+        selection++
+        listener?.let(player::removeListener)
+        listener = null
+        player.clearMediaItems()
+        selected = source
+        mutableState.value = ViewerVideoState(key = source?.key, muted = state.value.muted,
+            positionMs = source?.let { positions[it.key] } ?: 0, durationMs = source?.durationMillis ?: 0)
+        if (source != null) {
+            val identity = "${source.key}|${source.generationModified}|${source.size}"
+            val generation = selection
+            val observer = object : Player.Listener {
+                private fun current() = !closed && generation == selection && player.currentMediaItem?.mediaId == identity
+                override fun onEvents(player: Player, events: Player.Events) { if (current()) sample() }
+                override fun onRenderedFirstFrame() {
+                    if (current()) mutableState.value = state.value.copy(firstFrame = true)
+                }
+                override fun onPlayerError(error: PlaybackException) {
+                    if (current()) mutableState.value = state.value.copy(failed = true, playing = false)
+                }
+            }
+            listener = observer
+            player.addListener(observer)
+            player.setMediaItem(MediaItem.Builder().setUri(source.viewerUri()).setMediaId(identity).build(), state.value.positionMs)
+            player.prepare()
+        }
+    }
+
+    fun setForeground(active: Boolean) {
+        foreground = active
+        if (!active) pause()
+    }
+
+    fun togglePlayback() {
+        if (closed || !foreground || selected == null) return
+        if (player.isPlaying) pause() else {
+            mutableState.value = state.value.copy(playbackRequested = true)
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+            if (state.value.failed) {
+                mutableState.value = state.value.copy(failed = false)
+                player.prepare()
+            }
+            player.setAudioAttributes(audio, !state.value.muted)
+            player.play()
+        }
+    }
+
+    fun toggleMute() {
+        if (closed) return
+        val muted = !state.value.muted
+        mutableState.value = state.value.copy(muted = muted)
+        player.volume = if (muted) 0f else 1f
+        player.setAudioAttributes(audio, !muted && player.playWhenReady && foreground)
+    }
+
+    fun seek(position: Long) {
+        if (closed) return
+        player.seekTo(position.coerceIn(0, state.value.durationMs.coerceAtLeast(0)))
+        sample()
+    }
+
+    fun sample() {
+        if (closed) return
+        mutableState.value = state.value.copy(
+            playing = player.isPlaying,
+            ended = player.playbackState == Player.STATE_ENDED,
+            positionMs = player.currentPosition.coerceAtLeast(0),
+            durationMs = player.duration.takeIf { it >= 0 } ?: state.value.durationMs,
+        )
+    }
+
+    fun pause() {
+        if (closed) return
+        player.pause()
+        player.setAudioAttributes(audio, false)
+        selected?.let {
+            positions.remove(it.key)
+            positions[it.key] = if (player.playbackState == Player.STATE_ENDED) 0 else player.currentPosition.coerceAtLeast(0)
+            if (positions.size > 128) positions.remove(positions.keys.first())
+        }
+        sample()
+    }
+
+    @Composable
+    fun Surface(modifier: Modifier, shutter: @Composable () -> Unit) {
+        ContentFrame(player, modifier = modifier, surfaceType = SURFACE_TYPE_SURFACE_VIEW,
+            contentScale = ContentScale.Fit, shutter = shutter)
+    }
+
+    fun close() {
+        if (closed) return
+        pause()
+        closed = true
+        selection++
+        listener?.let(player::removeListener)
+        listener = null
+        player.release()
+    }
+}

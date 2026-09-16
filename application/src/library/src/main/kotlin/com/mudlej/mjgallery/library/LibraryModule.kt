@@ -42,6 +42,7 @@ abstract class LibraryAuthorityBindings {
     @Binds abstract fun bindTimelineReader(reader: RoomTimelineReader): TimelineReader
     @Binds abstract fun bindAlbumReader(reader: RoomAlbumReader): AlbumReader
     @Binds abstract fun bindFolderReader(reader: RoomFolderReader): FolderReader
+    @Binds abstract fun bindViewerReader(reader: RoomViewerReader): ViewerReader
 }
 
 @Module

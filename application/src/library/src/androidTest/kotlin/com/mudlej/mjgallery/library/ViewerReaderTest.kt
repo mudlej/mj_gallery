@@ -1,0 +1,67 @@
+package com.mudlej.mjgallery.library
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.MediaAccessScope
+import com.mudlej.mjgallery.domain.media.MediaCollection
+import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
+import com.mudlej.mjgallery.domain.media.MediaGrant
+import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.TimelineDirection
+import com.mudlej.mjgallery.domain.media.TimelinePosition
+import com.mudlej.mjgallery.library.db.LibraryDatabase
+import com.mudlej.mjgallery.library.db.ReconcileStagingEntity
+import com.mudlej.mjgallery.library.db.ReconcileState
+import com.mudlej.mjgallery.library.db.VolumeCheckpointEntity
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ViewerReaderTest {
+    @Test fun boundedMixedWindowsPreserveOrderDirectoryAndMissingAnchor() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), LibraryDatabase::class.java).build()
+        try {
+            val dao = db.libraryDao()
+            val epoch = dao.beginScopeReplacement(MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL))
+            dao.insertStaging((1L..1000L).map { id ->
+                ReconcileStagingEntity(runId = "viewer", volumeName = "external_primary",
+                    kind = if (id % 2L == 0L) MediaKind.IMAGE else MediaKind.VIDEO,
+                    mediaStoreId = id, displayName = "$id.jpg", mimeType = "image/jpeg", width = 32, height = 32,
+                    durationMillis = 0, timelineInstant = id * 1000, dateAdded = id, generationModified = 1,
+                    size = 128, candidateAccessEpoch = epoch,
+                    relativePath = if (id % 3L == 0L) "Pictures/Other/" else "Pictures/Test/")
+            })
+            assertTrue(dao.publishSnapshot("viewer", epoch,
+                listOf(VolumeCheckpointEntity("external_primary", "v1", 1, true, ReconcileState.READY, epoch))))
+            val reader = RoomViewerReader(db)
+            val anchor = TimelinePosition(500_000, 500, MediaKey.create("external_primary", MediaKind.IMAGE, 500).getOrNull()!!)
+            val all = MediaCollection(MediaCollectionSurface.TIMELINE)
+            val window = reader.observe(all, anchor).first().getOrNull()!!
+            assertEquals(1000, window.count)
+            assertEquals(500, window.ordinal)
+            assertEquals(12, window.before.size)
+            assertEquals((512L downTo 501L).toList(), window.before.map { it.key.mediaStoreId })
+            assertEquals((499L downTo 488L).toList(), window.after.map { it.key.mediaStoreId })
+            val reverse = reader.observe(all.copy(direction = TimelineDirection.OLDEST_FIRST), anchor).first().getOrNull()!!
+            assertEquals(499, reverse.ordinal)
+            assertEquals(window.after.reversed(), reverse.before)
+            assertEquals(window.before.reversed(), reverse.after)
+            val directory = MediaCollection(MediaCollectionSurface.FOLDER, AlbumId("external_primary", "Pictures/Test/"))
+            val folder = reader.observe(directory, anchor).first().getOrNull()!!
+            assertTrue((folder.before + folder.after).none { it.key.mediaStoreId % 3L == 0L })
+            assertEquals(window.current, folder.current)
+            val absent = anchor.copy(key = MediaKey.create("external_primary", MediaKind.IMAGE, 1001).getOrNull()!!)
+            val missing = reader.observe(all, absent).first().getOrNull()!!
+            assertNull(missing.current)
+            assertTrue(missing.before.isNotEmpty() && missing.after.isNotEmpty())
+            dao.beginScopeReplacement(MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED))
+            assertTrue(reader.observe(all, anchor).first().isLeft())
+        } finally { db.close() }
+    }
+}

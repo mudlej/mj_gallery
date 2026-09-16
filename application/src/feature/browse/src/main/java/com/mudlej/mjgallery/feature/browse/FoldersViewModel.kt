@@ -54,6 +54,7 @@ internal class FoldersViewModel private constructor(
     private var sequence = 0L
     private var anchor = savedState.folderViewport()
     private var pageLifetime: Job? = null
+    private var returningViewer = false
 
     init {
         viewModelScope.launch {
@@ -75,6 +76,18 @@ internal class FoldersViewModel private constructor(
     fun permissionResult() = permissionChanged()
     fun retry() { retries.value++; retryLibrary() }
     fun resolutionFailed() { mutablePresentation.value = EMPTY_FOLDERS.copy(state = FoldersState.Unavailable) }
+
+    fun returnFromViewer(item: com.mudlej.mjgallery.domain.media.MediaTile) {
+        returningViewer = true
+        val key = item.key
+        val stableKey = "media:${key.volumeName.length}:${key.volumeName}:${key.kind}:${key.mediaStoreId}"
+        anchor = FolderViewport(com.mudlej.mjgallery.library.FolderTarget(stableKey, 0,
+            com.mudlej.mjgallery.domain.media.TimelinePosition(item.timelineInstant, item.dateAdded, key)), 0)
+        savedState.writeFolderViewport(checkNotNull(anchor))
+        val content = presentation.value.state as? FoldersState.Content
+        if (content != null) mutablePresentation.value = presentation.value.copy(state = content.copy(outdated = true))
+        retries.value++
+    }
 
     private suspend fun open(library: LibraryState, attached: Attachment?) {
         if (library != libraryStates.value) return
@@ -137,9 +150,11 @@ internal class FoldersViewModel private constructor(
         mutablePresentation.value = FoldersPresentation(FoldersState.Content(identity, library.scope, library.visibility,
             opened.itemCount, resolvedAnchor, opened.initialItems.map { FolderPagingItem(identity, it) },
             latest.refreshing, refreshFailed = latest.refreshFailed), pages)
+        returningViewer = false
     }
 
     fun updateAnchor(identity: FolderIdentity, updated: FolderViewport) {
+        if (returningViewer) return
         val current = presentation.value.state as? FoldersState.Content ?: return
         if (current.identity != identity || updated.target.fallbackOrdinal !in 0 until current.itemCount) return
         anchor = updated

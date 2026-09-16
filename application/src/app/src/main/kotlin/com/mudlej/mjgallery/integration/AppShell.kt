@@ -300,6 +300,7 @@ internal fun AppShell(
         themeMode = preferences.theme.toMjThemeMode(),
         palette = preferences.palette.toMjPalette(),
     ) {
+        val viewer = rememberViewerNavigation(activity, hiltViewModelFactory)
         val statusBarIsLight =
             MaterialTheme.colorScheme.surfaceContainer.luminance() >
                 MaterialTheme.colorScheme.onSurface.luminance()
@@ -313,7 +314,7 @@ internal fun AppShell(
                 .isAppearanceLightNavigationBars = navigationBarIsLight
         }
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().then(viewer.returnPlacement),
             color = MaterialTheme.colorScheme.background,
             contentColor = MaterialTheme.colorScheme.onBackground,
         ) {
@@ -385,6 +386,9 @@ internal fun AppShell(
                                     onOpenSettings = { navigate(SettingsKey) },
                                     layoutRegions = rootLayoutRegions,
                                     renderIdentityMarkers = BuildConfig.BUILD_TYPE == "benchmark",
+                                    onOpenMedia = viewer.open,
+                                    viewerReturn = viewer.returned.value,
+                                    onViewerReturnPlaced = viewer.returnPlaced,
                                 )
                             },
                             albumsContent = {
@@ -408,6 +412,9 @@ internal fun AppShell(
                                     onOpenSettings = { navigate(SettingsKey) },
                                     onResolveFolder = ::resolveFolder,
                                     layoutRegions = rootLayoutRegions,
+                                    onOpenMedia = viewer.open,
+                                    viewerReturn = viewer.returned.value,
+                                    onViewerReturnPlaced = viewer.returnPlaced,
                                 )
                             },
                             onRequestDeferredMediaAccess = requestDeferredMediaAccess,
@@ -423,6 +430,9 @@ internal fun AppShell(
                             preferenceStore = preferenceStore,
                             previewRenderer = previewRenderer,
                             onBack = { pop() },
+                            onOpenMedia = viewer.open,
+                            viewerReturn = viewer.returned.value,
+                            onViewerReturnPlaced = viewer.returnPlaced,
                         )
                     }
                     entry<FolderKey> { key ->
@@ -434,6 +444,9 @@ internal fun AppShell(
                             onBack = { pop() },
                             onOpenSettings = { navigate(SettingsKey) },
                             onResolveFolder = ::resolveFolder,
+                            onOpenMedia = viewer.open,
+                            viewerReturn = viewer.returned.value,
+                            onViewerReturnPlaced = viewer.returnPlaced,
                             layoutRegions = decision.contentRegions.map {
                                 it.copy(bottomOverlayClearanceDp = 0f).relativeTo(routeBounds)
                             },

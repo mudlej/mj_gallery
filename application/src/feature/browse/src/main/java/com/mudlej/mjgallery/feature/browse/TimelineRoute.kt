@@ -4,6 +4,11 @@ import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.LaunchedEffect
+import com.mudlej.mjgallery.domain.media.MediaViewingRequest
+import com.mudlej.mjgallery.domain.media.MediaCollection
+import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHost
@@ -58,6 +63,9 @@ fun TimelineRoute(
     modifier: Modifier = Modifier,
     layoutRegions: List<MjRootLayoutRegion> = emptyList(),
     renderIdentityMarkers: Boolean = false,
+    onOpenMedia: ((MediaViewingRequest) -> Unit)? = null,
+    viewerReturn: MediaViewingRequest? = null,
+    onViewerReturnPlaced: () -> Unit = {},
 ) {
     val legacyState: LegacyTimelineSavedState = viewModel(
         viewModelStoreOwner = legacyViewModelStoreOwner,
@@ -93,6 +101,16 @@ fun TimelineRoute(
         onDispose { model.routeDetached(receipt.attachmentId) }
     }
     val content = presentation.state as? TimelineScreenState.Content
+    val returnKey = if (viewerReturn == null) null else
+        content?.settledPlacement?.position?.position?.key
+    LaunchedEffect(viewerReturn, presentation.state) {
+        if (viewerReturn != null && (content?.navigationFailed == true ||
+            presentation.state !is TimelineScreenState.Content && presentation.state != TimelineScreenState.Opening &&
+            presentation.state != TimelineScreenState.Bootstrapping)) onViewerReturnPlaced()
+    }
+    LaunchedEffect(viewerReturn) {
+        viewerReturn?.takeIf { it.collection.surface == MediaCollectionSurface.TIMELINE }?.let { model.returnFromViewer(it.item) }
+    }
     val collectionIdentity = attachment?.let { receipt ->
         content?.generationIdentity?.let {
             TimelineCollectionIdentity(receipt.attachmentId, it)
@@ -149,12 +167,13 @@ fun TimelineRoute(
             attachment?.attachmentId?.let { model.requestReflowFromRoute(it, target) } == true
         },
         onViewportAnchorChanged = { anchor ->
-            attachment?.attachmentId?.let { model.updateViewportAnchorFromRoute(it, anchor) }
+            if (viewerReturn == null) attachment?.attachmentId?.let { model.updateViewportAnchorFromRoute(it, anchor) }
         },
         onPlacementAcknowledged = { placementId, measuredAnchor ->
-            attachment?.attachmentId?.let {
+            val accepted = attachment?.attachmentId?.let {
                 model.acknowledgePlacementFromRoute(it, placementId, measuredAnchor)
             }
+            if (viewerReturn != null && accepted == true) onViewerReturnPlaced()
         },
         onPlacementRejected = { placementId ->
             attachment?.attachmentId?.let { model.rejectPlacementFromRoute(it, placementId) }
@@ -167,7 +186,7 @@ fun TimelineRoute(
         },
         onScrollStarted = { attachment?.attachmentId?.let(model::beginDirectScroll) },
     )
-    val preview = remember(previewRenderer) {
+    val preview = remember(previewRenderer, onOpenMedia, content?.generationIdentity?.query, returnKey) {
         TimelinePreview { tile, description, failure, settledTileEdgePx, previewModifier ->
             previewRenderer(
                 PreviewRequest(
@@ -175,7 +194,10 @@ fun TimelineRoute(
                     contentDescription = description,
                     failureDescription = failure,
                 ),
-                previewModifier,
+                (if (onOpenMedia == null) previewModifier else previewModifier.clickable {
+                    val query = content?.generationIdentity?.query ?: return@clickable
+                    onOpenMedia(MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE, direction = query.direction), tile))
+                }).then(viewerReturnPlacement(tile.key, returnKey, onViewerReturnPlaced)),
             )
         }
     }

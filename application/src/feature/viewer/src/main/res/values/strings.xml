@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="viewer_close">Close viewer</string>
+    <string name="viewer_preparing">Preparing image</string>
+    <string name="viewer_unavailable">Media unavailable</string>
+    <string name="viewer_load_failed">Could not load this media. It may be unavailable or unsupported.</string>
+    <string name="viewer_retry">Retry</string>
+    <string name="viewer_cancel">Cancel</string>
+    <string name="viewer_previous">Previous item</string>
+    <string name="viewer_next">Next item</string>
+    <string name="viewer_position">%1$d of %2$d</string>
+    <string name="viewer_play">Play</string>
+    <string name="viewer_pause">Pause</string>
+    <string name="viewer_replay">Replay</string>
+    <string name="viewer_mute">Mute</string>
+    <string name="viewer_unmute">Unmute</string>
+    <string name="viewer_rewind">Back 10 seconds</string>
+    <string name="viewer_forward">Forward 10 seconds</string>
+    <string name="viewer_seek">Playback position</string>
+    <string name="viewer_show_controls">Show controls</string>
+    <string name="viewer_hide_controls">Hide controls</string>
+    <string name="viewer_image_description">Image, %1$s, %2$d of %3$d</string>
+    <string name="viewer_video_description">Video, %1$s, %2$d of %3$d, %4$s, %5$s</string>
+    <string name="viewer_duration_unknown">Duration unknown</string>
+    <string name="viewer_playing">Playing</string>
+    <string name="viewer_paused">Paused</string>
+    <string name="viewer_finished">Finished</string>
+</resources>

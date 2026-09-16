@@ -18,6 +18,11 @@
         android:supportsRtl="true"
         android:theme="@style/mj_Theme_MJGallery">
         <activity
+            android:name=".ViewerActivity"
+            android:exported="false"
+            android:colorMode="hdr"
+            android:theme="@style/mj_Theme_MJGallery_Viewer" />
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>

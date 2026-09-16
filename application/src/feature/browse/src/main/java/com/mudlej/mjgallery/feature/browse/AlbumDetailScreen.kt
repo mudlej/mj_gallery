@@ -189,7 +189,7 @@ private fun AlbumMediaGrid(
             AlbumDetailPlacement.RESTORED_MEDIA -> content.resolvedAnchor.pixelOffset
         }
         val beforePlacement = gridState.layoutInfo
-        gridState.requestScrollToItem(
+        gridState.scrollToItem(
             targetSlot,
             targetOffset.toAlbumScrollOffset(),
         )

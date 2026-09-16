@@ -8,6 +8,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
+import com.mudlej.mjgallery.domain.media.MediaViewingRequest
+import com.mudlej.mjgallery.domain.media.MediaCollection
+import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHost
@@ -42,11 +46,21 @@ fun AlbumDetailRoute(
     preferenceStore: PreferenceStore,
     previewRenderer: PreviewRenderer,
     onBack: () -> Unit,
+    onOpenMedia: ((MediaViewingRequest) -> Unit)? = null,
+    viewerReturn: MediaViewingRequest? = null,
+    onViewerReturnPlaced: () -> Unit = {},
 ) {
     val model: AlbumDetailViewModel = viewModel(factory = hiltViewModelFactory)
     LaunchedEffect(model, album) { model.attach(album) }
+    LaunchedEffect(viewerReturn) {
+        viewerReturn?.takeIf { it.collection.surface == MediaCollectionSurface.ALBUM && it.collection.directory == album }
+            ?.let { model.returnFromViewer(it.item) }
+    }
     val presentation by model.presentation.collectAsStateWithLifecycle()
     val state = presentation.state
+    LaunchedEffect(viewerReturn, state) {
+        if (viewerReturn != null && state !is AlbumDetailScreenState.Content && state != AlbumDetailScreenState.Bootstrapping) onViewerReturnPlaced()
+    }
     val paging = PagingCollection(
         identity = (state as? AlbumDetailScreenState.Content)?.identity,
         pages = presentation.pages,
@@ -66,9 +80,12 @@ fun AlbumDetailRoute(
         )
         if (permissions.isNotEmpty()) accessLauncher.launch(permissions)
     }
-    val preview = remember(previewRenderer) {
+    val preview = remember(previewRenderer, onOpenMedia, album) {
         TimelinePreview { tile, description, failure, edge, modifier ->
-            previewRenderer(PreviewRequest(tile.toPreviewSource(edge), description, failure), modifier)
+            previewRenderer(PreviewRequest(tile.toPreviewSource(edge), description, failure),
+                (if (onOpenMedia == null) modifier else modifier.clickable {
+                    onOpenMedia(MediaViewingRequest(MediaCollection(MediaCollectionSurface.ALBUM, album), tile))
+                }))
         }
     }
     val loadedPreferences by preferenceStore.state.collectAsStateWithLifecycle(
@@ -91,7 +108,10 @@ fun AlbumDetailRoute(
                 onBack = onBack,
                 onRequestAccess = requestAccess,
                 onRetry = model::retry,
-                onAnchorChanged = model::updateAnchor,
+                onAnchorChanged = {
+                    model.updateAnchor(it)
+                    if (viewerReturn != null) onViewerReturnPlaced()
+                },
                 gridConfiguration = TimelineGridConfiguration(
                     profile,
                     preferences.gridColumns(GridPreferenceSurface.ALBUM_CONTENT, profile),

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="media_zoom_in">تكبير</string>
+    <string name="media_zoom_out">تصغير</string>
+    <string name="media_zoom_reset">إعادة ضبط التكبير</string>
+    <string name="media_zoom_level">التكبير %1$.1f مرة</string>
+</resources>

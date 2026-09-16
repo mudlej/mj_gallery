@@ -167,7 +167,8 @@ internal fun TimelineGrid(
             val bounded = ordinal.coerceIn(navigation.firstOrdinal, navigation.ordinal(navigation.days.size) - 1)
             if (previous !== navigation || requested != null || semanticAnchor != null) {
                 val completeHeader = isHeader && bounded == navigation.ordinal(navigation.dayAtOrdinal(bounded))
-                gridState.requestScrollToItem(navigation.lineAt(bounded, completeHeader), -offset)
+                gridState.scrollToItem(navigation.lineAt(bounded, completeHeader), -offset)
+                framePlacement.measurement?.forceRemeasure()
                 appliedGeometry = navigation
                 reflowAnchor = null
             }

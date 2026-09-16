@@ -66,6 +66,7 @@ internal class AlbumDetailViewModel private constructor(
     private var generationSequence = 0L
     private var openSequence = 0L
     private var anchor = savedStateHandle.readAlbumMediaAnchor()
+    private var viewerTarget: TimelinePosition? = null
 
     init {
         viewModelScope.launch {
@@ -98,12 +99,20 @@ internal class AlbumDetailViewModel private constructor(
         }
     }
 
+    fun returnFromViewer(item: com.mudlej.mjgallery.domain.media.MediaTile) {
+        viewerTarget = TimelinePosition(item.timelineInstant, item.dateAdded, item.key)
+        val current = presentation.value.state as? AlbumDetailScreenState.Content ?: return
+        anchor = AlbumMediaAnchor(checkNotNull(viewerTarget), 0, 0, current.identity)
+        savedStateHandle.writeAlbumMediaAnchor(checkNotNull(anchor))
+        viewModelScope.launch { open(libraryStates.value, current.album, timeZoneId.value, force = true) }
+    }
+
     fun updateTimeZone(zone: String) {
         ZoneId.of(zone)
         timeZoneId.value = zone
     }
 
-    private suspend fun open(library: LibraryState, album: AlbumId, zone: String) {
+    private suspend fun open(library: LibraryState, album: AlbumId, zone: String, force: Boolean = false) {
         val request = ++openSequence
         if (library !is LibraryState.Ready) {
             mutablePresentation.value = EMPTY_DETAIL_PRESENTATION.copy(
@@ -113,7 +122,7 @@ internal class AlbumDetailViewModel private constructor(
         }
         val current = presentation.value.state as? AlbumDetailScreenState.Content
         if (
-            current?.identity?.presentationRevision == library.presentationRevision &&
+            !force && viewerTarget == null && current?.identity?.presentationRevision == library.presentationRevision &&
             current.identity.album == album && current.identity.timeZoneId == zone
         ) {
             mutablePresentation.value = presentation.value.copy(
@@ -127,7 +136,7 @@ internal class AlbumDetailViewModel private constructor(
         }
         mutablePresentation.value = EMPTY_DETAIL_PRESENTATION
         val restoredAnchor = anchor
-        val target = restoredAnchor?.let {
+        val target = viewerTarget?.let { AlbumContentTarget.Media(it, 0) } ?: restoredAnchor?.let {
             AlbumContentTarget.Media(it.position, it.globalOrdinal)
         } ?: AlbumContentTarget.Start
         val placement = if (restoredAnchor == null) {
@@ -162,6 +171,7 @@ internal class AlbumDetailViewModel private constructor(
             return
         }
         val resolved = requireNotNull(generation.resolvedTarget)
+        viewerTarget = null
         val identity = AlbumContentIdentity(
             ++generationSequence,
             generation.presentationRevision,
@@ -191,6 +201,7 @@ internal class AlbumDetailViewModel private constructor(
     }
 
     fun updateAnchor(updated: AlbumMediaAnchor) {
+        if (viewerTarget != null) return
         val content = presentation.value.state as? AlbumDetailScreenState.Content ?: return
         if (updated.identity != content.identity || updated.globalOrdinal !in 0 until content.itemCount) return
         anchor = updated

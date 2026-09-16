@@ -1,0 +1,241 @@
+package com.mudlej.mjgallery.feature.viewer
+
+import android.text.BidiFormatter
+import android.text.format.DateUtils
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.NavigateBefore
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaViewingRequest
+import com.mudlej.mjgallery.media.ViewerFrame
+import com.mudlej.mjgallery.media.ViewerImages
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+@Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+fun ViewerScreen(
+    model: ViewerViewModel,
+    images: ViewerImages,
+    onChrome: (Boolean) -> Unit,
+    onClose: (MediaViewingRequest) -> Unit,
+    initialFrame: ViewerFrame? = null,
+    initialFailure: MediaKey? = null,
+) {
+    val state by model.state.collectAsStateWithLifecycle()
+    val request = state.request ?: return
+    var shown by remember { mutableStateOf(state) }
+    var chrome by rememberSaveable { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    val pager = rememberPagerState(
+        initialPage = shown.pages.indexOfFirst { it.media.key == request.item.key }.coerceAtLeast(0),
+        pageCount = { shown.pages.size },
+    )
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, model.video) {
+        val observer = LifecycleEventObserver { _, _ ->
+            model.video.setForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !pager.isScrollInProgress)
+        }
+        lifecycle.addObserver(observer)
+        model.video.setForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        onDispose { lifecycle.removeObserver(observer); model.video.setForeground(false) }
+    }
+    LaunchedEffect(state) {
+        snapshotFlow { !pager.isScrollInProgress }.first { it }
+        val settled = shown.pages.getOrNull(pager.settledPage)?.media?.key
+        if (settled != null && settled != state.request?.item?.key && state.request?.item?.key == shown.request?.item?.key) {
+            model.select(settled)
+            return@LaunchedEffect
+        }
+        val index = state.pages.indexOfFirst { it.media.key == state.request?.item?.key }
+        Snapshot.withMutableSnapshot {
+            shown = state
+            if (index >= 0 && pager.currentPage != index) pager.requestScrollToPage(index)
+        }
+    }
+    LaunchedEffect(pager.isScrollInProgress) {
+        model.video.setForeground(!pager.isScrollInProgress && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    LaunchedEffect(pager) {
+        snapshotFlow { if (pager.isScrollInProgress) null else shown.pages.getOrNull(pager.settledPage)?.media?.key }
+            .distinctUntilChanged().collect { it?.let(model::select) }
+    }
+    LaunchedEffect(request.item.key) { chrome = false }
+    LaunchedEffect(chrome) { onChrome(chrome) }
+    BackHandler { onClose(checkNotNull(model.state.value.request)) }
+    val move: (Int) -> Unit = { delta ->
+        scope.launch { pager.animateScrollToPage((pager.currentPage + delta).coerceIn(0, shown.pages.lastIndex)) }
+    }
+    val toggleLabel = stringResource(if (chrome) R.string.viewer_hide_controls else R.string.viewer_show_controls)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).testTag("media-viewer")
+        .semantics { testTagsAsResourceId = true }
+        .onPreviewKeyEvent {
+            if (it.type != KeyEventType.KeyUp) false else when (it.key) {
+                Key.PageDown -> { move(1); true }
+                Key.PageUp -> { move(-1); true }
+                Key.Spacebar -> { model.video.togglePlayback(); true }
+                Key.Escape -> { onClose(checkNotNull(model.state.value.request)); true }
+                else -> false
+            }
+        }) {
+        val density = LocalDensity.current
+        val width = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
+        val height = with(density) { maxHeight.roundToPx() }.coerceAtLeast(1)
+        HorizontalPager(pager, key = { shown.pages[it].media.key.toString() }, beyondViewportPageCount = 1,
+            modifier = Modifier.fillMaxSize()) { index ->
+            val page = shown.pages[index]
+            val selected = page.media.key == request.item.key
+            key(page.media.key, page.media.generationModified, page.media.size) {
+                var loading by remember { mutableStateOf(true) }
+                val initial = initialFrame?.takeIf { it.matches(page.media) } ?: images.cached(page.media, width, height)
+                val frame by produceState<ViewerFrame?>(initial, retry, page.available) {
+                    loading = true
+                    val prepared = if (page.available && (initialFailure != page.media.key || retry > 0) && (value == null || retry > 0))
+                        images.prepare(page.media, width, height).getOrNull() else null
+                    if (prepared != null) value = prepared
+                    loading = false
+                }
+                Box(Modifier.fillMaxSize().clipToBounds().testTag("viewer-page:${page.media.key.mediaStoreId}")) {
+                    val ready = frame
+                    when {
+                        !page.available -> ViewerFailure { retry++; model.retry() }
+                        ready == null && loading -> Text(stringResource(R.string.viewer_preparing), Modifier.align(Alignment.Center))
+                        ready == null -> ViewerFailure { retry++; model.retry() }
+                        page.media.key.kind == MediaKind.IMAGE -> {
+                            val description = stringResource(R.string.viewer_image_description,
+                                BidiFormatter.getInstance().unicodeWrap(page.media.displayName),
+                                shown.firstOrdinal + index + 1, shown.count)
+                            if (selected) images.Still(ready, Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
+                            else images.Fit(ready, Modifier.fillMaxSize())
+                        }
+                        else -> {
+                            val playback by model.video.state.collectAsStateWithLifecycle()
+                            if (selected && state.confirmed) {
+                                model.video.Surface(Modifier.fillMaxSize()) { images.Fit(ready, Modifier.fillMaxSize()) }
+                                if (!playback.playbackRequested) images.Fit(ready, Modifier.fillMaxSize())
+                            } else images.Fit(ready, Modifier.fillMaxSize())
+                            val duration = if (playback.durationMs > 0) DateUtils.formatElapsedTime(playback.durationMs / 1000)
+                                else stringResource(R.string.viewer_duration_unknown)
+                            val description = stringResource(R.string.viewer_video_description,
+                                BidiFormatter.getInstance().unicodeWrap(page.media.displayName), shown.firstOrdinal + index + 1,
+                                shown.count, duration, stringResource(when {
+                                    playback.ended -> R.string.viewer_finished
+                                    playback.playing -> R.string.viewer_playing
+                                    else -> R.string.viewer_paused
+                                }))
+                            Box(Modifier.fillMaxSize().clickable(onClickLabel = toggleLabel) { chrome = !chrome }
+                                .semantics { contentDescription = description })
+                            if (selected && state.confirmed && !playback.playbackRequested) {
+                                IconButton(onClick = { model.video.togglePlayback(); chrome = true },
+                                    modifier = Modifier.align(Alignment.Center).size(72.dp)
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), CircleShape)) {
+                                    Icon(Icons.Default.PlayArrow, stringResource(R.string.viewer_play), Modifier.size(40.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (chrome) {
+            val chromeInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+            Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.85f)).windowInsetsPadding(chromeInsets)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { onClose(checkNotNull(model.state.value.request)) }) {
+                        Icon(Icons.AutoMirrored.Default.ArrowBack, stringResource(R.string.viewer_close))
+                    }
+                    Text(BidiFormatter.getInstance().unicodeWrap(request.item.displayName),
+                        Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.viewer_position,
+                        (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count), Modifier.padding(8.dp))
+                }
+            }
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(chromeInsets)) {
+                if (request.item.key.kind == MediaKind.VIDEO) ViewerVideoControls(model.video)
+                Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.85f)), horizontalArrangement = Arrangement.SpaceBetween) {
+                    IconButton(onClick = { move(-1) }, enabled = pager.currentPage > 0) {
+                        Icon(Icons.AutoMirrored.Default.NavigateBefore, stringResource(R.string.viewer_previous))
+                    }
+                    IconButton(onClick = { move(1) }, enabled = pager.currentPage < shown.pages.lastIndex) {
+                        Icon(Icons.AutoMirrored.Default.NavigateNext, stringResource(R.string.viewer_next))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewerFailure(onRetry: () -> Unit) {
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(stringResource(R.string.viewer_load_failed))
+        Button(onClick = onRetry) { Text(stringResource(R.string.viewer_retry)) }
+    }
+}

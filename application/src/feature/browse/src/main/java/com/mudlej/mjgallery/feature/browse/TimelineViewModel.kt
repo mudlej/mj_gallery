@@ -161,6 +161,12 @@ internal class TimelineViewModel private constructor(
         return navigateFromRoute(null, request)
     }
 
+    fun returnFromViewer(item: com.mudlej.mjgallery.domain.media.MediaTile) {
+        val position = com.mudlej.mjgallery.domain.media.TimelinePosition(item.timelineInstant, item.dateAdded, item.key)
+        anchor = anchor?.copy(position = position, pixelOffset = 0, globalOrdinal = null)
+        open(TimelineTarget.Media(item.key, position), null, 0, false)
+    }
+
     internal fun navigateFromRoute(
         attachmentId: Long?,
         request: TimelineNavigationRequest,
@@ -448,19 +454,15 @@ internal class TimelineViewModel private constructor(
         attachmentId: Long?,
         placementId: Long,
         measuredAnchor: TimelineViewportAnchor?,
-    ) {
-        if (!isCurrentRouteAttachment(attachmentId)) return
-        if (measuredAnchor != null && !isCurrentAnchor(measuredAnchor)) return
-        updateContent { content ->
-            if (content.matches(libraryStates.value) && content.settledPlacement?.placementId == placementId) {
-                measuredAnchor?.let(::confirmAnchor)
-                content.copy(
-                    settledPlacement = null,
-                    navigationRequest = content.navigationRequest?.copy(status = TimelineNavigationStatus.PLACED),
-                    navigationFailed = false,
-                )
-            } else content
-        }
+    ): Boolean {
+        if (!isCurrentRouteAttachment(attachmentId)) return false
+        if (measuredAnchor != null && !isCurrentAnchor(measuredAnchor)) return false
+        val content = presentation.value.state as? TimelineScreenState.Content ?: return false
+        if (!content.matches(libraryStates.value) || content.settledPlacement?.placementId != placementId) return false
+        measuredAnchor?.let(::confirmAnchor)
+        updateContent { it.copy(settledPlacement = null,
+            navigationRequest = it.navigationRequest?.copy(status = TimelineNavigationStatus.PLACED), navigationFailed = false) }
+        return true
     }
 
     fun rejectPlacement(placementId: Long) {

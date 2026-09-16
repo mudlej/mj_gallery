@@ -1,0 +1,163 @@
+package com.mudlej.mjgallery.media
+
+import android.content.Context
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import kotlinx.coroutines.launch
+import arrow.core.Either
+import arrow.core.left
+import arrow.core.right
+import coil3.ImageLoader
+import coil3.compose.asPainter
+import coil3.memory.MemoryCache
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.crossfade
+import coil3.size.Precision
+import coil3.size.Scale
+import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.MediaTile
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+import java.util.UUID
+import androidx.annotation.MainThread
+import me.saket.telephoto.zoomable.ZoomSpec
+import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
+import me.saket.telephoto.zoomable.rememberZoomableImageState
+import me.saket.telephoto.zoomable.rememberZoomableState
+
+enum class ViewerMediaFailure { UNAVAILABLE, UNSUPPORTED }
+
+class ViewerFrame internal constructor(
+    val source: MediaTile,
+    internal val image: coil3.Image,
+    internal val request: ImageRequest,
+) {
+    fun matches(source: MediaTile): Boolean = this.source.key == source.key &&
+        this.source.generationModified == source.generationModified && this.source.size == source.size
+}
+
+@Singleton
+class ViewerImages @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val loader: ImageLoader,
+) {
+    private var opening: Pair<String, ViewerFrame>? = null
+
+    @MainThread
+    fun offerOpening(frame: ViewerFrame): String = UUID.randomUUID().toString().also {
+        opening = it to frame
+    }
+
+    @MainThread
+    fun takeOpening(id: String?, source: MediaTile): ViewerFrame? {
+        val pending = opening?.takeIf { it.first == id } ?: return null
+        opening = null
+        return pending.second.takeIf { it.matches(source) }
+    }
+
+    @MainThread
+    fun discardOpening(id: String?) {
+        if (opening?.first == id) opening = null
+    }
+
+    fun cached(source: MediaTile, width: Int, height: Int): ViewerFrame? {
+        val request = request(source, width, height)
+        val image = loader.memoryCache?.get(MemoryCache.Key(fitKey(source, width, height)))?.image
+            ?: return null
+        return ViewerFrame(source, image, request)
+    }
+
+    suspend fun prepare(source: MediaTile, width: Int, height: Int): Either<ViewerMediaFailure, ViewerFrame> {
+        val request = request(source, width, height)
+        val result = loader.execute(request)
+        return if (result is SuccessResult) ViewerFrame(source, result.image, request).right()
+        else ViewerMediaFailure.UNAVAILABLE.left()
+    }
+
+    private fun request(source: MediaTile, width: Int, height: Int): ImageRequest {
+        require(width > 0 && height > 0)
+        return ImageRequest.Builder(context)
+            .data(source.viewerUri())
+            .size(width, height)
+            .scale(Scale.FIT)
+            .precision(Precision.EXACT)
+            .memoryCacheKey(fitKey(source, width, height))
+            .diskCacheKey("${source.key}|${source.generationModified}|${source.size}")
+            .diskCachePolicy(if (source.key.kind == MediaKind.VIDEO) CachePolicy.DISABLED else CachePolicy.ENABLED)
+            .crossfade(false)
+            .build()
+    }
+
+    @Composable
+    fun Still(frame: ViewerFrame, modifier: Modifier = Modifier, onClickLabel: String,
+        description: String = frame.source.displayName, onClick: () -> Unit) {
+        val zoom = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 8f))
+        val imageState = rememberZoomableImageState(zoom)
+        val scope = rememberCoroutineScope()
+        val zoomIn = stringResource(R.string.media_zoom_in)
+        val zoomOut = stringResource(R.string.media_zoom_out)
+        val reset = stringResource(R.string.media_zoom_reset)
+        val level = stringResource(R.string.media_zoom_level, zoom.contentTransformation.scaleMetadata.userZoom)
+        val imageSemantics = Modifier.clearAndSetSemantics {
+            contentDescription = description
+            role = Role.Image
+            stateDescription = level
+            onClick(onClickLabel) { onClick(); true }
+            customActions = listOf(
+                CustomAccessibilityAction(zoomIn) { scope.launch { zoom.zoomBy(2f) }; true },
+                CustomAccessibilityAction(zoomOut) { scope.launch { zoom.zoomBy(0.5f) }; true },
+                CustomAccessibilityAction(reset) { scope.launch { zoom.resetZoom() }; true },
+            )
+        }
+        Box(modifier.then(imageSemantics)) {
+            ZoomableAsyncImage(
+                model = frame.request,
+                imageLoader = loader,
+                contentDescription = null,
+                state = imageState,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+                onClick = { onClick() },
+            )
+            if ((zoom.zoomFraction ?: 0f) <= 0.001f || !imageState.isImageDisplayed) {
+                Fit(frame, Modifier.fillMaxSize())
+            }
+        }
+    }
+
+    @Composable
+    fun Fit(frame: ViewerFrame, modifier: Modifier = Modifier) {
+        val context = LocalContext.current
+        val painter = remember(frame, context) { frame.image.asPainter(context) }
+        Image(painter, null, modifier, contentScale = ContentScale.Fit)
+    }
+}
+
+internal fun MediaTile.viewerUri(): Uri = when (key.kind) {
+    MediaKind.IMAGE -> MediaStore.Images.Media.getContentUri(key.volumeName, key.mediaStoreId)
+    MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(key.volumeName, key.mediaStoreId)
+}
+
+internal fun fitKey(source: MediaTile, width: Int, height: Int): String =
+    "mj-viewer-fit-v1|${source.key}|${source.generationModified}|${source.size}|${width}x$height"

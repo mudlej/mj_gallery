@@ -172,7 +172,7 @@ private fun FolderGrid(
             .takeIf { it >= 0 } ?: slots.indexOfFirst { it.value.item.entry.stableKey == content.anchor.target.stableKey }
         if (index < 0) return@LaunchedEffect
         val key = slots[index].key
-        grid.requestScrollToItem(index, content.anchor.pixelOffset.folderScrollOffset())
+        grid.scrollToItem(index, content.anchor.pixelOffset.folderScrollOffset())
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
         placed = true
     }

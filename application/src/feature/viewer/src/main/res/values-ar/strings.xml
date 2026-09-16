@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="viewer_close">إغلاق العارض</string>
+    <string name="viewer_preparing">جارٍ تجهيز الصورة</string>
+    <string name="viewer_unavailable">الوسائط غير متاحة</string>
+    <string name="viewer_load_failed">تعذر تحميل هذه الوسائط. قد تكون غير متاحة أو غير مدعومة.</string>
+    <string name="viewer_retry">إعادة المحاولة</string>
+    <string name="viewer_cancel">إلغاء</string>
+    <string name="viewer_previous">العنصر السابق</string>
+    <string name="viewer_next">العنصر التالي</string>
+    <string name="viewer_position">%1$d من %2$d</string>
+    <string name="viewer_play">تشغيل</string>
+    <string name="viewer_pause">إيقاف مؤقت</string>
+    <string name="viewer_replay">إعادة التشغيل</string>
+    <string name="viewer_mute">كتم الصوت</string>
+    <string name="viewer_unmute">إلغاء كتم الصوت</string>
+    <string name="viewer_rewind">رجوع ١٠ ثوانٍ</string>
+    <string name="viewer_forward">تقديم ١٠ ثوانٍ</string>
+    <string name="viewer_seek">موضع التشغيل</string>
+    <string name="viewer_show_controls">إظهار عناصر التحكم</string>
+    <string name="viewer_hide_controls">إخفاء عناصر التحكم</string>
+    <string name="viewer_image_description">صورة، %1$s، %2$d من %3$d</string>
+    <string name="viewer_video_description">فيديو، %1$s، %2$d من %3$d، %4$s، %5$s</string>
+    <string name="viewer_duration_unknown">المدة غير معروفة</string>
+    <string name="viewer_playing">قيد التشغيل</string>
+    <string name="viewer_paused">متوقف مؤقتًا</string>
+    <string name="viewer_finished">انتهى التشغيل</string>
+</resources>
