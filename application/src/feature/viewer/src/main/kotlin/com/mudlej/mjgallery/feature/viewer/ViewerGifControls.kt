@@ -8,11 +8,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.mudlej.mjgallery.media.ViewerGif
+import com.mudlej.mjgallery.media.AnimatedMediaEngine
 
 @Composable
 internal fun ViewerGifControls(
-    gif: ViewerGif,
+    gif: AnimatedMediaEngine,
     visible: Boolean,
     modifier: Modifier = Modifier,
 ) {

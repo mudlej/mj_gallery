@@ -67,37 +67,37 @@ class ViewerFrame internal constructor(
 }
 
 @Singleton
-class ViewerImages @Inject constructor(
+internal class ViewerImages @Inject constructor(
     @ApplicationContext private val context: Context,
     private val loader: ImageLoader,
-) {
+) : PreviewLoader, StillZoomRenderer {
     private var opening: Pair<String, ViewerFrame>? = null
 
     @MainThread
-    fun offerOpening(frame: ViewerFrame): String = UUID.randomUUID().toString().also {
+    override fun offerOpening(frame: ViewerFrame): String = UUID.randomUUID().toString().also {
         opening = it to frame
     }
 
     @MainThread
-    fun takeOpening(id: String?, source: MediaTile): ViewerFrame? {
+    override fun takeOpening(id: String?, source: MediaTile): ViewerFrame? {
         val pending = opening?.takeIf { it.first == id } ?: return null
         opening = null
         return pending.second.takeIf { it.matches(source) }
     }
 
     @MainThread
-    fun discardOpening(id: String?) {
+    override fun discardOpening(id: String?) {
         if (opening?.first == id) opening = null
     }
 
-    fun cached(source: MediaTile, width: Int, height: Int): ViewerFrame? {
+    override fun cached(source: MediaTile, width: Int, height: Int): ViewerFrame? {
         val request = request(source, width, height)
         val image = loader.memoryCache?.get(MemoryCache.Key(fitKey(source, width, height)))?.image
             ?: return null
         return ViewerFrame(source, image, request)
     }
 
-    suspend fun prepare(source: MediaTile, width: Int, height: Int): Either<ViewerMediaFailure, ViewerFrame> {
+    override suspend fun prepare(source: MediaTile, width: Int, height: Int): Either<ViewerMediaFailure, ViewerFrame> {
         val request = request(source, width, height)
         val result = loader.execute(request)
         return if (result is SuccessResult) ViewerFrame(source, result.image, request).right()
@@ -119,8 +119,8 @@ class ViewerImages @Inject constructor(
     }
 
     @Composable
-    fun Still(frame: ViewerFrame, modifier: Modifier = Modifier, onClickLabel: String,
-        description: String = frame.source.displayName, onClick: () -> Unit) {
+    override fun Still(frame: ViewerFrame, modifier: Modifier, onClickLabel: String,
+        description: String, onClick: () -> Unit) {
         val zoom = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 8f))
         val imageState = rememberZoomableImageState(zoom)
         val scope = rememberCoroutineScope()
@@ -162,7 +162,7 @@ class ViewerImages @Inject constructor(
     }
 
     @Composable
-    fun Fit(frame: ViewerFrame, modifier: Modifier = Modifier) {
+    override fun Fit(frame: ViewerFrame, modifier: Modifier) {
         val context = LocalContext.current
         val painter = remember(frame, context) { frame.image.asPainter(context) }
         Image(painter, null, modifier, contentScale = ContentScale.Fit)

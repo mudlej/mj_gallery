@@ -14,7 +14,7 @@ import androidx.lifecycle.viewModelScope
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.media.ViewerFrame
-import com.mudlej.mjgallery.media.ViewerImages
+import com.mudlej.mjgallery.media.PreviewLoader
 import com.mudlej.mjgallery.library.ViewerReader
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -36,7 +36,7 @@ data class ViewerOpeningState(
 )
 
 @HiltViewModel
-class ViewerOpeningViewModel @Inject constructor(private val images: ViewerImages, private val reader: ViewerReader) : ViewModel() {
+class ViewerOpeningViewModel @Inject constructor(private val images: PreviewLoader, private val reader: ViewerReader) : ViewModel() {
     private val mutableState = MutableStateFlow(ViewerOpeningState())
     val state = mutableState.asStateFlow()
     private var work: Job? = null

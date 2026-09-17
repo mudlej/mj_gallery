@@ -15,7 +15,8 @@ import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.ViewerReader
 import com.mudlej.mjgallery.library.ViewerWindow
-import com.mudlej.mjgallery.media.ViewerVideoFactory
+import com.mudlej.mjgallery.media.VideoSessionEngineFactory
+import com.mudlej.mjgallery.media.AnimatedMediaEngineFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import org.junit.Assert.*
@@ -51,7 +52,9 @@ class ViewerSessionTest {
         val owner = ViewModelStore()
         lateinit var model: ViewerViewModel
         instrumentation.runOnMainSync {
-            model = ViewerViewModel(saved, reader, ViewerVideoFactory(instrumentation.targetContext))
+            model = ViewerViewModel(saved, reader,
+                VideoSessionEngineFactory { error("Still session must not create video") },
+                AnimatedMediaEngineFactory { error("Still session must not create animation") })
             owner.put("viewer", model)
             model.open(request)
         }
@@ -73,7 +76,9 @@ class ViewerSessionTest {
             assertEquals(next.key, saved.get<android.os.Bundle>("viewer.request")!!.viewerRequest()!!.item.key)
             instrumentation.runOnMainSync {
                 owner.clear()
-                model = ViewerViewModel(saved, reader, ViewerVideoFactory(instrumentation.targetContext))
+                model = ViewerViewModel(saved, reader,
+                    VideoSessionEngineFactory { error("Restored still session must not create video") },
+                    AnimatedMediaEngineFactory { error("Restored still session must not create animation") })
                 owner.put("restored", model)
                 model.open(request)
             }

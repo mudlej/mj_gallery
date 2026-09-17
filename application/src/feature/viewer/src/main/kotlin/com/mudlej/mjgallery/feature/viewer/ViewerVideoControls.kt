@@ -18,13 +18,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import com.mudlej.mjgallery.media.ViewerVideo
+import com.mudlej.mjgallery.media.VideoSessionEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
 @Composable
 internal fun ViewerVideoControls(
-    video: ViewerVideo,
+    video: VideoSessionEngine,
     visible: Boolean,
     onShowControls: () -> Unit,
     modifier: Modifier = Modifier,

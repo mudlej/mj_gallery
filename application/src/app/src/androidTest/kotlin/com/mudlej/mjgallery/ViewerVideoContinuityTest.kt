@@ -182,7 +182,7 @@ class ViewerVideoContinuityTest {
                     val play = {
                         await("Selected video must offer Play") { device.hasObject(By.desc(playLabel)) }
                         device.findObject(By.desc(playLabel)).click()
-                        await("Selected video must start playback") { model.video.state.value.playing }
+                        await("Selected video must start playback") { model.video?.state?.value?.playing == true }
                     }
                     if (capturePlay) capture("play-$iteration", play) else play()
                     val state = model.state.value

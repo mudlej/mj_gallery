@@ -78,33 +78,33 @@ fun MediaTile.isGif(): Boolean = key.kind == com.mudlej.mjgallery.domain.media.M
     mimeType.equals("image/gif", ignoreCase = true)
 
 @Singleton
-class ViewerGifFactory @Inject constructor(@ApplicationContext private val context: Context) {
-    fun create(): ViewerGif = ViewerGif(context)
+internal class ViewerGifFactory @Inject constructor(@ApplicationContext private val context: Context) : AnimatedMediaEngineFactory {
+    override fun create(): AnimatedMediaEngine = ViewerGif(context)
 }
 
-class ViewerGif internal constructor(
+internal class ViewerGif(
     private val context: Context,
     private val decoderDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1),
-) {
+) : AnimatedMediaEngine {
     private val ownerJob = SupervisorJob()
     private val scope = CoroutineScope(ownerJob + Dispatchers.Main.immediate)
     private val mutableState = MutableStateFlow(ViewerGifState())
-    val state = mutableState.asStateFlow()
+    override val state = mutableState.asStateFlow()
     private var selected: MediaTile? = null
     private var viewport = 0 to 0
     private var prepared: Prepared? = null
     private var prepareJob: Job? = null
     private var playbackJob: Job? = null
     private var seekJob: Job? = null
-    private var generation = 0L
+    private val callbacks = MediaCallbackFence()
     private var foreground = false
     private var playIntent = true
     private var completedPlays = 0L
     private var closed = false
 
-    fun select(source: MediaTile?) {
+    override fun select(source: MediaTile?) {
         if (closed || sameSource(selected, source)) return
-        generation++
+        callbacks.advance()
         stopJobs()
         val old = prepared
         prepared = null
@@ -116,12 +116,12 @@ class ViewerGif internal constructor(
         mutableState.value = ViewerGifState(key = source?.key)
     }
 
-    fun setViewport(width: Int, height: Int) {
+    override fun setViewport(width: Int, height: Int) {
         if (closed || width <= 0 || height <= 0 || selected == null) return
         if (prepared != null || prepareJob != null) return
         viewport = width to height
         val source = checkNotNull(selected)
-        val request = generation
+        val request = callbacks.generation
         prepareJob = scope.launch {
             var produced: Prepared? = null
             var accepted = false
@@ -130,7 +130,7 @@ class ViewerGif internal constructor(
                     prepare(source, width, height).also { produced = (it as? PrepareOutcome.Ready)?.value }
                 }
                 prepareJob = null
-                if (closed || request != generation || !sameSource(selected, source)) return@launch
+                if (!callbacks.accepts(request) || !sameSource(selected, source)) return@launch
                 when (outcome) {
                     is PrepareOutcome.Failed -> mutableState.value = state.value.copy(
                         animated = true, failure = outcome.reason,
@@ -154,13 +154,13 @@ class ViewerGif internal constructor(
         }
     }
 
-    fun setForeground(active: Boolean) {
+    override fun setForeground(active: Boolean) {
         if (closed || foreground == active) return
         foreground = active
         if (active) resumeIfEligible() else suspendPlayback()
     }
 
-    fun togglePlayback() {
+    override fun togglePlayback() {
         if (closed || prepared == null) return
         if (state.value.ended) {
             completedPlays = 0
@@ -175,18 +175,18 @@ class ViewerGif internal constructor(
         }
     }
 
-    fun seek(positionMs: Long) {
+    override fun seek(positionMs: Long) {
         val session = prepared ?: return
         playbackJob?.cancel()
         playbackJob = null
         seekJob?.cancel()
-        val request = generation
+        val request = callbacks.generation
         val target = positionMs.coerceIn(0, session.timeline.durationMs)
         mutableState.value = state.value.copy(playing = false, ended = false, positionMs = target)
         seekJob = scope.launch {
             val frame = session.timeline.frameAt(target)
             withContext(decoderDispatcher) { session.seek(frame) }
-            if (closed || request != generation || prepared !== session) return@launch
+            if (!callbacks.accepts(request) || prepared !== session) return@launch
             mutableState.value = state.value.copy(
                 frameReady = true,
                 frameVersion = state.value.frameVersion + 1,
@@ -196,15 +196,15 @@ class ViewerGif internal constructor(
         }
     }
 
-    fun pause() {
+    override fun pause() {
         playIntent = false
         suspendPlayback()
     }
 
-    fun close() {
+    override fun close() {
         if (closed) return
         closed = true
-        generation++
+        callbacks.close()
         stopJobs()
         val old = prepared
         prepared = null
@@ -215,13 +215,13 @@ class ViewerGif internal constructor(
     }
 
     @Composable
-    fun Frame(
+    override fun Frame(
         source: MediaTile,
         width: Int,
         height: Int,
         onClickLabel: String,
         description: String,
-        modifier: Modifier = Modifier,
+        modifier: Modifier,
         onClick: () -> Unit,
     ) {
         val frame by state.collectAsStateWithLifecycle()

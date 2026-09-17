@@ -35,23 +35,23 @@ data class ViewerVideoState(
 )
 
 @Singleton
-class ViewerVideoFactory @Inject constructor(
+internal class ViewerVideoFactory @Inject constructor(
     @ApplicationContext private val context: Context,
-) {
+) : VideoSessionEngineFactory {
     private val positions = LinkedHashMap<MediaKey, Long>()
-    fun create(): ViewerVideo = ViewerVideo(context, positions)
+    override fun create(): VideoSessionEngine = ViewerVideo(context, positions)
 }
 
-class ViewerVideo internal constructor(context: Context, private val positions: LinkedHashMap<MediaKey, Long>) {
+internal class ViewerVideo(context: Context, private val positions: LinkedHashMap<MediaKey, Long>) : VideoSessionEngine {
     private val player = ExoPlayer.Builder(context.applicationContext).build()
     private val mutableState = MutableStateFlow(ViewerVideoState())
-    val state = mutableState.asStateFlow()
+    override val state = mutableState.asStateFlow()
     private var selected: MediaTile? = null
     private var foreground = false
     private var closed = false
     private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
     private var listener: Player.Listener? = null
-    private var selection = 0L
+    private val callbacks = MediaCallbackFence()
 
     init {
         player.setAudioAttributes(audio, false)
@@ -59,10 +59,10 @@ class ViewerVideo internal constructor(context: Context, private val positions: 
         player.repeatMode = Player.REPEAT_MODE_OFF
     }
 
-    fun select(source: MediaTile?) {
+    override fun select(source: MediaTile?) {
         if (closed || source == selected) return
         pause()
-        selection++
+        callbacks.advance()
         listener?.let(player::removeListener)
         listener = null
         player.clearMediaItems()
@@ -71,9 +71,9 @@ class ViewerVideo internal constructor(context: Context, private val positions: 
             positionMs = source?.let { positions[it.key] } ?: 0, durationMs = source?.durationMillis ?: 0)
         if (source != null) {
             val identity = "${source.key}|${source.generationModified}|${source.size}"
-            val generation = selection
+            val generation = callbacks.generation
             val observer = object : Player.Listener {
-                private fun current() = !closed && generation == selection && player.currentMediaItem?.mediaId == identity
+                private fun current() = callbacks.accepts(generation) && player.currentMediaItem?.mediaId == identity
                 override fun onEvents(player: Player, events: Player.Events) { if (current()) sample() }
                 override fun onRenderedFirstFrame() {
                     if (current()) mutableState.value = state.value.copy(firstFrame = true)
@@ -89,12 +89,12 @@ class ViewerVideo internal constructor(context: Context, private val positions: 
         }
     }
 
-    fun setForeground(active: Boolean) {
+    override fun setForeground(active: Boolean) {
         foreground = active
         if (!active) pause()
     }
 
-    fun togglePlayback() {
+    override fun togglePlayback() {
         if (closed || !foreground || selected == null) return
         if (player.isPlaying) pause() else {
             mutableState.value = state.value.copy(playbackRequested = true)
@@ -108,7 +108,7 @@ class ViewerVideo internal constructor(context: Context, private val positions: 
         }
     }
 
-    fun toggleMute() {
+    override fun toggleMute() {
         if (closed) return
         val muted = !state.value.muted
         mutableState.value = state.value.copy(muted = muted)
@@ -116,13 +116,13 @@ class ViewerVideo internal constructor(context: Context, private val positions: 
         player.setAudioAttributes(audio, !muted && player.playWhenReady && foreground)
     }
 
-    fun seek(position: Long) {
+    override fun seek(position: Long) {
         if (closed) return
         player.seekTo(position.coerceIn(0, state.value.durationMs.coerceAtLeast(0)))
         sample()
     }
 
-    fun sample() {
+    override fun sample() {
         if (closed) return
         mutableState.value = state.value.copy(
             playing = player.isPlaying,
@@ -132,7 +132,7 @@ class ViewerVideo internal constructor(context: Context, private val positions: 
         )
     }
 
-    fun pause() {
+    override fun pause() {
         if (closed) return
         player.pause()
         player.setAudioAttributes(audio, false)
@@ -145,16 +145,16 @@ class ViewerVideo internal constructor(context: Context, private val positions: 
     }
 
     @Composable
-    fun Surface(modifier: Modifier, shutter: @Composable () -> Unit) {
+    override fun Surface(modifier: Modifier, shutter: @Composable () -> Unit) {
         ContentFrame(player, modifier = modifier, surfaceType = SURFACE_TYPE_SURFACE_VIEW,
             contentScale = ContentScale.Fit, shutter = shutter)
     }
 
-    fun close() {
+    override fun close() {
         if (closed) return
         pause()
         closed = true
-        selection++
+        callbacks.close()
         listener?.let(player::removeListener)
         listener = null
         player.release()

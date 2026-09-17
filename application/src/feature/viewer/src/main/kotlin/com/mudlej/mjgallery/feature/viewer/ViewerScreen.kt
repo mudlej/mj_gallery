@@ -68,7 +68,10 @@ import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.media.ViewerFrame
-import com.mudlej.mjgallery.media.ViewerImages
+import com.mudlej.mjgallery.media.PreviewLoader
+import com.mudlej.mjgallery.media.StillZoomRenderer
+import com.mudlej.mjgallery.media.ViewerGifState
+import com.mudlej.mjgallery.media.ViewerVideoState
 import com.mudlej.mjgallery.media.isGif
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -78,7 +81,8 @@ import kotlinx.coroutines.launch
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 fun ViewerScreen(
     model: ViewerViewModel,
-    images: ViewerImages,
+    images: PreviewLoader,
+    stills: StillZoomRenderer,
     onChrome: (Boolean) -> Unit,
     onClose: (MediaViewingRequest) -> Unit,
     initialFrame: ViewerFrame? = null,
@@ -141,7 +145,7 @@ fun ViewerScreen(
                 Key.PageDown -> { move(1); true }
                 Key.PageUp -> { move(-1); true }
                 Key.Spacebar -> {
-                    if (request.item.isGif()) model.gif.togglePlayback() else model.video.togglePlayback()
+                    if (request.item.isGif()) model.gif?.togglePlayback() else model.video?.togglePlayback()
                     true
                 }
                 Key.Escape -> { onClose(checkNotNull(model.state.value.request)); true }
@@ -173,7 +177,8 @@ fun ViewerScreen(
                         ready == null && loading -> Text(stringResource(R.string.viewer_preparing), Modifier.align(Alignment.Center))
                         ready == null -> ViewerFailure { retry++; model.retry() }
                         page.media.isGif() -> {
-                            val playback by model.gif.state.collectAsStateWithLifecycle()
+                            val gif = model.gif
+                            val playback = gif?.state?.collectAsStateWithLifecycle()?.value ?: ViewerGifState()
                             val duration = if (playback.durationMs > 0) DateUtils.formatElapsedTime(playback.durationMs / 1000)
                                 else stringResource(R.string.viewer_duration_unknown)
                             val description = stringResource(R.string.viewer_gif_description,
@@ -184,16 +189,16 @@ fun ViewerScreen(
                                     else -> R.string.viewer_paused
                                 }))
                             if (selected && playback.animated == false) {
-                                images.Still(ready, Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
+                                stills.Still(ready, Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
                             } else {
                                 images.Fit(ready, Modifier.fillMaxSize())
-                                if (selected && state.confirmed) {
-                                    model.gif.Frame(page.media, width, height, toggleLabel, description,
+                                if (selected && state.confirmed && gif != null) {
+                                    gif.Frame(page.media, width, height, toggleLabel, description,
                                         Modifier.fillMaxSize()) { chrome = !chrome }
                                     if (playback.failure != null) Text(stringResource(R.string.viewer_animation_unavailable),
                                         Modifier.align(Alignment.Center))
                                     if (playback.animated == true && playback.failure == null && !pager.isScrollInProgress) {
-                                        ViewerGifControls(model.gif, chrome,
+                                        ViewerGifControls(gif, chrome,
                                             Modifier.fillMaxSize().windowInsetsPadding(chromeInsets))
                                     }
                                 }
@@ -203,14 +208,15 @@ fun ViewerScreen(
                             val description = stringResource(R.string.viewer_image_description,
                                 BidiFormatter.getInstance().unicodeWrap(page.media.displayName),
                                 shown.firstOrdinal + index + 1, shown.count)
-                            if (selected) images.Still(ready, Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
+                            if (selected) stills.Still(ready, Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
                             else images.Fit(ready, Modifier.fillMaxSize())
                         }
                         else -> {
-                            val playback by model.video.state.collectAsStateWithLifecycle()
+                            val video = model.video
+                            val playback = video?.state?.collectAsStateWithLifecycle()?.value ?: ViewerVideoState()
                             val posterModifier = Modifier.fillMaxSize().background(Color.Black)
-                            if (selected && state.confirmed) {
-                                model.video.Surface(Modifier.fillMaxSize()) { images.Fit(ready, posterModifier) }
+                            if (selected && state.confirmed && video != null) {
+                                video.Surface(Modifier.fillMaxSize()) { images.Fit(ready, posterModifier) }
                                 if (!playback.playbackRequested) images.Fit(ready, posterModifier)
                             } else images.Fit(ready, posterModifier)
                             val duration = if (playback.durationMs > 0) DateUtils.formatElapsedTime(playback.durationMs / 1000)
@@ -225,8 +231,8 @@ fun ViewerScreen(
                             Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null,
                                 onClickLabel = toggleLabel) { chrome = !chrome }
                                 .semantics { contentDescription = description })
-                            if (selected && state.confirmed && !pager.isScrollInProgress) {
-                                ViewerVideoControls(model.video, chrome, onShowControls = { chrome = true },
+                            if (selected && state.confirmed && video != null && !pager.isScrollInProgress) {
+                                ViewerVideoControls(video, chrome, onShowControls = { chrome = true },
                                     modifier = Modifier.fillMaxSize().windowInsetsPadding(chromeInsets))
                             }
                         }

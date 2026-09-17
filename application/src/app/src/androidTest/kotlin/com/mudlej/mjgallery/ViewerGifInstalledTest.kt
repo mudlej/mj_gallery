@@ -105,22 +105,22 @@ class ViewerGifInstalledTest {
                 assertNotNull(tile)
                 tile!!.click()
                 assertTrue(device.wait(Until.hasObject(By.res("media-viewer")), 5000))
-                await("GIF media must autoplay even when UI animator scale is zero") { model().gif.state.value.playing }
+                await("GIF media must autoplay even when UI animator scale is zero") { model().gif?.state?.value?.playing == true }
                 assertTrue(device.hasObject(By.text("GIF")))
                 assertTrue(device.hasObject(By.desc("Pause")))
                 assertFalse(device.hasObject(By.desc("Mute")))
                 assertTrue(device.hasObject(By.desc("Playback position")))
-                val opened = model().gif.state.value.frameVersion
-                await("GIF pixels must advance") { model().gif.state.value.frameVersion > opened }
-                val beforePause = model().gif.state.value.frameVersion
+                val opened = checkNotNull(model().gif).state.value.frameVersion
+                await("GIF pixels must advance") { checkNotNull(model().gif).state.value.frameVersion > opened }
+                val beforePause = checkNotNull(model().gif).state.value.frameVersion
                 device.findObject(By.desc("Pause")).click()
-                await("Pause must stop playback") { !model().gif.state.value.playing }
-                val paused = model().gif.state.value.frameVersion
+                await("Pause must stop playback") { !checkNotNull(model().gif).state.value.playing }
+                val paused = checkNotNull(model().gif).state.value.frameVersion
                 SystemClock.sleep(500)
-                assertEquals("Paused GIF must retain its frame", paused, model().gif.state.value.frameVersion)
+                assertEquals("Paused GIF must retain its frame", paused, checkNotNull(model().gif).state.value.frameVersion)
                 assertTrue(paused >= beforePause)
                 device.findObject(By.desc("Forward 5 seconds")).click()
-                await("Seek must display its target frame") { model().gif.state.value.frameVersion > paused }
+                await("Seek must display its target frame") { checkNotNull(model().gif).state.value.frameVersion > paused }
                 instrumentation.uiAutomation.waitForIdle(100, 1000)
                 val sought = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
                 try {
@@ -155,22 +155,22 @@ class ViewerGifInstalledTest {
                     zoomed.recycle()
                 }
                 device.findObject(By.desc("Play")).click()
-                await("Play must resume an infinite GIF") { model().gif.state.value.playing }
+                await("Play must resume an infinite GIF") { checkNotNull(model().gif).state.value.playing }
                 device.setOrientationLandscape()
                 await("GIF must keep playing through rotation") {
                     device.displayWidth > device.displayHeight && device.hasObject(By.text("GIF")) &&
-                        runCatching { model().gif.state.value.playing }.getOrDefault(false)
+                        runCatching { checkNotNull(model().gif).state.value.playing }.getOrDefault(false)
                 }
                 instrumentation.runOnMainSync { AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("ar")) }
                 await("Arabic recreation must retain GIF playback") {
                     device.hasObject(By.desc("إيقاف مؤقت")) &&
-                        runCatching { model().gif.state.value.playing }.getOrDefault(false)
+                        runCatching { checkNotNull(model().gif).state.value.playing }.getOrDefault(false)
                 }
                 instrumentation.runOnMainSync { AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags("en")) }
                 device.setOrientationPortrait()
                 await("Portrait must restore before paging") {
                     device.displayHeight > device.displayWidth &&
-                        runCatching { model().gif.state.value.playing }.getOrDefault(false)
+                        runCatching { checkNotNull(model().gif).state.value.playing }.getOrDefault(false)
                 }
                 device.pressBack()
                 assertTrue(device.wait(Until.gone(By.res("media-viewer")), 3000))
@@ -178,15 +178,15 @@ class ViewerGifInstalledTest {
                 assertNotNull("Finite GIF must remain reachable after returning", finiteTile)
                 finiteTile!!.click()
                 assertTrue(device.wait(Until.hasObject(By.res("media-viewer")), 5000))
-                await("Finite GIF must autoplay") { model().gif.state.value.playing }
+                await("Finite GIF must autoplay") { model().gif?.state?.value?.playing == true }
                 await("Finite GIF must become selected") {
                     model().state.value.request?.item?.displayName == "$prefix-finite.gif"
                 }
-                await("Finite GIF must honor its single source play") { model().gif.state.value.ended }
+                await("Finite GIF must honor its single source play") { checkNotNull(model().gif).state.value.ended }
                 assertTrue(device.hasObject(By.desc("Replay")))
                 assertTrue(device.hasObject(By.text("GIF")))
                 device.findObject(By.desc("Replay")).click()
-                await("Replay must start a fresh finite run") { model().gif.state.value.playing }
+                await("Replay must start a fresh finite run") { checkNotNull(model().gif).state.value.playing }
                 InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let {
                     File(it).mkdirs()
                     assertTrue(device.takeScreenshot(File(it, "gif-controls.png")))

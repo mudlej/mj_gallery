@@ -47,7 +47,7 @@ class ViewerVideoInstalledTest {
                 val activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
                     .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<ViewerActivity>().single()
                 val model = androidx.lifecycle.ViewModelProvider(activity)[com.mudlej.mjgallery.feature.viewer.ViewerViewModel::class.java]
-                result = model.video.state.value.positionMs
+                result = checkNotNull(model.video).state.value.positionMs
             }
             return result
         }
@@ -94,8 +94,9 @@ class ViewerVideoInstalledTest {
                     val selected = checkNotNull(model.state.value.request).item
                     val absent = com.mudlej.mjgallery.domain.media.MediaKey.create(selected.key.volumeName,
                         selected.key.kind, Long.MAX_VALUE).getOrNull()!!
-                    model.video.select(selected.copy(key = absent))
-                    model.video.select(selected)
+                    val video = checkNotNull(model.video)
+                    video.select(selected.copy(key = absent))
+                    video.select(selected)
                 }
                 val play = device.wait(Until.findObject(By.desc("Play")), 3_000)
                 assertNotNull(play)
@@ -124,7 +125,7 @@ class ViewerVideoInstalledTest {
                         val activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
                             .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<ViewerActivity>().single()
                         val model = androidx.lifecycle.ViewModelProvider(activity)[com.mudlej.mjgallery.feature.viewer.ViewerViewModel::class.java]
-                        System.out.println("Video state after Pause: ${model.video.state.value}")
+                        System.out.println("Video state after Pause: ${model.video?.state?.value}")
                     }
                     val xml = java.io.ByteArrayOutputStream()
                     device.dumpWindowHierarchy(xml)

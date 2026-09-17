@@ -6,14 +6,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.MediaKey
-import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.ViewerReader
-import com.mudlej.mjgallery.media.ViewerVideoFactory
-import com.mudlej.mjgallery.media.ViewerGifFactory
-import com.mudlej.mjgallery.media.isGif
+import com.mudlej.mjgallery.media.VideoSessionEngineFactory
+import com.mudlej.mjgallery.media.AnimatedMediaEngineFactory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -35,13 +33,14 @@ data class ViewerState(
 class ViewerViewModel @Inject constructor(
     private val saved: SavedStateHandle,
     private val reader: ViewerReader,
-    videoFactory: ViewerVideoFactory,
-    gifFactory: ViewerGifFactory,
+    videoFactory: VideoSessionEngineFactory,
+    gifFactory: AnimatedMediaEngineFactory,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ViewerState())
     val state = mutableState.asStateFlow()
-    val video = videoFactory.create()
-    val gif = gifFactory.create()
+    private val playback = ViewerPlaybackSession(videoFactory, gifFactory)
+    val video get() = playback.video
+    val gif get() = playback.animated
     private var observation: Job? = null
     private var unavailable = saved.get<Boolean>("viewer.unavailable") ?: false
 
@@ -62,8 +61,7 @@ class ViewerViewModel @Inject constructor(
         saved["viewer.unavailable"] = false
         val request = checkNotNull(state.request).copy(item = page.media)
         mutableState.value = state.copy(request = request, confirmed = false)
-        video.select(null)
-        gif.select(null)
+        playback.select(null)
         observe(request)
     }
 
@@ -78,8 +76,7 @@ class ViewerViewModel @Inject constructor(
                 if (state.value.request?.item?.key != request.item.key) return@collect
                 when (result) {
                     is Either.Left -> {
-                        video.select(null)
-                        gif.select(null)
+                        playback.select(null)
                         mutableState.value = state.value.copy(failed = true,
                             pages = listOf(ViewerPage(request.item, false)), confirmed = false)
                     }
@@ -91,12 +88,11 @@ class ViewerViewModel @Inject constructor(
                         val updated = request.copy(item = current)
                         val pages = window.before.map { ViewerPage(it) } +
                             ViewerPage(current, !unavailable) + window.after.map { ViewerPage(it) }
+                        playback.select(current.takeUnless { unavailable })
                         mutableState.value = ViewerState(updated, pages,
                             window.ordinal - window.before.size, window.count + if (window.current == null) 1 else 0,
                             confirmed = true)
                         saved["viewer.request"] = updated.toViewerBundle()
-                        video.select(window.current?.takeIf { !unavailable && it.key.kind == MediaKind.VIDEO })
-                        gif.select(window.current?.takeIf { !unavailable && it.isGif() })
                     }
                 }
             }
@@ -104,14 +100,12 @@ class ViewerViewModel @Inject constructor(
     }
 
     fun setForeground(active: Boolean) {
-        video.setForeground(active)
-        gif.setForeground(active)
+        playback.setForeground(active)
     }
 
     fun pausePlayback() {
-        video.pause()
-        gif.pause()
+        playback.pause()
     }
 
-    override fun onCleared() { video.close(); gif.close() }
+    override fun onCleared() { playback.close() }
 }

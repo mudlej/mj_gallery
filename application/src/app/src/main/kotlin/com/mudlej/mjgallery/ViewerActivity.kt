@@ -25,7 +25,8 @@ import com.mudlej.mjgallery.feature.viewer.toViewerBundle
 import com.mudlej.mjgallery.feature.viewer.viewerRequest
 import com.mudlej.mjgallery.library.LibraryCoordinator
 import com.mudlej.mjgallery.library.RefreshTrigger
-import com.mudlej.mjgallery.media.ViewerImages
+import com.mudlej.mjgallery.media.PreviewLoader
+import com.mudlej.mjgallery.media.StillZoomRenderer
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import androidx.lifecycle.lifecycleScope
@@ -34,7 +35,8 @@ import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class ViewerActivity : AppCompatActivity() {
-    @Inject lateinit var images: ViewerImages
+    @Inject lateinit var images: PreviewLoader
+    @Inject lateinit var stills: StillZoomRenderer
     @Inject lateinit var library: LibraryCoordinator
     private val model: ViewerViewModel by viewModels()
 
@@ -67,7 +69,7 @@ class ViewerActivity : AppCompatActivity() {
                 setContent {
                     MaterialTheme(colorScheme = darkColorScheme()) {
                         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                            ViewerScreen(model, images, ::chrome, ::closeViewer, initialFrame = frame,
+                            ViewerScreen(model, images, stills, ::chrome, ::closeViewer, initialFrame = frame,
                                 initialFailure = current.key.takeIf { available && frame == null })
                         }
                     }
