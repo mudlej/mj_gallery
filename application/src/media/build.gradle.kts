@@ -48,6 +48,7 @@ dependencies {
     implementation(libs.telephoto)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.ui.compose)
+    implementation(libs.gif)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.hilt.android)
     implementation(libs.kotlinx.coroutines.android)

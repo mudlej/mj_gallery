@@ -22,7 +22,7 @@ UTP_CONFIGURATION_PREFIX = "_internal-unified-test-platform"
 FORBIDDEN_COORDINATE_TEXT = re.compile(
     r"(?:com\.google\.android\.gms|com\.google\.firebase|play-services|firebase-|"
     r"analytics|appcenter|crashlytics|sentry|adjust|appsflyer|facebook\.android|"
-    r"coil-network|okhttp-dnsoverhttps|ffmpeg-kit|ffmpegkit|com\.arthenica)",
+    r"coil-gif|coil-network|okhttp-dnsoverhttps|ffmpeg-kit|ffmpegkit|com\.arthenica)",
     re.IGNORECASE,
 )
 REVIEWED_ROOT_KGP_COORDINATE = "org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.0"
@@ -49,6 +49,9 @@ REQUIRED_CATALOG_VERSIONS = {
     "room": "2.8.4",
     "paging": "3.5.0",
     "coil": "3.5.0",
+    "telephoto": "0.19.0",
+    "media3": "1.11.0",
+    "gif": "1.2.32",
     "appcompat": "1.7.1",
     "core": "1.18.0",
     "benchmark": "1.4.1",
@@ -438,10 +441,16 @@ def check_locks(root: Path, require_populated: bool = True) -> None:
     check_locked_prerelease_scopes(lockfiles)
 
 
-def check_native_source(root: Path) -> None:
+def check_native_source(root: Path, require_generated: bool = True) -> None:
     manifest = json.loads((root / "supply-chain/native-sources.json").read_text(encoding="utf-8"))
-    require(manifest.get("schemaVersion") == 1 and len(manifest.get("components", [])) == 1, "invalid native source manifest")
-    component = manifest["components"][0]
+    components = manifest.get("components", [])
+    require(
+        manifest.get("schemaVersion") == 1
+        and sorted(item["name"] for item in components) == ["android-gif-drawable", "libwebp"],
+        "invalid native source manifest",
+    )
+    check_gif_source(root, next(item for item in components if item["name"] == "android-gif-drawable"), require_generated)
+    component = next(item for item in components if item["name"] == "libwebp")
     require(component["name"] == "libwebp" and component["version"] == "1.6.0", "libwebp must be pinned to 1.6.0")
     require(component["sha256"] == LIBWEBP_SHA256, "libwebp source checksum mismatch")
     require(component["sourceUrl"] == "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz", "libwebp official URL mismatch")
@@ -462,6 +471,74 @@ def check_native_source(root: Path) -> None:
         if path.suffix.lower() == ".jar" and path != root / "gradle/wrapper/gradle-wrapper.jar":
             forbidden.append(path.relative_to(root).as_posix())
     require(not forbidden, f"unreviewed source/binary archive committed: {forbidden}")
+
+
+def check_gif_source(root: Path, component: dict, require_generated: bool = True) -> None:
+    revision = "4684ce7067e7b741fef43574dc165d730a6cb4f2"
+    require(
+        component["version"] == "1.2.32"
+        and component["coordinate"] == "pl.droidsonroids.gif:android-gif-drawable:1.2.32"
+        and component["sourceTag"] == "v1.2.32"
+        and component["sourceRevision"] == revision
+        and component["sourceUrl"] == f"https://codeload.github.com/koral--/android-gif-drawable/tar.gz/{revision}"
+        and component["archiveRoot"] == f"android-gif-drawable-{revision}"
+        and component["sha256"] == "5a4151d79d7b3addcac0076d9bb5221c9ee3a171d87380193800c797295bf52c",
+        "GIF source pin mismatch",
+    )
+    require(component["patches"] == [], "GIF source patches are not admitted")
+    require(component["android"] == {
+        "ndk": "29.0.14206865", "cmake": "4.1.2", "cStandard": "11", "stl": "none",
+        "minSdk": 21, "abis": ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"], "maxPageSize": 16384,
+    }, "GIF upstream native build pins mismatch")
+    require((root / component["buildRecipe"]).is_file() and bool(component["updateOwner"]), "GIF build recipe/update owner missing")
+    require(
+        component["copying"] == "LICENSES/android-gif-drawable.txt"
+        and component["spdxLicenseExpression"] == "MIT AND BSD-3-Clause AND Apache-2.0"
+        and sha256(root / component["copying"]) == "5b93748a17efd03bd8b58c1568d3309ead84a46a7558ed2dc5c211b6a238d14a",
+        "GIF bundled license/notice mismatch",
+    )
+    rows = [line.split("\t") for line in (root / "supply-chain/license-policy.tsv").read_text().splitlines()
+            if line and not line.startswith("#")]
+    licenses = {row[0]: row for row in rows}
+    require(
+        licenses["pl.droidsonroids.gif"][1] == component["spdxLicenseExpression"]
+        and licenses["pl.droidsonroids.gif"][4] == component["copying"]
+        and licenses["com.getkeepsafe.relinker"][1] == "Apache-2.0"
+        and licenses["com.getkeepsafe.relinker"][4] == "LICENSES/Apache-2.0.txt",
+        "GIF/ReLinker packaged notice routing mismatch",
+    )
+    dependency = component["runtimeDependency"]
+    relinker_revision = "41a5e0ce54a171b4633380404bb99dece01a6582"
+    require(
+        dependency["coordinate"] == "com.getkeepsafe.relinker:relinker:1.4.5"
+        and dependency["sourceTag"] == "1.4.5"
+        and dependency["sourceRevision"] == relinker_revision
+        and dependency["sourceUrl"] == f"https://codeload.github.com/KeepSafe/ReLinker/tar.gz/{relinker_revision}"
+        and dependency["sha256"] == "f44f9542c63ba50df2216071c7b22c265173d1667d21f8697b1b6540491475a5",
+        "ReLinker source pin mismatch",
+    )
+    libraries = component["nativeLibraries"]
+    require(set(libraries) == {
+        f"lib/{abi}/libpl_droidsonroids_gif.so" for abi in component["android"]["abis"]
+    }, "GIF native ABI inventory mismatch")
+    allowlist = dict(
+        line.split("\t") for line in (root / "supply-chain/native-runtime-allowlist.txt").read_text().splitlines()
+        if line and not line.startswith("#")
+    )
+    require(all(
+        re.fullmatch(r"[0-9a-f]{64}", digest) and allowlist.get(path) == digest
+        for path, digest in libraries.items()
+    ), "GIF native allowlist/provenance mismatch")
+    if not require_generated:
+        return
+    metadata = ET.parse(root / "gradle/verification-metadata.xml")
+    for item in (component, dependency):
+        group, name, version = item["coordinate"].split(":")
+        hashes = metadata.findall(
+            f"./{{*}}components/{{*}}component[@group='{group}'][@name='{name}'][@version='{version}']"
+            f"/{{*}}artifact[@name='{name}-{version}.aar']/{{*}}sha256"
+        )
+        require([value.attrib["value"] for value in hashes] == [item["artifactSha256"]], "GIF/ReLinker AAR verification mismatch")
 
 
 def check_legal(root: Path) -> None:
@@ -657,7 +734,7 @@ def check_all(root: Path = ROOT, require_generated: bool = True) -> None:
     check_diagnostic_paths_resource(root)
     check_verification_metadata(root, require_generated)
     check_locks(root, require_generated)
-    check_native_source(root)
+    check_native_source(root, require_generated)
     check_legal(root)
     check_backup_resources(root)
     check_command_cutover(root)

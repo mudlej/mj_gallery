@@ -292,6 +292,11 @@ def check_toolchain_manifest_mutations(root: Path) -> None:
 
 def main() -> None:
     require_process_passed(
+        "GIF admission policy controls",
+        subprocess.run([sys.executable, str(ROOT / "scripts/test-gif-admission.py")],
+                       check=False, capture_output=True, text=True),
+    )
+    require_process_passed(
         "AndroidJUnitRunner release evidence mutations",
         subprocess.run(
             ["/usr/bin/python3.11", str(ROOT / "scripts/test-android-junit-output.py")],

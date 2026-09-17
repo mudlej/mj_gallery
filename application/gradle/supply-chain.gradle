@@ -215,7 +215,7 @@ def appCycloneDxBom = supplyAppProject.tasks.register('generateCycloneDxBomData'
                 group: row.group,
                 name: row.name,
                 version: row.version,
-                licenses: [[license: [id: row.license]]],
+                licenses: [row.license.contains(' AND ') ? [expression: row.license] : [license: [id: row.license]]],
                 purl: purl,
             ]
             if (row.sha256) component.hashes = [[alg: 'SHA-256', content: row.sha256]]

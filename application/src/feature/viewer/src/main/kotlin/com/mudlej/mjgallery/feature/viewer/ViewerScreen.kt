@@ -69,6 +69,7 @@ import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.media.ViewerFrame
 import com.mudlej.mjgallery.media.ViewerImages
+import com.mudlej.mjgallery.media.isGif
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -99,13 +100,13 @@ fun ViewerScreen(
     )
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, model.video) {
+    DisposableEffect(lifecycle, model) {
         val observer = LifecycleEventObserver { _, _ ->
-            model.video.setForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !pager.isScrollInProgress)
+            model.setForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !pager.isScrollInProgress)
         }
         lifecycle.addObserver(observer)
-        model.video.setForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
-        onDispose { lifecycle.removeObserver(observer); model.video.setForeground(false) }
+        model.setForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        onDispose { lifecycle.removeObserver(observer); model.setForeground(false) }
     }
     LaunchedEffect(state) {
         snapshotFlow { !pager.isScrollInProgress }.first { it }
@@ -121,7 +122,7 @@ fun ViewerScreen(
         }
     }
     LaunchedEffect(pager.isScrollInProgress) {
-        model.video.setForeground(!pager.isScrollInProgress && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        model.setForeground(!pager.isScrollInProgress && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
     LaunchedEffect(pager) {
         snapshotFlow { if (pager.isScrollInProgress) null else shown.pages.getOrNull(pager.settledPage)?.media?.key }
@@ -139,7 +140,10 @@ fun ViewerScreen(
             if (it.type != KeyEventType.KeyUp) false else when (it.key) {
                 Key.PageDown -> { move(1); true }
                 Key.PageUp -> { move(-1); true }
-                Key.Spacebar -> { model.video.togglePlayback(); true }
+                Key.Spacebar -> {
+                    if (request.item.isGif()) model.gif.togglePlayback() else model.video.togglePlayback()
+                    true
+                }
                 Key.Escape -> { onClose(checkNotNull(model.state.value.request)); true }
                 else -> false
             }
@@ -168,6 +172,33 @@ fun ViewerScreen(
                         !page.available -> ViewerFailure { retry++; model.retry() }
                         ready == null && loading -> Text(stringResource(R.string.viewer_preparing), Modifier.align(Alignment.Center))
                         ready == null -> ViewerFailure { retry++; model.retry() }
+                        page.media.isGif() -> {
+                            val playback by model.gif.state.collectAsStateWithLifecycle()
+                            val duration = if (playback.durationMs > 0) DateUtils.formatElapsedTime(playback.durationMs / 1000)
+                                else stringResource(R.string.viewer_duration_unknown)
+                            val description = stringResource(R.string.viewer_gif_description,
+                                BidiFormatter.getInstance().unicodeWrap(page.media.displayName),
+                                shown.firstOrdinal + index + 1, shown.count, duration, stringResource(when {
+                                    playback.ended -> R.string.viewer_finished
+                                    playback.playing -> R.string.viewer_playing
+                                    else -> R.string.viewer_paused
+                                }))
+                            if (selected && playback.animated == false) {
+                                images.Still(ready, Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
+                            } else {
+                                images.Fit(ready, Modifier.fillMaxSize())
+                                if (selected && state.confirmed) {
+                                    model.gif.Frame(page.media, width, height, toggleLabel, description,
+                                        Modifier.fillMaxSize()) { chrome = !chrome }
+                                    if (playback.failure != null) Text(stringResource(R.string.viewer_animation_unavailable),
+                                        Modifier.align(Alignment.Center))
+                                    if (playback.animated == true && playback.failure == null && !pager.isScrollInProgress) {
+                                        ViewerGifControls(model.gif, chrome,
+                                            Modifier.fillMaxSize().windowInsetsPadding(chromeInsets))
+                                    }
+                                }
+                            }
+                        }
                         page.media.key.kind == MediaKind.IMAGE -> {
                             val description = stringResource(R.string.viewer_image_description,
                                 BidiFormatter.getInstance().unicodeWrap(page.media.displayName),

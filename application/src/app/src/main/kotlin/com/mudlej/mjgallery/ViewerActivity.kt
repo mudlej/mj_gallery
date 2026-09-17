@@ -95,7 +95,7 @@ class ViewerActivity : AppCompatActivity() {
     }
 
     private fun closeViewer(request: MediaViewingRequest) {
-        model.video.pause()
+        model.pausePlayback()
         setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_REQUEST, request.toViewerBundle()))
         finish()
         @Suppress("DEPRECATION")

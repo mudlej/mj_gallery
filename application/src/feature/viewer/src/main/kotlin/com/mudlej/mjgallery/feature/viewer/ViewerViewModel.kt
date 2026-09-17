@@ -12,6 +12,8 @@ import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.ViewerReader
 import com.mudlej.mjgallery.media.ViewerVideoFactory
+import com.mudlej.mjgallery.media.ViewerGifFactory
+import com.mudlej.mjgallery.media.isGif
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -34,10 +36,12 @@ class ViewerViewModel @Inject constructor(
     private val saved: SavedStateHandle,
     private val reader: ViewerReader,
     videoFactory: ViewerVideoFactory,
+    gifFactory: ViewerGifFactory,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ViewerState())
     val state = mutableState.asStateFlow()
     val video = videoFactory.create()
+    val gif = gifFactory.create()
     private var observation: Job? = null
     private var unavailable = saved.get<Boolean>("viewer.unavailable") ?: false
 
@@ -57,8 +61,9 @@ class ViewerViewModel @Inject constructor(
         unavailable = false
         saved["viewer.unavailable"] = false
         val request = checkNotNull(state.request).copy(item = page.media)
-        mutableState.value = state.copy(request = request)
-        video.select(page.media.takeIf { it.key.kind == MediaKind.VIDEO })
+        mutableState.value = state.copy(request = request, confirmed = false)
+        video.select(null)
+        gif.select(null)
         observe(request)
     }
 
@@ -74,6 +79,7 @@ class ViewerViewModel @Inject constructor(
                 when (result) {
                     is Either.Left -> {
                         video.select(null)
+                        gif.select(null)
                         mutableState.value = state.value.copy(failed = true,
                             pages = listOf(ViewerPage(request.item, false)), confirmed = false)
                     }
@@ -90,11 +96,22 @@ class ViewerViewModel @Inject constructor(
                             confirmed = true)
                         saved["viewer.request"] = updated.toViewerBundle()
                         video.select(window.current?.takeIf { !unavailable && it.key.kind == MediaKind.VIDEO })
+                        gif.select(window.current?.takeIf { !unavailable && it.isGif() })
                     }
                 }
             }
         }
     }
 
-    override fun onCleared() { video.close() }
+    fun setForeground(active: Boolean) {
+        video.setForeground(active)
+        gif.setForeground(active)
+    }
+
+    fun pausePlayback() {
+        video.pause()
+        gif.pause()
+    }
+
+    override fun onCleared() { video.close(); gif.close() }
 }

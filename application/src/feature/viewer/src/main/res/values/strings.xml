@@ -16,6 +16,9 @@
     <string name="viewer_forward">Forward 5 seconds</string>
     <string name="viewer_seek">Playback position</string>
     <string name="viewer_playback_time">%1$s / %2$s</string>
+    <string name="viewer_gif_label">GIF</string>
+    <string name="viewer_gif_description">GIF, %1$s, %2$d of %3$d, %4$s, %5$s</string>
+    <string name="viewer_animation_unavailable">Animation unavailable</string>
     <string name="viewer_show_controls">Show controls</string>
     <string name="viewer_hide_controls">Hide controls</string>
     <string name="viewer_image_description">Image, %1$s, %2$d of %3$d</string>

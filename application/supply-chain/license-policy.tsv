@@ -1,6 +1,6 @@
 # Longest group prefix wins. Fields: group, SPDX license, copyright, source URL, repository license text.
 androidx	Apache-2.0	The Android Open Source Project	https://android.googlesource.com/platform/frameworks/support/	LICENSES/Apache-2.0.txt
-com.getkeepsafe.relinker	Apache-2.0	KeepSafe Software Inc.	https://github.com/KeepSafe/ReLinker	LICENSES/Apache-2.0.txt
+com.getkeepsafe.relinker	Apache-2.0	Copyright 2015 KeepSafe Software Inc.	https://github.com/KeepSafe/ReLinker/tree/41a5e0ce54a171b4633380404bb99dece01a6582	LICENSES/Apache-2.0.txt
 com.google.accompanist	Apache-2.0	Google LLC and Accompanist contributors	https://github.com/google/accompanist	LICENSES/Apache-2.0.txt
 com.google.android.material	Apache-2.0	The Android Open Source Project and Material Components contributors	https://github.com/material-components/material-components-android	LICENSES/Apache-2.0.txt
 com.google.auto	Apache-2.0	Google LLC and Auto contributors	https://github.com/google/auto	LICENSES/Apache-2.0.txt
@@ -29,4 +29,4 @@ org.jetbrains.kotlinx	Apache-2.0	JetBrains and KotlinX contributors	https://gith
 org.jspecify	Apache-2.0	The JSpecify Authors	https://github.com/jspecify/jspecify	LICENSES/Apache-2.0.txt
 org.reactivestreams	CC0-1.0	Reactive Streams contributors	https://github.com/reactive-streams/reactive-streams-jvm	LICENSES/CC0-1.0.txt
 org.slf4j	MIT	SLF4J contributors	https://github.com/qos-ch/slf4j	LICENSES/MIT.txt
-pl.droidsonroids.gif	MIT	Koral and android-gif-drawable contributors	https://github.com/koral--/android-gif-drawable	LICENSES/MIT.txt
+pl.droidsonroids.gif	MIT AND BSD-3-Clause AND Apache-2.0	Karol Wrótniak, Droids on Roids LLC; Eric S. Raymond; Otto Moerbeek; Google Inc.; The Android Open Source Project; The Guava Authors	https://github.com/koral--/android-gif-drawable/tree/4684ce7067e7b741fef43574dc165d730a6cb4f2	LICENSES/android-gif-drawable.txt
