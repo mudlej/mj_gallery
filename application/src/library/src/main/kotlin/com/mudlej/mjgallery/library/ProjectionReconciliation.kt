@@ -7,7 +7,11 @@ import com.mudlej.mjgallery.library.db.LibraryProjectionDao
 import com.mudlej.mjgallery.library.db.PublishedProjection
 import com.mudlej.mjgallery.library.db.ReconcileState
 import com.mudlej.mjgallery.library.db.VolumeCheckpointEntity
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 internal enum class ReconciliationOutcome { COMPLETE, FAILED, STALE, RESET_REQUIRED, UNMOUNTED }
@@ -31,7 +35,7 @@ internal class ProjectionReconciliation(
             val fence = (candidate as Either.Right).value
             val validation = validate(scope, volumes, fence, wholeScope = true)
             if (validation != ReconciliationOutcome.COMPLETE) return@staged validation
-            val checkpoints = fence.volumes.map { (name, value) ->
+            val checkpoints = fence.volumes.toSortedMap().map { (name, value) ->
                 VolumeCheckpointEntity(
                     volumeName = name,
                     opaqueVersion = value.opaqueVersion,
@@ -41,11 +45,74 @@ internal class ProjectionReconciliation(
                     committedAccessEpoch = epoch,
                 )
             }
-            if (dao.publishSnapshot(run.id, epoch, checkpoints)) {
-                ReconciliationOutcome.COMPLETE
-            } else {
-                ReconciliationOutcome.STALE
+            val backupRunId = "${run.id}:previous"
+            val committed = ConcurrentHashMap<String, EvaluatingCommit>()
+            val publicationFence = gates.openReplacement(volumes)
+            var published = false
+            try {
+                val outcomes = coroutineScope {
+                    checkpoints.map { checkpoint ->
+                        async {
+                            gates.withVolume(checkpoint.volumeName, publicationFence) {
+                                val volume = checkpoint.volumeName
+                                val checked = validate(
+                                    scope,
+                                    setOf(volume),
+                                    SnapshotFence(mapOf(volume to fence.volumes.getValue(volume))),
+                                )
+                                if (checked != ReconciliationOutcome.COMPLETE) return@withVolume checked
+                                val previous = dao.checkpoint(volume)
+                                dao.stageVolumeBackup(backupRunId, volume)
+                                committed[volume] = EvaluatingCommit(checkpoint, previous)
+                                if (!dao.commitEvaluatingVolume(run.id, scope, checkpoint)) {
+                                    return@withVolume ReconciliationOutcome.STALE
+                                }
+                                ReconciliationOutcome.COMPLETE
+                            }
+                        }
+                    }.awaitAll()
+                }
+                outcomes.firstOrNull { it != ReconciliationOutcome.COMPLETE }
+                    ?.let { return@staged it }
+                val finalOutcome = gates.publishReplacement(publicationFence) {
+                    finishReplacement(scope, volumes, fence, epoch, checkpoints)
+                } ?: ReconciliationOutcome.STALE
+                published = finalOutcome == ReconciliationOutcome.COMPLETE
+                finalOutcome
+            } finally {
+                try {
+                    if (!published) withContext(NonCancellable) {
+                        for (commit in committed.values.sortedBy { it.candidate.volumeName }) {
+                            gates.withVolume(commit.candidate.volumeName, publicationFence) {
+                                dao.restoreEvaluatingCheckpoint(
+                                    commit.candidate,
+                                    commit.previous,
+                                    backupRunId,
+                                )
+                            }
+                        }
+                    }
+                    withContext(NonCancellable) { dao.discardRun(backupRunId) }
+                } finally {
+                    gates.closeReplacement(publicationFence)
+                }
             }
+        }
+    }
+
+    private suspend fun finishReplacement(
+        scope: MediaAccessScope,
+        volumes: Set<String>,
+        fence: SnapshotFence,
+        epoch: Long,
+        checkpoints: List<VolumeCheckpointEntity>,
+    ): ReconciliationOutcome {
+        val validation = validate(scope, volumes, fence, wholeScope = true)
+        if (validation != ReconciliationOutcome.COMPLETE) return validation
+        return if (dao.finishEvaluatingSnapshot(epoch, checkpoints)) {
+            ReconciliationOutcome.COMPLETE
+        } else {
+            ReconciliationOutcome.STALE
         }
     }
 
@@ -147,8 +214,17 @@ internal class ProjectionReconciliation(
     }
 }
 
-internal fun PublishedProjection.compatibleWith(fence: SnapshotFence, volumes: Set<String>): Boolean =
-    albumMetadataReady && !scope.hasSelectedAccess && fence.volumes.keys == volumes &&
+private data class EvaluatingCommit(
+    val candidate: VolumeCheckpointEntity,
+    val previous: VolumeCheckpointEntity?,
+)
+
+internal fun PublishedProjection.compatibleWith(
+    fence: SnapshotFence,
+    volumes: Set<String>,
+    allowSelected: Boolean = false,
+): Boolean =
+    albumMetadataReady && (allowSelected || !scope.hasSelectedAccess) && fence.volumes.keys == volumes &&
         volumes.all { volume ->
             checkpoints.firstOrNull { it.volumeName == volume }
                 ?.compatibleWith(fence.volumes.getValue(volume), accessEpoch) == true

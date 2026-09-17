@@ -30,12 +30,14 @@ internal class LibraryCoordinatorFixture(databaseName: String? = null) {
     val volumes = FakeVolumes(setOf("external_primary", "card"))
     val invalidations = FakeInvalidations()
     val mediaStore = FakeMediaStore()
+    val gates = VolumeGateRegistry()
     val coordinator = LibraryCoordinator(
         permission,
         volumes,
         mediaStore,
         invalidations,
         database.libraryDao(),
+        gates,
     )
 
     fun close() = database.close()
@@ -93,6 +95,8 @@ internal class FakeMediaStore : MediaStoreGateway {
     var beforeCanonical: suspend (volumeName: String, call: Int) -> Unit = { _, _ -> }
     var afterCanonical: suspend (volumeName: String) -> Unit = {}
     var beforeFence: suspend (volumes: Set<String>) -> Unit = {}
+    var beforeExact: suspend () -> Unit = {}
+    var afterExact: suspend () -> Unit = {}
     var fenceFailure: MediaStoreFailure? = null
     var canonicalRowsRead = 0
     var idSweepCalls = 0
@@ -128,10 +132,13 @@ internal class FakeMediaStore : MediaStoreGateway {
 
     override suspend fun queryExact(key: MediaKey): Either<MediaStoreFailure, StagedMedia?> {
         exactCalls += 1
-        return rows.firstOrNull {
+        beforeExact()
+        val row = rows.firstOrNull {
             it.volumeName == key.volumeName && it.kind == key.kind &&
                 it.mediaStoreId == key.mediaStoreId
-        }.right()
+        }
+        afterExact()
+        return row.right()
     }
 
     override suspend fun stageCanonicalDelta(

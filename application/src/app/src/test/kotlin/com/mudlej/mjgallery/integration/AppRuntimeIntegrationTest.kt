@@ -4,8 +4,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.snap
 import com.mudlej.mjgallery.design.MjRootDestination
-import com.mudlej.mjgallery.ResumeRefreshGate
-import com.mudlej.mjgallery.ResumeRefreshLifetime
 import com.mudlej.mjgallery.diagnostics.ProcessRouteCategory
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.navigation.AboutKey
@@ -60,29 +58,5 @@ class AppRuntimeIntegrationTest {
         assertEquals(fadeIn(animationSpec = snap()), transition.targetContentEnter)
         assertEquals(fadeOut(animationSpec = snap()), transition.initialContentExit)
     }
-
-    @Test
-    fun `only configuration retained activity recreation suppresses its first resume refresh`() {
-        val retainedLifetime = ResumeRefreshLifetime()
-        val firstActivity = ResumeRefreshGate(skipFirstResume = retainedLifetime.hasResumed)
-        assertEquals(true, firstActivity.onResume())
-        retainedLifetime.markResumed()
-        assertEquals(true, firstActivity.onResume())
-
-        val configurationRecreatedActivity = ResumeRefreshGate(
-            skipFirstResume = retainedLifetime.hasResumed,
-        )
-        assertEquals(false, configurationRecreatedActivity.onResume())
-        assertEquals(true, configurationRecreatedActivity.onResume())
-
-        val restoredAfterDestruction = ResumeRefreshGate(
-            skipFirstResume = ResumeRefreshLifetime().hasResumed,
-        )
-        assertEquals(true, restoredAfterDestruction.onResume())
-    }
-
-
-
-
 
 }

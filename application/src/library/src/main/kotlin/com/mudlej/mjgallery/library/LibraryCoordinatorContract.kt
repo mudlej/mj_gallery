@@ -25,3 +25,14 @@ sealed interface LibraryState {
 data class LibraryVisibility(val accessEpoch: Long, val volumeVersions: Map<String, String>)
 
 enum class RefreshTrigger { PROCESS_START, RESUME, PERMISSION_RESULT, RETRY }
+
+internal fun RefreshTrigger?.merge(incoming: RefreshTrigger): RefreshTrigger =
+    if (this != null && priority >= incoming.priority) this else incoming
+
+private val RefreshTrigger.priority: Int
+    get() = when (this) {
+        RefreshTrigger.PERMISSION_RESULT -> 3
+        RefreshTrigger.PROCESS_START -> 2
+        RefreshTrigger.RESUME -> 1
+        RefreshTrigger.RETRY -> 0
+    }

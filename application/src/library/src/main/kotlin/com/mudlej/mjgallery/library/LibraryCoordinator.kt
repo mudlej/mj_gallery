@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Job
@@ -21,29 +22,29 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.async
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.selects.select
 
 @Singleton
-class LibraryCoordinator @Inject constructor(
+class LibraryCoordinator @Inject internal constructor(
     private val permissionGateway: MediaPermissionGateway,
     private val mountedVolumeGateway: MountedVolumeGateway,
     private val mediaStoreGateway: MediaStoreGateway,
     private val invalidationSource: LibraryInvalidationSource,
     private val dao: LibraryProjectionDao,
+    private val volumeGates: VolumeGateRegistry,
 ) {
     private val mutableState = MutableStateFlow<LibraryState>(LibraryState.Bootstrapping)
     val state: StateFlow<LibraryState> = mutableState.asStateFlow()
 
-    private val refreshMutex = Mutex()
+    private val workRunning = AtomicBoolean(false)
+    private val accessCheckRunning = AtomicBoolean(false)
     private val pendingRefresh = AtomicReference<RefreshTrigger?>(null)
+    private val pendingAccessCheck = AtomicReference<RefreshTrigger?>(null)
     private val activeRefreshJob = AtomicReference<Job?>(null)
     private val activeRefreshTrigger = AtomicReference<RefreshTrigger?>(null)
     private val started = AtomicBoolean(false)
@@ -53,7 +54,6 @@ class LibraryCoordinator @Inject constructor(
     private val drainRunning = AtomicBoolean(false)
     private val mountedVolumeNames = AtomicReference<Set<String>>(emptySet())
     private val volumeJobs = ConcurrentHashMap<String, Job>()
-    private val volumeGates = VolumeGateRegistry()
     private var stagingCleaned = false
     private val reconciliation = ProjectionReconciliation(
         permissionGateway, mountedVolumeGateway, mediaStoreGateway, dao, volumeGates,
@@ -69,32 +69,76 @@ class LibraryCoordinator @Inject constructor(
 
     fun requestRefresh(trigger: RefreshTrigger) {
         check(started.get()) { "LibraryCoordinator must be started by the application owner" }
-        pendingRefresh.set(trigger)
+        rememberRefresh(trigger)
+        pendingAccessCheck.updateAndGet { previous -> previous.merge(trigger) }
+        scheduleAccessCheck()
+    }
+
+    private fun scheduleAccessCheck() {
+        if (!accessCheckRunning.compareAndSet(false, true)) return
         processScope.launch {
             try {
-                refreshMutex.withLock {
-                    val refreshJob = currentCoroutineContext().job
-                    check(activeRefreshJob.compareAndSet(null, refreshJob))
-                    try {
-                        while (true) {
-                            val activeTrigger = pendingRefresh.getAndSet(null) ?: break
-                            activeRefreshTrigger.set(activeTrigger)
-                            try {
-                                refreshWithOneStaleRetry(activeTrigger)
-                            } finally {
-                                activeRefreshTrigger.compareAndSet(activeTrigger, null)
-                            }
-                        }
-                    } finally {
-                        activeRefreshJob.compareAndSet(refreshJob, null)
+                while (true) {
+                    val trigger = pendingAccessCheck.getAndSet(null) ?: break
+                    val scope = permissionGateway.currentScope()
+                    val reselected = scope.hasSelectedAccess && trigger != RefreshTrigger.RETRY
+                    if (dao.gateAccess(scope, reselected)) {
+                        mutableState.value = if (scope.bothDenied) LibraryState.Denied(scope)
+                        else LibraryState.Bootstrapping
+                        activeRefreshJob.get()?.cancel()
                     }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SQLiteException) {
-                refreshMutex.withLock { publishUnexpectedFailure() }
+                mutableState.value = LibraryState.Unavailable(permissionGateway.currentScope(), null)
             } catch (_: SecurityException) {
-                refreshMutex.withLock { publishUnexpectedFailure() }
+                mutableState.value = LibraryState.Unavailable(null, null)
+            } finally {
+                accessCheckRunning.set(false)
+                if (processScope.coroutineContext.job.isActive) {
+                    if (pendingAccessCheck.get() != null) scheduleAccessCheck() else schedulePendingWork()
+                }
+            }
+        }
+    }
+
+    private fun rememberRefresh(trigger: RefreshTrigger) {
+        pendingRefresh.updateAndGet { previous -> previous.merge(trigger) }
+    }
+
+    private fun scheduleRefresh() {
+        if (
+            accessCheckRunning.get() || pendingAccessCheck.get() != null ||
+            !workRunning.compareAndSet(false, true)
+        ) return
+        processScope.launch {
+            try {
+                val refreshJob = currentCoroutineContext().job
+                check(activeRefreshJob.compareAndSet(null, refreshJob))
+                try {
+                    while (true) {
+                        if (accessCheckRunning.get() || pendingAccessCheck.get() != null) break
+                        val activeTrigger = pendingRefresh.getAndSet(null) ?: break
+                        activeRefreshTrigger.set(activeTrigger)
+                        try {
+                            refreshWithOneStaleRetry(activeTrigger)
+                        } finally {
+                            activeRefreshTrigger.compareAndSet(activeTrigger, null)
+                        }
+                    }
+                } finally {
+                    activeRefreshJob.compareAndSet(refreshJob, null)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: SQLiteException) {
+                publishUnexpectedFailure()
+            } catch (_: SecurityException) {
+                publishUnexpectedFailure()
+            } finally {
+                workRunning.set(false)
+                schedulePendingWork()
             }
         }
     }
@@ -102,7 +146,7 @@ class LibraryCoordinator @Inject constructor(
     fun retry() = requestRefresh(RefreshTrigger.RETRY)
 
     internal suspend fun refreshForTest(trigger: RefreshTrigger = RefreshTrigger.RETRY) {
-        refreshMutex.withLock { refreshWithOneStaleRetry(trigger) }
+        refreshWithOneStaleRetry(trigger)
     }
 
     private suspend fun refreshWithOneStaleRetry(
@@ -158,8 +202,10 @@ class LibraryCoordinator @Inject constructor(
             return RefreshResult()
         }
 
+        val selectedRetry = initialScope.hasSelectedAccess && trigger == RefreshTrigger.RETRY
         val backgroundProjection = published?.takeIf {
-            it.scope == initialScope && !initialScope.hasSelectedAccess && it.albumMetadataReady
+            it.scope == initialScope && (!initialScope.hasSelectedAccess || selectedRetry) &&
+                it.albumMetadataReady
         }
         if (backgroundProjection != null) {
             val fence = mediaStoreGateway.currentFence(initialVolumes)
@@ -170,7 +216,10 @@ class LibraryCoordinator @Inject constructor(
                 mountedVolumeGateway.currentSpecificVolumes() != initialVolumes ||
                 permissionGateway.currentScope() != initialScope
             ) return RefreshResult(stale = true)
-            if (fence is Either.Right && backgroundProjection.compatibleWith(fence.value, initialVolumes)) {
+            if (
+                fence is Either.Right &&
+                backgroundProjection.compatibleWith(fence.value, initialVolumes, selectedRetry)
+            ) {
                 updateRegistrations(initialScope, initialVolumes)
                 mutableState.value = LibraryState.Ready(
                     scope = initialScope,
@@ -243,7 +292,10 @@ class LibraryCoordinator @Inject constructor(
 
     private fun enqueueInvalidation(invalidation: LibraryInvalidation) {
         when (invalidation) {
-            is LibraryInvalidation.Exact -> exactInvalidations.add(invalidation.key)
+            is LibraryInvalidation.Exact -> {
+                exactInvalidations.add(invalidation.key)
+                scheduleExactDrain(invalidation.key.volumeName)
+            }
             is LibraryInvalidation.Collection ->
                 canonicalInvalidations.add(invalidation.volumeName)
             LibraryInvalidation.VolumesChanged -> volumesChanged.set(true)
@@ -252,7 +304,7 @@ class LibraryCoordinator @Inject constructor(
             val refreshJob = activeRefreshJob.get()
             val refreshTrigger = activeRefreshTrigger.get()
             if (refreshJob != null && refreshTrigger != null) {
-                pendingRefresh.compareAndSet(null, refreshTrigger)
+                rememberRefresh(refreshTrigger)
                 refreshJob.cancel()
             }
         }
@@ -260,47 +312,50 @@ class LibraryCoordinator @Inject constructor(
     }
 
     private fun scheduleInvalidationDrain() {
-        if (!started.get() || !drainRunning.compareAndSet(false, true)) return
+        if (
+            !started.get() || accessCheckRunning.get() || pendingAccessCheck.get() != null ||
+            !workRunning.compareAndSet(false, true)
+        ) return
+        check(drainRunning.compareAndSet(false, true))
         processScope.launch {
             try {
                 while (true) {
                     val hadVolumeChange = volumesChanged.getAndSet(false)
-                    val exactBatch = drainSet(exactInvalidations)
                     val canonicalBatch = drainSet(canonicalInvalidations)
-                    if (!hadVolumeChange && exactBatch.isEmpty() && canonicalBatch.isEmpty()) break
-                    refreshMutex.withLock {
-                        if (hadVolumeChange) reconcileMountedVolumes()
-                        reconcileExactBatch(exactBatch)
-                        val result = reconcileCanonicalBatch(
-                            canonicalBatch + drainSet(canonicalInvalidations),
-                        )
-                        if (result.stale) {
-                            refreshWithOneStaleRetry(RefreshTrigger.RETRY, result.failed)
-                        } else if (result.failed) {
-                            publishUnexpectedFailure()
-                        } else {
-                            publishLiveProjection(refreshFailed = false)
-                        }
+                    if (!hadVolumeChange && canonicalBatch.isEmpty()) break
+                    if (hadVolumeChange) reconcileMountedVolumes()
+                    val result = reconcileCanonicalBatch(
+                        canonicalBatch + drainSet(canonicalInvalidations),
+                    )
+                    if (result.stale) {
+                        refreshWithOneStaleRetry(RefreshTrigger.RETRY, result.failed)
+                    } else if (result.failed) {
+                        publishUnexpectedFailure()
+                    } else {
+                        publishLiveProjection(refreshFailed = false)
                     }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: SQLiteException) {
-                refreshMutex.withLock { publishUnexpectedFailure() }
+                publishUnexpectedFailure()
             } catch (_: SecurityException) {
-                refreshMutex.withLock { publishUnexpectedFailure() }
+                publishUnexpectedFailure()
             } finally {
                 drainRunning.set(false)
-                if (
-                    volumesChanged.get() ||
-                    exactInvalidations.isNotEmpty() ||
-                    canonicalInvalidations.isNotEmpty()
-                ) {
-                    scheduleInvalidationDrain()
-                } else {
-                    pendingRefresh.get()?.let(::requestRefresh)
-                }
+                workRunning.set(false)
+                schedulePendingWork()
             }
+        }
+    }
+
+    private fun schedulePendingWork() {
+        if (!started.get() || !processScope.coroutineContext.job.isActive) return
+        exactInvalidations.map(MediaKey::volumeName).toSet().forEach(::scheduleExactDrain)
+        if (volumesChanged.get() || canonicalInvalidations.isNotEmpty()) {
+            scheduleInvalidationDrain()
+        } else if (pendingRefresh.get() != null) {
+            scheduleRefresh()
         }
     }
 
@@ -314,7 +369,6 @@ class LibraryCoordinator @Inject constructor(
         val projection = dao.readPublishedProjection()
         val scope = permissionGateway.currentScope()
         if (projection != null && projection.scope != scope) {
-            pendingRefresh.set(RefreshTrigger.PERMISSION_RESULT)
             requestRefresh(RefreshTrigger.PERMISSION_RESULT)
             return
         }
@@ -324,31 +378,57 @@ class LibraryCoordinator @Inject constructor(
         publishLiveProjection(refreshFailed = false)
     }
 
-    private suspend fun reconcileExactBatch(keys: Set<MediaKey>) {
-        if (keys.isEmpty()) return
-        supervisorScope {
-            keys.groupBy(MediaKey::volumeName).map { (volumeName, volumeKeys) ->
-                launchTrackedVolume(volumeName) {
-                    for (key in volumeKeys.sortedWith(compareBy({ it.kind.name }, { it.mediaStoreId }))) {
-                        reconcileExact(key)
+    private fun scheduleExactDrain(volumeName: String) {
+        if (!started.get() || !processScope.coroutineContext.job.isActive) return
+        val work = volumeJobs.computeIfAbsent(volumeName) {
+            processScope.launch(start = CoroutineStart.LAZY) {
+                val job = currentCoroutineContext().job
+                try {
+                    while (true) {
+                        val keys = drainExact(volumeName)
+                        if (keys.isEmpty()) break
+                        keys.sortedWith(compareBy({ it.kind.name }, { it.mediaStoreId }))
+                            .forEach { reconcileExact(it) }
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: SQLiteException) {
+                    publishLiveProjection(refreshFailed = true)
+                } catch (_: SecurityException) {
+                    publishLiveProjection(refreshFailed = true)
+                } finally {
+                    volumeJobs.remove(volumeName, job)
+                    if (exactInvalidations.any { it.volumeName == volumeName }) {
+                        scheduleExactDrain(volumeName)
+                    }
+                    scheduleInvalidationDrain()
                 }
-            }.joinAll()
+            }
         }
+        work.start()
     }
 
     private suspend fun reconcileExact(key: MediaKey) {
         if (key.volumeName !in mountedVolumeNames.get()) return
-        val projection = dao.readPublishedProjection() ?: return
+        val projection = dao.readPublishedProjection()
+        if (projection == null) {
+            canonicalInvalidations.add(key.volumeName)
+            return
+        }
         val scope = permissionGateway.currentScope()
         if (projection.scope != scope || !scope.allows(key.kind)) return
+        val beforeFence = mediaStoreGateway.currentFence(setOf(key.volumeName))
+        if (beforeFence is Either.Left) {
+            canonicalInvalidations.add(key.volumeName)
+            return
+        }
         val exact = mediaStoreGateway.queryExact(key)
         if (exact is Either.Left) {
             canonicalInvalidations.add(key.volumeName)
             return
         }
         val currentFence = mediaStoreGateway.currentFence(setOf(key.volumeName))
-        if (currentFence is Either.Left) {
+        if (currentFence is Either.Left || currentFence != beforeFence) {
             canonicalInvalidations.add(key.volumeName)
             return
         }
@@ -445,25 +525,6 @@ class LibraryCoordinator @Inject constructor(
         )
     }
 
-    private fun CoroutineScope.launchTrackedVolume(
-        volumeName: String,
-        block: suspend () -> Unit,
-    ): Job = launch {
-        val job = currentCoroutineContext().job
-        volumeJobs[volumeName] = job
-        try {
-            block()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: SQLiteException) {
-            publishLiveProjection(refreshFailed = true)
-        } catch (_: SecurityException) {
-            publishLiveProjection(refreshFailed = true)
-        } finally {
-            volumeJobs.remove(volumeName, job)
-        }
-    }
-
     private suspend fun publishLiveProjection(refreshFailed: Boolean, refreshing: Boolean = false) {
         val volumes = mountedVolumeGateway.currentSpecificVolumes()
         mountedVolumeNames.set(volumes)
@@ -500,6 +561,12 @@ class LibraryCoordinator @Inject constructor(
     private fun <T> drainSet(values: MutableSet<T>): Set<T> = buildSet {
         values.forEach { value ->
             if (values.remove(value)) add(value)
+        }
+    }
+
+    private fun drainExact(volumeName: String): Set<MediaKey> = buildSet {
+        exactInvalidations.forEach { key ->
+            if (key.volumeName == volumeName && exactInvalidations.remove(key)) add(key)
         }
     }
 

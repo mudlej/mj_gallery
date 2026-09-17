@@ -48,8 +48,15 @@ abstract class LibraryProjectionDao {
     abstract suspend fun discardAllStaging()
 
     @Transaction
+    open suspend fun gateAccess(scope: MediaAccessScope, reselected: Boolean): Boolean {
+        val current = accessState() ?: return false
+        if (!reselected && current.imageGrant == scope.images && current.videoGrant == scope.videos) return false
+        beginScopeReplacement(scope)
+        return true
+    }
+
+    @Transaction
     open suspend fun beginScopeReplacement(scope: MediaAccessScope): Long {
-        discardAllStaging()
         val previous = accessState()
         val previousEpoch = previous?.accessEpoch ?: 0L
         check(previousEpoch < Long.MAX_VALUE) { "Access epoch exhausted" }
@@ -213,6 +220,19 @@ abstract class LibraryProjectionDao {
     @Query("DELETE FROM reconcile_staging WHERE runId = :runId")
     abstract suspend fun discardRun(runId: String)
 
+    @Query(
+        """
+        INSERT OR REPLACE INTO reconcile_staging (
+            runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
+            height, durationMillis, timelineInstant, dateAdded, generationModified, size,
+            isPending, isTrashed, candidateAccessEpoch, seenInFinalFence
+        ) SELECT :runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
+            height, durationMillis, timelineInstant, dateAdded, generationModified, size,
+            0, 0, accessEpoch, 1 FROM media_item WHERE volumeName = :volumeName
+        """,
+    )
+    abstract suspend fun stageVolumeBackup(runId: String, volumeName: String)
+
     @Query("DELETE FROM media_item")
     protected abstract suspend fun clearMediaItems()
 
@@ -261,6 +281,54 @@ abstract class LibraryProjectionDao {
 
     @Query("UPDATE access_state SET phase = 'READY', diagnosticId = NULL, albumMetadataReady = 1 WHERE singletonId = 1 AND accessEpoch = :expectedEpoch AND phase = 'EVALUATING'")
     protected abstract suspend fun setReady(expectedEpoch: Long): Int
+
+    @Transaction
+    open suspend fun commitEvaluatingVolume(
+        runId: String,
+        expectedScope: MediaAccessScope,
+        checkpoint: VolumeCheckpointEntity,
+    ): Boolean {
+        val access = accessState() ?: return false
+        if (access.accessEpoch != checkpoint.committedAccessEpoch || access.phase != AccessPhase.EVALUATING ||
+            access.imageGrant != expectedScope.images || access.videoGrant != expectedScope.videos
+        ) return false
+        deleteVolumeItems(checkpoint.volumeName)
+        copyVolumeRun(runId, checkpoint.volumeName)
+        insertVolumeCheckpoints(listOf(checkpoint))
+        return true
+    }
+
+    @Transaction
+    open suspend fun finishEvaluatingSnapshot(
+        expectedEpoch: Long,
+        volumes: List<VolumeCheckpointEntity>,
+    ): Boolean {
+        val access = accessState() ?: return false
+        if (access.accessEpoch != expectedEpoch || access.phase != AccessPhase.EVALUATING ||
+            checkpoints(expectedEpoch).toSet() != volumes.toSet()
+        ) return false
+        check(setReady(expectedEpoch) == 1)
+        advancePresentationRevision()
+        return true
+    }
+
+    @Query("DELETE FROM volume_checkpoint WHERE volumeName = :volume AND committedAccessEpoch = :epoch")
+    protected abstract suspend fun deleteEvaluatingCheckpoint(volume: String, epoch: Long)
+
+    @Transaction
+    open suspend fun restoreEvaluatingCheckpoint(
+        candidate: VolumeCheckpointEntity,
+        previous: VolumeCheckpointEntity?,
+        backupRunId: String,
+    ) {
+        if (checkpoint(candidate.volumeName) != candidate) return
+        val access = accessState()
+        if (access?.accessEpoch == candidate.committedAccessEpoch && access.phase == AccessPhase.READY) return
+        deleteVolumeItems(candidate.volumeName)
+        copyVolumeRun(backupRunId, candidate.volumeName)
+        deleteEvaluatingCheckpoint(candidate.volumeName, candidate.committedAccessEpoch)
+        if (previous != null) insertVolumeCheckpoints(listOf(previous))
+    }
 
     @Query("UPDATE access_state SET albumMetadataReady = 1 WHERE singletonId = 1 AND accessEpoch = :expectedEpoch AND phase = 'READY'")
     protected abstract suspend fun markAlbumMetadataReady(expectedEpoch: Long): Int

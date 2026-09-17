@@ -5,6 +5,7 @@ import com.mudlej.mjgallery.diagnostics.DiagnosticCapability
 import com.mudlej.mjgallery.di.ApplicationScope
 import dagger.hilt.android.HiltAndroidApp
 import com.mudlej.mjgallery.library.LibraryCoordinator
+import com.mudlej.mjgallery.library.MediaPermissionGateway
 import com.mudlej.mjgallery.media.PreviewCacheController
 import javax.inject.Inject
 
@@ -18,6 +19,9 @@ class MjGalleryApplication : Application() {
     lateinit var libraryCoordinator: LibraryCoordinator
 
     @Inject
+    lateinit var mediaPermissions: MediaPermissionGateway
+
+    @Inject
     @ApplicationScope
     lateinit var applicationScope: CoroutineScope
 
@@ -27,6 +31,9 @@ class MjGalleryApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         libraryCoordinator.start(applicationScope)
+        registerActivityLifecycleCallbacks(
+            LibraryForegroundRefresh(mediaPermissions, libraryCoordinator::requestRefresh),
+        )
     }
 
     override fun onTrimMemory(level: Int) {

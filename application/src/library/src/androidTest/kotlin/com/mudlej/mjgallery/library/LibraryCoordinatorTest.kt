@@ -157,6 +157,7 @@ class LibraryCoordinatorTest {
             blockedProvider,
             invalidations,
             database.libraryDao(),
+            fixture.gates,
         )
 
         recreated.start(this)
@@ -198,6 +199,7 @@ class LibraryCoordinatorTest {
             refreshingStore,
             invalidations,
             database.libraryDao(),
+            fixture.gates,
         )
 
         try {

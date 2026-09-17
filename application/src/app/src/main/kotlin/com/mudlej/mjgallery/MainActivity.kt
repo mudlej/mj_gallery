@@ -5,16 +5,13 @@ import android.text.BidiFormatter
 import android.view.KeyEvent
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
 import com.mudlej.mjgallery.integration.AppShell
 import com.mudlej.mjgallery.library.LibraryCoordinator
-import com.mudlej.mjgallery.library.RefreshTrigger
 import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.media.PreviewPerformanceCounters
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
@@ -37,28 +34,15 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var previewPrefetchLifecycle: PreviewPrefetchLifecycle
     @Inject lateinit var previewPerformanceCounters: PreviewPerformanceCounters
     @Inject lateinit var libraryCoordinator: LibraryCoordinator
-    private val resumeRefreshLifetime: ResumeRefreshLifetime by viewModels()
-    private lateinit var resumeRefreshGate: ResumeRefreshGate
 
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        resumeRefreshGate = ResumeRefreshGate(
-            skipFirstResume = resumeRefreshLifetime.hasResumed,
-        )
         if (BuildConfig.BUILD_TYPE == "benchmark") {
             previewPerformanceCounters.setEnabled(true)
         }
         enableEdgeToEdge()
         launchLocaleGate()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        resumeRefreshLifetime.markResumed()
-        if (resumeRefreshGate.onResume()) {
-            libraryCoordinator.requestRefresh(RefreshTrigger.RESUME)
-        }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -134,25 +118,4 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-}
-
-internal class ResumeRefreshGate(
-    private val skipFirstResume: Boolean,
-) {
-    private var isFirstResume = true
-
-    fun onResume(): Boolean {
-        val shouldRefresh = !isFirstResume || !skipFirstResume
-        isFirstResume = false
-        return shouldRefresh
-    }
-}
-
-internal class ResumeRefreshLifetime : ViewModel() {
-    var hasResumed: Boolean = false
-        private set
-
-    fun markResumed() {
-        hasResumed = true
-    }
 }

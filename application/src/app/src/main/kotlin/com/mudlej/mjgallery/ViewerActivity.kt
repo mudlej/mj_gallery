@@ -27,8 +27,6 @@ import com.mudlej.mjgallery.feature.viewer.ViewerState
 import com.mudlej.mjgallery.feature.viewer.ViewerStillState
 import com.mudlej.mjgallery.feature.viewer.toViewerBundle
 import com.mudlej.mjgallery.feature.viewer.viewerRequest
-import com.mudlej.mjgallery.library.LibraryCoordinator
-import com.mudlej.mjgallery.library.RefreshTrigger
 import com.mudlej.mjgallery.media.PreviewLoader
 import com.mudlej.mjgallery.media.StillZoomRenderer
 import com.mudlej.mjgallery.media.ViewerFrame
@@ -39,7 +37,6 @@ import javax.inject.Inject
 class ViewerActivity : AppCompatActivity() {
     @Inject lateinit var images: PreviewLoader
     @Inject lateinit var stills: StillZoomRenderer
-    @Inject lateinit var library: LibraryCoordinator
     private val model: ViewerViewModel by viewModels()
     private var handoff: ViewerFrame? = null
     private var firstDraw: ViewTreeObserver.OnPreDrawListener? = null
@@ -96,11 +93,6 @@ class ViewerActivity : AppCompatActivity() {
     override fun onDestroy() {
         firstDraw?.let(window.decorView.viewTreeObserver::removeOnPreDrawListener)
         super.onDestroy()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        library.requestRefresh(RefreshTrigger.RESUME)
     }
 
     private fun chrome(visible: Boolean) {
