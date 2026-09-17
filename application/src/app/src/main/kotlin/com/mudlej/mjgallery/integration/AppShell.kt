@@ -256,6 +256,7 @@ internal fun AppShell(
         }
     }
     val current = backStack.lastOrNull() as? AppNavKey
+    LaunchedEffect(current, viewer.returned.value) { viewer.routeChanged(current) }
     LaunchedEffect(current, processSummaryController) {
         val route = current ?: return@LaunchedEffect
         when (val publication = processSummaryController.updateProcessSummary(route.toStageZeroProcessSummary())) {

@@ -14,6 +14,7 @@ import com.mudlej.mjgallery.library.FolderReaderFailure
 import com.mudlej.mjgallery.library.LibraryCoordinator
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.RefreshTrigger
+import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -54,7 +55,7 @@ internal class FoldersViewModel private constructor(
     private var sequence = 0L
     private var anchor = savedState.folderViewport()
     private var pageLifetime: Job? = null
-    private var returningViewer = false
+    val viewerReturn = ViewerReturnPlacement()
 
     init {
         viewModelScope.launch {
@@ -77,12 +78,12 @@ internal class FoldersViewModel private constructor(
     fun retry() { retries.value++; retryLibrary() }
     fun resolutionFailed() { mutablePresentation.value = EMPTY_FOLDERS.copy(state = FoldersState.Unavailable) }
 
-    fun returnFromViewer(item: com.mudlej.mjgallery.domain.media.MediaTile) {
-        returningViewer = true
-        val key = item.key
+    fun returnFromViewer(request: ViewerReturnRequest) {
+        if (!viewerReturn.begin(request)) return
+        val key = request.position.key
         val stableKey = "media:${key.volumeName.length}:${key.volumeName}:${key.kind}:${key.mediaStoreId}"
         anchor = FolderViewport(com.mudlej.mjgallery.library.FolderTarget(stableKey, 0,
-            com.mudlej.mjgallery.domain.media.TimelinePosition(item.timelineInstant, item.dateAdded, key)), 0)
+            request.position), 0)
         savedState.writeFolderViewport(checkNotNull(anchor))
         val content = presentation.value.state as? FoldersState.Content
         if (content != null) mutablePresentation.value = presentation.value.copy(state = content.copy(outdated = true))
@@ -90,7 +91,7 @@ internal class FoldersViewModel private constructor(
     }
 
     private suspend fun open(library: LibraryState, attached: Attachment?) {
-        if (library != libraryStates.value) return
+        if (!library.sameExceptRefreshActivity(libraryStates.value)) return
         if (library !is LibraryState.Ready) {
             retire()
             mutablePresentation.value = EMPTY_FOLDERS.copy(state = when (library) {
@@ -98,16 +99,18 @@ internal class FoldersViewModel private constructor(
                 is LibraryState.Denied -> FoldersState.PermissionRequired(library.scope)
                 else -> FoldersState.Unavailable
             })
+            if (library != LibraryState.Bootstrapping) viewerReturn.fallback()
             return
         }
         val current = presentation.value.state as? FoldersState.Content
         val retaining = current != null && current.visibility != null && current.visibility == library.visibility &&
             current.scope == library.scope && current.identity.query == attached?.query
-        if (retaining && current.identity.revision == library.presentationRevision && !current.outdated && !current.refreshFailed) return
+        if (retaining && viewerReturn.pending == null && current.identity.revision == library.presentationRevision && !current.outdated && !current.refreshFailed) return
         retire()
         mutablePresentation.value = if (retaining) presentation.value.copy(state = current.copy(outdated = true,
             refreshing = attached.active)) else EMPTY_FOLDERS
         if (attached?.active != true) return
+        viewerReturn.resolving()
         var requested: FolderViewport?
         var result: Either<FolderReaderFailure, FolderGeneration>
         do {
@@ -119,24 +122,34 @@ internal class FoldersViewModel private constructor(
         if (attachment.value != attached || !library.sameExceptRefreshActivity(latest)) return
         val opened = result.getOrNull()
         if (result.leftOrNull() == FolderReaderFailure.STALE_GENERATION ||
-            opened != null && opened.presentationRevision != library.presentationRevision) return
+            opened != null && opened.presentationRevision != library.presentationRevision) {
+            if (viewerReturn.pending != null) {
+                mutablePresentation.value = EMPTY_FOLDERS.copy(state = FoldersState.Unavailable)
+                viewerReturn.fallback()
+            }
+            return
+        }
         if (opened == null) {
             val kept = presentation.value.state as? FoldersState.Content
-            mutablePresentation.value = if (retaining && kept != null && result.leftOrNull() in setOf(
+            mutablePresentation.value = if (viewerReturn.pending != null) EMPTY_FOLDERS.copy(state = FoldersState.Unavailable)
+            else if (retaining && kept != null && result.leftOrNull() in setOf(
                     FolderReaderFailure.DATABASE_BUSY, FolderReaderFailure.DATABASE_IO, FolderReaderFailure.DATABASE_FULL,
                 )) presentation.value.copy(state = kept.copy(refreshFailed = true, refreshing = false, outdated = true))
             else EMPTY_FOLDERS.copy(state = if (result.leftOrNull() == FolderReaderFailure.NOT_READY && !library.refreshFailed)
                 FoldersState.Loading else FoldersState.Unavailable)
+            viewerReturn.fallback()
             return
         }
         if (opened.query != attached.query) {
             mutablePresentation.value = EMPTY_FOLDERS.copy(state = if (library.refreshFailed) FoldersState.Unavailable
                 else FoldersState.Redirect(opened.query.folder, ++sequence))
+            viewerReturn.fallback()
             return
         }
         if (opened.itemCount == 0) {
             mutablePresentation.value = EMPTY_FOLDERS.copy(state = if (library.refreshFailed) FoldersState.Unavailable
                 else FoldersState.Empty(library.scope))
+            viewerReturn.fallback()
             return
         }
         val identity = FolderIdentity(++sequence, attached.query, opened.presentationRevision)
@@ -150,11 +163,11 @@ internal class FoldersViewModel private constructor(
         mutablePresentation.value = FoldersPresentation(FoldersState.Content(identity, library.scope, library.visibility,
             opened.itemCount, resolvedAnchor, opened.initialItems.map { FolderPagingItem(identity, it) },
             latest.refreshing, refreshFailed = latest.refreshFailed), pages)
-        returningViewer = false
+        viewerReturn.resolved(identity.sequence, resolvedAnchor.target.mediaPosition?.key)
     }
 
     fun updateAnchor(identity: FolderIdentity, updated: FolderViewport) {
-        if (returningViewer) return
+        if (viewerReturn.pending != null) return
         val current = presentation.value.state as? FoldersState.Content ?: return
         if (current.identity != identity || updated.target.fallbackOrdinal !in 0 until current.itemCount) return
         anchor = updated

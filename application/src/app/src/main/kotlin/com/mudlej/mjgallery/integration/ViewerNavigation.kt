@@ -5,11 +5,13 @@ import android.view.View
 import android.view.ViewTreeObserver
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Remeasurement
@@ -18,8 +20,18 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.createSavedStateHandle
 import com.mudlej.mjgallery.ViewerActivity
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
+import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
+import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
+import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
+import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.navigation.AppNavKey
+import com.mudlej.mjgallery.navigation.AlbumKey
+import com.mudlej.mjgallery.navigation.FolderKey
+import com.mudlej.mjgallery.navigation.RootKey
+import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.feature.viewer.ViewerOpeningViewModel
 import com.mudlej.mjgallery.feature.viewer.ViewerOpening
 import com.mudlej.mjgallery.feature.viewer.ViewerLaunch
@@ -29,13 +41,14 @@ internal data class ViewerNavigation(
     val open: (MediaViewingRequest) -> Unit,
     val cancelPending: () -> Unit,
     val opening: @Composable () -> Unit,
-    val returned: State<MediaViewingRequest?>,
-    val returnPlaced: () -> Unit,
+    val returned: State<ViewerReturnRequest?>,
+    val returnPlaced: (ViewerReturnReceipt) -> Unit,
+    val routeChanged: (AppNavKey?) -> Unit,
     val returnPlacement: Modifier,
 )
 
 @Composable
-internal fun rememberViewerNavigation(activity: AppCompatActivity, factory: ViewModelProvider.Factory): ViewerNavigation {
+internal fun rememberViewerNavigation(activity: ComponentActivity, factory: ViewModelProvider.Factory): ViewerNavigation {
     val opening: ViewerOpeningViewModel = viewModel(viewModelStoreOwner = activity, factory = factory)
     DisposableEffect(activity, opening) {
         val lifecycle = activity.lifecycle
@@ -55,28 +68,41 @@ internal fun rememberViewerNavigation(activity: AppCompatActivity, factory: View
             opening.setForeground(false)
         }
     }
-    val returned = remember { mutableStateOf<MediaViewingRequest?>(null) }
+    val returns: ViewerReturnViewModel = viewModel(viewModelStoreOwner = activity) {
+        ViewerReturnViewModel(createSavedStateHandle())
+    }
+    val returnState = returns.state.collectAsState()
+    val returned = remember(returnState) { derivedStateOf { returnState.value?.pending } }
     val drawGate = remember(activity) { ViewerReturnDrawGate(activity.window.decorView) }
+    SideEffect { if (returned.value != null) drawGate.block() else drawGate.release() }
     DisposableEffect(drawGate) { onDispose { drawGate.release() } }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == Activity.RESULT_OK) {
-            returned.value = it.data?.getBundleExtra(ViewerActivity.EXTRA_REQUEST)?.viewerRequest()
-            if (returned.value != null) drawGate.block()
+            it.data?.getBundleExtra(ViewerActivity.EXTRA_REQUEST)?.viewerRequest()?.let { result ->
+                returns.delivered(result)
+                drawGate.block()
+            }
         }
         opening.cancel()
     }
     val launch: (ViewerLaunch) -> Unit = { launcher.launch(ViewerActivity.intent(activity, it.request, it.handoffId)) }
     return ViewerNavigation(
-        open = { opening.open(it, activity.window.decorView.width, activity.window.decorView.height)?.let(launch) },
+        open = { returns.cancel(); drawGate.release()
+            opening.open(it, activity.window.decorView.width, activity.window.decorView.height)?.let(launch) },
         cancelPending = opening::cancelPending,
         opening = { ViewerOpening(opening, launch) },
         returned = returned,
-        returnPlaced = { drawGate.release(); returned.value = null },
+        returnPlaced = { if (returns.acknowledge(it)) drawGate.release() },
+        routeChanged = { route ->
+            returns.state.value?.pending?.let {
+                if (!it.matches(route)) { returns.cancel(); drawGate.release() }
+            }
+        },
         returnPlacement = drawGate,
     )
 }
 
-private class ViewerReturnDrawGate(private val view: View) : ViewTreeObserver.OnPreDrawListener, RemeasurementModifier {
+internal class ViewerReturnDrawGate(private val view: View) : ViewTreeObserver.OnPreDrawListener, RemeasurementModifier {
     private var blocked = false
     private var measurement: Remeasurement? = null
     override fun onRemeasurementAvailable(remeasurement: Remeasurement) { measurement = remeasurement }
@@ -86,6 +112,7 @@ private class ViewerReturnDrawGate(private val view: View) : ViewTreeObserver.On
         view.viewTreeObserver.addOnPreDrawListener(this)
     }
     fun release() {
+        if (!blocked) return
         blocked = false
         view.viewTreeObserver.removeOnPreDrawListener(this)
         view.invalidate()
@@ -93,5 +120,15 @@ private class ViewerReturnDrawGate(private val view: View) : ViewTreeObserver.On
     override fun onPreDraw(): Boolean {
         if (blocked) measurement?.forceRemeasure()
         return !blocked
+    }
+}
+
+internal fun ViewerReturnRequest.matches(route: AppNavKey?): Boolean = when (collection.surface) {
+    MediaCollectionSurface.TIMELINE -> route == RootKey(RootDestination.TIMELINE)
+    MediaCollectionSurface.ALBUM -> route is AlbumKey && route.album == collection.directory
+    MediaCollectionSurface.FOLDER -> when (route) {
+        is FolderKey -> collection.directory == AlbumId(route.folder.volumeName, route.folder.relativePath)
+        is RootKey -> route.destination == RootDestination.FOLDERS && collection.directory?.relativePath == ""
+        else -> false
     }
 }

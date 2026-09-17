@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.LaunchedEffect
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
+import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
+import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
 import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +40,7 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.paging.PagingData
+import androidx.paging.LoadState
 import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.library.permissionsForMediaAccessRequest
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
@@ -64,8 +67,8 @@ fun TimelineRoute(
     layoutRegions: List<MjRootLayoutRegion> = emptyList(),
     renderIdentityMarkers: Boolean = false,
     onOpenMedia: ((MediaViewingRequest) -> Unit)? = null,
-    viewerReturn: MediaViewingRequest? = null,
-    onViewerReturnPlaced: () -> Unit = {},
+    viewerReturn: ViewerReturnRequest? = null,
+    onViewerReturnPlaced: (ViewerReturnReceipt) -> Unit = {},
 ) {
     val legacyState: LegacyTimelineSavedState = viewModel(
         viewModelStoreOwner = legacyViewModelStoreOwner,
@@ -101,15 +104,13 @@ fun TimelineRoute(
         onDispose { model.routeDetached(receipt.attachmentId) }
     }
     val content = presentation.state as? TimelineScreenState.Content
-    val returnKey = if (viewerReturn == null) null else
-        content?.settledPlacement?.position?.position?.key
-    LaunchedEffect(viewerReturn, presentation.state) {
-        if (viewerReturn != null && (content?.navigationFailed == true ||
-            presentation.state !is TimelineScreenState.Content && presentation.state != TimelineScreenState.Opening &&
-            presentation.state != TimelineScreenState.Bootstrapping)) onViewerReturnPlaced()
+    val returnState by model.viewerReturn.collectAsStateWithLifecycle()
+    LaunchedEffect(viewerReturn, returnState?.receipt) {
+        returnState?.receipt?.takeIf { it.requestId == viewerReturn?.id }?.let(onViewerReturnPlaced)
     }
     LaunchedEffect(viewerReturn) {
-        viewerReturn?.takeIf { it.collection.surface == MediaCollectionSurface.TIMELINE }?.let { model.returnFromViewer(it.item) }
+        if (viewerReturn == null) model.cancelViewerReturn()
+        viewerReturn?.let(model::returnFromViewer)
     }
     val collectionIdentity = attachment?.let { receipt ->
         content?.generationIdentity?.let {
@@ -123,6 +124,13 @@ fun TimelineRoute(
         identity = collectionIdentity?.takeIf { attachmentCanCollect },
         pages = if (attachmentCanCollect) presentation.pages else EMPTY_TIMELINE_PAGES,
     ).collectAsPresentedPagingCollection()
+    LaunchedEffect(paging.identity, paging.items.loadState.refresh, content?.settledPlacement) {
+        if (paging.identity == collectionIdentity && paging.items.loadState.refresh is LoadState.Error) {
+            content?.settledPlacement?.let { placement ->
+                attachment?.attachmentId?.let { model.rejectPlacementFromRoute(it, placement.placementId) }
+            }
+        }
+    }
     val displayedState = timelineRouteDisplayedState(
         presentation.state,
         attachmentCanCollect,
@@ -170,10 +178,9 @@ fun TimelineRoute(
             if (viewerReturn == null) attachment?.attachmentId?.let { model.updateViewportAnchorFromRoute(it, anchor) }
         },
         onPlacementAcknowledged = { placementId, measuredAnchor ->
-            val accepted = attachment?.attachmentId?.let {
+            attachment?.attachmentId?.let {
                 model.acknowledgePlacementFromRoute(it, placementId, measuredAnchor)
             }
-            if (viewerReturn != null && accepted == true) onViewerReturnPlaced()
         },
         onPlacementRejected = { placementId ->
             attachment?.attachmentId?.let { model.rejectPlacementFromRoute(it, placementId) }
@@ -186,7 +193,7 @@ fun TimelineRoute(
         },
         onScrollStarted = { attachment?.attachmentId?.let(model::beginDirectScroll) },
     )
-    val preview = remember(previewRenderer, onOpenMedia, content?.generationIdentity?.query, returnKey) {
+    val preview = remember(previewRenderer, onOpenMedia, content?.generationIdentity?.query) {
         TimelinePreview { tile, description, failure, settledTileEdgePx, previewModifier ->
             previewRenderer(
                 PreviewRequest(
@@ -197,7 +204,7 @@ fun TimelineRoute(
                 (if (onOpenMedia == null) previewModifier else previewModifier.clickable {
                     val query = content?.generationIdentity?.query ?: return@clickable
                     onOpenMedia(MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE, direction = query.direction), tile))
-                }).then(viewerReturnPlacement(tile.key, returnKey, onViewerReturnPlaced)),
+                }),
             )
         }
     }

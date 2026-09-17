@@ -8,6 +8,9 @@ import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
 import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
+import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
+import androidx.paging.LoadState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,15 +43,16 @@ fun FoldersRoute(
     onResolveFolder: (FolderId?, (Boolean) -> Unit) -> Unit,
     layoutRegions: List<MjRootLayoutRegion> = emptyList(),
     onOpenMedia: ((MediaViewingRequest) -> Unit)? = null,
-    viewerReturn: MediaViewingRequest? = null,
-    onViewerReturnPlaced: () -> Unit = {},
+    viewerReturn: ViewerReturnRequest? = null,
+    onViewerReturnPlaced: (ViewerReturnReceipt) -> Unit = {},
 ) {
     val model: FoldersViewModel = viewModel(factory = hiltViewModelFactory)
     LaunchedEffect(viewerReturn) {
+        if (viewerReturn == null) model.viewerReturn.cancel()
         viewerReturn?.takeIf { it.collection.surface == MediaCollectionSurface.FOLDER &&
             (if (folder == null) it.collection.directory?.relativePath == "" else
                 it.collection.directory == AlbumId(folder.volumeName, folder.relativePath)) }
-            ?.let { model.returnFromViewer(it.item) }
+            ?.let(model::returnFromViewer)
     }
     var zone by remember { mutableStateOf(ZoneId.systemDefault().id) }
     TimelineTimeZoneEffect(LocalContext.current, LocalLifecycleOwner.current.lifecycle, onTimeZoneChanged = { zone = it })
@@ -58,12 +62,17 @@ fun FoldersRoute(
         onStopOrDispose { model.detach() }
     }
     val presentation by model.presentation.collectAsStateWithLifecycle()
-    LaunchedEffect(viewerReturn, presentation.state) {
-        if (viewerReturn != null && presentation.state !is FoldersState.Content &&
-            presentation.state !in listOf(FoldersState.Opening, FoldersState.Loading)) onViewerReturnPlaced()
+    val returnState by model.viewerReturn.state.collectAsStateWithLifecycle()
+    LaunchedEffect(returnState?.receipt) {
+        returnState?.receipt?.let(onViewerReturnPlaced)
     }
     val paging = PagingCollection((presentation.state as? FoldersState.Content)?.identity, presentation.pages)
         .collectAsPresentedPagingCollection()
+    LaunchedEffect(paging.identity, paging.items.loadState.refresh) {
+        if (paging.identity?.sequence == returnState?.generation && paging.items.loadState.refresh is LoadState.Error) {
+            model.viewerReturn.fallback()
+        }
+    }
     val redirect = presentation.state as? FoldersState.Redirect
     LaunchedEffect(redirect) {
         if (redirect != null) onResolveFolder(redirect.folder) { success -> if (!success) model.resolutionFailed() }
@@ -84,8 +93,8 @@ fun FoldersRoute(
         }
     }
     FoldersScreen(folder, presentation.state, paging.items, paging.identity, preview, onOpenFolder, onBack,
-        onOpenSettings, requestAccess, model::retry, { identity, viewport ->
-            model.updateAnchor(identity, viewport)
-            if (viewerReturn != null) onViewerReturnPlaced()
-        }, layoutRegions)
+        onOpenSettings, requestAccess, model::retry, model::updateAnchor, layoutRegions,
+        onPlacement = { identity, key ->
+            viewerReturn?.let { model.viewerReturn.placed(it.id, identity.sequence, key) }
+        })
 }

@@ -1,19 +1,51 @@
 package com.mudlej.mjgallery.feature.browse
 
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.platform.LocalView
 import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
+import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
+import com.mudlej.mjgallery.domain.media.ViewerReturnOutcome
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-@Composable
-internal fun viewerReturnPlacement(key: MediaKey, target: MediaKey?, onPlaced: () -> Unit): Modifier {
-    if (key != target) return Modifier
-    val view = LocalView.current
-    return Modifier.onPlaced {
-        val bounds = it.boundsInWindow()
-        if (bounds.width > 0 && bounds.height > 0 && bounds.bottom > 0 && bounds.top < view.height &&
-            bounds.right > 0 && bounds.left < view.width) onPlaced()
+internal data class ViewerReturnPlacementState(
+    val request: ViewerReturnRequest,
+    val generation: Long? = null,
+    val key: MediaKey? = null,
+    val receipt: ViewerReturnReceipt? = null,
+)
+
+internal class ViewerReturnPlacement {
+    private val mutableState = MutableStateFlow<ViewerReturnPlacementState?>(null)
+    val state = mutableState.asStateFlow()
+    val pending get() = state.value?.takeIf { it.receipt == null }?.request
+
+    fun begin(request: ViewerReturnRequest): Boolean {
+        if (state.value?.request == request) return false
+        mutableState.value = ViewerReturnPlacementState(request)
+        return true
+    }
+
+    fun resolving() {
+        val current = state.value?.takeIf { it.receipt == null } ?: return
+        mutableState.value = current.copy(generation = null, key = null)
+    }
+
+    fun resolved(generation: Long, key: MediaKey?) {
+        val current = state.value?.takeIf { it.receipt == null } ?: return
+        mutableState.value = current.copy(generation = generation, key = key)
+    }
+
+    fun fallback() = finish(ViewerReturnOutcome.TERMINAL_FALLBACK)
+    fun cancel() = finish(ViewerReturnOutcome.CANCELLED)
+
+    fun placed(requestId: String, generation: Long, key: MediaKey?) {
+        val current = state.value ?: return
+        if (current.request.id != requestId || current.generation != generation || current.key != key) return
+        finish(if (key == current.request.position.key) ViewerReturnOutcome.PLACED else ViewerReturnOutcome.TERMINAL_FALLBACK)
+    }
+
+    private fun finish(outcome: ViewerReturnOutcome) {
+        val current = state.value?.takeIf { it.receipt == null } ?: return
+        mutableState.value = current.copy(receipt = ViewerReturnReceipt(current.request.id, outcome))
     }
 }

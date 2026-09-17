@@ -27,6 +27,7 @@ import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
 import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
 import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -51,6 +52,7 @@ internal fun AlbumDetailScreen(
     onGridColumnsChanged:
         suspend (TimelineGridProfile, TimelineGridColumnChoice) -> TimelineGridPreferenceWriteResult =
         { _, _ -> TimelineGridPreferenceWriteResult.SAVED },
+    onPlacement: (AlbumContentIdentity, MediaKey) -> Unit = { _, _ -> },
 ) {
     val content = state as? AlbumDetailScreenState.Content
     val title = resolvedAlbumDisplayNames(content?.albumIds ?: listOf(album))[album]
@@ -127,6 +129,7 @@ internal fun AlbumDetailScreen(
                         modifier,
                         gridConfiguration,
                         onGridColumnsChanged,
+                        onPlacement,
                     )
                 }
             }
@@ -145,6 +148,7 @@ private fun AlbumMediaGrid(
     gridConfiguration: TimelineGridConfiguration,
     onGridColumnsChanged:
         suspend (TimelineGridProfile, TimelineGridColumnChoice) -> TimelineGridPreferenceWriteResult,
+    onPlacement: (AlbumContentIdentity, MediaKey) -> Unit,
 ) {
     val gridState = rememberLazyGridState()
     val pageValues = items.itemSnapshotList.items
@@ -188,19 +192,19 @@ private fun AlbumMediaGrid(
             AlbumDetailPlacement.START_GROUP_HEADER -> 0
             AlbumDetailPlacement.RESTORED_MEDIA -> content.resolvedAnchor.pixelOffset
         }
-        val beforePlacement = gridState.layoutInfo
         gridState.scrollToItem(
             targetSlot,
             targetOffset.toAlbumScrollOffset(),
         )
         snapshotFlow {
             val layout = gridState.layoutInfo
-            layout !== beforePlacement && layout.visibleItemsInfo.any { it.key == targetKey }
+            layout.visibleItemsInfo.any { it.key == targetKey }
         }.first { it }
         val visible = gridState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { info ->
             (slots.getOrNull(info.index) as? MediaGridSlot.Media)?.let { info to it }
         } ?: return@LaunchedEffect
         placementAcknowledged = true
+        onPlacement(content.identity, content.resolvedAnchor.position.key)
         onAnchorChanged(
             AlbumMediaAnchor(
                 visible.second.fallback.position,

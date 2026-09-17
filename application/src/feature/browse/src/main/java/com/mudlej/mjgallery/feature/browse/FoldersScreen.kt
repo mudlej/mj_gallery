@@ -82,6 +82,7 @@ internal fun FoldersScreen(
     onRetry: () -> Unit,
     onAnchorChanged: (FolderIdentity, FolderViewport) -> Unit,
     layoutRegions: List<MjRootLayoutRegion>,
+    onPlacement: (FolderIdentity, com.mudlej.mjgallery.domain.media.MediaKey?) -> Unit = { _, _ -> },
 ) {
     val content = state as? FoldersState.Content
     val pageFailed = content != null && !content.outdated && pagingIdentity == content.identity && items.loadState.refresh is LoadState.Error
@@ -109,7 +110,8 @@ internal fun FoldersScreen(
     }) { _, _, bottom, regionModifier ->
         BrowseRefreshOverlay(content?.refreshing == true, regionModifier) { modifier ->
             when (state) {
-                FoldersState.Opening, is FoldersState.Redirect -> Box(modifier)
+                FoldersState.Opening -> Box(modifier)
+                is FoldersState.Redirect -> MjLoadingState(stringResource(R.string.browse_folders_loading), modifier = modifier)
                 FoldersState.Loading -> MjLoadingState(stringResource(R.string.browse_folders_loading), modifier = modifier)
                 is FoldersState.PermissionRequired -> MjPermissionState(MjPermissionScope.IMAGES_AND_VIDEOS, onRequestAccess, modifier)
                 is FoldersState.Empty -> MjEmptyState(stringResource(if (state.scope.isPartial)
@@ -118,7 +120,7 @@ internal fun FoldersScreen(
                 FoldersState.Unavailable -> MjErrorState(stringResource(R.string.browse_folders_unavailable), onRetry, modifier)
                 is FoldersState.Content -> key(state.identity) {
                     FolderGrid(state, items, pagingIdentity, preview, onOpenFolder, onAnchorChanged,
-                        bottom, pageFailed, retry, modifier)
+                        bottom, pageFailed, retry, modifier, onPlacement)
                 }
             }
         }
@@ -146,6 +148,7 @@ private fun FolderGrid(
     pageFailed: Boolean,
     onRetry: () -> Unit,
     modifier: Modifier,
+    onPlacement: (FolderIdentity, com.mudlej.mjgallery.domain.media.MediaKey?) -> Unit,
 ) {
     val usingSeed = pagingIdentity != content.identity || items.itemSnapshotList.items.isEmpty()
     val values = if (usingSeed) content.initialItems else items.itemSnapshotList.items
@@ -175,6 +178,7 @@ private fun FolderGrid(
         grid.scrollToItem(index, content.anchor.pixelOffset.folderScrollOffset())
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
         placed = true
+        onPlacement(content.identity, content.anchor.target.mediaPosition?.key)
     }
     LaunchedEffect(grid, content.identity, placed) {
         snapshotFlow {

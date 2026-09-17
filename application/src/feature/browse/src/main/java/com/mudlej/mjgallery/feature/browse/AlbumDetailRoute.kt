@@ -12,6 +12,9 @@ import androidx.compose.foundation.clickable
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
+import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
+import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
+import androidx.paging.LoadState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHost
@@ -47,24 +50,31 @@ fun AlbumDetailRoute(
     previewRenderer: PreviewRenderer,
     onBack: () -> Unit,
     onOpenMedia: ((MediaViewingRequest) -> Unit)? = null,
-    viewerReturn: MediaViewingRequest? = null,
-    onViewerReturnPlaced: () -> Unit = {},
+    viewerReturn: ViewerReturnRequest? = null,
+    onViewerReturnPlaced: (ViewerReturnReceipt) -> Unit = {},
 ) {
     val model: AlbumDetailViewModel = viewModel(factory = hiltViewModelFactory)
     LaunchedEffect(model, album) { model.attach(album) }
     LaunchedEffect(viewerReturn) {
+        if (viewerReturn == null) model.viewerReturn.cancel()
         viewerReturn?.takeIf { it.collection.surface == MediaCollectionSurface.ALBUM && it.collection.directory == album }
-            ?.let { model.returnFromViewer(it.item) }
+            ?.let(model::returnFromViewer)
     }
     val presentation by model.presentation.collectAsStateWithLifecycle()
     val state = presentation.state
-    LaunchedEffect(viewerReturn, state) {
-        if (viewerReturn != null && state !is AlbumDetailScreenState.Content && state != AlbumDetailScreenState.Bootstrapping) onViewerReturnPlaced()
+    val returnState by model.viewerReturn.state.collectAsStateWithLifecycle()
+    LaunchedEffect(returnState?.receipt) {
+        returnState?.receipt?.let(onViewerReturnPlaced)
     }
     val paging = PagingCollection(
         identity = (state as? AlbumDetailScreenState.Content)?.identity,
         pages = presentation.pages,
     ).collectAsPresentedPagingCollection()
+    LaunchedEffect(paging.identity, paging.items.loadState.refresh) {
+        if (paging.identity?.generationId == returnState?.generation && paging.items.loadState.refresh is LoadState.Error) {
+            model.viewerReturn.fallback()
+        }
+    }
     TimelineTimeZoneEffect(
         LocalContext.current,
         LocalLifecycleOwner.current.lifecycle,
@@ -108,9 +118,9 @@ fun AlbumDetailRoute(
                 onBack = onBack,
                 onRequestAccess = requestAccess,
                 onRetry = model::retry,
-                onAnchorChanged = {
-                    model.updateAnchor(it)
-                    if (viewerReturn != null) onViewerReturnPlaced()
+                onAnchorChanged = model::updateAnchor,
+                onPlacement = { identity, key ->
+                    viewerReturn?.let { model.viewerReturn.placed(it.id, identity.generationId, key) }
                 },
                 gridConfiguration = TimelineGridConfiguration(
                     profile,
