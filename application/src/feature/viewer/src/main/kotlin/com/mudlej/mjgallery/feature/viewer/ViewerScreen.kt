@@ -13,10 +13,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.union
@@ -24,11 +24,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.NavigateBefore
-import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -90,7 +86,12 @@ fun ViewerScreen(
     val state by model.state.collectAsStateWithLifecycle()
     val request = state.request ?: return
     var shown by remember { mutableStateOf(state) }
-    var chrome by rememberSaveable { mutableStateOf(false) }
+    var chrome by rememberSaveable { mutableStateOf(true) }
+    var chromeItem by remember { mutableStateOf(request.item.key) }
+    if (chromeItem != request.item.key) {
+        chromeItem = request.item.key
+        chrome = false
+    }
     var retry by remember { mutableIntStateOf(0) }
     val pager = rememberPagerState(
         initialPage = shown.pages.indexOfFirst { it.media.key == request.item.key }.coerceAtLeast(0),
@@ -126,7 +127,6 @@ fun ViewerScreen(
         snapshotFlow { if (pager.isScrollInProgress) null else shown.pages.getOrNull(pager.settledPage)?.media?.key }
             .distinctUntilChanged().collect { it?.let(model::select) }
     }
-    LaunchedEffect(request.item.key) { chrome = false }
     LaunchedEffect(chrome) { onChrome(chrome) }
     BackHandler { onClose(checkNotNull(model.state.value.request)) }
     val move: (Int) -> Unit = { delta ->
@@ -147,6 +147,7 @@ fun ViewerScreen(
         val density = LocalDensity.current
         val width = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
         val height = with(density) { maxHeight.roundToPx() }.coerceAtLeast(1)
+        val chromeInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
         HorizontalPager(pager, key = { shown.pages[it].media.key.toString() }, beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize()) { index ->
             val page = shown.pages[index]
@@ -176,10 +177,11 @@ fun ViewerScreen(
                         }
                         else -> {
                             val playback by model.video.state.collectAsStateWithLifecycle()
+                            val posterModifier = Modifier.fillMaxSize().background(Color.Black)
                             if (selected && state.confirmed) {
-                                model.video.Surface(Modifier.fillMaxSize()) { images.Fit(ready, Modifier.fillMaxSize()) }
-                                if (!playback.playbackRequested) images.Fit(ready, Modifier.fillMaxSize())
-                            } else images.Fit(ready, Modifier.fillMaxSize())
+                                model.video.Surface(Modifier.fillMaxSize()) { images.Fit(ready, posterModifier) }
+                                if (!playback.playbackRequested) images.Fit(ready, posterModifier)
+                            } else images.Fit(ready, posterModifier)
                             val duration = if (playback.durationMs > 0) DateUtils.formatElapsedTime(playback.durationMs / 1000)
                                 else stringResource(R.string.viewer_duration_unknown)
                             val description = stringResource(R.string.viewer_video_description,
@@ -189,14 +191,12 @@ fun ViewerScreen(
                                     playback.playing -> R.string.viewer_playing
                                     else -> R.string.viewer_paused
                                 }))
-                            Box(Modifier.fillMaxSize().clickable(onClickLabel = toggleLabel) { chrome = !chrome }
+                            Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null,
+                                onClickLabel = toggleLabel) { chrome = !chrome }
                                 .semantics { contentDescription = description })
-                            if (selected && state.confirmed && !playback.playbackRequested) {
-                                IconButton(onClick = { model.video.togglePlayback(); chrome = true },
-                                    modifier = Modifier.align(Alignment.Center).size(72.dp)
-                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f), CircleShape)) {
-                                    Icon(Icons.Default.PlayArrow, stringResource(R.string.viewer_play), Modifier.size(40.dp))
-                                }
+                            if (selected && state.confirmed && !pager.isScrollInProgress) {
+                                ViewerVideoControls(model.video, chrome, onShowControls = { chrome = true },
+                                    modifier = Modifier.fillMaxSize().windowInsetsPadding(chromeInsets))
                             }
                         }
                     }
@@ -204,8 +204,8 @@ fun ViewerScreen(
             }
         }
         if (chrome) {
-            val chromeInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
-            Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.85f)).windowInsetsPadding(chromeInsets)) {
+            Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.85f))
+                .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { onClose(checkNotNull(model.state.value.request)) }) {
                         Icon(Icons.AutoMirrored.Default.ArrowBack, stringResource(R.string.viewer_close))
@@ -214,17 +214,6 @@ fun ViewerScreen(
                         Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(stringResource(R.string.viewer_position,
                         (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count), Modifier.padding(8.dp))
-                }
-            }
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(chromeInsets)) {
-                if (request.item.key.kind == MediaKind.VIDEO) ViewerVideoControls(model.video)
-                Row(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.85f)), horizontalArrangement = Arrangement.SpaceBetween) {
-                    IconButton(onClick = { move(-1) }, enabled = pager.currentPage > 0) {
-                        Icon(Icons.AutoMirrored.Default.NavigateBefore, stringResource(R.string.viewer_previous))
-                    }
-                    IconButton(onClick = { move(1) }, enabled = pager.currentPage < shown.pages.lastIndex) {
-                        Icon(Icons.AutoMirrored.Default.NavigateNext, stringResource(R.string.viewer_next))
-                    }
                 }
             }
         }

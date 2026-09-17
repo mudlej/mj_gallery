@@ -7,11 +7,15 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -42,11 +46,16 @@ import javax.inject.Singleton
 import java.util.UUID
 import androidx.annotation.MainThread
 import me.saket.telephoto.zoomable.ZoomSpec
+import me.saket.telephoto.zoomable.DoubleClickToZoomListener
 import me.saket.telephoto.zoomable.coil3.ZoomableAsyncImage
 import me.saket.telephoto.zoomable.rememberZoomableImageState
 import me.saket.telephoto.zoomable.rememberZoomableState
 
 enum class ViewerMediaFailure { UNAVAILABLE, UNSUPPORTED }
+
+private object NoViewerZoomHaptics : HapticFeedback {
+    override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
+}
 
 class ViewerFrame internal constructor(
     val source: MediaTile,
@@ -131,15 +140,21 @@ class ViewerImages @Inject constructor(
             )
         }
         Box(modifier.then(imageSemantics)) {
-            ZoomableAsyncImage(
-                model = frame.request,
-                imageLoader = loader,
-                contentDescription = null,
-                state = imageState,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize(),
-                onClick = { onClick() },
-            )
+            CompositionLocalProvider(LocalHapticFeedback provides NoViewerZoomHaptics) {
+                ZoomableAsyncImage(
+                    model = frame.request,
+                    imageLoader = loader,
+                    contentDescription = null,
+                    state = imageState,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                    onClick = { onClick() },
+                    onDoubleClick = DoubleClickToZoomListener { state, centroid ->
+                        DoubleClickToZoomListener.cycle(maxZoomFactor = state.zoomSpec.maximum.factor / 2f)
+                            .onDoubleClick(state, centroid)
+                    },
+                )
+            }
             if ((zoom.zoomFraction ?: 0f) <= 0.001f || !imageState.isImageDisplayed) {
                 Fit(frame, Modifier.fillMaxSize())
             }

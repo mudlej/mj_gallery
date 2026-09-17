@@ -7,12 +7,12 @@ import android.media.MediaMuxer
 import android.os.SystemClock
 import java.io.File
 
-internal fun createViewerTestVideo(file: File) {
+internal fun createViewerTestVideo(file: File, width: Int = 64, height: Int = 64, luma: Int? = null) {
     val codec = MediaCodec.createEncoderByType("video/avc")
     val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     var started = false
     try {
-        codec.configure(MediaFormat.createVideoFormat("video/avc", 64, 64).apply {
+        codec.configure(MediaFormat.createVideoFormat("video/avc", width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
             setInteger(MediaFormat.KEY_BIT_RATE, 120_000)
             setInteger(MediaFormat.KEY_FRAME_RATE, 30)
@@ -28,12 +28,12 @@ internal fun createViewerTestVideo(file: File) {
             if (!eosQueued) {
                 val input = codec.dequeueInputBuffer(10_000)
                 if (input >= 0) {
-                    if (inputFrame == 90) {
-                        codec.queueInputBuffer(input, 0, 0, 3_000_000, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    if (inputFrame == 360) {
+                        codec.queueInputBuffer(input, 0, 0, 12_000_000, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         eosQueued = true
                     } else {
-                        val bytes = ByteArray(64 * 64 * 3 / 2) { index ->
-                            if (index < 64 * 64) (40 + inputFrame * 2).toByte() else 128.toByte()
+                        val bytes = ByteArray(width * height * 3 / 2) { index ->
+                            if (index < width * height) (luma ?: (40 + inputFrame * 2)).toByte() else 128.toByte()
                         }
                         requireNotNull(codec.getInputBuffer(input)).apply { clear(); put(bytes) }
                         codec.queueInputBuffer(input, 0, bytes.size, inputFrame * 1_000_000L / 30, 0)

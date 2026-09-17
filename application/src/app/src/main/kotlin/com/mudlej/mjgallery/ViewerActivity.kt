@@ -12,7 +12,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -45,7 +47,7 @@ class ViewerActivity : AppCompatActivity() {
         val request = intent.getBundleExtra(EXTRA_REQUEST)?.viewerRequest()
         if (request == null) { finish(); return }
         enableEdgeToEdge()
-        chrome(false)
+        chrome(true)
         model.open(request)
         val selected = checkNotNull(model.state.value.request)
         val transferred = images.takeOpening(intent.getStringExtra(EXTRA_HANDOFF), selected.item)
@@ -64,8 +66,10 @@ class ViewerActivity : AppCompatActivity() {
                     ?: images.prepare(current, bounds.width(), bounds.height()).getOrNull()
                 setContent {
                     MaterialTheme(colorScheme = darkColorScheme()) {
-                        ViewerScreen(model, images, ::chrome, ::closeViewer, initialFrame = frame,
-                            initialFailure = current.key.takeIf { available && frame == null })
+                        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                            ViewerScreen(model, images, ::chrome, ::closeViewer, initialFrame = frame,
+                                initialFailure = current.key.takeIf { available && frame == null })
+                        }
                     }
                 }
                 contentInstalled = true
@@ -84,8 +88,9 @@ class ViewerActivity : AppCompatActivity() {
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (visible) show(WindowInsetsCompat.Type.systemBars()) else hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            show(WindowInsetsCompat.Type.navigationBars())
+            if (visible) show(WindowInsetsCompat.Type.statusBars()) else hide(WindowInsetsCompat.Type.statusBars())
         }
     }
 
