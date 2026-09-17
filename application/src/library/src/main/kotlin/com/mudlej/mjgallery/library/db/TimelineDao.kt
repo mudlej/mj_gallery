@@ -118,6 +118,17 @@ abstract class TimelineDao {
     @Query("SELECT * FROM timeline_seek_state WHERE singletonId = 1")
     abstract suspend fun seekState(): TimelineSeekStateEntity?
 
+    @Query("SELECT * FROM timeline_day_state WHERE singletonId = 1")
+    abstract suspend fun dayState(): TimelineDayStateEntity?
+
+    @Query("SELECT * FROM timeline_day_aggregate WHERE itemCount > 0 ORDER BY epochDay")
+    abstract suspend fun dayRows(): List<TimelineDayAggregateEntity>
+
+    @Query(
+        "SELECT * FROM timeline_day_aggregate WHERE changedRevision > :afterRevision ORDER BY epochDay",
+    )
+    abstract suspend fun changedDayRows(afterRevision: Long): List<TimelineDayAggregateEntity>
+
     @Query(TimelineSql.ANCHOR_BY_ORDINAL)
     abstract suspend fun seekAnchorAtOrBeforeOrdinal(
         expectedRevision: Long,
@@ -148,6 +159,15 @@ abstract class TimelineDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     protected abstract suspend fun insertSeekAnchors(anchors: List<TimelineSeekAnchorEntity>)
+
+    @Query("DELETE FROM timeline_day_aggregate")
+    protected abstract suspend fun deleteDayRows()
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    protected abstract suspend fun insertDayRows(rows: List<TimelineDayAggregateEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    protected abstract suspend fun writeDayState(state: TimelineDayStateEntity)
 
     @Query(
         """
@@ -195,6 +215,35 @@ abstract class TimelineDao {
         check(markSeekReady(expectedRevision, expectedEpoch, expectedItemCount, expectedStride) == 1) {
             "Timeline seek state changed inside publication"
         }
+        return true
+    }
+
+    @Transaction
+    open suspend fun publishDayRows(
+        expectedRevision: Long,
+        expectedEpoch: Long,
+        expectedItemCount: Int,
+        timeZoneId: String,
+        rows: List<TimelineDayAggregateEntity>,
+    ): Boolean {
+        val presentation = presentationSnapshot()
+        if (!presentation.matchesSeek(expectedRevision, expectedEpoch, expectedItemCount)) return false
+        require(timeZoneId.isNotEmpty())
+        require(rows.all { it.itemCount > 0 && it.changedRevision == expectedRevision })
+        require(rows.zipWithNext().all { (first, second) -> first.epochDay < second.epochDay })
+        require(rows.sumOf { it.itemCount.toLong() } == expectedItemCount.toLong())
+        deleteDayRows()
+        if (rows.isNotEmpty()) insertDayRows(rows)
+        writeDayState(
+            TimelineDayStateEntity(
+                presentationRevision = expectedRevision,
+                accessEpoch = expectedEpoch,
+                itemCount = expectedItemCount,
+                timeZoneId = timeZoneId,
+                baseRevision = expectedRevision,
+                status = TimelineSeekStatus.READY,
+            ),
+        )
         return true
     }
 }

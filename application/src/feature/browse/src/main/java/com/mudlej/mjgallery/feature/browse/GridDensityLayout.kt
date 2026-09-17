@@ -12,7 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
-import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.preferences.MediaGridDensity
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import kotlinx.coroutines.launch
 
@@ -39,25 +39,24 @@ private data class GridReflowRequest(
 )
 
 @Composable
-internal fun rememberGridDensityLayout(
-    configuration: TimelineGridConfiguration,
+internal fun rememberMediaGridDensityLayout(
+    configuration: MediaGridConfiguration,
     contentGeneration: Any,
     availableWidthDp: Float,
     anchorAt: (Offset) -> GridDensityAnchor?,
     gestureAllowed: () -> Boolean,
     onReflow: suspend (GridDensityAnchor) -> Unit,
-    onPersist: suspend (
-        profile: TimelineGridProfile,
-        choice: TimelineGridColumnChoice,
-    ) -> TimelineGridPreferenceWriteResult,
+    onPersist: suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult,
 ): GridDensityLayout {
-    val session = remember(configuration.profile, contentGeneration) { GridDensitySession() }
+    val session = remember(contentGeneration) { GridDensitySession() }
     val scope = rememberCoroutineScope()
-    val maximum = resolveTimelineMaximumColumnCount(availableWidthDp, configuration.profile)
-    val configured = resolveTimelineColumnCount(availableWidthDp, configuration)
+    val maximum = resolveMediaGridColumnCount(
+        availableWidthDp,
+        MediaGridConfiguration(MediaGridDensity.TEN),
+    )
+    val configured = resolveMediaGridColumnCount(availableWidthDp, configuration)
     val columns = session.provisionalColumns?.coerceAtMost(maximum) ?: configured
     val currentSession = rememberUpdatedState(session)
-    val currentConfiguration = rememberUpdatedState(configuration)
     val currentColumns = rememberUpdatedState(columns)
     val currentMaximum = rememberUpdatedState(maximum)
     val currentAnchorAt = rememberUpdatedState(anchorAt)
@@ -65,7 +64,7 @@ internal fun rememberGridDensityLayout(
     val currentPersist = rememberUpdatedState(onPersist)
 
     LaunchedEffect(configuration) {
-        if (configuration.choice.columns == session.provisionalColumns) {
+        if (configuration.density.columns == session.provisionalColumns) {
             session.provisionalColumns = null
         }
     }
@@ -76,7 +75,7 @@ internal fun rememberGridDensityLayout(
     }
     val input = Modifier.pointerInput(session) {
         detectDiscreteGridZoom(
-            profileAtStart = { currentConfiguration.value.profile },
+            profileAtStart = { TimelineGridProfile.EXPANDED },
             renderedColumns = { currentColumns.value },
             maximumColumns = { currentMaximum.value },
             anchorAt = { currentAnchorAt.value(it) },
@@ -87,11 +86,10 @@ internal fun rememberGridDensityLayout(
                 if (anchor != null) session.reflowRequest = GridReflowRequest(generation, anchor)
                 generation
             },
-            onFinished = { profile, finalColumns, anchor, finishedGeneration ->
+            onFinished = { _, finalColumns, anchor, finishedGeneration ->
                 scope.launch {
-                    val choice = TimelineGridColumnChoice.fixed(finalColumns)
-                        ?: return@launch
-                    val result = currentPersist.value(profile, choice)
+                    val density = MediaGridDensity.fixed(finalColumns) ?: return@launch
+                    val result = currentPersist.value(density)
                     if (currentSession.value !== session || session.generation != finishedGeneration) {
                         return@launch
                     }

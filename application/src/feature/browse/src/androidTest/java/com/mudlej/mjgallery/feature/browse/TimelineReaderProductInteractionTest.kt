@@ -118,6 +118,8 @@ class TimelineReaderProductInteractionTest {
         val readerFixture = BoundedTimelineReader(snapshot, rows)
         val attempts = CopyOnWriteArrayList<TimelineTarget>()
         val cancelled = CopyOnWriteArrayList<TimelineTarget>()
+        val admitted = CopyOnWriteArrayList<TimelineNavigationRequest>()
+        val measuredKeys = CopyOnWriteArrayList<Pair<MediaKey, MediaKey>>()
         val allowDeep = CompletableDeferred<Unit>()
         val reader = object : TimelineReader by readerFixture {
             override suspend fun open(query: TimelineQuery, target: TimelineTarget) = run {
@@ -179,9 +181,16 @@ class TimelineReaderProductInteractionTest {
                                         onGridColumnsChanged = { _, _ -> TimelineGridPreferenceWriteResult.SAVED },
                                         onReflowRequested = viewModel::requestReflow,
                                         onViewportAnchorChanged = viewModel::updateViewportAnchor,
-                                        onPlacementAcknowledged = { id, _ -> viewModel.acknowledgePlacement(id) },
+                                        onPlacementAcknowledged = { id, measured ->
+                                            val expected = (viewModel.presentation.value.state as TimelineScreenState.Content)
+                                                .settledPlacement?.position?.position?.key
+                                            if (expected != null) measuredKeys += expected to measured.position.key
+                                            viewModel.acknowledgePlacementFromRoute(null, id, measured)
+                                        },
                                         onPlacementRejected = viewModel::rejectPlacement,
-                                        onNavigationRequested = viewModel::navigate,
+                                        onNavigationRequested = { request ->
+                                            viewModel.navigate(request)?.also(admitted::add)
+                                        },
                                     ),
                                     preview = TimelinePreview { _, _, _, _, modifier -> Box(modifier) },
                                     previewPrefetchLifecycle = EMPTY_PREVIEW_PREFETCH,
@@ -229,7 +238,6 @@ class TimelineReaderProductInteractionTest {
                     (attempts.last() as? TimelineTarget.Ordinal)?.value == finalTarget && firstDeep in cancelled
                 }
                 assertEquals(initialGeneration, viewModel.presentation.value.generationId)
-                assertTrue(nodes().any { it.tag == "timeline-target-loading" })
                 capture("reader-delayed-held")
                 allowDeep.complete(Unit)
                 await("Latest matching Reader page placed under the held wheel") {
@@ -243,6 +251,10 @@ class TimelineReaderProductInteractionTest {
                 await("The same pointer continues after generation replacement") { leadingDate() == newest.minusDays(day.toLong()).toString() }
                 assertEquals(3L, readerFixture.counters().generationsOpened)
                 assertEquals(1L, readerFixture.counters().navigationBuilds)
+                assertTrue(admitted.isNotEmpty())
+                assertTrue(admitted.all { it.status == TimelineNavigationStatus.PENDING })
+                assertTrue(measuredKeys.isNotEmpty())
+                assertTrue(measuredKeys.all { (requested, measured) -> requested == measured })
                 capture("reader-continued-held")
                 pointer(MotionEvent.ACTION_UP)
             }

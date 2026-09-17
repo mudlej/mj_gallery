@@ -24,10 +24,8 @@ class SettingsCatalogTest {
                 AppearanceTarget.COLOR_PALETTE,
                 AppearanceTarget.COMPACT_GRID,
                 AppearanceTarget.EXPANDED_GRID,
-                AppearanceTarget.COMPACT_ALBUMS_GRID,
-                AppearanceTarget.EXPANDED_ALBUMS_GRID,
-                AppearanceTarget.COMPACT_ALBUM_CONTENT_GRID,
-                AppearanceTarget.EXPANDED_ALBUM_CONTENT_GRID,
+                AppearanceTarget.ALBUM_CONTENT_GRID,
+                AppearanceTarget.FOLDER_MEDIA_GRID,
             ),
             SettingsCatalog.appearanceItems.map(AppearanceCatalogItem::target),
         )

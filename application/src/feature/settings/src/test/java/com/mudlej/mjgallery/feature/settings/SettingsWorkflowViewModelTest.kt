@@ -21,12 +21,14 @@ import com.mudlej.mjgallery.preferences.AppLocaleAdapter
 import com.mudlej.mjgallery.preferences.AppPalette
 import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.preferences.AppTheme
+import com.mudlej.mjgallery.preferences.CollectionLayout
+import com.mudlej.mjgallery.preferences.MediaGridDensity
+import com.mudlej.mjgallery.preferences.MediaGridSurface
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import com.mudlej.mjgallery.preferences.PreferenceUpdateFailure
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
-import com.mudlej.mjgallery.preferences.GridPreferenceSurface
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -104,20 +106,19 @@ class SettingsWorkflowViewModelTest {
     }
 
     @Test
-    fun `appearance routes album grid choices to their independent surface and profile`() =
+    fun `appearance routes media density choices to their independent surface`() =
         runTest(main.dispatcher.scheduler) {
             val store = FakePreferenceStore()
             val model = AppearanceViewModel(store, FakeLocaleAdapter())
             runCurrent()
 
-            model.selectGrid(
-                GridPreferenceSurface.ALBUM_CONTENT,
-                TimelineGridProfile.EXPANDED,
-                TimelineGridColumnChoice.NINE,
+            model.selectMediaGrid(
+                MediaGridSurface.ALBUM_CONTENT,
+                MediaGridDensity.NINE,
             )
             runCurrent()
 
-            assertEquals(listOf("grid:ALBUM_CONTENT:EXPANDED:NINE"), store.calls)
+            assertEquals(listOf("media-grid:ALBUM_CONTENT:NINE"), store.calls)
         }
 
     @Test
@@ -248,14 +249,29 @@ class SettingsWorkflowViewModelTest {
             return nextWrite.await()
         }
 
-        override suspend fun updateGridColumns(
-            surface: GridPreferenceSurface,
+        override suspend fun updateTimelineGridColumns(
             profile: TimelineGridProfile,
             choice: TimelineGridColumnChoice,
         ): Either<PreferenceUpdateFailure, Unit> {
-            calls += "grid:$surface:$profile:$choice"
+            calls += "timeline-grid:$profile:$choice"
             return nextWrite.await()
         }
+
+        override suspend fun updateMediaGridDensity(
+            surface: MediaGridSurface,
+            density: MediaGridDensity,
+        ): Either<PreferenceUpdateFailure, Unit> {
+            calls += "media-grid:$surface:$density"
+            return nextWrite.await()
+        }
+
+        override suspend fun updateAlbumsLayout(
+            layout: CollectionLayout,
+        ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
+
+        override suspend fun updateFoldersLayout(
+            layout: CollectionLayout,
+        ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
     }
 
     private class FakeLocaleAdapter(

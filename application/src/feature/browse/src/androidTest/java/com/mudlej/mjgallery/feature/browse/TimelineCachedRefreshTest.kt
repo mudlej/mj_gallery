@@ -80,7 +80,8 @@ class TimelineCachedRefreshTest {
                 val attachment = model.routeAttached()
                 val placement = requireNotNull(content.settledPlacement)
                 model.acknowledgePlacementFromRoute(attachment.attachmentId, placement.placementId,
-                    TimelineViewportAnchor(placement.position.position, 1, -29, content.generationIdentity))
+                    TimelineViewportAnchor(placement.position.position, 1, -29, content.generationIdentity,
+                        placement.position.globalOrdinal))
                 model.routeDetached(attachment.attachmentId)
                 model.routeAttached()
                 assertEquals("Tab return reopened the reader", 1, reader.opens)

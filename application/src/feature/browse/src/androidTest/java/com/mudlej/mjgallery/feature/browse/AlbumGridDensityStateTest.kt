@@ -3,25 +3,23 @@ package com.mudlej.mjgallery.feature.browse
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Text
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.unit.dp
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
@@ -33,10 +31,8 @@ import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.AlbumCatalogItem
 import com.mudlej.mjgallery.library.AlbumSummary
-import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
-import com.mudlej.mjgallery.preferences.TimelineGridProfile
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.CompletableDeferred
+import com.mudlej.mjgallery.preferences.CollectionLayout
+import com.mudlej.mjgallery.preferences.MediaGridDensity
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -50,35 +46,10 @@ class AlbumGridDensityStateTest {
     val compose = createComposeRule()
 
     @Test
-    fun pinchAnchorIsConsumedBeforeLaterScrollAndToolbarColumnChange() {
+    fun albumCatalogOwnsGridListChoiceAndKeepsItsStableAnchor() {
         val identity = AlbumCatalogIdentity(10, 10)
         val albums = albums()
-        val choice = mutableStateOf(TimelineGridColumnChoice.THREE)
-        setAlbumsContent(identity, albums, albums[18], choice) { _, selected ->
-            choice.value = selected
-            TimelineGridPreferenceWriteResult.SAVED
-        }
-        pinchAtText("Album18", "albums-grid")
-        compose.waitUntil(5_000) { choice.value == TimelineGridColumnChoice.TWO }
-
-        compose.onNodeWithTag("albums-grid").performScrollToNode(hasText("Album35"))
-        compose.onNodeWithText("Album35").assertIsDisplayed()
-        compose.runOnIdle { choice.value = TimelineGridColumnChoice.FOUR }
-
-        compose.onNodeWithText("Album35").assertIsDisplayed()
-        compose.onNodeWithText("Album18").assertDoesNotExist()
-    }
-
-    @Test
-    fun delayedCompactWriteCannotLeakIntoExpandedSessionAndIsVisibleOnCompactReturn() {
-        val identity = AlbumCatalogIdentity(11, 11)
-        val albums = albums()
-        val profile = mutableStateOf(TimelineGridProfile.COMPACT)
-        val compact = mutableStateOf(TimelineGridColumnChoice.THREE)
-        val expanded = TimelineGridColumnChoice.FIVE
-        val writeStarted = CompletableDeferred<Unit>()
-        val releaseWrite = CompletableDeferred<Unit>()
-        val writtenProfiles = CopyOnWriteArrayList<TimelineGridProfile>()
+        val layout = mutableStateOf(CollectionLayout.GRID)
         compose.setContent {
             val items = remember { flowOf(PagingData.from(catalog(identity, albums))) }
                 .collectAsLazyPagingItems()
@@ -95,76 +66,29 @@ class AlbumGridDensityStateTest {
                         onRetry = {},
                         onAnchorChanged = {},
                         layoutRegions = emptyList(),
-                        gridConfiguration = TimelineGridConfiguration(
-                            profile.value,
-                            if (profile.value == TimelineGridProfile.COMPACT) compact.value else expanded,
-                        ),
-                        onGridColumnsChanged = { capturedProfile, selected ->
-                            writtenProfiles += capturedProfile
-                            writeStarted.complete(Unit)
-                            releaseWrite.await()
-                            compact.value = selected
-                            TimelineGridPreferenceWriteResult.SAVED
-                        },
+                        layout = layout.value,
+                        onLayoutChanged = { layout.value = CollectionLayout.LIST },
                     )
                 }
             }
         }
-        pinchAtText("Album18", "albums-grid")
-        compose.waitUntil(5_000) { writeStarted.isCompleted }
+        compose.onNodeWithText("Album18").assertIsDisplayed()
 
-        compose.runOnIdle { profile.value = TimelineGridProfile.EXPANDED }
-        scrollToAlbum("Album15")
-        assertSameRow("Album15", "Album19")
-        releaseWrite.complete(Unit)
-        compose.waitUntil(5_000) { compact.value == TimelineGridColumnChoice.TWO }
-        scrollToAlbum("Album15")
-        assertSameRow("Album15", "Album19")
-        assertEquals(listOf(TimelineGridProfile.COMPACT), writtenProfiles)
+        val showList = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.browse_show_list)
+        compose.onNodeWithContentDescription(showList).performClick()
 
-        compose.runOnIdle { profile.value = TimelineGridProfile.COMPACT }
-        scrollToAlbum("Album16")
-        assertDifferentRows("Album16", "Album18")
+        compose.onNodeWithTag("albums-grid").assertIsDisplayed()
+        compose.onNodeWithText("Album18").assertIsDisplayed()
+        compose.onNodeWithText("Pictures/Album18 - external_primary").assertIsDisplayed()
     }
 
     @Test
-    fun pinchUsesTheNewSessionAfterContentGenerationChanges() {
-        val generation = mutableStateOf(1L)
-        compose.setContent {
-            MjGalleryTheme {
-                val density = rememberGridDensityLayout(
-                    configuration = TimelineGridConfiguration(
-                        TimelineGridProfile.COMPACT, TimelineGridColumnChoice.THREE,
-                    ),
-                    contentGeneration = generation.value,
-                    availableWidthDp = 360f,
-                    anchorAt = { GridDensityAnchor("item", 0, 0) },
-                    gestureAllowed = { true },
-                    onReflow = {},
-                    onPersist = { _, _ -> TimelineGridPreferenceWriteResult.SAVED },
-                )
-                Box(Modifier.width(360.dp).height(500.dp).then(density.inputModifier).testTag("density-grid")) {
-                    Text("Columns: ${density.columns}")
-                }
-            }
-        }
-        val grid = compose.onNodeWithTag("density-grid")
-        pinchAtBounds(grid.fetchSemanticsNode().boundsInRoot, "density-grid")
-        compose.onNodeWithText("Columns: 2").assertIsDisplayed()
-
-        compose.runOnIdle { generation.value++ }
-        compose.onNodeWithText("Columns: 3").assertIsDisplayed()
-
-        pinchAtBounds(grid.fetchSemanticsNode().boundsInRoot, "density-grid")
-        compose.onNodeWithText("Columns: 2").assertIsDisplayed()
-    }
-
-    @Test
-    fun albumContentPinchPersistsStepAndKeepsCentroidMediaOffset() {
+    fun albumContentPinchPersistsOneDensityAndKeepsCentroidMediaOffset() {
         val album = AlbumId("external_primary", "Pictures/Trips/")
         val identity = AlbumContentIdentity(12, 12, album, "UTC")
         val media = List(40) { pageItem(it, identity) }
-        val choice = mutableStateOf(TimelineGridColumnChoice.THREE)
+        val choice = mutableStateOf(MediaGridDensity.THREE)
         compose.setContent {
             val items = remember {
                 flowOf(PagingData.from(media.map { AlbumMediaPagingItem(identity, it) }))
@@ -185,8 +109,8 @@ class AlbumGridDensityStateTest {
                         onRequestAccess = {},
                         onRetry = {},
                         onAnchorChanged = {},
-                        gridConfiguration = TimelineGridConfiguration(TimelineGridProfile.COMPACT, choice.value),
-                        onGridColumnsChanged = { _, selected ->
+                        gridConfiguration = MediaGridConfiguration(choice.value),
+                        onGridDensityChanged = { selected ->
                             choice.value = selected
                             TimelineGridPreferenceWriteResult.SAVED
                         },
@@ -198,37 +122,18 @@ class AlbumGridDensityStateTest {
         val before = target.fetchSemanticsNode().boundsInRoot
         pinchAtBounds(before, "album-media-grid")
 
-        compose.waitUntil(5_000) { choice.value == TimelineGridColumnChoice.TWO }
+        compose.waitUntil(5_000) { choice.value == MediaGridDensity.TWO }
         val after = compose.onNodeWithContentDescription("19.jpg", substring = true)
             .fetchSemanticsNode().boundsInRoot
         assertTrue(kotlin.math.abs(after.top - before.top) <= 5f)
     }
 
-    private fun setAlbumsContent(
-        identity: AlbumCatalogIdentity,
-        albums: List<AlbumId>,
-        target: AlbumId,
-        choice: androidx.compose.runtime.MutableState<TimelineGridColumnChoice>,
-        write: suspend (TimelineGridProfile, TimelineGridColumnChoice) -> TimelineGridPreferenceWriteResult,
-    ) {
-        compose.setContent {
-            val items = remember { flowOf(PagingData.from(catalog(identity, albums))) }
-                .collectAsLazyPagingItems()
-            MjGalleryTheme {
-                Box(Modifier.width(360.dp).height(640.dp)) {
-                    AlbumsScreen(
-                        content(identity, albums, target), items, identity, EMPTY_PREVIEW,
-                        {}, {}, {}, {}, {}, emptyList(),
-                        TimelineGridConfiguration(TimelineGridProfile.COMPACT, choice.value), write,
-                    )
-                }
-            }
-        }
-    }
-
-    private fun pinchAtText(text: String, gridTag: String) {
-        val bounds = compose.onNodeWithText(text).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        pinchAtBounds(bounds, gridTag)
+    @Test
+    fun mediaDensityIsOneChoiceWhileCollectionGridAdaptsToWindowWidth() {
+        assertEquals(4, resolveMediaGridColumnCount(360f, MediaGridConfiguration(MediaGridDensity.FOUR)))
+        assertEquals(4, resolveMediaGridColumnCount(900f, MediaGridConfiguration(MediaGridDensity.FOUR)))
+        assertEquals(2, resolveCollectionGridColumnCount(360f))
+        assertTrue(resolveCollectionGridColumnCount(900f) > 2)
     }
 
     private fun pinchAtBounds(bounds: androidx.compose.ui.geometry.Rect, gridTag: String) {
@@ -240,23 +145,6 @@ class AlbumGridDensityStateTest {
                 center + Offset(20f, 0f), center + Offset(60f, 0f),
             )
         }
-    }
-
-    private fun assertSameRow(first: String, second: String) {
-        val firstTop = compose.onNodeWithText(first).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
-        val secondTop = compose.onNodeWithText(second).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
-        assertTrue(kotlin.math.abs(firstTop - secondTop) <= 1f)
-    }
-
-    private fun assertDifferentRows(first: String, second: String) {
-        val firstTop = compose.onNodeWithText(first).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
-        val secondTop = compose.onNodeWithText(second).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
-        assertTrue(kotlin.math.abs(firstTop - secondTop) > 1f)
-    }
-
-    private fun scrollToAlbum(name: String) {
-        compose.onNodeWithTag("albums-grid").performScrollToNode(hasText(name))
-        compose.onNodeWithText(name).assertIsDisplayed()
     }
 
     private fun albums() = List(40) { AlbumId("external_primary", "Pictures/Album$it/") }

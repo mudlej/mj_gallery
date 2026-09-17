@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.library
 
 import androidx.paging.PagingSource
+import androidx.room.withTransaction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
@@ -198,6 +199,153 @@ class TimelineReaderMetadataAndFencingTest {
     }
 
     @Test
+    fun fullVolumeReplacementMarksDaysDirtyAndTheNextReadRebuildsExactlyOnce() = runTest {
+        val epoch = publish((1L..600L).map { id -> staged("external_primary", MediaKind.IMAGE, id, id, id) })
+        val reader = RoomTimelineReader(database, dao)
+        val query = TimelineQuery(TimelineDirection.NEWEST_FIRST, "UTC")
+        requireNotNull(reader.prepareNavigation(query).getOrNull())
+        assertEquals(600L, reader.counters().navigationScalarRows)
+        val run = "day-full-replacement"
+        publication.insertStaging(
+            (1L..600L).map { id ->
+                staged("external_primary", MediaKind.IMAGE, id, id + 1_000, id).copy(
+                    runId = run,
+                    candidateAccessEpoch = epoch,
+                )
+            },
+        )
+
+        assertTrue(
+            publication.commitVolumeReplacement(
+                run,
+                epoch,
+                FULL_ACCESS,
+                fixture.volume("external_primary", epoch).copy(durableGeneration = 2),
+            ),
+        )
+        assertEquals(TimelineSeekStatus.DIRTY, requireNotNull(dao.dayState()).status)
+
+        val rebuilt = requireNotNull(reader.prepareNavigation(query).getOrNull())
+        assertEquals(600, rebuilt.itemCount)
+        assertEquals(1_200L, reader.counters().navigationScalarRows)
+        assertTrue(rebuilt === reader.prepareNavigation(query).getOrNull())
+        assertEquals(1_200L, reader.counters().navigationScalarRows)
+    }
+
+    @Test
+    fun transactionRollbackRestoresMediaRevisionAndReadyDayAggregateTogether() = runTest {
+        val epoch = publish((1L..3L).map { id -> staged("external_primary", MediaKind.IMAGE, id, id, id) })
+        val reader = RoomTimelineReader(database, dao)
+        val query = TimelineQuery(TimelineDirection.NEWEST_FIRST, "UTC")
+        val initial = requireNotNull(reader.prepareNavigation(query).getOrNull())
+        val snapshot = requireNotNull(dao.presentationSnapshot())
+        val dayState = requireNotNull(dao.dayState())
+
+        try {
+            database.withTransaction {
+                assertTrue(
+                    publication.commitExact(
+                        epoch,
+                        FULL_ACCESS,
+                        fixture.volume("external_primary", epoch),
+                        fixture.media(epoch, 4, 4, 4),
+                        MediaKind.IMAGE,
+                        4,
+                    ),
+                )
+                throw ControlledRollback
+            }
+        } catch (failure: IllegalStateException) {
+            assertTrue(failure === ControlledRollback)
+        }
+
+        assertEquals(snapshot, dao.presentationSnapshot())
+        assertEquals(dayState, dao.dayState())
+        assertEquals(setOf(1L, 2L, 3L), publication.mediaRowsForTest().map { it.mediaStoreId }.toSet())
+        assertTrue(initial === reader.prepareNavigation(query).getOrNull())
+        assertEquals(3L, reader.counters().navigationScalarRows)
+    }
+
+    @Test
+    fun exactPublicationBurstKeepsDayAndCollectionProjectionsWritable() = runTest {
+        val epoch = publish(listOf(
+            staged("external_primary", MediaKind.IMAGE, 1, 1, 1).copy(relativePath = "Pictures/Test/"),
+        ))
+        val reader = RoomTimelineReader(database, dao)
+        val query = TimelineQuery(TimelineDirection.NEWEST_FIRST, "UTC")
+        requireNotNull(reader.prepareNavigation(query).getOrNull())
+        val fence = fixture.volume("external_primary", epoch)
+
+        (2L..576L).forEach { id ->
+            assertTrue(
+                publication.commitExact(
+                    epoch,
+                    FULL_ACCESS,
+                    fence,
+                    fixture.media(epoch, id, id, id).copy(relativePath = "Pictures/Test/"),
+                    MediaKind.IMAGE,
+                    id,
+                ),
+            )
+        }
+
+        assertEquals(576, requireNotNull(dao.presentationSnapshot()).itemCount)
+        assertEquals(576, requireNotNull(reader.prepareNavigation(query).getOrNull()).itemCount)
+        assertEquals(576, database.albumDao().catalogStart(
+            requireNotNull(dao.presentationSnapshot()).presentationRevision,
+            1,
+        ).single().itemCount)
+
+        (1L..576L).forEach { id ->
+            assertTrue(publication.commitExact(epoch, FULL_ACCESS, fence, null, MediaKind.IMAGE, id))
+        }
+        assertEquals(0, requireNotNull(dao.presentationSnapshot()).itemCount)
+        assertTrue(publication.mediaRowsForTest().isEmpty())
+    }
+
+    @Test
+    fun canonicalDeltaJoinsRowsAlreadyPublishedByTheExactLane() = runTest {
+        val path = "Pictures/MJGalleryTests/"
+        val epoch = publish(listOf(
+            staged("external_primary", MediaKind.IMAGE, 1, 1, 1).copy(relativePath = path),
+        ))
+        val fence = fixture.volume("external_primary", epoch)
+        (2L..316L).forEach { id ->
+            assertTrue(publication.commitExact(
+                epoch, FULL_ACCESS, fence,
+                fixture.media(epoch, id, id, id).copy(relativePath = path), MediaKind.IMAGE, id,
+            ))
+        }
+        val run = "exact-canonical-join"
+        publication.insertStaging((1L..576L).map { id ->
+            staged("external_primary", MediaKind.IMAGE, id, id, id).copy(
+                runId = run,
+                relativePath = path,
+                candidateAccessEpoch = epoch,
+            )
+        })
+
+        assertTrue(publication.commitCanonicalDelta(
+            runId = run,
+            expectedEpoch = epoch,
+            expectedScope = FULL_ACCESS,
+            volumeFence = fence.copy(durableGeneration = 2),
+            activeIds = mapOf(MediaKind.IMAGE to (1L..576L).toSet()),
+        ))
+
+        assertEquals(576, requireNotNull(dao.presentationSnapshot()).itemCount)
+        assertEquals(576, database.albumDao().catalogStart(
+            requireNotNull(dao.presentationSnapshot()).presentationRevision, 1,
+        ).single().itemCount)
+        assertTrue(publication.commitCanonicalDelta(
+            "delete-all", epoch, FULL_ACCESS,
+            volumeFence = fence.copy(durableGeneration = 3),
+            activeIds = mapOf(MediaKind.IMAGE to emptySet()),
+        ))
+        assertEquals(0, requireNotNull(dao.presentationSnapshot()).itemCount)
+    }
+
+    @Test
     fun scalarMetadataQueriesExcludePendingTrashedRowsAndRejectWrongRevision() = runTest {
         val august30 = LocalDate.of(2026, 8, 30)
         val august12 = LocalDate.of(2026, 8, 12)
@@ -331,4 +479,8 @@ class TimelineReaderMetadataAndFencingTest {
         fixture.staged(volume, kind, id, instant, added)
     private fun LocalDate.utcMillis(): Long =
         atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+    private companion object {
+        val ControlledRollback = IllegalStateException("controlled day rollback")
+    }
 }

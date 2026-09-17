@@ -11,6 +11,7 @@ import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.TimelineQuery
 import com.mudlej.mjgallery.library.LibraryVisibility
+import com.mudlej.mjgallery.preferences.MediaGridDensity
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import java.time.LocalDate
@@ -129,6 +130,9 @@ data class TimelineGridConfiguration(
     }
 }
 
+@Immutable
+data class MediaGridConfiguration(val density: MediaGridDensity)
+
 fun resolveTimelineColumnCount(
     availableWidthDp: Float,
     configuration: TimelineGridConfiguration,
@@ -144,6 +148,22 @@ fun resolveTimelineColumnCount(
     return minOf(
         requested,
         resolveTimelineMaximumColumnCount(availableWidthDp, configuration.profile),
+    )
+}
+
+fun resolveMediaGridColumnCount(
+    availableWidthDp: Float,
+    configuration: MediaGridConfiguration,
+): Int {
+    require(availableWidthDp.isFinite() && availableWidthDp >= 0f)
+    val requested = configuration.density.columns ?: maxOf(
+        3,
+        fitTimelineColumns(availableWidthDp, TIMELINE_GRID_AUTOMATIC_TARGET_EDGE_DP),
+    )
+    return minOf(
+        requested,
+        fitTimelineColumns(availableWidthDp, TIMELINE_GRID_SAFE_EDGE_DP),
+        MediaGridDensity.TEN.columns!!,
     )
 }
 
@@ -269,6 +289,7 @@ data class TimelineCallbacks(
     val onPlacementAcknowledged: (Long, TimelineViewportAnchor) -> Unit,
     val onPlacementRejected: (Long) -> Unit,
     val onNavigationRequested: (TimelineNavigationRequest) -> TimelineNavigationRequest?,
+    val onLocalNavigationPlaced: (Long, TimelineViewportAnchor) -> Unit = { _, _ -> },
     val onViewportDemand: (Int, TimelineGenerationIdentity, Long) -> Unit = { _, _, _ -> },
     val onScrollStarted: () -> Unit = {},
 )

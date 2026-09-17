@@ -10,6 +10,7 @@ import com.mudlej.mjgallery.library.db.MIGRATION_1_2
 import com.mudlej.mjgallery.library.db.MIGRATION_2_3
 import com.mudlej.mjgallery.library.db.MIGRATION_3_4
 import com.mudlej.mjgallery.library.db.MIGRATION_4_5
+import com.mudlej.mjgallery.library.db.MIGRATION_5_6
 import com.mudlej.mjgallery.library.db.COLLECTION_PROJECTION_CALLBACK
 import com.mudlej.mjgallery.library.db.TimelineDao
 import dagger.Binds
@@ -64,7 +65,7 @@ object LibraryModule {
         Room.databaseBuilder(context, LibraryDatabase::class.java, "mj-library.db")
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .addCallback(COLLECTION_PROJECTION_CALLBACK)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .build()
 
     @Provides

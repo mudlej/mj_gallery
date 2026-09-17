@@ -3,7 +3,6 @@ package com.mudlej.mjgallery.feature.browse
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import androidx.paging.map
 import arrow.core.Either
@@ -45,7 +44,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -84,7 +82,7 @@ internal class TimelineViewModel private constructor(
 
     private var anchor = savedStateHandle.readTimelineAnchor()
     private val query = MutableStateFlow(anchor?.generationIdentity?.query ?: TimelineQuery(TimelineDirection.NEWEST_FIRST, ZoneId.systemDefault().id))
-    private val mutablePresentation = MutableStateFlow(EMPTY_PRESENTATION.copy(
+    private val mutablePresentation = MutableStateFlow(EMPTY_TIMELINE_PRESENTATION.copy(
         state = if (libraryStates.value is LibraryState.Ready) TimelineScreenState.Opening else TimelineScreenState.Bootstrapping,
     ))
     val presentation = mutablePresentation.asStateFlow()
@@ -136,7 +134,7 @@ internal class TimelineViewModel private constructor(
                     pageLifetime?.cancel()
                     pageLifetime = null
                     if (library !is LibraryState.Ready || library.itemCount == 0) {
-                        mutablePresentation.value = EMPTY_PRESENTATION.copy(state = library.toScreenState())
+                        mutablePresentation.value = EMPTY_TIMELINE_PRESENTATION.copy(state = library.toScreenState())
                         if (library != LibraryState.Bootstrapping) returnPlacement.fallback()
                         return@coroutineScope
                     }
@@ -151,7 +149,7 @@ internal class TimelineViewModel private constructor(
                     mutablePresentation.value = if (retaining) presentation.value.copy(state = requireNotNull(previous).copy(
                         refreshing = true, contentOutdated = true, navigationIndex = null,
                         navigationRequest = null, settledPlacement = null, navigationUnavailable = false,
-                    )) else EMPTY_PRESENTATION.copy(state = TimelineScreenState.Opening)
+                    )) else EMPTY_TIMELINE_PRESENTATION.copy(state = TimelineScreenState.Opening)
                     preparation = async {
                         prepareNavigation(library, capturedQuery)
                     }
@@ -162,9 +160,7 @@ internal class TimelineViewModel private constructor(
         }
     }
 
-    fun navigate(request: TimelineNavigationRequest): TimelineNavigationRequest? {
-        return navigateFromRoute(null, request)
-    }
+    fun navigate(request: TimelineNavigationRequest): TimelineNavigationRequest? = navigateFromRoute(null, request)
 
     fun returnFromViewer(request: ViewerReturnRequest) {
         if (!returnPlacement.begin(request)) return
@@ -186,7 +182,7 @@ internal class TimelineViewModel private constructor(
         attachmentId: Long?,
         request: TimelineNavigationRequest,
     ): TimelineNavigationRequest? {
-        if (!isCurrentRouteAttachment(attachmentId)) return null
+        if (!attachmentId.matchesTimelineRoute(currentRouteAttachmentId)) return null
         if (returnPlacement.pending != null) return null
         val content = presentation.value.state as? TimelineScreenState.Content ?: return null
         if (!content.matches(libraryStates.value)) return null
@@ -202,28 +198,30 @@ internal class TimelineViewModel private constructor(
         if (index.indexOf(request.position.epochDay) < 0 || request.position.globalOrdinal !in 0 until content.itemCount) return null
         val local = request.localAnchor?.takeIf { fromCurrentWindow }
         if (local != null) {
-            if (!isCurrentAnchor(local)) return null
+            if (!presentation.value.matchesAnchor(local, libraryStates.value)) return null
             latestAcceptedRequestId = request.requestId
             intentSequence++
             openJob?.cancel()
             target = local.toReaderTarget()
             targetPixelOffset = -request.position.scrollOffset
-            updateContent { it.copy(
-                navigationRequest = request,
-                acceptedRequestCursor = request.requestId,
-                settledPlacement = TimelineSettledPlacement(
-                    placementId = ++placementSequence,
-                    position = TimelinePlacementTarget(
-                        local.position,
-                        request.position.globalOrdinal,
-                        request.presentationRevision,
+            updateContent {
+                it.copy(
+                    navigationRequest = request,
+                    acceptedRequestCursor = request.requestId,
+                    settledPlacement = if (request.handleFraction != null) null else TimelineSettledPlacement(
+                        placementId = ++placementSequence,
+                        position = TimelinePlacementTarget(
+                            local.position,
+                            request.position.globalOrdinal,
+                            request.presentationRevision,
+                        ),
+                        pixelOffset = -request.position.scrollOffset,
+                        navigationRequestId = request.requestId,
+                        header = request.position.header,
                     ),
-                    pixelOffset = -request.position.scrollOffset,
-                    navigationRequestId = request.requestId,
-                    header = request.position.header,
-                ),
-                navigationFailed = false,
-            ) }
+                    navigationFailed = false,
+                )
+            }
         } else {
             val accepted = request.copy(localAnchor = null)
             val snapshot = readerSnapshot?.forContent(content) ?: return null
@@ -239,9 +237,25 @@ internal class TimelineViewModel private constructor(
         return request
     }
 
+    internal fun acknowledgeLocalNavigationFromRoute(
+        attachmentId: Long?,
+        requestId: Long,
+        measuredAnchor: TimelineViewportAnchor,
+    ): Boolean {
+        if (!attachmentId.matchesTimelineRoute(currentRouteAttachmentId) ||
+            !presentation.value.matchesAnchor(measuredAnchor, libraryStates.value)) return false
+        val content = presentation.value.state as? TimelineScreenState.Content ?: return false
+        val request = content.navigationRequest ?: return false
+        if (!content.matches(libraryStates.value) || !request.matchesLocalPlacement(requestId, measuredAnchor)) return false
+        confirmAnchor(measuredAnchor)
+        updateContent { it.copy(settledPlacement = null,
+            navigationRequest = request.copy(status = TimelineNavigationStatus.PLACED), navigationFailed = false) }
+        return true
+    }
+
     internal fun beginDirectScroll(attachmentId: Long) {
         if (returnPlacement.pending != null) return
-        if (!isCurrentRouteAttachment(attachmentId)) return
+        if (!attachmentId.matchesTimelineRoute(currentRouteAttachmentId)) return
         if ((presentation.value.state as? TimelineScreenState.Content)?.contentOutdated == true) return
         if (demandedOrdinal == null) {
             intentSequence++
@@ -252,7 +266,7 @@ internal class TimelineViewModel private constructor(
 
     internal fun demandMedia(attachmentId: Long, ordinal: Int, identity: TimelineGenerationIdentity, revision: Long) {
         if (returnPlacement.pending != null) return
-        if (!isCurrentRouteAttachment(attachmentId)) return
+        if (!attachmentId.matchesTimelineRoute(currentRouteAttachmentId)) return
         val content = presentation.value.state as? TimelineScreenState.Content ?: return
         if (!content.matches(libraryStates.value) || revision != content.presentationRevision ||
             identity.query != content.generationIdentity.query || ordinal !in 0 until content.itemCount) return
@@ -317,7 +331,7 @@ internal class TimelineViewModel private constructor(
                 else {
                     pageLifetime?.cancel()
                     pageLifetime = null
-                    mutablePresentation.value = EMPTY_PRESENTATION.copy(state = TimelineScreenState.Unavailable)
+                    mutablePresentation.value = EMPTY_TIMELINE_PRESENTATION.copy(state = TimelineScreenState.Unavailable)
                 }
                 return@launch
             }
@@ -346,7 +360,7 @@ internal class TimelineViewModel private constructor(
 
     fun restoreMedia(anchor: TimelineViewportAnchor) {
         if (returnPlacement.pending != null) return
-        if (!isCurrentAnchor(anchor)) return
+        if (!presentation.value.matchesAnchor(anchor, libraryStates.value)) return
         open(anchor.toReaderTarget(), null, anchor.pixelOffset)
     }
 
@@ -366,6 +380,12 @@ internal class TimelineViewModel private constructor(
             updateContent { it.copy(settledPlacement = placement.copy(placementId = ++placementSequence)) }
             return TimelineRouteAttachment(attachmentId)
         }
+        val interruptedPlacement = content.navigationRequest?.recreatedLocalPlacement(placementSequence + 1L)
+        if (interruptedPlacement != null) {
+            placementSequence = interruptedPlacement.placementId
+            updateContent { it.copy(settledPlacement = interruptedPlacement) }
+            return TimelineRouteAttachment(attachmentId)
+        }
         if (returnPlacement.pending != null) return TimelineRouteAttachment(attachmentId, presentation.value.generationId)
         if (
             content.navigationRequest?.status?.let { it != TimelineNavigationStatus.PLACED } == true ||
@@ -373,7 +393,7 @@ internal class TimelineViewModel private constructor(
         ) {
             return TimelineRouteAttachment(attachmentId, presentation.value.generationId)
         }
-        val confirmed = anchor?.takeIf(::isCurrentAnchor)
+        val confirmed = anchor?.takeIf { presentation.value.matchesAnchor(it, libraryStates.value) }
             ?: return TimelineRouteAttachment(attachmentId)
         val ordinal = confirmed.globalOrdinal
         if (ordinal != null) {
@@ -401,10 +421,10 @@ internal class TimelineViewModel private constructor(
         attachmentId: Long?,
         reflow: TimelineReflowTarget,
     ): Boolean {
-        if (!isCurrentRouteAttachment(attachmentId)) return false
+        if (!attachmentId.matchesTimelineRoute(currentRouteAttachmentId)) return false
         if (returnPlacement.pending != null) return false
         val anchor = reflow.anchor
-        if (!isCurrentAnchor(anchor)) return false
+        if (!presentation.value.matchesAnchor(anchor, libraryStates.value)) return false
         val content = presentation.value.state as? TimelineScreenState.Content ?: return false
         if (reflow.globalOrdinal !in 0 until content.itemCount) return false
         intentSequence++
@@ -438,7 +458,7 @@ internal class TimelineViewModel private constructor(
         anchor: TimelineViewportAnchor,
     ) {
         if (returnPlacement.pending != null) return
-        if (!isCurrentRouteAttachment(attachmentId)) return
+        if (!attachmentId.matchesTimelineRoute(currentRouteAttachmentId)) return
         if (
             attachmentId != null &&
             (presentation.value.state as? TimelineScreenState.Content)?.settledPlacement != null
@@ -448,29 +468,25 @@ internal class TimelineViewModel private constructor(
         val retainedAnchor = content.contentOutdated && content.visibility != null &&
             content.visibility == library?.visibility && content.scope == library.scope &&
             anchor.generationIdentity == content.generationIdentity && anchor.presentationRevision == content.presentationRevision
-        if (!isCurrentAnchor(anchor) && !retainedAnchor) return
+        if (!presentation.value.matchesAnchor(anchor, libraryStates.value) && !retainedAnchor) return
         confirmAnchor(anchor)
-    }
-
-    fun acknowledgePlacement(placementId: Long) {
-        acknowledgePlacementFromRoute(null, placementId, null)
     }
 
     internal fun acknowledgePlacementFromRoute(
         attachmentId: Long?,
         placementId: Long,
-        measuredAnchor: TimelineViewportAnchor?,
+        measuredAnchor: TimelineViewportAnchor,
     ): Boolean {
-        if (!isCurrentRouteAttachment(attachmentId)) return false
-        if (measuredAnchor != null && !isCurrentAnchor(measuredAnchor)) return false
+        if (!attachmentId.matchesTimelineRoute(currentRouteAttachmentId) ||
+            !presentation.value.matchesAnchor(measuredAnchor, libraryStates.value)) return false
         val content = presentation.value.state as? TimelineScreenState.Content ?: return false
-        if (!content.matches(libraryStates.value) || content.settledPlacement?.placementId != placementId) return false
-        if (returnPlacement.pending != null && measuredAnchor == null) return false
+        val placement = content.settledPlacement?.takeIf { it.placementId == placementId } ?: return false
+        if (!content.matches(libraryStates.value) || !measuredAnchor.matches(placement.position)) return false
         if (returnPlacement.pending != null && viewerReturn.value?.generation != content.generationIdentity.generationId) return false
         returnPlacement.pending?.let {
-            returnPlacement.placed(it.id, content.generationIdentity.generationId, content.settledPlacement.position.position.key)
+            returnPlacement.placed(it.id, content.generationIdentity.generationId, placement.position.position.key)
         }
-        measuredAnchor?.let(::confirmAnchor)
+        confirmAnchor(measuredAnchor)
         updateContent { it.copy(settledPlacement = null,
             navigationRequest = it.navigationRequest?.copy(status = TimelineNavigationStatus.PLACED), navigationFailed = false) }
         return true
@@ -481,7 +497,7 @@ internal class TimelineViewModel private constructor(
     }
 
     internal fun rejectPlacementFromRoute(attachmentId: Long?, placementId: Long) {
-        if (!isCurrentRouteAttachment(attachmentId)) return
+        if (!attachmentId.matchesTimelineRoute(currentRouteAttachmentId)) return
         val content = presentation.value.state as? TimelineScreenState.Content ?: return
         if (!content.matches(libraryStates.value) || content.settledPlacement?.placementId != placementId) return
         returnPlacement.fallback()
@@ -503,12 +519,7 @@ internal class TimelineViewModel private constructor(
 
     fun updateTimeZone(timeZoneId: String) = updateQuery(query.value.copy(timeZoneId = timeZoneId))
 
-    fun requestAccessKinds(): Set<MediaAccessKind> = when (val current = state.value) {
-        is TimelineScreenState.PermissionRequired -> current.scope.missingKinds()
-        is TimelineScreenState.Content -> current.scope.missingKinds()
-        is TimelineScreenState.Empty -> current.scope.missingKinds()
-        else -> setOf(MediaAccessKind.IMAGE, MediaAccessKind.VIDEO)
-    }
+    fun requestAccessKinds(): Set<MediaAccessKind> = state.value.requiredAccessKinds()
     fun changeAccessKinds(): Set<MediaAccessKind> = setOf(MediaAccessKind.IMAGE, MediaAccessKind.VIDEO)
     fun permissionResult() = requestRefresh(RefreshTrigger.PERMISSION_RESULT)
     suspend fun updateGridColumns(
@@ -565,15 +576,6 @@ internal class TimelineViewModel private constructor(
         return index
     }
 
-    private fun isCurrentAnchor(anchor: TimelineViewportAnchor): Boolean =
-        (presentation.value.state as? TimelineScreenState.Content)?.let {
-            it.generationIdentity == anchor.generationIdentity && it.presentationRevision == anchor.presentationRevision &&
-                it.matches(libraryStates.value)
-        } == true
-
-    private fun isCurrentRouteAttachment(attachmentId: Long?): Boolean =
-        attachmentId == null || currentRouteAttachmentId == attachmentId
-
     private fun confirmAnchor(anchor: TimelineViewportAnchor) {
         val placement = (presentation.value.state as? TimelineScreenState.Content)?.settledPlacement?.position
         this.anchor = anchor.copy(globalOrdinal = anchor.globalOrdinal ?: placement?.takeIf { it.position == anchor.position }?.globalOrdinal)
@@ -588,11 +590,4 @@ internal class TimelineViewModel private constructor(
         mutablePresentation.value = current.copy(state = transform(content))
     }
 
-    private companion object {
-        val EMPTY_PRESENTATION = TimelineUiPresentation(TimelineScreenState.Bootstrapping, flowOf(PagingData.empty()), 0)
-    }
 }
-
-internal const val LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY =
-    "androidx.lifecycle.ViewModelProvider.DefaultKey:com.mudlej.mjgallery.integration.TimelineViewModel"
-internal const val TIMELINE_ROOT_VIEW_MODEL_KEY = "mj.timeline.root.TimelineViewModel"

@@ -14,13 +14,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReconcileStagingEntity::class,
         TimelineSeekStateEntity::class,
         TimelineSeekAnchorEntity::class,
+        TimelineDayStateEntity::class,
+        TimelineDayAggregateEntity::class,
         AlbumAggregateEntity::class,
         FolderNodeEntity::class,
         FolderMembershipEntity::class,
         FolderSortKeyEntity::class,
         CollectionProjectionControlEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 @TypeConverters(LibraryTypeConverters::class)
@@ -216,5 +218,55 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
                 "(SELECT `albumMetadataReady` FROM `access_state` WHERE `singletonId` = 1)",
         )
         db.execSQL("UPDATE `access_state` SET `albumMetadataReady` = 0")
+    }
+}
+
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `timeline_day_state` (
+                `singletonId` INTEGER NOT NULL,
+                `presentationRevision` INTEGER NOT NULL,
+                `accessEpoch` INTEGER NOT NULL,
+                `itemCount` INTEGER NOT NULL,
+                `timeZoneId` TEXT NOT NULL,
+                `baseRevision` INTEGER NOT NULL,
+                `status` TEXT NOT NULL,
+                PRIMARY KEY(`singletonId`)
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `timeline_day_aggregate` (
+                `epochDay` INTEGER NOT NULL,
+                `itemCount` INTEGER NOT NULL,
+                `changedRevision` INTEGER NOT NULL,
+                PRIMARY KEY(`epochDay`)
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE INDEX IF NOT EXISTS `index_timeline_day_aggregate_changedRevision`
+            ON `timeline_day_aggregate` (`changedRevision`)
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            INSERT OR REPLACE INTO `timeline_day_state` (
+                `singletonId`, `presentationRevision`, `accessEpoch`, `itemCount`,
+                `timeZoneId`, `baseRevision`, `status`
+            )
+            SELECT 1, `presentationRevision`, `accessEpoch`, `timelineItemCount`,
+                   '', `presentationRevision`, 'DIRTY'
+            FROM `access_state`
+            WHERE `singletonId` = 1
+            """.trimIndent(),
+        )
+        db.execSQL("DROP TRIGGER IF EXISTS `media_item_collection_insert`")
+        db.execSQL("DROP TRIGGER IF EXISTS `media_item_collection_update`")
+        installCollectionProjectionSchema(db)
     }
 }

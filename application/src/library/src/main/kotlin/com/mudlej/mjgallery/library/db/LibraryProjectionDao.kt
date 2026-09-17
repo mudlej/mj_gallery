@@ -10,7 +10,6 @@ import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.library.allows
-
 @Dao
 abstract class LibraryProjectionDao {
     @Query("SELECT * FROM access_state WHERE singletonId = 1")
@@ -27,10 +26,18 @@ abstract class LibraryProjectionDao {
     protected abstract suspend fun projectionSnapshot(): TimelinePresentationSnapshot?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    protected abstract suspend fun writeAccessState(state: AccessStateEntity)
+    internal abstract suspend fun writeAccessState(state: AccessStateEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    protected abstract suspend fun writeTimelineSeekState(state: TimelineSeekStateEntity)
+    internal abstract suspend fun writeTimelineSeekState(state: TimelineSeekStateEntity)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) internal abstract suspend fun writeTimelineDayState(
+        state: TimelineDayStateEntity,
+    )
+    @Query("SELECT * FROM timeline_day_state WHERE singletonId = 1") internal abstract suspend fun timelineDayState(): TimelineDayStateEntity?
+    @Query("SELECT * FROM timeline_day_aggregate WHERE epochDay = :epochDay") internal abstract suspend fun timelineDay(
+        epochDay: Long,
+    ): TimelineDayAggregateEntity?
+    @Upsert internal abstract suspend fun upsertTimelineDays(rows: List<TimelineDayAggregateEntity>)
     @Query(
         """
         UPDATE access_state
@@ -38,7 +45,7 @@ abstract class LibraryProjectionDao {
         WHERE singletonId = 1 AND presentationRevision = :expectedRevision
         """,
     )
-    protected abstract suspend fun writePresentationMetadata(
+    internal abstract suspend fun writePresentationMetadata(
         expectedRevision: Long,
         nextRevision: Long,
         itemCount: Int,
@@ -48,53 +55,11 @@ abstract class LibraryProjectionDao {
     abstract suspend fun discardAllStaging()
 
     @Transaction
-    open suspend fun gateAccess(scope: MediaAccessScope, reselected: Boolean): Boolean {
-        val current = accessState() ?: return false
-        if (!reselected && current.imageGrant == scope.images && current.videoGrant == scope.videos) return false
-        beginScopeReplacement(scope)
-        return true
-    }
+    open suspend fun gateAccess(scope: MediaAccessScope, reselected: Boolean): Boolean =
+        gateAccessTransaction(scope, reselected)
 
     @Transaction
-    open suspend fun beginScopeReplacement(scope: MediaAccessScope): Long {
-        val previous = accessState()
-        val previousEpoch = previous?.accessEpoch ?: 0L
-        check(previousEpoch < Long.MAX_VALUE) { "Access epoch exhausted" }
-        val epoch = previousEpoch + 1L
-        val presentationChanged = previous != null && (
-            previous.imageGrant != scope.images ||
-                previous.videoGrant != scope.videos ||
-                previous.phase != AccessPhase.EVALUATING ||
-                previous.timelineItemCount != 0
-            )
-        val presentationRevision = if (presentationChanged) {
-            requireNotNull(previous).nextPresentationRevision()
-        } else {
-            previous?.presentationRevision ?: 0L
-        }
-        writeAccessState(
-            AccessStateEntity(
-                imageGrant = scope.images,
-                videoGrant = scope.videos,
-                accessEpoch = epoch,
-                phase = AccessPhase.EVALUATING,
-                diagnosticId = null,
-                presentationRevision = presentationRevision,
-                timelineItemCount = 0,
-                albumMetadataReady = false,
-            ),
-        )
-        writeTimelineSeekState(
-            TimelineSeekStateEntity(
-                presentationRevision = presentationRevision,
-                accessEpoch = epoch,
-                itemCount = 0,
-                stride = TIMELINE_SEEK_STRIDE,
-                status = TimelineSeekStatus.DIRTY,
-            ),
-        )
-        return epoch
-    }
+    open suspend fun beginScopeReplacement(scope: MediaAccessScope): Long = beginScopeReplacementTransaction(scope)
 
     @Query("SELECT * FROM volume_checkpoint WHERE committedAccessEpoch = :accessEpoch ORDER BY volumeName")
     abstract suspend fun checkpoints(accessEpoch: Long): List<VolumeCheckpointEntity>
@@ -166,9 +131,27 @@ abstract class LibraryProjectionDao {
     @Query("DELETE FROM media_item WHERE volumeName = :volumeName")
     protected abstract suspend fun deleteVolumeItems(volumeName: String)
     @Query(
-        "SELECT kind, mediaStoreId FROM media_item WHERE volumeName = :volumeName AND accessEpoch = :accessEpoch",
+        "SELECT kind, mediaStoreId, timelineInstant FROM media_item " +
+            "WHERE volumeName = :volumeName AND accessEpoch = :accessEpoch",
     )
     protected abstract suspend fun volumeMediaIdentities(volumeName: String, accessEpoch: Long): List<MediaIdentityRow>
+    @Query(
+        """
+        SELECT CASE WHEN m.accessEpoch = :expectedEpoch THEN m.timelineInstant ELSE NULL END
+                   AS previousTimelineInstant,
+               s.timelineInstant AS nextTimelineInstant
+        FROM reconcile_staging AS s
+        LEFT JOIN media_item AS m
+          ON m.volumeName = s.volumeName
+         AND m.kind = s.kind
+         AND m.mediaStoreId = s.mediaStoreId
+        WHERE s.runId = :runId AND s.volumeName = :volumeName
+          AND s.isPending = 0 AND s.isTrashed = 0
+        """,
+    )
+    protected abstract suspend fun canonicalTimelineChanges(
+        runId: String, volumeName: String, expectedEpoch: Long,
+    ): List<CanonicalTimelineChangeRow>
 
     @Query(
         """
@@ -206,6 +189,7 @@ abstract class LibraryProjectionDao {
     @Query(CollectionProjectionSql.SET_TRIGGERS) abstract suspend fun setCollectionTriggers(enabled: Boolean)
     @Query(CollectionProjectionSql.CLEAR_ALBUMS) abstract suspend fun clearAlbumProjection(volumeName: String?)
     @Query(CollectionProjectionSql.CLEAR_FOLDERS) abstract suspend fun clearFolderProjection(volumeName: String?)
+    @Query("DELETE FROM folder_membership WHERE :volumeName IS NULL OR folderVolumeName = :volumeName") abstract suspend fun clearFolderMembershipProjection(volumeName: String?)
     @Query(CollectionProjectionSql.REBUILD_ALBUMS) abstract suspend fun rebuildAlbumProjection(volumeName: String?)
     @Query(CollectionProjectionSql.REBUILD_MEMBERSHIPS) abstract suspend fun rebuildFolderMemberships(volumeName: String?)
     @Query(CollectionProjectionSql.REBUILD_NODES) abstract suspend fun rebuildFolderNodes(volumeName: String?)
@@ -338,7 +322,7 @@ abstract class LibraryProjectionDao {
         beginBulkCollectionProjection(null)
         finishBulkCollectionProjection(null)
         check(markAlbumMetadataReady(access.accessEpoch) == 1)
-        advancePresentationRevision()
+        advancePresentationRevision(TimelineDayAdvance.Unchanged)
         return true
     }
 
@@ -381,14 +365,16 @@ abstract class LibraryProjectionDao {
         val readyVolumeNames = volumes
             .filter { it.isTimelineReady(expectedEpoch) }
             .map(VolumeCheckpointEntity::volumeName)
-        val presentationChanged = !current.albumMetadataReady || replacementRowsDiffer(
+        val rowsDiffer = replacementRowsDiffer(
             runId = runId,
             expectedEpoch = expectedEpoch,
             volumeName = null,
             readyVolumeNames = readyVolumeNames,
             imageGrant = expectedScope.images,
             videoGrant = expectedScope.videos,
-        ) || checkpointsDiffer(allCheckpoints(), volumes, expectedEpoch)
+        )
+        val checkpointPresentationChanged = checkpointsDiffer(allCheckpoints(), volumes, expectedEpoch)
+        val presentationChanged = !current.albumMetadataReady || rowsDiffer || checkpointPresentationChanged
         beginBulkCollectionProjection(null)
         clearMediaItems()
         copyPublishedRun(runId)
@@ -397,7 +383,15 @@ abstract class LibraryProjectionDao {
         if (volumes.isNotEmpty()) insertVolumeCheckpoints(volumes)
         check(markAlbumMetadataReady(expectedEpoch) == 1)
         discardRun(runId)
-        if (presentationChanged) advancePresentationRevision()
+        if (presentationChanged) {
+            advancePresentationRevision(
+                if (rowsDiffer || checkpointPresentationChanged) {
+                    TimelineDayAdvance.Dirty
+                } else {
+                    TimelineDayAdvance.Unchanged
+                },
+            )
+        }
         return true
     }
 
@@ -443,7 +437,13 @@ abstract class LibraryProjectionDao {
         }
         if (presentationChanged) {
             publishMissingFolderSortKeys()
-            advancePresentationRevision()
+            val previous = existing?.takeIf { it.accessEpoch == expectedEpoch }?.timelineInstant
+            advancePresentationRevision(
+                TimelineDayAdvance.Delta(
+                    previousTimelineInstants = listOfNotNull(previous),
+                    nextTimelineInstants = listOfNotNull(item?.timelineInstant),
+                ),
+            )
         }
         return true
     }
@@ -482,11 +482,16 @@ abstract class LibraryProjectionDao {
             videoGrant = expectedScope.videos,
         )
         var rowsChanged = currentReady && nextReady && stagedRowsChanged
+        val stagedTimelineChanges = canonicalTimelineChanges(runId, volumeFence.volumeName, expectedEpoch)
+        val removedTimelineInstants = ArrayList<Long>()
         volumeMediaIdentities(volumeFence.volumeName, expectedEpoch).forEach { identity ->
             val activeKindIds = activeIds[identity.kind] ?: return@forEach
             if (identity.mediaStoreId !in activeKindIds) {
                 deleteMediaItem(volumeFence.volumeName, identity.kind, identity.mediaStoreId)
-                if (currentReady) rowsChanged = true
+                if (currentReady) {
+                    rowsChanged = true
+                    removedTimelineInstants += identity.timelineInstant
+                }
             }
         }
         if (stagedRowsChanged) copyVolumeRun(runId, volumeFence.volumeName)
@@ -497,7 +502,21 @@ abstract class LibraryProjectionDao {
             rowsChanged ||
             checkpoint.presentationAt(expectedEpoch) != volumeFence.presentationAt(expectedEpoch)
         ) {
-            advancePresentationRevision()
+            val canApplyDelta = currentReady && nextReady
+            advancePresentationRevision(
+                if (canApplyDelta) {
+                    TimelineDayAdvance.Delta(
+                        previousTimelineInstants = stagedTimelineChanges.mapNotNull {
+                            it.previousTimelineInstant
+                        } + removedTimelineInstants,
+                        nextTimelineInstants = stagedTimelineChanges.map {
+                            it.nextTimelineInstant
+                        },
+                    )
+                } else {
+                    TimelineDayAdvance.Dirty
+                },
+            )
         }
         return true
     }
@@ -568,27 +587,8 @@ abstract class LibraryProjectionDao {
     )
     abstract suspend fun timelineCount(): Int
 
-    private suspend fun advancePresentationRevision() {
-        val current = requireNotNull(accessState()) { "Presentation metadata requires access state" }
-        val nextRevision = current.nextPresentationRevision()
-        val itemCount = timelineCount()
-        check(
-            writePresentationMetadata(
-                expectedRevision = current.presentationRevision,
-                nextRevision = nextRevision,
-                itemCount = itemCount,
-            ) == 1,
-        ) { "Presentation revision changed inside transaction" }
-        writeTimelineSeekState(
-            TimelineSeekStateEntity(
-                presentationRevision = nextRevision,
-                accessEpoch = current.accessEpoch,
-                itemCount = itemCount,
-                stride = TIMELINE_SEEK_STRIDE,
-                status = TimelineSeekStatus.DIRTY,
-            ),
-        )
-    }
+    private suspend fun advancePresentationRevision(dayAdvance: TimelineDayAdvance = TimelineDayAdvance.Dirty) =
+        advancePresentationRevisionTransaction(dayAdvance)
 
     @Query("SELECT * FROM media_item ORDER BY timelineInstant DESC, dateAdded DESC, volumeName ASC, kind ASC, mediaStoreId DESC")
     abstract suspend fun mediaRowsForTest(): List<MediaItemEntity>

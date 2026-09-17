@@ -47,6 +47,7 @@ internal suspend fun LibraryProjectionDao.beginBulkCollectionProjection(volumeNa
     writeCollectionSortKeyVersion("")
     clearAlbumProjection(volumeName)
     clearFolderProjection(volumeName)
+    clearFolderMembershipProjection(volumeName)
 }
 
 internal suspend fun LibraryProjectionDao.finishBulkCollectionProjection(volumeName: String?) {

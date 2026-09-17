@@ -26,6 +26,87 @@ class LibraryMigrationTest {
     )
 
     @Test
+    fun versionFivePreservesProjectionRecoveryRowsAndAddsDirtyDayMetadata() {
+        helper.createDatabase(VERSION_FIVE_DATABASE, 5).apply {
+            execSQL(
+                """
+                INSERT INTO access_state (
+                    singletonId, imageGrant, videoGrant, accessEpoch, phase, diagnosticId,
+                    presentationRevision, timelineItemCount, albumMetadataReady
+                ) VALUES (1, 'FULL', 'FULL', 21, 'READY', NULL, 12, 1, 1)
+                """.trimIndent(),
+            )
+            execSQL(
+                """
+                INSERT INTO volume_checkpoint (
+                    volumeName, opaqueVersion, durableGeneration, mounted,
+                    reconcileState, committedAccessEpoch
+                ) VALUES ('external_primary', 'v5', 31, 1, 'READY', 21)
+                """.trimIndent(),
+            )
+            execSQL(
+                """
+                INSERT INTO media_item (
+                    volumeName, kind, mediaStoreId, relativePath, displayName, mimeType,
+                    width, height, durationMillis, timelineInstant, dateAdded,
+                    generationModified, size, accessEpoch, timelineSortInstant,
+                    dateAddedSortValue, mediaStoreIdSortValue
+                ) VALUES (
+                    'external_primary', 'IMAGE', 5, 'Pictures/Test/', 'five.jpg',
+                    'image/jpeg', 1, 1, 0, 500, 5, 31, 1, 21,
+                    9223372036854775307, 9223372036854775802, 9223372036854775802
+                )
+                """.trimIndent(),
+            )
+            execSQL(
+                """
+                INSERT INTO reconcile_staging (
+                    runId, volumeName, kind, mediaStoreId, relativePath, displayName,
+                    mimeType, width, height, durationMillis, timelineInstant, dateAdded,
+                    generationModified, size, isPending, isTrashed, candidateAccessEpoch,
+                    seenInFinalFence
+                ) VALUES (
+                    'unfinished-v5', 'external_primary', 'IMAGE', 6, 'Pictures/Test/',
+                    'six.jpg', 'image/jpeg', 1, 1, 0, 600, 6, 32, 1, 0, 0, 21, 1
+                )
+                """.trimIndent(),
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            VERSION_FIVE_DATABASE,
+            6,
+            true,
+            MIGRATION_5_6,
+        )
+
+        listOf("media_item", "volume_checkpoint", "reconcile_staging").forEach { table ->
+            migrated.query("SELECT COUNT(*) FROM $table").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(1, it.getInt(0))
+            }
+        }
+        migrated.query(
+            "SELECT presentationRevision, accessEpoch, itemCount, timeZoneId, baseRevision, status " +
+                "FROM timeline_day_state WHERE singletonId = 1",
+        ).use {
+            assertTrue(it.moveToFirst())
+            assertEquals(12L, it.getLong(0))
+            assertEquals(21L, it.getLong(1))
+            assertEquals(1, it.getInt(2))
+            assertEquals("", it.getString(3))
+            assertEquals(12L, it.getLong(4))
+            assertEquals("DIRTY", it.getString(5))
+        }
+        migrated.query("SELECT COUNT(*) FROM timeline_day_aggregate").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(0, it.getInt(0))
+        }
+        migrated.close()
+    }
+
+    @Test
     fun versionFourPreservesAuthorityRowsAndRequiresCollectionProjectionRebuild() {
         helper.createDatabase(VERSION_FOUR_DATABASE, 4).apply {
             execSQL(
@@ -76,9 +157,10 @@ class LibraryMigrationTest {
 
         val migrated = helper.runMigrationsAndValidate(
             VERSION_FOUR_DATABASE,
-            5,
+            6,
             true,
             MIGRATION_4_5,
+            MIGRATION_5_6,
         )
         migrated.query("SELECT albumMetadataReady FROM access_state WHERE singletonId = 1").use {
             assertTrue(it.moveToFirst())
@@ -107,7 +189,7 @@ class LibraryMigrationTest {
             LibraryDatabase::class.java,
             VERSION_FOUR_DATABASE,
         ).addCallback(COLLECTION_PROJECTION_CALLBACK)
-            .addMigrations(MIGRATION_4_5).build()
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6).build()
         try {
             runBlocking {
                 val dao = database.libraryDao()
@@ -160,12 +242,13 @@ class LibraryMigrationTest {
 
         val migrated = helper.runMigrationsAndValidate(
             VERSION_ONE_DATABASE,
-            5,
+            6,
             true,
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
             MIGRATION_4_5,
+            MIGRATION_5_6,
         )
         migrated.query(
             """
@@ -229,11 +312,12 @@ class LibraryMigrationTest {
 
         val migrated = helper.runMigrationsAndValidate(
             VERSION_TWO_READY_DATABASE,
-            5,
+            6,
             true,
             MIGRATION_2_3,
             MIGRATION_3_4,
             MIGRATION_4_5,
+            MIGRATION_5_6,
         )
         migrated.query(
             "SELECT presentationRevision, timelineItemCount FROM access_state WHERE singletonId = 1",
@@ -286,11 +370,12 @@ class LibraryMigrationTest {
 
         val migrated = helper.runMigrationsAndValidate(
             VERSION_TWO_UNAVAILABLE_DATABASE,
-            5,
+            6,
             true,
             MIGRATION_2_3,
             MIGRATION_3_4,
             MIGRATION_4_5,
+            MIGRATION_5_6,
         )
         migrated.query(
             """
@@ -346,10 +431,11 @@ class LibraryMigrationTest {
 
         val migrated = helper.runMigrationsAndValidate(
             VERSION_THREE_DATABASE,
-            5,
+            6,
             true,
             MIGRATION_3_4,
             MIGRATION_4_5,
+            MIGRATION_5_6,
         )
         migrated.query(
             "SELECT albumMetadataReady, presentationRevision, timelineItemCount FROM access_state",
@@ -379,7 +465,7 @@ class LibraryMigrationTest {
             LibraryDatabase::class.java,
             VERSION_THREE_DATABASE,
         ).addCallback(COLLECTION_PROJECTION_CALLBACK)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build()
         try {
             runBlocking {
                 val dao = database.libraryDao()
@@ -491,5 +577,6 @@ class LibraryMigrationTest {
         const val VERSION_TWO_UNAVAILABLE_DATABASE = "library-migration-v2-unavailable-test"
         const val VERSION_THREE_DATABASE = "library-migration-v3-album-test"
         const val VERSION_FOUR_DATABASE = "library-migration-v4-collection-test"
+        const val VERSION_FIVE_DATABASE = "library-migration-v5-day-test"
     }
 }

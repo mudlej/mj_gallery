@@ -534,6 +534,7 @@ internal fun interface TimelineSeekRebuildObserver {
 internal enum class TimelineGenerationReadBoundary {
     AFTER_RESOLUTION,
     AFTER_NAVIGATION_BATCH,
+    AFTER_NAVIGATION_AGGREGATE,
     BEFORE_ORDINAL_ANCHOR,
 }
 

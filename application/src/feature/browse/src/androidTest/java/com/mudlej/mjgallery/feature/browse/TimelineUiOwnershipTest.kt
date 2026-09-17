@@ -196,9 +196,9 @@ class TimelineUiOwnershipTest {
                             TimelineScreen(presentation.state, paging.items, paging.identity,
                                 TimelineGridConfiguration(TimelineGridProfile.COMPACT, TimelineGridColumnChoice.THREE),
                                 TimelineCallbacks({}, {}, model::retry, {}, { _, _ -> TimelineGridPreferenceWriteResult.SAVED },
-                                     model::requestReflow, model::updateViewportAnchor, { id, _ ->
-                                        if (reader.checkPlacement && reader.targetTop != reader.screenTop + 64 + 4 + 44) reader.prematureAcknowledgement = true
-                                        model.acknowledgePlacement(id)
+                                      model::requestReflow, model::updateViewportAnchor, { id, measured ->
+                                         if (reader.checkPlacement && reader.targetTop != reader.screenTop + 64 + 4 + 44) reader.prematureAcknowledgement = true
+                                         model.acknowledgePlacementFromRoute(null, id, measured)
                                     }, model::rejectPlacement, model::navigate),
                                 TimelinePreview { tile, _, _, _, modifier -> Box(modifier.onGloballyPositioned {
                                     if (reader.checkPlacement && tile.key == reader.values[36].media.key) reader.targetTop = it.positionInRoot().y.toInt()

@@ -87,6 +87,7 @@ class TimelineRestorationTest {
                 first.presentationRevision,
                 -29,
                 first.generationIdentity,
+                first.settledPlacement.position.globalOrdinal,
             )
             onMain {
                 model.acknowledgePlacementFromRoute(
@@ -104,7 +105,7 @@ class TimelineRestorationTest {
             assertEquals(1, reader.targets.size)
             assertEquals(confirmed.position.key, reopened.settledPlacement!!.position.position.key)
             assertEquals(-29, reopened.settledPlacement!!.pixelOffset)
-            assertEquals(confirmed, saved.readTimelineAnchor())
+            assertEquals(confirmed.copy(globalOrdinal = null), saved.readTimelineAnchor())
         } finally {
             onMain { store.clear() }
         }
@@ -125,6 +126,7 @@ class TimelineRestorationTest {
                 first.presentationRevision,
                 -13,
                 first.generationIdentity,
+                first.settledPlacement.position.globalOrdinal,
             )
             onMain {
                 model.updateViewportAnchorFromRoute(
@@ -167,6 +169,7 @@ class TimelineRestorationTest {
                 placed.presentationRevision,
                 -31,
                 placed.generationIdentity,
+                placement.position.globalOrdinal,
             )
             onMain {
                 model.acknowledgePlacementFromRoute(
@@ -176,7 +179,7 @@ class TimelineRestorationTest {
                 )
             }
             assertEquals(placement, (model.presentation.value.state as TimelineScreenState.Content).settledPlacement)
-            assertEquals(initialAnchor, saved.readTimelineAnchor())
+            assertEquals(initialAnchor.copy(globalOrdinal = null), saved.readTimelineAnchor())
 
             onMain {
                 model.acknowledgePlacementFromRoute(
@@ -188,7 +191,7 @@ class TimelineRestorationTest {
             val confirmed = model.presentation.value.state as TimelineScreenState.Content
             assertEquals(TimelineNavigationStatus.PLACED, confirmed.navigationRequest?.status)
             assertEquals(1L, confirmed.acceptedRequestCursor)
-            assertEquals(measured, saved.readTimelineAnchor())
+            assertEquals(measured.copy(globalOrdinal = null), saved.readTimelineAnchor())
 
             val next = request.copy(
                 requestId = 2,
@@ -221,6 +224,7 @@ class TimelineRestorationTest {
                 first.presentationRevision,
                 -11,
                 first.generationIdentity,
+                first.settledPlacement.position.globalOrdinal,
             )
             onMain {
                 model.acknowledgePlacementFromRoute(
@@ -340,20 +344,22 @@ class TimelineRestorationTest {
             val library = MutableStateFlow<LibraryState>(LibraryState.Ready(full, 100, 7))
             val model = model(store, "timeline", reader, saved, library)
             val first = awaitContent(model, 1)
-            val oldAnchor = TimelineViewportAnchor(first.settledPlacement!!.position.position, 7, -17, first.generationIdentity)
+            val oldAnchor = TimelineViewportAnchor(first.settledPlacement!!.position.position, 7, -17,
+                first.generationIdentity, first.settledPlacement.position.globalOrdinal)
             onMain { model.updateViewportAnchor(oldAnchor); model.requestOrdinal(75) }
             val second = awaitContent(model, 2)
             onMain {
                 model.updateViewportAnchor(oldAnchor.copy(pixelOffset = -99))
                 model.restoreMedia(oldAnchor)
-                model.acknowledgePlacement(first.settledPlacement!!.placementId)
+                model.acknowledgePlacementFromRoute(null, first.settledPlacement!!.placementId, oldAnchor)
             }
-            assertEquals(oldAnchor, saved.readTimelineAnchor())
+            assertEquals(oldAnchor.copy(globalOrdinal = null), saved.readTimelineAnchor())
             assertEquals(2, reader.targets.size)
             assertNotNull((model.presentation.value.state as TimelineScreenState.Content).settledPlacement)
-            val currentAnchor = TimelineViewportAnchor(second.settledPlacement!!.position.position, 7, -23, second.generationIdentity)
+            val currentAnchor = TimelineViewportAnchor(second.settledPlacement!!.position.position, 7, -23,
+                second.generationIdentity, second.settledPlacement.position.globalOrdinal)
             onMain {
-                model.acknowledgePlacement(second.settledPlacement!!.placementId)
+                model.acknowledgePlacementFromRoute(null, second.settledPlacement!!.placementId, currentAnchor)
                 model.updateViewportAnchor(currentAnchor)
                 reader.presentationRevision = 8
                 library.value = LibraryState.Ready(full, 100, 8)

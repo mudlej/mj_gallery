@@ -143,7 +143,7 @@ class TimelineCachedPresentationTest {
                             TimelineGridConfiguration(TimelineGridProfile.COMPACT, TimelineGridColumnChoice.THREE),
                             TimelineCallbacks({}, {}, model::retry, {}, { _, _ -> TimelineGridPreferenceWriteResult.SAVED },
                                 model::requestReflow, model::updateViewportAnchor,
-                                { id, anchor -> model.updateViewportAnchor(anchor); model.acknowledgePlacement(id) },
+                                { id, anchor -> model.acknowledgePlacementFromRoute(null, id, anchor) },
                                 model::rejectPlacement, model::navigate),
                             TimelinePreview { _, _, _, _, _ -> }, EMPTY_PREVIEW_PREFETCH)
                     }

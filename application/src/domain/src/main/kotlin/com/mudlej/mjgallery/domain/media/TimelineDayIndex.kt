@@ -15,6 +15,17 @@ class TimelineDayIndex private constructor(
     fun count(index: Int): Int = counts[index]
     fun indexOf(epochDay: Long): Int = epochDays.binarySearch(epochDay)
 
+    fun withPresentationRevision(revision: Long): TimelineDayIndex {
+        require(revision >= presentationRevision)
+        return if (revision == presentationRevision) this else TimelineDayIndex(
+            revision,
+            timeZoneId,
+            epochDays,
+            counts,
+            itemCount,
+        )
+    }
+
     fun lowerBound(epochDay: Long): Int {
         val found = indexOf(epochDay)
         return if (found >= 0) found else -found - 1

@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -287,7 +288,7 @@ internal fun TimelineScrollHandle(
         val travel = (maxHeight - thumbHeight).coerceAtLeast(0.dp)
         val travelPx = with(density) { travel.toPx() }
         val currentRenderedTravel by rememberUpdatedState(travelPx)
-        val displayedHandleFraction = viewportFraction()
+        val displayedHandleFraction = draggedFraction ?: displayedFraction
         val thumbOffset = travel * displayedHandleFraction
         val wheelHeight = minOf(maxHeight, 160.dp * maxOf(1f, density.fontScale))
         val movingWheelOffset = (thumbOffset + thumbHeight / 2f - wheelHeight / 2f).coerceIn(
@@ -329,7 +330,9 @@ internal fun TimelineScrollHandle(
             Surface(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset { IntOffset(0, (travelPx * currentViewportFraction()).roundToInt()) }
+                    .graphicsLayer {
+                        translationY = travelPx * (draggedFraction ?: currentViewportFraction())
+                    }
                     .width(thumbWidth)
                     .height(thumbHeight)
                     .border(

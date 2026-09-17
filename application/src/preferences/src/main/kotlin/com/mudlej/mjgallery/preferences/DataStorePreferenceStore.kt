@@ -65,6 +65,7 @@ internal fun createPreferenceDataStore(
 internal val PREFERENCE_MIGRATIONS: List<DataMigration<Preferences>> = listOf(
     AppearancePreferenceMigration,
     SettingsNavigationMigration,
+    MediaSurfacePreferenceMigration,
 )
 
 internal object AppearancePreferenceMigration : DataMigration<Preferences> {
@@ -113,6 +114,76 @@ internal object SettingsNavigationMigration : DataMigration<Preferences> {
     override suspend fun cleanUp() = Unit
 }
 
+internal object MediaSurfacePreferenceMigration : DataMigration<Preferences> {
+    private val secondaryRoutes = stringPreferencesKey("secondary_routes")
+    private val albumContentDensity = stringPreferencesKey("album_content_grid_columns")
+    private val compactAlbums = stringPreferencesKey("albums_grid_compact_columns")
+    private val expandedAlbums = stringPreferencesKey("albums_grid_expanded_columns")
+    private val compactAlbumContent = stringPreferencesKey("album_content_grid_compact_columns")
+    private val expandedAlbumContent = stringPreferencesKey("album_content_grid_expanded_columns")
+    private val obsoleteKeys = listOf(
+        compactAlbums,
+        expandedAlbums,
+        compactAlbumContent,
+        expandedAlbumContent,
+    )
+
+    override suspend fun shouldMigrate(currentData: Preferences): Boolean =
+        obsoleteKeys.any { it in currentData } ||
+            currentData[secondaryRoutes]?.let(::migrateMediaSurfaceSettingsTarget) != null
+
+    override suspend fun migrate(currentData: Preferences): Preferences =
+        currentData.toMutablePreferences().apply {
+            if (currentData[albumContentDensity] == null) {
+                val compact = currentData[compactAlbumContent]
+                val expanded = currentData[expandedAlbumContent]
+                this[albumContentDensity] = when {
+                    compact != null -> compact.takeIf {
+                        decodeTimelineGridColumnChoice(it, TimelineGridProfile.COMPACT) != null
+                    } ?: MALFORMED_MIGRATED_DENSITY
+                    expanded != null -> expanded.takeIf {
+                        decodeTimelineGridColumnChoice(it, TimelineGridProfile.EXPANDED) != null
+                    } ?: MALFORMED_MIGRATED_DENSITY
+                    else -> MediaGridDensity.AUTOMATIC.name
+                }
+            }
+            obsoleteKeys.forEach(::remove)
+            currentData[secondaryRoutes]
+                ?.let(::migrateMediaSurfaceSettingsTarget)
+                ?.let { this[secondaryRoutes] = it }
+        }.toPreferences()
+
+    override suspend fun cleanUp() = Unit
+
+    private const val MALFORMED_MIGRATED_DENSITY = "MALFORMED_LEGACY_DENSITY"
+}
+
+internal fun migrateMediaSurfaceSettingsTarget(encoded: String): String? {
+    val routes = try {
+        Json.parseToJsonElement(encoded) as? JsonArray
+    } catch (_: SerializationException) {
+        null
+    } ?: return null
+    var changed = false
+    val migrated = routes.map { element ->
+        val route = element as? JsonObject ?: return@map element
+        if ((route["type"] as? JsonPrimitive)?.content != "appearance") return@map element
+        val target = (route["target"] as? JsonPrimitive)?.content ?: return@map element
+        when (target) {
+            "COMPACT_ALBUMS_GRID", "EXPANDED_ALBUMS_GRID" -> {
+                changed = true
+                JsonObject(route.filterKeys { it != "target" })
+            }
+            "COMPACT_ALBUM_CONTENT_GRID", "EXPANDED_ALBUM_CONTENT_GRID" -> {
+                changed = true
+                JsonObject(route + ("target" to JsonPrimitive("ALBUM_CONTENT_GRID")))
+            }
+            else -> element
+        }
+    }
+    return JsonArray(migrated).toString().takeIf { changed }
+}
+
 internal fun migrateSettingsRoutes(encoded: String): String? {
     val routes = try {
         Json.parseToJsonElement(encoded) as? JsonArray
@@ -157,7 +228,8 @@ internal fun migrateSettingsRoutes(encoded: String): String? {
         )
         listOf(hub, appearance) + routes.drop(2)
     }
-    val candidate = JsonArray(migrated).toString()
+    val legacyCandidate = JsonArray(migrated).toString()
+    val candidate = migrateMediaSurfaceSettingsTarget(legacyCandidate) ?: legacyCandidate
     val decoded = try {
         Json.decodeFromString<List<SecondaryRouteDescriptor>>(candidate)
     } catch (_: SerializationException) {
@@ -214,16 +286,30 @@ internal class DataStorePreferenceStore(
         it[Keys.palette] = palette.name
     }
 
-    override suspend fun updateGridColumns(
-        surface: GridPreferenceSurface,
+    override suspend fun updateTimelineGridColumns(
         profile: TimelineGridProfile,
         choice: TimelineGridColumnChoice,
     ): Either<PreferenceUpdateFailure, Unit> {
         if (!choice.isValidFor(profile)) return writeFailure().left()
         return update {
-            it[Keys.gridColumns(surface, profile)] = choice.name
+            it[Keys.timelineGridColumns(profile)] = choice.name
         }
     }
+
+    override suspend fun updateMediaGridDensity(
+        surface: MediaGridSurface,
+        density: MediaGridDensity,
+    ): Either<PreferenceUpdateFailure, Unit> = update {
+        it[Keys.mediaGridDensity(surface)] = density.name
+    }
+
+    override suspend fun updateAlbumsLayout(
+        layout: CollectionLayout,
+    ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.albumsLayout] = layout.name }
+
+    override suspend fun updateFoldersLayout(
+        layout: CollectionLayout,
+    ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.foldersLayout] = layout.name }
 
     private suspend fun update(
         mutate: (MutablePreferences) -> Unit,
@@ -264,22 +350,16 @@ internal class DataStorePreferenceStore(
             storedValue = stored[Keys.expandedTimelineGridColumns],
             profile = TimelineGridProfile.EXPANDED,
         ) ?: return null
-        val compactAlbumsGridColumns = stored.gridColumns(
-            GridPreferenceSurface.ALBUMS,
-            TimelineGridProfile.COMPACT,
+        val albumContentGridDensity = stored.enumValue(
+            Keys.albumContentGridDensity,
+            MediaGridDensity.AUTOMATIC,
         ) ?: return null
-        val expandedAlbumsGridColumns = stored.gridColumns(
-            GridPreferenceSurface.ALBUMS,
-            TimelineGridProfile.EXPANDED,
+        val folderMediaGridDensity = stored.enumValue(
+            Keys.folderMediaGridDensity,
+            MediaGridDensity.AUTOMATIC,
         ) ?: return null
-        val compactAlbumContentGridColumns = stored.gridColumns(
-            GridPreferenceSurface.ALBUM_CONTENT,
-            TimelineGridProfile.COMPACT,
-        ) ?: return null
-        val expandedAlbumContentGridColumns = stored.gridColumns(
-            GridPreferenceSurface.ALBUM_CONTENT,
-            TimelineGridProfile.EXPANDED,
-        ) ?: return null
+        val albumsLayout = stored.enumValue(Keys.albumsLayout, CollectionLayout.GRID) ?: return null
+        val foldersLayout = stored.enumValue(Keys.foldersLayout, CollectionLayout.LIST) ?: return null
         return AppPreferences(
             selectedRoot = root,
             locale = locale,
@@ -287,18 +367,13 @@ internal class DataStorePreferenceStore(
             palette = palette,
             compactTimelineGridColumns = compactTimelineGridColumns,
             expandedTimelineGridColumns = expandedTimelineGridColumns,
-            compactAlbumsGridColumns = compactAlbumsGridColumns,
-            expandedAlbumsGridColumns = expandedAlbumsGridColumns,
-            compactAlbumContentGridColumns = compactAlbumContentGridColumns,
-            expandedAlbumContentGridColumns = expandedAlbumContentGridColumns,
+            albumContentGridDensity = albumContentGridDensity,
+            folderMediaGridDensity = folderMediaGridDensity,
+            albumsLayout = albumsLayout,
+            foldersLayout = foldersLayout,
             secondaryRoutes = secondaryRoutes,
         )
     }
-
-    private fun Preferences.gridColumns(
-        surface: GridPreferenceSurface,
-        profile: TimelineGridProfile,
-    ) = decodeTimelineGridColumnChoice(this[Keys.gridColumns(surface, profile)], profile)
 
     private fun Preferences.secondaryRoutes(root: RootDestination): List<SecondaryRouteDescriptor>? {
         val encoded = this[Keys.secondaryRoutes] ?: return emptyList()
@@ -334,22 +409,21 @@ internal class DataStorePreferenceStore(
         val palette = stringPreferencesKey("palette")
         val compactTimelineGridColumns = stringPreferencesKey("timeline_grid_compact_columns")
         val expandedTimelineGridColumns = stringPreferencesKey("timeline_grid_expanded_columns")
-        val compactAlbumsGridColumns = stringPreferencesKey("albums_grid_compact_columns")
-        val expandedAlbumsGridColumns = stringPreferencesKey("albums_grid_expanded_columns")
-        val compactAlbumContentGridColumns = stringPreferencesKey("album_content_grid_compact_columns")
-        val expandedAlbumContentGridColumns = stringPreferencesKey("album_content_grid_expanded_columns")
+        val albumContentGridDensity = stringPreferencesKey("album_content_grid_columns")
+        val folderMediaGridDensity = stringPreferencesKey("folder_media_grid_columns")
+        val albumsLayout = stringPreferencesKey("albums_layout")
+        val foldersLayout = stringPreferencesKey("folders_layout")
 
-        fun gridColumns(
-            surface: GridPreferenceSurface,
+        fun timelineGridColumns(
             profile: TimelineGridProfile,
-        ): Preferences.Key<String> = when (surface to profile) {
-            GridPreferenceSurface.TIMELINE to TimelineGridProfile.COMPACT -> compactTimelineGridColumns
-            GridPreferenceSurface.TIMELINE to TimelineGridProfile.EXPANDED -> expandedTimelineGridColumns
-            GridPreferenceSurface.ALBUMS to TimelineGridProfile.COMPACT -> compactAlbumsGridColumns
-            GridPreferenceSurface.ALBUMS to TimelineGridProfile.EXPANDED -> expandedAlbumsGridColumns
-            GridPreferenceSurface.ALBUM_CONTENT to TimelineGridProfile.COMPACT -> compactAlbumContentGridColumns
-            GridPreferenceSurface.ALBUM_CONTENT to TimelineGridProfile.EXPANDED -> expandedAlbumContentGridColumns
-            else -> error("Unknown grid preference profile")
+        ): Preferences.Key<String> = when (profile) {
+            TimelineGridProfile.COMPACT -> compactTimelineGridColumns
+            TimelineGridProfile.EXPANDED -> expandedTimelineGridColumns
+        }
+
+        fun mediaGridDensity(surface: MediaGridSurface): Preferences.Key<String> = when (surface) {
+            MediaGridSurface.ALBUM_CONTENT -> albumContentGridDensity
+            MediaGridSurface.FOLDER_MEDIA -> folderMediaGridDensity
         }
     }
 

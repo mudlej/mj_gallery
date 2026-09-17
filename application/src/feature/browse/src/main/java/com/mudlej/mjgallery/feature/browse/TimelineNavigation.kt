@@ -218,3 +218,32 @@ data class TimelineNavigationRequest(
         require(handleFraction == null || handleFraction in 0f..1f)
     }
 }
+
+internal fun TimelineViewportAnchor.matches(placement: TimelinePlacementTarget): Boolean =
+    position.key == placement.position.key && globalOrdinal == placement.globalOrdinal
+
+internal fun TimelineNavigationRequest.matchesLocalPlacement(
+    expectedRequestId: Long,
+    measuredAnchor: TimelineViewportAnchor,
+): Boolean = requestId == expectedRequestId && status == TimelineNavigationStatus.PENDING &&
+    handleFraction != null && localAnchor?.let { local ->
+        measuredAnchor.matches(TimelinePlacementTarget(
+            local.position,
+            position.globalOrdinal,
+            presentationRevision,
+        ))
+    } == true
+
+internal fun TimelineNavigationRequest.recreatedLocalPlacement(
+    placementId: Long,
+): TimelineSettledPlacement? = takeIf {
+    status == TimelineNavigationStatus.PENDING && handleFraction != null
+}?.localAnchor?.let { local ->
+    TimelineSettledPlacement(
+        placementId = placementId,
+        position = TimelinePlacementTarget(local.position, position.globalOrdinal, presentationRevision),
+        pixelOffset = -position.scrollOffset,
+        navigationRequestId = requestId,
+        header = position.header,
+    )
+}

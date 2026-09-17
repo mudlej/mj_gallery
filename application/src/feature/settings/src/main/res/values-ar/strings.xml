@@ -132,10 +132,9 @@
     <string name="settings_compact_grid_summary">تُستخدم في النوافذ الضيقة وعند طي الجهاز.</string>
     <string name="settings_expanded_grid">حجم الشبكة الموسّعة</string>
     <string name="settings_expanded_grid_summary">تُستخدم في النوافذ الواسعة والأجهزة اللوحية وعند فتح الجهاز.</string>
-    <string name="settings_compact_albums_grid">حجم شبكة الألبومات المدمجة</string>
-    <string name="settings_expanded_albums_grid">حجم شبكة الألبومات الموسّعة</string>
-    <string name="settings_compact_album_content_grid">حجم شبكة وسائط الألبوم المدمجة</string>
-    <string name="settings_expanded_album_content_grid">حجم شبكة وسائط الألبوم الموسّعة</string>
+    <string name="settings_album_content_grid">حجم شبكة وسائط الألبوم</string>
+    <string name="settings_folder_media_grid">حجم شبكة وسائط المجلد</string>
+    <string name="settings_media_grid_summary">يُستخدم في جميع أحجام النوافذ، وتُلائم أعداد الأعمدة غير الآمنة المساحة المتاحة.</string>
     <string name="settings_automatic">تلقائي</string>
     <string name="settings_keywords_language">لغة محلية إقليمية العربية الإنجليزية النظام</string>
     <string name="settings_keywords_theme">سمة فاتح داكن النظام المظهر</string>

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -15,8 +14,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pinch
 import androidx.compose.ui.unit.dp
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
@@ -32,9 +29,6 @@ import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.AlbumCatalogItem
 import com.mudlej.mjgallery.library.AlbumSummary
-import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
-import com.mudlej.mjgallery.preferences.TimelineGridProfile
-import java.util.concurrent.CopyOnWriteArrayList
 import java.time.ZoneId
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertTrue
@@ -99,46 +93,6 @@ class AlbumGridFollowUpTest {
             .assertIsDisplayed()
         compose.onNodeWithTag("album-content-grid-columns").assertDoesNotExist()
         compose.onNodeWithText("DCIM/Camera - external_primary").assertDoesNotExist()
-    }
-
-    @Test
-    fun pinchPersistsDiscreteStepAndKeepsCentroidAlbumAtItsVerticalOffset() {
-        val identity = AlbumCatalogIdentity(3, 4)
-        val albums = List(40) { AlbumId("external_primary", "Pictures/Album$it/") }
-        val values = albums.mapIndexed { index, album -> catalog(identity, album, index) }
-        val target = albums[18]
-        val persisted = CopyOnWriteArrayList<TimelineGridColumnChoice>()
-        compose.setContent {
-            val items = remember { flowOf(PagingData.from(values)) }.collectAsLazyPagingItems()
-            MjGalleryTheme {
-                Box(Modifier.width(360.dp).height(640.dp)) {
-                    AlbumsScreen(
-                        AlbumsScreenState.Content(
-                            FULL, albums.size, identity,
-                            AlbumLandingAnchor(target, 18, 80, identity), false,
-                        ),
-                        items, identity, EMPTY_PREVIEW, {}, {}, {}, {}, {}, emptyList(),
-                        TimelineGridConfiguration(TimelineGridProfile.COMPACT, TimelineGridColumnChoice.THREE),
-                        { _, choice -> persisted += choice; TimelineGridPreferenceWriteResult.SAVED },
-                    )
-                }
-            }
-        }
-        compose.onNodeWithText("Album18").assertIsDisplayed()
-        val before = compose.onNodeWithText("Album18").fetchSemanticsNode().boundsInRoot
-        val grid = compose.onNodeWithTag("albums-grid").fetchSemanticsNode().boundsInRoot
-        val center = before.center - grid.topLeft
-
-        compose.onNodeWithTag("albums-grid").performTouchInput {
-            pinch(
-                center - Offset(20f, 0f), center - Offset(60f, 0f),
-                center + Offset(20f, 0f), center + Offset(60f, 0f),
-            )
-        }
-
-        compose.waitUntil(5_000) { persisted.contains(TimelineGridColumnChoice.TWO) }
-        val after = compose.onNodeWithText("Album18").fetchSemanticsNode().boundsInRoot
-        assertTrue(kotlin.math.abs(after.top - before.top) <= 5f)
     }
 
     private fun catalog(identity: AlbumCatalogIdentity, album: AlbumId, ordinal: Int) =

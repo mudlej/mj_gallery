@@ -101,7 +101,9 @@ class TimelineGenerationSwapCrashTest {
                             onGridColumnsChanged = { _, _ -> TimelineGridPreferenceWriteResult.SAVED },
                             onReflowRequested = viewModel::requestReflow,
                             onViewportAnchorChanged = viewModel::updateViewportAnchor,
-                            onPlacementAcknowledged = { id, _ -> viewModel.acknowledgePlacement(id) },
+                            onPlacementAcknowledged = { id, measured ->
+                                viewModel.acknowledgePlacementFromRoute(null, id, measured)
+                            },
                             onPlacementRejected = viewModel::rejectPlacement,
                             onNavigationRequested = viewModel::navigate,
                         ),

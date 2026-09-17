@@ -99,6 +99,11 @@ class TimelineReaderScaleAndQueryPlanTest {
         assertEquals(100_000L, index.epochDay(99_999))
         assertEquals(196L, reader.counters().navigationQueries)
         assertEquals(100_000L, reader.counters().navigationScalarRows)
+        val coldReader = RoomTimelineReader(database, dao)
+        val persisted = requireNotNull(coldReader.prepareNavigation(utc).getOrNull())
+        assertEquals(100_000, persisted.itemCount)
+        assertEquals(0L, coldReader.counters().navigationScalarRows)
+        assertEquals(100_000L, coldReader.counters().navigationAggregateRows)
         assertTrue(index === reader.prepareNavigation(utc.copy(direction = TimelineDirection.OLDEST_FIRST)).getOrNull())
         val ny = requireNotNull(
             reader.prepareNavigation(utc.copy(timeZoneId = "America/New_York")).getOrNull(),
@@ -106,6 +111,7 @@ class TimelineReaderScaleAndQueryPlanTest {
         assertEquals(0L, ny.epochDay(0))
         assertTrue(index !== reader.prepareNavigation(utc).getOrNull())
         assertEquals(3L, reader.counters().navigationBuilds)
+        val fullScanRows = reader.counters().navigationScalarRows
         assertTrue(
             publication.commitExact(
                 epoch,
@@ -118,6 +124,31 @@ class TimelineReaderScaleAndQueryPlanTest {
         )
         val fresh = requireNotNull(reader.prepareNavigation(utc).getOrNull())
         assertEquals(100_001, fresh.size)
+        assertEquals(fullScanRows, reader.counters().navigationScalarRows)
+        assertEquals(1L, reader.counters().navigationDeltaRows)
+
+        val canonicalRun = "one-row-canonical"
+        publication.insertStaging(
+            listOf(
+                staged(50_000, 200_000L * 86_400_000L, 50_000).copy(
+                    runId = canonicalRun,
+                    candidateAccessEpoch = epoch,
+                ),
+            ),
+        )
+        assertTrue(
+            publication.commitCanonicalDelta(
+                runId = canonicalRun,
+                expectedEpoch = epoch,
+                expectedScope = FULL_ACCESS,
+                volumeFence = fixture.volume("external_primary", epoch),
+                activeIds = mapOf(MediaKind.IMAGE to (1L..100_001L).toSet()),
+            ),
+        )
+        val canonical = requireNotNull(reader.prepareNavigation(utc).getOrNull())
+        assertEquals(100_001, canonical.itemCount)
+        assertEquals(fullScanRows, reader.counters().navigationScalarRows)
+        assertTrue(reader.counters().navigationDeltaRows <= 3L)
     }
 
     @Test

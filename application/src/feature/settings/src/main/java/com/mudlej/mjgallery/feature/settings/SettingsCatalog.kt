@@ -74,27 +74,15 @@ internal object SettingsCatalog {
             keywordsResource = R.string.settings_keywords_grid,
         ),
         AppearanceCatalogItem(
-            target = AppearanceTarget.COMPACT_ALBUMS_GRID,
-            titleResource = R.string.settings_compact_albums_grid,
-            summaryResource = R.string.settings_compact_grid_summary,
+            target = AppearanceTarget.ALBUM_CONTENT_GRID,
+            titleResource = R.string.settings_album_content_grid,
+            summaryResource = R.string.settings_media_grid_summary,
             keywordsResource = R.string.settings_keywords_grid,
         ),
         AppearanceCatalogItem(
-            target = AppearanceTarget.EXPANDED_ALBUMS_GRID,
-            titleResource = R.string.settings_expanded_albums_grid,
-            summaryResource = R.string.settings_expanded_grid_summary,
-            keywordsResource = R.string.settings_keywords_grid,
-        ),
-        AppearanceCatalogItem(
-            target = AppearanceTarget.COMPACT_ALBUM_CONTENT_GRID,
-            titleResource = R.string.settings_compact_album_content_grid,
-            summaryResource = R.string.settings_compact_grid_summary,
-            keywordsResource = R.string.settings_keywords_grid,
-        ),
-        AppearanceCatalogItem(
-            target = AppearanceTarget.EXPANDED_ALBUM_CONTENT_GRID,
-            titleResource = R.string.settings_expanded_album_content_grid,
-            summaryResource = R.string.settings_expanded_grid_summary,
+            target = AppearanceTarget.FOLDER_MEDIA_GRID,
+            titleResource = R.string.settings_folder_media_grid,
+            summaryResource = R.string.settings_media_grid_summary,
             keywordsResource = R.string.settings_keywords_grid,
         ),
     )

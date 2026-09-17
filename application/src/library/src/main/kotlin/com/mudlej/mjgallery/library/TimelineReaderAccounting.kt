@@ -24,6 +24,10 @@ internal class MutableTimelineReaderCounters {
     val navigationBuilds = AtomicLong()
     val navigationQueries = AtomicLong()
     val navigationScalarRows = AtomicLong()
+    val navigationAggregateQueries = AtomicLong()
+    val navigationAggregateRows = AtomicLong()
+    val navigationDeltaQueries = AtomicLong()
+    val navigationDeltaRows = AtomicLong()
     val activePagingObservers = AtomicLong()
     val peakPagingObservers = AtomicLong()
     val activePageLoads = AtomicLong()
@@ -69,6 +73,10 @@ internal class MutableTimelineReaderCounters {
         navigationBuilds = navigationBuilds.get(),
         navigationQueries = navigationQueries.get(),
         navigationScalarRows = navigationScalarRows.get(),
+        navigationAggregateQueries = navigationAggregateQueries.get(),
+        navigationAggregateRows = navigationAggregateRows.get(),
+        navigationDeltaQueries = navigationDeltaQueries.get(),
+        navigationDeltaRows = navigationDeltaRows.get(),
         activePagingObservers = activePagingObservers.get(),
         peakPagingObservers = peakPagingObservers.get(),
         activePageLoads = activePageLoads.get(),

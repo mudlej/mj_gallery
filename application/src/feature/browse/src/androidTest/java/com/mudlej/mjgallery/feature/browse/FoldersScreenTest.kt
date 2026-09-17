@@ -53,6 +53,8 @@ import com.mudlej.mjgallery.library.FolderTarget
 import com.mudlej.mjgallery.library.FolderGeneration
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.LibraryVisibility
+import com.mudlej.mjgallery.preferences.CollectionLayout
+import com.mudlej.mjgallery.preferences.MediaGridDensity
 import arrow.core.right
 import java.util.Locale
 import java.io.File
@@ -72,6 +74,66 @@ class FoldersScreenTest {
     @get:Rule val compose = createComposeRule()
     @Test fun seededFolderOpensBeforePagingAndHandoffKeepsGeometry() = show("en", 1f)
     @Test fun arabicLargeTextFolderAndBackRemainOperable() = show("ar", 2f)
+
+    @Test fun hierarchyGridListAndLooseMediaDensityRemainIndependent() {
+        val query = FolderQuery(FolderId("external_primary", "Pictures/"), "en", "UTC")
+        val identity = FolderIdentity(1, query, 1)
+        val directory = FolderPagingItem(identity, directoryItem(1))
+        val media = (1L..8L).mapIndexed { ordinal, id -> mediaItem(identity, id, ordinal + 1) }
+        val values = listOf(directory) + media
+        val content = FoldersState.Content(
+            identity,
+            MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL),
+            LibraryVisibility(1, mapOf("external_primary" to "v1")),
+            values.size,
+            FolderViewport(directory.item.target(), 0),
+            values,
+        )
+        val layout = mutableStateOf(CollectionLayout.LIST)
+        val density = mutableStateOf(MediaGridDensity.TWO)
+        compose.setContent {
+            val items = flowOf(PagingData.from(values)).collectAsLazyPagingItems()
+            MjGalleryTheme {
+                FoldersScreen(
+                    folder = query.folder,
+                    state = content,
+                    items = items,
+                    pagingIdentity = identity,
+                    preview = TimelinePreview { _, _, _, _, _ -> },
+                    onOpenFolder = {},
+                    onBack = {},
+                    onOpenSettings = {},
+                    onRequestAccess = {},
+                    onRetry = {},
+                    onAnchorChanged = { _, _ -> },
+                    layoutRegions = emptyList(),
+                    layout = layout.value,
+                    mediaGridConfiguration = MediaGridConfiguration(density.value),
+                    onLayoutChanged = { layout.value = CollectionLayout.GRID },
+                    onMediaGridDensityChanged = {
+                        density.value = it
+                        TimelineGridPreferenceWriteResult.SAVED
+                    },
+                )
+            }
+        }
+        compose.onNodeWithTag("folders-list").assertIsDisplayed()
+        val first = compose.onNodeWithContentDescription("photo-1.jpg", substring = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val second = compose.onNodeWithContentDescription("photo-2.jpg", substring = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals(first.top, second.top, 1f)
+
+        compose.onNodeWithContentDescription("Grid").performClick()
+        compose.onNodeWithTag("folders-grid").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Folder Trips,", substring = true).assertIsDisplayed()
+        compose.runOnIdle { density.value = MediaGridDensity.FOUR }
+        val fourth = compose.onNodeWithContentDescription("photo-4.jpg", substring = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val reflowedFirst = compose.onNodeWithContentDescription("photo-1.jpg", substring = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals(reflowedFirst.top, fourth.top, 1f)
+    }
 
     @Test fun arabicInitialErrorAndRetainedStaleContentAreExplicitAndAccessible() {
         val query = FolderQuery(FolderId("external_primary", "Pictures/"), "ar", "UTC")
@@ -255,6 +317,7 @@ class FoldersScreenTest {
             }
         }
         val folderDescription = "Trips"
+        compose.onNodeWithContentDescription(if (language == "ar") "شبكة" else "Grid").assertIsDisplayed()
         compose.onNodeWithContentDescription(folderDescription, substring = true).assertIsDisplayed().performClick()
         val bounds = compose.onNodeWithTag("folders-list").fetchSemanticsNode().boundsInRoot
         compose.runOnIdle { assertEquals(listOf(id), opened); assertEquals(0, loaded.get()); release.complete(Unit) }
@@ -278,6 +341,14 @@ class FoldersScreenTest {
         return FolderPagingItem(identity, FolderPageItem(FolderEntry.Media(
             TimelinePageItem(media, TimelinePosition(1000, 1, key), 0, identity.revision, 0, true), 2,
         ), 0, identity.revision))
+    }
+
+    private fun mediaItem(identity: FolderIdentity, id: Long, ordinal: Int): FolderPagingItem {
+        val key = MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull()!!
+        val media = MediaTile(key, "photo-$id.jpg", "image/jpeg", 32, 32, 0, 1000 - id, id, 1, 128)
+        return FolderPagingItem(identity, FolderPageItem(FolderEntry.Media(
+            TimelinePageItem(media, TimelinePosition(1000 - id, id, key), ordinal, identity.revision, 0, ordinal == 1), 8,
+        ), ordinal, identity.revision))
     }
 
     private class AppendFailureSource(

@@ -43,12 +43,6 @@ enum class TimelineGridProfile(val maximumColumns: Int) {
     EXPANDED(maximumColumns = 10),
 }
 
-enum class GridPreferenceSurface {
-    TIMELINE,
-    ALBUMS,
-    ALBUM_CONTENT,
-}
-
 @Serializable
 enum class TimelineGridColumnChoice(val columns: Int?) {
     AUTOMATIC(columns = null),
@@ -73,6 +67,36 @@ enum class TimelineGridColumnChoice(val columns: Int?) {
 }
 
 @Serializable
+enum class MediaGridDensity(val columns: Int?) {
+    AUTOMATIC(columns = null),
+    TWO(columns = 2),
+    THREE(columns = 3),
+    FOUR(columns = 4),
+    FIVE(columns = 5),
+    SIX(columns = 6),
+    SEVEN(columns = 7),
+    EIGHT(columns = 8),
+    NINE(columns = 9),
+    TEN(columns = 10),
+    ;
+
+    companion object {
+        fun fixed(columns: Int): MediaGridDensity? = entries.firstOrNull { it.columns == columns }
+    }
+}
+
+enum class MediaGridSurface {
+    ALBUM_CONTENT,
+    FOLDER_MEDIA,
+}
+
+@Serializable
+enum class CollectionLayout {
+    GRID,
+    LIST,
+}
+
+@Serializable
 data class AppPreferences(
     val selectedRoot: RootDestination = RootDestination.TIMELINE,
     val locale: AppLocale = AppLocale.SYSTEM,
@@ -80,10 +104,10 @@ data class AppPreferences(
     val palette: AppPalette = AppPalette.DYNAMIC,
     val compactTimelineGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
     val expandedTimelineGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
-    val compactAlbumsGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
-    val expandedAlbumsGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
-    val compactAlbumContentGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
-    val expandedAlbumContentGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
+    val albumContentGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
+    val folderMediaGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
+    val albumsLayout: CollectionLayout = CollectionLayout.GRID,
+    val foldersLayout: CollectionLayout = CollectionLayout.LIST,
     val secondaryRoutes: List<SecondaryRouteDescriptor> = emptyList(),
 ) {
     fun timelineGridColumns(profile: TimelineGridProfile): TimelineGridColumnChoice = when (profile) {
@@ -91,19 +115,9 @@ data class AppPreferences(
         TimelineGridProfile.EXPANDED -> expandedTimelineGridColumns
     }
 
-    fun gridColumns(
-        surface: GridPreferenceSurface,
-        profile: TimelineGridProfile,
-    ): TimelineGridColumnChoice = when (surface) {
-        GridPreferenceSurface.TIMELINE -> timelineGridColumns(profile)
-        GridPreferenceSurface.ALBUMS -> when (profile) {
-            TimelineGridProfile.COMPACT -> compactAlbumsGridColumns
-            TimelineGridProfile.EXPANDED -> expandedAlbumsGridColumns
-        }
-        GridPreferenceSurface.ALBUM_CONTENT -> when (profile) {
-            TimelineGridProfile.COMPACT -> compactAlbumContentGridColumns
-            TimelineGridProfile.EXPANDED -> expandedAlbumContentGridColumns
-        }
+    fun mediaGridDensity(surface: MediaGridSurface): MediaGridDensity = when (surface) {
+        MediaGridSurface.ALBUM_CONTENT -> albumContentGridDensity
+        MediaGridSurface.FOLDER_MEDIA -> folderMediaGridDensity
     }
 }
 
@@ -143,15 +157,17 @@ interface PreferenceStore {
 
     suspend fun updatePalette(palette: AppPalette): Either<PreferenceUpdateFailure, Unit>
 
-    suspend fun updateGridColumns(
-        surface: GridPreferenceSurface,
+    suspend fun updateTimelineGridColumns(
         profile: TimelineGridProfile,
         choice: TimelineGridColumnChoice,
     ): Either<PreferenceUpdateFailure, Unit>
 
-    suspend fun updateTimelineGridColumns(
-        profile: TimelineGridProfile,
-        choice: TimelineGridColumnChoice,
-    ): Either<PreferenceUpdateFailure, Unit> =
-        updateGridColumns(GridPreferenceSurface.TIMELINE, profile, choice)
+    suspend fun updateMediaGridDensity(
+        surface: MediaGridSurface,
+        density: MediaGridDensity,
+    ): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun updateAlbumsLayout(layout: CollectionLayout): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun updateFoldersLayout(layout: CollectionLayout): Either<PreferenceUpdateFailure, Unit>
 }

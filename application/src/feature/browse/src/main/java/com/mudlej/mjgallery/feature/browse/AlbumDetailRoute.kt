@@ -15,7 +15,6 @@ import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
 import androidx.paging.LoadState
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -33,7 +32,7 @@ import com.mudlej.mjgallery.library.permissionsForMediaAccessRequest
 import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.media.PreviewRequest
 import com.mudlej.mjgallery.preferences.AppPreferences
-import com.mudlej.mjgallery.preferences.GridPreferenceSurface
+import com.mudlej.mjgallery.preferences.MediaGridSurface
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import arrow.core.Either
@@ -106,9 +105,7 @@ fun AlbumDetailRoute(
     val gridWriteMutex = remember { Mutex() }
     val scope = rememberCoroutineScope()
     val writeFailed = stringResource(R.string.browse_preference_update_failed)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val profile = resolveTimelineGridProfile(maxWidth.value)
-        Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
             AlbumDetailScreen(
                 album = album,
                 state = state,
@@ -122,17 +119,13 @@ fun AlbumDetailRoute(
                 onPlacement = { identity, key ->
                     viewerReturn?.let { model.viewerReturn.placed(it.id, identity.generationId, key) }
                 },
-                gridConfiguration = TimelineGridConfiguration(
-                    profile,
-                    preferences.gridColumns(GridPreferenceSurface.ALBUM_CONTENT, profile),
-                ),
-                onGridColumnsChanged = { changedProfile, choice ->
+                gridConfiguration = MediaGridConfiguration(preferences.albumContentGridDensity),
+                onGridDensityChanged = { density ->
                     gridWriteMutex.withLock {
                         when (
-                            preferenceStore.updateGridColumns(
-                                GridPreferenceSurface.ALBUM_CONTENT,
-                                changedProfile,
-                                choice,
+                            preferenceStore.updateMediaGridDensity(
+                                MediaGridSurface.ALBUM_CONTENT,
+                                density,
                             )
                         ) {
                             is Either.Right -> TimelineGridPreferenceWriteResult.SAVED
@@ -145,6 +138,5 @@ fun AlbumDetailRoute(
                 },
             )
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-        }
     }
 }

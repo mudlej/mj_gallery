@@ -41,7 +41,8 @@ import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.preferences.AppLocale
 import com.mudlej.mjgallery.preferences.AppPalette
 import com.mudlej.mjgallery.preferences.AppTheme
-import com.mudlej.mjgallery.preferences.GridPreferenceSurface
+import com.mudlej.mjgallery.preferences.MediaGridDensity
+import com.mudlej.mjgallery.preferences.MediaGridSurface
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
 
@@ -194,45 +195,21 @@ fun AppearanceScreen(
                                 state.expandedTimelineGridColumns, state, targetModifier,
                             ) { callbacks.onSelectTimelineGridColumns(TimelineGridProfile.EXPANDED, it) }
                         }
-                        AppearanceTarget.COMPACT_ALBUMS_GRID -> {
-                            GridChoiceSection(
-                                item, TimelineGridProfile.COMPACT,
-                                state.compactAlbumsGridColumns, state, targetModifier,
-                            ) {
-                                callbacks.onSelectGridColumns(
-                                    GridPreferenceSurface.ALBUMS, TimelineGridProfile.COMPACT, it,
-                                )
-                            }
+                        AppearanceTarget.ALBUM_CONTENT_GRID -> MediaGridChoiceSection(
+                            item,
+                            state.albumContentGridDensity,
+                            state,
+                            targetModifier,
+                        ) {
+                            callbacks.onSelectMediaGridDensity(MediaGridSurface.ALBUM_CONTENT, it)
                         }
-                        AppearanceTarget.EXPANDED_ALBUMS_GRID -> {
-                            GridChoiceSection(
-                                item, TimelineGridProfile.EXPANDED,
-                                state.expandedAlbumsGridColumns, state, targetModifier,
-                            ) {
-                                callbacks.onSelectGridColumns(
-                                    GridPreferenceSurface.ALBUMS, TimelineGridProfile.EXPANDED, it,
-                                )
-                            }
-                        }
-                        AppearanceTarget.COMPACT_ALBUM_CONTENT_GRID -> {
-                            GridChoiceSection(
-                                item, TimelineGridProfile.COMPACT,
-                                state.compactAlbumContentGridColumns, state, targetModifier,
-                            ) {
-                                callbacks.onSelectGridColumns(
-                                    GridPreferenceSurface.ALBUM_CONTENT, TimelineGridProfile.COMPACT, it,
-                                )
-                            }
-                        }
-                        AppearanceTarget.EXPANDED_ALBUM_CONTENT_GRID -> {
-                            GridChoiceSection(
-                                item, TimelineGridProfile.EXPANDED,
-                                state.expandedAlbumContentGridColumns, state, targetModifier,
-                            ) {
-                                callbacks.onSelectGridColumns(
-                                    GridPreferenceSurface.ALBUM_CONTENT, TimelineGridProfile.EXPANDED, it,
-                                )
-                            }
+                        AppearanceTarget.FOLDER_MEDIA_GRID -> MediaGridChoiceSection(
+                            item,
+                            state.folderMediaGridDensity,
+                            state,
+                            targetModifier,
+                        ) {
+                            callbacks.onSelectMediaGridDensity(MediaGridSurface.FOLDER_MEDIA, it)
                         }
                     }
                 }
@@ -296,3 +273,26 @@ private fun GridChoiceSection(
 private fun gridChoiceLabel(choice: TimelineGridColumnChoice): String =
     choice.columns?.let { pluralStringResource(R.plurals.settings_columns, it, it) }
         ?: stringResource(R.string.settings_automatic)
+
+@Composable
+private fun MediaGridChoiceSection(
+    item: AppearanceCatalogItem,
+    selected: MediaGridDensity,
+    state: AppearanceState,
+    modifier: Modifier,
+    onSelect: (MediaGridDensity) -> Unit,
+) {
+    DialogChoiceSection(
+        title = stringResource(item.titleResource),
+        choices = MediaGridDensity.entries,
+        selected = selected,
+        enabled = !state.updateInProgress,
+        itemKey = MediaGridDensity::name,
+        label = { choice ->
+            choice.columns?.let { pluralStringResource(R.plurals.settings_columns, it, it) }
+                ?: stringResource(R.string.settings_automatic)
+        },
+        onSelect = onSelect,
+        modifier = modifier,
+    )
+}

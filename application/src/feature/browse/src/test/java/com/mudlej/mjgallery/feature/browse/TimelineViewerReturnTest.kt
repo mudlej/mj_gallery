@@ -66,7 +66,7 @@ class TimelineViewerReturnTest {
         assertFalse(model.acknowledgePlacementFromRoute(attachment, old.settledPlacement!!.placementId, anchor(old)))
         model.returnFromViewer(request)
         assertEquals(resolved, content(model))
-        assertFalse(model.acknowledgePlacementFromRoute(attachment, resolved.settledPlacement!!.placementId, null))
+        assertNull(model.viewerReturn.value?.receipt)
         assertTrue(place(model, attachment))
         assertEquals(ViewerReturnOutcome.PLACED, model.viewerReturn.value?.receipt?.outcome)
         model.returnFromViewer(request)

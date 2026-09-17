@@ -25,7 +25,7 @@ internal class TimelineReaderRoomFixture {
     val database = Room.inMemoryDatabaseBuilder(
         ApplicationProvider.getApplicationContext<Context>(),
         LibraryDatabase::class.java,
-    ).build()
+    ).addCallback(com.mudlej.mjgallery.library.db.COLLECTION_PROJECTION_CALLBACK).build()
     val publication = database.libraryDao()
     val timeline = database.timelineDao()
 

@@ -7,7 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -24,7 +23,7 @@ import com.mudlej.mjgallery.library.permissionsForMediaAccessRequest
 import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.media.PreviewRequest
 import com.mudlej.mjgallery.preferences.AppPreferences
-import com.mudlej.mjgallery.preferences.GridPreferenceSurface
+import com.mudlej.mjgallery.preferences.CollectionLayout
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import arrow.core.Either
@@ -72,46 +71,36 @@ fun AlbumsRoute(
     )
     val preferences = (loadedPreferences as? PreferenceLoadState.Ready)?.preferences ?: initialPreferences
     val snackbar = remember { SnackbarHostState() }
-    val gridWriteMutex = remember { Mutex() }
+    val preferenceWriteMutex = remember { Mutex() }
     val scope = rememberCoroutineScope()
     val writeFailed = stringResource(R.string.browse_preference_update_failed)
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val profile = resolveTimelineGridProfile(maxWidth.value)
-        Box(Modifier.fillMaxSize()) {
-            AlbumsScreen(
-                state = state,
-                items = paging.items,
-                pagingIdentity = paging.identity,
-                preview = preview,
-                onOpenAlbum = onOpenAlbum,
-                onOpenSettings = onOpenSettings,
-                onRequestAccess = requestAccess,
-                onRetry = model::retry,
-                onAnchorChanged = model::updateAnchor,
-                layoutRegions = layoutRegions,
-                gridConfiguration = TimelineGridConfiguration(
-                    profile,
-                    preferences.gridColumns(GridPreferenceSurface.ALBUMS, profile),
-                ),
-                onGridColumnsChanged = { changedProfile, choice ->
-                    gridWriteMutex.withLock {
-                        when (
-                            preferenceStore.updateGridColumns(
-                                GridPreferenceSurface.ALBUMS,
-                                changedProfile,
-                                choice,
-                            )
-                        ) {
-                            is Either.Right -> TimelineGridPreferenceWriteResult.SAVED
-                            is Either.Left -> {
-                                scope.launch { snackbar.showSnackbar(writeFailed) }
-                                TimelineGridPreferenceWriteResult.FAILED
-                            }
+    Box(Modifier.fillMaxSize()) {
+        AlbumsScreen(
+            state = state,
+            items = paging.items,
+            pagingIdentity = paging.identity,
+            preview = preview,
+            onOpenAlbum = onOpenAlbum,
+            onOpenSettings = onOpenSettings,
+            onRequestAccess = requestAccess,
+            onRetry = model::retry,
+            onAnchorChanged = model::updateAnchor,
+            layoutRegions = layoutRegions,
+            layout = preferences.albumsLayout,
+            onLayoutChanged = {
+                scope.launch {
+                    preferenceWriteMutex.withLock {
+                        val next = when (preferences.albumsLayout) {
+                            CollectionLayout.GRID -> CollectionLayout.LIST
+                            CollectionLayout.LIST -> CollectionLayout.GRID
+                        }
+                        if (preferenceStore.updateAlbumsLayout(next) is Either.Left) {
+                            snackbar.showSnackbar(writeFailed)
                         }
                     }
-                },
-            )
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-        }
+                }
+            },
+        )
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }

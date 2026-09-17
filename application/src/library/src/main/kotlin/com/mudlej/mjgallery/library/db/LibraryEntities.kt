@@ -194,6 +194,27 @@ data class TimelineSeekAnchorEntity(
     }
 }
 
+@Entity(tableName = "timeline_day_state")
+data class TimelineDayStateEntity(
+    @PrimaryKey val singletonId: Int = AccessStateEntity.SINGLETON_ID,
+    val presentationRevision: Long,
+    val accessEpoch: Long,
+    val itemCount: Int,
+    val timeZoneId: String,
+    val baseRevision: Long,
+    val status: TimelineSeekStatus,
+)
+
+@Entity(
+    tableName = "timeline_day_aggregate",
+    indices = [Index(value = ["changedRevision"])],
+)
+data class TimelineDayAggregateEntity(
+    @PrimaryKey val epochDay: Long,
+    val itemCount: Int,
+    val changedRevision: Long,
+)
+
 @Entity(
     tableName = "reconcile_staging",
     primaryKeys = ["runId", "volumeName", "kind", "mediaStoreId"],
@@ -248,6 +269,7 @@ data class TimelinePresentationSnapshot(
 data class MediaIdentityRow(
     val kind: MediaKind,
     val mediaStoreId: Long,
+    val timelineInstant: Long,
 )
 
 data class MediaTileRow(
@@ -310,6 +332,11 @@ data class TimelineSeekRow(
     val mediaStoreId: Long,
     val timelineInstant: Long,
     val dateAdded: Long,
+)
+
+data class CanonicalTimelineChangeRow(
+    val previousTimelineInstant: Long?,
+    val nextTimelineInstant: Long,
 )
 
 internal fun descendingTimelineComponent(value: Long): Long {

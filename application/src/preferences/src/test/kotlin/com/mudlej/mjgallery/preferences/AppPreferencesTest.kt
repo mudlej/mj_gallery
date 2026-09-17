@@ -36,22 +36,22 @@ class AppPreferencesTest {
     }
 
     @Test
-    fun `all grid surfaces own independent compact and expanded choices`() {
+    fun `non Timeline media surfaces own one independent density and collection layouts`() {
         val preferences = AppPreferences(
             compactTimelineGridColumns = TimelineGridColumnChoice.TWO,
             expandedTimelineGridColumns = TimelineGridColumnChoice.SIX,
-            compactAlbumsGridColumns = TimelineGridColumnChoice.THREE,
-            expandedAlbumsGridColumns = TimelineGridColumnChoice.SEVEN,
-            compactAlbumContentGridColumns = TimelineGridColumnChoice.FOUR,
-            expandedAlbumContentGridColumns = TimelineGridColumnChoice.EIGHT,
+            albumContentGridDensity = MediaGridDensity.FOUR,
+            folderMediaGridDensity = MediaGridDensity.EIGHT,
+            albumsLayout = CollectionLayout.LIST,
+            foldersLayout = CollectionLayout.GRID,
         )
 
-        assertEquals(TimelineGridColumnChoice.TWO, preferences.gridColumns(GridPreferenceSurface.TIMELINE, TimelineGridProfile.COMPACT))
-        assertEquals(TimelineGridColumnChoice.SIX, preferences.gridColumns(GridPreferenceSurface.TIMELINE, TimelineGridProfile.EXPANDED))
-        assertEquals(TimelineGridColumnChoice.THREE, preferences.gridColumns(GridPreferenceSurface.ALBUMS, TimelineGridProfile.COMPACT))
-        assertEquals(TimelineGridColumnChoice.SEVEN, preferences.gridColumns(GridPreferenceSurface.ALBUMS, TimelineGridProfile.EXPANDED))
-        assertEquals(TimelineGridColumnChoice.FOUR, preferences.gridColumns(GridPreferenceSurface.ALBUM_CONTENT, TimelineGridProfile.COMPACT))
-        assertEquals(TimelineGridColumnChoice.EIGHT, preferences.gridColumns(GridPreferenceSurface.ALBUM_CONTENT, TimelineGridProfile.EXPANDED))
+        assertEquals(TimelineGridColumnChoice.TWO, preferences.timelineGridColumns(TimelineGridProfile.COMPACT))
+        assertEquals(TimelineGridColumnChoice.SIX, preferences.timelineGridColumns(TimelineGridProfile.EXPANDED))
+        assertEquals(MediaGridDensity.FOUR, preferences.mediaGridDensity(MediaGridSurface.ALBUM_CONTENT))
+        assertEquals(MediaGridDensity.EIGHT, preferences.mediaGridDensity(MediaGridSurface.FOLDER_MEDIA))
+        assertEquals(CollectionLayout.LIST, preferences.albumsLayout)
+        assertEquals(CollectionLayout.GRID, preferences.foldersLayout)
     }
 
     @Test
@@ -133,6 +133,7 @@ class AppPreferencesTest {
     fun `persisted enum names remain exact`() {
         assertEquals(listOf("SYSTEM", "ENGLISH", "ARABIC"), AppLocale.entries.map { it.name })
         assertEquals(listOf("SYSTEM", "LIGHT", "DARK"), AppTheme.entries.map { it.name })
+        assertEquals(listOf("GRID", "LIST"), CollectionLayout.entries.map { it.name })
         assertEquals(
             listOf("COMPACT", "EXPANDED"),
             TimelineGridProfile.entries.map { it.name },
@@ -140,6 +141,10 @@ class AppPreferencesTest {
         assertEquals(
             listOf("AUTOMATIC", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN"),
             TimelineGridColumnChoice.entries.map { it.name },
+        )
+        assertEquals(
+            listOf("AUTOMATIC", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN"),
+            MediaGridDensity.entries.map { it.name },
         )
     }
 }

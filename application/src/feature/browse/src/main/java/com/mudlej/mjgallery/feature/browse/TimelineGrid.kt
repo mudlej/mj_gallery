@@ -45,7 +45,6 @@ import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -93,7 +92,7 @@ internal fun TimelineGrid(
     LaunchedEffect(gridConfiguration) {
         if (gridConfiguration.choice.columns == provisionalColumns) provisionalColumns = null
     }
-    BoxWithConstraints(modifier = modifier.fillMaxSize().then(framePlacement)) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val configuredColumns = resolveTimelineColumnCount(maxWidth.value, gridConfiguration)
         val maximumColumns = resolveTimelineMaximumColumnCount(maxWidth.value, gridConfiguration.profile)
         val columns = provisionalColumns?.coerceAtMost(maximumColumns) ?: configuredColumns
@@ -177,19 +176,33 @@ internal fun TimelineGrid(
             val requested = placement?.takeUnless { it.placementId == placedPlacementId } ?: return@LaunchedEffect
             if (!localLayout.generationMatches || pagingGenerationIdentity != content.generationIdentity) return@LaunchedEffect
             val slot = localLayout.mediaSlot(requested.position.position.key)
-            if (slot == null) {
+            val placedItem = slot?.let(localLayout::mediaAtSlot)?.takeIf {
+                it.globalOrdinal == requested.position.globalOrdinal &&
+                    it.media.key == requested.position.position.key
+            }
+            if (placedItem == null) {
                 if (items.loadState.refresh is LoadState.NotLoading) callbacks.onPlacementRejected(requested.placementId)
                 return@LaunchedEffect
             }
             val ordinal = requested.position.globalOrdinal
-            val line = navigation.lineAt(ordinal, requested.header)
-            snapshotFlow {
+            val placementLine = navigation.lineAt(ordinal, requested.header)
+            val mediaLine = navigation.lineAt(ordinal)
+            val measuredRow = snapshotFlow {
                 val info = gridState.layoutInfo
-                val row = info.visibleItemsInfo.firstOrNull { it.index == line }
-                val mediaRow = info.visibleItemsInfo.any { it.index == navigation.lineAt(ordinal) }
-                mediaRow && row != null && (row.offset == requested.pixelOffset || !gridState.canScrollForward)
-            }.first { it }
-            val anchor = gridState.timelineAnchor(navigation, localLayout, content.generationIdentity) ?: return@LaunchedEffect
+                val placementRow = info.visibleItemsInfo.firstOrNull { it.index == placementLine }
+                val mediaRow = info.visibleItemsInfo.firstOrNull { it.index == mediaLine }
+                mediaRow?.takeIf {
+                    placementRow != null &&
+                        (placementRow.offset == requested.pixelOffset || !gridState.canScrollForward)
+                }
+            }.filterNotNull().first()
+            val anchor = TimelineViewportAnchor(
+                placedItem.position,
+                placedItem.presentationRevision,
+                measuredRow.offset,
+                content.generationIdentity,
+                placedItem.globalOrdinal,
+            )
             placedPlacementId = requested.placementId
             callbacks.onPlacementAcknowledged(requested.placementId, anchor)
         }
@@ -244,7 +257,7 @@ internal fun TimelineGrid(
                         ?: slot.item
                 }
             }, preview, locale, timelineContentPadding(bottomOverlayClearanceDp),
-            Modifier.fillMaxSize().pointerInput(gridState, constraints.maxWidth, layoutDirection) {
+            Modifier.fillMaxSize().then(framePlacement).pointerInput(gridState, constraints.maxWidth, layoutDirection) {
                 try {
                     detectDiscreteGridZoom(
                         profileAtStart = { currentConfiguration.profile }, renderedColumns = { currentColumns },
@@ -279,23 +292,65 @@ internal fun TimelineGrid(
             val activeFraction by remember(navigation) { derivedStateOf { gridState.timelineFraction(navigation) } }
             TimelineScrollHandle(
                 activeFraction.toMillionths(), navigation, bottomOverlayClearanceDp,
+                navigationRequest = content.navigationRequest,
                 viewportFraction = { gridState.timelineFraction(currentNavigation) },
                 viewportInputEpoch = viewportInputEpoch,
                 onInteractionStarted = {
-                    currentCallbacks.onScrollStarted()
-                    gridState.requestScrollToItem(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset)
                     prefetchEligibility.begin(TimelinePrefetchInput.HANDLE)
                 },
-                onInteractionFinished = { prefetchEligibility.finish(TimelinePrefetchInput.HANDLE) },
+                onInteractionFinished = {
+                    prefetchEligibility.finish(TimelinePrefetchInput.HANDLE)
+                },
                 onPositionSelected = { position, fraction, handle ->
                     val model = currentNavigation
-                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                        gridState.scrollToItem(model.lineAt(position.globalOrdinal, position.header), position.scrollOffset)
+                    val local = currentLayout.mediaSlot(position.globalOrdinal)
+                        ?.let(currentLayout::mediaAtSlot)
+                        ?.takeIf { item ->
+                            item.globalOrdinal == position.globalOrdinal &&
+                                java.time.Instant.ofEpochMilli(item.position.timelineInstant)
+                                    .atZone(currentContent.generationIdentity.query.zoneId())
+                                    .toLocalDate()
+                                    .toEpochDay() == position.epochDay
+                        }
+                        ?.let { item ->
+                            TimelineViewportAnchor(
+                                item.position,
+                                item.presentationRevision,
+                                -position.scrollOffset,
+                                currentContent.generationIdentity,
+                                item.globalOrdinal,
+                            )
+                        }
+                    navigationSequence = maxOf(navigationSequence, currentContent.acceptedRequestCursor) + 1
+                    val pending = TimelineNavigationRequest(
+                        navigationSequence,
+                        currentContent.generationIdentity,
+                        currentContent.presentationRevision,
+                        position,
+                        localAnchor = local,
+                        contentFraction = fraction,
+                        handleFraction = handle,
+                    )
+                    val accepted = currentCallbacks.onNavigationRequested(pending)
+                    if (accepted != null) {
+                        val line = model.lineAt(position.globalOrdinal, position.header)
+                        gridState.requestScrollToItem(line, position.scrollOffset)
                         framePlacement.measurement?.forceRemeasure()
+                        if (handle != null && local != null) {
+                            val placementRow = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == line }
+                            val mediaRow = gridState.layoutInfo.visibleItemsInfo.firstOrNull {
+                                it.index == model.lineAt(position.globalOrdinal)
+                            }
+                            if (placementRow != null && mediaRow != null &&
+                                (placementRow.offset == -position.scrollOffset || !gridState.canScrollForward)) {
+                                currentCallbacks.onLocalNavigationPlaced(
+                                    accepted.requestId,
+                                    local.copy(pixelOffset = mediaRow.offset),
+                                )
+                            }
+                        }
                     }
-                    navigationSequence = maxOf(navigationSequence, content.acceptedRequestCursor) + 1
-                    TimelineNavigationRequest(navigationSequence, content.generationIdentity, content.presentationRevision,
-                        position, contentFraction = fraction, handleFraction = handle, status = TimelineNavigationStatus.PLACED)
+                    accepted
                 },
                 modifier = Modifier.align(Alignment.CenterEnd).zIndex(1f),
             )

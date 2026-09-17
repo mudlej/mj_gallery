@@ -28,8 +28,7 @@ import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.MediaKey
-import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
-import com.mudlej.mjgallery.preferences.TimelineGridProfile
+import com.mudlej.mjgallery.preferences.MediaGridDensity
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -45,13 +44,10 @@ internal fun AlbumDetailScreen(
     onRequestAccess: () -> Unit,
     onRetry: () -> Unit,
     onAnchorChanged: (AlbumMediaAnchor) -> Unit,
-    gridConfiguration: TimelineGridConfiguration = TimelineGridConfiguration(
-        TimelineGridProfile.COMPACT,
-        TimelineGridColumnChoice.AUTOMATIC,
-    ),
-    onGridColumnsChanged:
-        suspend (TimelineGridProfile, TimelineGridColumnChoice) -> TimelineGridPreferenceWriteResult =
-        { _, _ -> TimelineGridPreferenceWriteResult.SAVED },
+    gridConfiguration: MediaGridConfiguration = MediaGridConfiguration(MediaGridDensity.AUTOMATIC),
+    onGridDensityChanged:
+        suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult =
+        { TimelineGridPreferenceWriteResult.SAVED },
     onPlacement: (AlbumContentIdentity, MediaKey) -> Unit = { _, _ -> },
 ) {
     val content = state as? AlbumDetailScreenState.Content
@@ -133,7 +129,7 @@ internal fun AlbumDetailScreen(
                         onAnchorChanged,
                         modifier,
                         gridConfiguration,
-                        onGridColumnsChanged,
+                        onGridDensityChanged,
                         onPlacement,
                     )
                 }
@@ -150,9 +146,8 @@ private fun AlbumMediaGrid(
     preview: TimelinePreview,
     onAnchorChanged: (AlbumMediaAnchor) -> Unit,
     modifier: Modifier,
-    gridConfiguration: TimelineGridConfiguration,
-    onGridColumnsChanged:
-        suspend (TimelineGridProfile, TimelineGridColumnChoice) -> TimelineGridPreferenceWriteResult,
+    gridConfiguration: MediaGridConfiguration,
+    onGridDensityChanged: suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult,
     onPlacement: (AlbumContentIdentity, MediaKey) -> Unit,
 ) {
     val gridState = rememberLazyGridState()
@@ -237,7 +232,7 @@ private fun AlbumMediaGrid(
         }.filterNotNull().distinctUntilChanged().collect(onAnchorChanged)
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val densityLayout = rememberGridDensityLayout(
+        val densityLayout = rememberMediaGridDensityLayout(
             configuration = gridConfiguration,
             contentGeneration = content.identity,
             availableWidthDp = maxWidth.value,
@@ -257,7 +252,7 @@ private fun AlbumMediaGrid(
                     gridState.requestScrollToItem(anchor.index, anchor.pixelOffset.toAlbumScrollOffset())
                 }
             },
-            onPersist = onGridColumnsChanged,
+            onPersist = onGridDensityChanged,
         )
         val columns = densityLayout.columns
         val density = LocalDensity.current

@@ -1,10 +1,34 @@
 package com.mudlej.mjgallery.feature.browse
 
+import androidx.paging.PagingData
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.library.LibraryState
+import com.mudlej.mjgallery.library.MediaAccessKind
 import com.mudlej.mjgallery.library.TimelineGeneration
 import com.mudlej.mjgallery.library.TimelineResolvedTarget
 import com.mudlej.mjgallery.library.TimelineReaderSnapshot
+import kotlinx.coroutines.flow.flowOf
+
+internal val EMPTY_TIMELINE_PRESENTATION = TimelineUiPresentation(
+    TimelineScreenState.Bootstrapping,
+    flowOf(PagingData.empty()),
+    0,
+)
+
+internal fun TimelineUiPresentation.matchesAnchor(
+    anchor: TimelineViewportAnchor,
+    library: LibraryState,
+): Boolean = (state as? TimelineScreenState.Content)?.let {
+    it.generationIdentity == anchor.generationIdentity &&
+        it.presentationRevision == anchor.presentationRevision && it.matches(library)
+} == true
+
+internal fun TimelineScreenState.requiredAccessKinds(): Set<MediaAccessKind> = when (this) {
+    is TimelineScreenState.PermissionRequired -> scope.missingKinds()
+    is TimelineScreenState.Content -> scope.missingKinds()
+    is TimelineScreenState.Empty -> scope.missingKinds()
+    else -> setOf(MediaAccessKind.IMAGE, MediaAccessKind.VIDEO)
+}
 
 internal fun TimelineReaderSnapshot.forContent(content: TimelineScreenState.Content) = takeIf {
     query == content.generationIdentity.query &&

@@ -203,12 +203,17 @@ private fun folderInsert(row: String) = """
     ON CONFLICT(volumeName, relativePath) DO UPDATE SET
         itemCount = itemCount + 1, directItemCount = directItemCount + excluded.directItemCount;
 
-    INSERT OR IGNORE INTO `folder_sort_key` (
+    INSERT INTO `folder_sort_key` (
         volumeName, relativePath, parentPath, englishKey, arabicKey, keysReady, keyVersion
     )
-    SELECT $row.volumeName, path, parentPath, CAST(displayName AS BLOB),
-           CAST(displayName AS BLOB), 0, ''
-    FROM (${folderRows(row)}) WHERE ${activeRow(row)};
+    SELECT $row.volumeName, folder.path, folder.parentPath, CAST(folder.displayName AS BLOB),
+           CAST(folder.displayName AS BLOB), 0, ''
+    FROM (${folderRows(row)}) AS folder
+    WHERE ${activeRow(row)} AND NOT EXISTS (
+        SELECT 1 FROM folder_sort_key AS existing
+        WHERE existing.volumeName = $row.volumeName
+          AND existing.relativePath = folder.path
+    );
 
     INSERT INTO `folder_membership` (
         folderVolumeName, folderRelativePath, kind, mediaStoreId,

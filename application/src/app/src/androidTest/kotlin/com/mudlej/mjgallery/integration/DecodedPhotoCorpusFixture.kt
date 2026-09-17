@@ -190,10 +190,24 @@ internal class DecodedPhotoCorpusFixture(
         try {
             if (ownedPhotos.isNotEmpty()) {
                 val deadline = SystemClock.uptimeMillis() + 30_000L
-                while (!roomPhotosMatch(emptyList()) && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(32)
-                if (!roomPhotosMatch(emptyList())) {
-                    throw AssertionError("Production index retained this run's deleted fixture rows")
+                var generation = MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                var stableSince = SystemClock.uptimeMillis()
+                while (SystemClock.uptimeMillis() < deadline && SystemClock.uptimeMillis() - stableSince < 100) {
+                    SystemClock.sleep(32)
+                    val current = MediaStore.getGeneration(context, MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    if (current != generation) {
+                        generation = current
+                        stableSince = SystemClock.uptimeMillis()
+                    }
                 }
+                val app = context.applicationContext as com.mudlej.mjgallery.MjGalleryApplication
+                androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    app.libraryCoordinator.retry()
+                }
+                while (!roomPhotosMatch(emptyList()) && SystemClock.uptimeMillis() < deadline) {
+                    SystemClock.sleep(32)
+                }
+                check(roomPhotosMatch(emptyList())) { "Production index retained deleted fixture rows after cleanup reconciliation" }
             }
         } catch (caught: Throwable) {
             if (failure == null) failure = caught else failure.addSuppressed(caught)

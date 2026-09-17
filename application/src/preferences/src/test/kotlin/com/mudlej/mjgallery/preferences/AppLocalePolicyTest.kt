@@ -182,10 +182,22 @@ class AppLocalePolicyTest {
 
         override suspend fun updatePalette(palette: AppPalette): Either<PreferenceUpdateFailure, Unit> = error("Not used")
 
-        override suspend fun updateGridColumns(
-            surface: GridPreferenceSurface,
+        override suspend fun updateTimelineGridColumns(
             profile: TimelineGridProfile,
             choice: TimelineGridColumnChoice,
+        ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
+        override suspend fun updateMediaGridDensity(
+            surface: MediaGridSurface,
+            density: MediaGridDensity,
+        ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
+        override suspend fun updateAlbumsLayout(
+            layout: CollectionLayout,
+        ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
+        override suspend fun updateFoldersLayout(
+            layout: CollectionLayout,
         ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
     }
 

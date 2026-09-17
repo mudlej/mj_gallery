@@ -40,7 +40,8 @@ import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceReadFailure
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import com.mudlej.mjgallery.preferences.PreferenceUpdateFailure
-import com.mudlej.mjgallery.preferences.GridPreferenceSurface
+import com.mudlej.mjgallery.preferences.MediaGridDensity
+import com.mudlej.mjgallery.preferences.MediaGridSurface
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import com.mudlej.mjgallery.preferences.persistAndApplyLocale
@@ -103,10 +104,13 @@ internal sealed interface AppearanceAction {
     data class Locale(val value: AppLocale) : AppearanceAction
     data class Theme(val value: AppTheme) : AppearanceAction
     data class Palette(val value: AppPalette) : AppearanceAction
-    data class Grid(
-        val surface: GridPreferenceSurface,
+    data class TimelineGrid(
         val profile: TimelineGridProfile,
         val value: TimelineGridColumnChoice,
+    ) : AppearanceAction
+    data class MediaGrid(
+        val surface: MediaGridSurface,
+        val value: MediaGridDensity,
     ) : AppearanceAction
 }
 
@@ -164,13 +168,12 @@ internal class AppearanceViewModel @Inject constructor(
     fun selectPalette(value: AppPalette) = admit(AppearanceAction.Palette(value))
 
     fun selectGrid(profile: TimelineGridProfile, value: TimelineGridColumnChoice) =
-        selectGrid(GridPreferenceSurface.TIMELINE, profile, value)
+        admit(AppearanceAction.TimelineGrid(profile, value))
 
-    fun selectGrid(
-        surface: GridPreferenceSurface,
-        profile: TimelineGridProfile,
-        value: TimelineGridColumnChoice,
-    ) = admit(AppearanceAction.Grid(surface, profile, value))
+    fun selectMediaGrid(
+        surface: MediaGridSurface,
+        value: MediaGridDensity,
+    ) = admit(AppearanceAction.MediaGrid(surface, value))
 
     fun retry() {
         if (mutableState.value.readFailure != null) {
@@ -194,7 +197,8 @@ internal class AppearanceViewModel @Inject constructor(
                 is AppearanceAction.Locale -> persistAndApplyLocale(action.value, store, localeAdapter)
                 is AppearanceAction.Theme -> store.updateTheme(action.value)
                 is AppearanceAction.Palette -> store.updatePalette(action.value)
-                is AppearanceAction.Grid -> store.updateGridColumns(action.surface, action.profile, action.value)
+                is AppearanceAction.TimelineGrid -> store.updateTimelineGridColumns(action.profile, action.value)
+                is AppearanceAction.MediaGrid -> store.updateMediaGridDensity(action.surface, action.value)
             }
             mutableState.update {
                 it.copy(
@@ -253,10 +257,8 @@ fun AppearanceRoute(
             palette = preferences.palette,
             compactTimelineGridColumns = preferences.compactTimelineGridColumns,
             expandedTimelineGridColumns = preferences.expandedTimelineGridColumns,
-            compactAlbumsGridColumns = preferences.compactAlbumsGridColumns,
-            expandedAlbumsGridColumns = preferences.expandedAlbumsGridColumns,
-            compactAlbumContentGridColumns = preferences.compactAlbumContentGridColumns,
-            expandedAlbumContentGridColumns = preferences.expandedAlbumContentGridColumns,
+            albumContentGridDensity = preferences.albumContentGridDensity,
+            folderMediaGridDensity = preferences.folderMediaGridDensity,
             loading = workflow.loading,
             updateInProgress = workflow.updating,
             failureMessage = failureId?.let {
@@ -272,7 +274,7 @@ fun AppearanceRoute(
             onSelectTheme = model::selectTheme,
             onSelectPalette = model::selectPalette,
             onSelectTimelineGridColumns = model::selectGrid,
-            onSelectGridColumns = model::selectGrid,
+            onSelectMediaGridDensity = model::selectMediaGrid,
             onRetry = model::retry,
         ),
     )

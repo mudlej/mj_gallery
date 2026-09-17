@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -74,6 +75,21 @@ class TimelineNavigationRequestTest {
         assertEquals(local, onMainResult { model.navigate(local) })
         assertEquals(opens, reader.targets.size)
         assertEquals(-local.position.scrollOffset, content(model).settledPlacement?.pixelOffset)
+        val placement = requireNotNull(content(model).settledPlacement)
+        val wrongKey = requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, 999).getOrNull())
+        val measured = localAnchor.copy(globalOrdinal = 0)
+        assertFalse(onMainResult {
+            model.acknowledgePlacementFromRoute(
+                null,
+                placement.placementId,
+                measured.copy(position = TimelinePosition(999, 999, wrongKey)),
+            )
+        })
+        assertEquals(placement, content(model).settledPlacement)
+        assertTrue(onMainResult {
+            model.acknowledgePlacementFromRoute(null, placement.placementId, measured)
+        })
+        assertEquals(TimelineNavigationStatus.PLACED, content(model).navigationRequest?.status)
 
         val reflow = com.mudlej.mjgallery.feature.browse.TimelineReflowTarget(
             localAnchor.copy(pixelOffset = -23),
@@ -86,6 +102,68 @@ class TimelineNavigationRequestTest {
     }
 
     @Test
+    fun localHandleRequestStaysPendingUntilItsMatchingMeasuredRowIsAcknowledged() = withModel { model, reader ->
+        val initial = content(model)
+        val localAnchor = TimelineViewportAnchor(
+            requireNotNull(initial.settledPlacement).position.position,
+            initial.presentationRevision,
+            -11,
+            initial.generationIdentity,
+            0,
+        )
+        val request = request(model, 1, 0).copy(
+            localAnchor = localAnchor,
+            contentFraction = 0.5f,
+            handleFraction = 0.5f,
+        )
+        val opens = reader.targets.size
+
+        assertEquals(request, onMainResult { model.navigate(request) })
+        assertEquals(opens, reader.targets.size)
+        assertNull(content(model).settledPlacement)
+        assertEquals(TimelineNavigationStatus.PENDING, content(model).navigationRequest?.status)
+        assertFalse(onMainResult {
+            model.acknowledgeLocalNavigationFromRoute(null, request.requestId + 1, localAnchor)
+        })
+        assertTrue(onMainResult {
+            model.acknowledgeLocalNavigationFromRoute(
+                null,
+                request.requestId,
+                localAnchor.copy(pixelOffset = -23),
+            )
+        })
+        assertEquals(TimelineNavigationStatus.PLACED, content(model).navigationRequest?.status)
+    }
+
+    @Test
+    fun interruptedLocalHandleMeasurementBecomesAPlacementWhenTheRouteReattaches() = withModel { model, _ ->
+        val attachment = onMainResult { model.routeAttached() }
+        val initial = content(model)
+        val localAnchor = TimelineViewportAnchor(
+            requireNotNull(initial.settledPlacement).position.position,
+            initial.presentationRevision,
+            -11,
+            initial.generationIdentity,
+            0,
+        )
+        val request = request(model, 1, 0).copy(
+            localAnchor = localAnchor,
+            contentFraction = 0.5f,
+            handleFraction = 0.5f,
+        )
+        onMain {
+            assertEquals(request, model.navigateFromRoute(attachment.attachmentId, request))
+            model.routeDetached(attachment.attachmentId)
+            model.routeAttached()
+        }
+
+        val restored = content(model)
+        assertEquals(request.requestId, restored.settledPlacement?.navigationRequestId)
+        assertEquals(request.position.globalOrdinal, restored.settledPlacement?.position?.globalOrdinal)
+        assertEquals(TimelineNavigationStatus.PENDING, restored.navigationRequest?.status)
+    }
+
+    @Test
     fun retryKeepsTheExactFailedNavigationContract() = withModel { model, reader ->
         val navigation = request(model, 70, 50).copy(position = request(model, 70, 50).position.copy(header = true, scrollOffset = 17))
         onMain { model.navigate(navigation) }
@@ -95,7 +173,13 @@ class TimelineNavigationRequestTest {
         assertEquals(navigation.position, retried.navigationRequest?.position)
         assertEquals(-17, retried.settledPlacement!!.pixelOffset)
         assertTrue(requireNotNull(retried.settledPlacement).header)
-        onMain { model.acknowledgePlacement(requireNotNull(retried.settledPlacement).placementId) }
+        onMain {
+            model.acknowledgePlacementFromRoute(
+                null,
+                requireNotNull(retried.settledPlacement).placementId,
+                measured(retried),
+            )
+        }
         assertEquals(false, content(model).refreshFailed)
         assertEquals(50, (reader.targets.last() as TimelineTarget.Ordinal).value)
         assertEquals(snapshot(content(model)), (reader.targets.last() as TimelineTarget.Ordinal).snapshot)
@@ -215,11 +299,17 @@ class TimelineNavigationRequestTest {
         val latest = awaitContent(model) { it.settledPlacement?.navigationRequestId == 2L }
         assertEquals(listOf(null, 10, 80), reader.targets.map { (it as? TimelineTarget.Ordinal)?.value })
         assertTrue(reader.targets.filterIsInstance<TimelineTarget.Ordinal>().all { it.snapshot == snapshot(latest) })
-        onMain { model.acknowledgePlacement(initialPlacement) }
+        onMain { model.acknowledgePlacementFromRoute(null, initialPlacement, measured(latest)) }
         assertEquals(latest.settledPlacement, content(model).settledPlacement)
         assertEquals(2L, latest.generationIdentity.generationId)
         assertEquals(80, latest.settledPlacement!!.position.globalOrdinal)
-        onMain { model.acknowledgePlacement(requireNotNull(latest.settledPlacement).placementId) }
+        onMain {
+            model.acknowledgePlacementFromRoute(
+                null,
+                requireNotNull(latest.settledPlacement).placementId,
+                measured(latest),
+            )
+        }
         assertEquals(TimelineNavigationStatus.PLACED, content(model).navigationRequest?.status)
     }
 
@@ -283,6 +373,16 @@ class TimelineNavigationRequestTest {
         content.presentationRevision,
         content.itemCount,
     )
+    private fun measured(content: TimelineScreenState.Content): TimelineViewportAnchor {
+        val placement = requireNotNull(content.settledPlacement)
+        return TimelineViewportAnchor(
+            placement.position.position,
+            content.presentationRevision,
+            placement.pixelOffset,
+            content.generationIdentity,
+            placement.position.globalOrdinal,
+        )
+    }
     private suspend fun awaitContent(model: TimelineViewModel, predicate: (TimelineScreenState.Content) -> Boolean): TimelineScreenState.Content =
         withTimeout(5_000) { model.presentation.first { (it.state as? TimelineScreenState.Content)?.let(predicate) == true }.state as TimelineScreenState.Content }
 

@@ -54,6 +54,13 @@ import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.flowOf
 
+internal const val LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY =
+    "androidx.lifecycle.ViewModelProvider.DefaultKey:com.mudlej.mjgallery.integration.TimelineViewModel"
+internal const val TIMELINE_ROOT_VIEW_MODEL_KEY = "mj.timeline.root.TimelineViewModel"
+
+internal fun Long?.matchesTimelineRoute(currentAttachmentId: Long?): Boolean =
+    this == null || currentAttachmentId == this
+
 @Composable
 fun TimelineRoute(
     hiltViewModelFactory: ViewModelProvider.Factory,
@@ -187,6 +194,11 @@ fun TimelineRoute(
         },
         onNavigationRequested = { request ->
             attachment?.attachmentId?.let { model.navigateFromRoute(it, request) }
+        },
+        onLocalNavigationPlaced = { requestId, measuredAnchor ->
+            attachment?.attachmentId?.let {
+                model.acknowledgeLocalNavigationFromRoute(it, requestId, measuredAnchor)
+            }
         },
         onViewportDemand = { ordinal, identity, revision ->
             attachment?.attachmentId?.let { model.demandMedia(it, ordinal, identity, revision) }

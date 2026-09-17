@@ -407,8 +407,8 @@ internal fun AppShell(
                             },
                             foldersContent = {
                                 FoldersRoute(
-                                    folder = null,
-                                    hiltViewModelFactory = hiltViewModelFactory,
+                                    folder = null, hiltViewModelFactory = hiltViewModelFactory,
+                                    initialPreferences = initialPreferences, preferenceStore = preferenceStore,
                                     previewRenderer = previewRenderer,
                                     onOpenFolder = { navigate(FolderKey(it)) },
                                     onBack = { pop() },
@@ -442,6 +442,7 @@ internal fun AppShell(
                         FoldersRoute(
                             folder = key.folder,
                             hiltViewModelFactory = hiltViewModelFactory,
+                            initialPreferences = initialPreferences, preferenceStore = preferenceStore,
                             previewRenderer = previewRenderer,
                             onOpenFolder = { navigate(FolderKey(it)) },
                             onBack = { pop() },

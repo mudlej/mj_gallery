@@ -14,9 +14,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -29,12 +37,23 @@ import com.mudlej.mjgallery.library.MediaAccessKind
 import com.mudlej.mjgallery.library.permissionsForMediaAccessRequest
 import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.media.PreviewRequest
+import com.mudlej.mjgallery.preferences.AppPreferences
+import com.mudlej.mjgallery.preferences.CollectionLayout
+import com.mudlej.mjgallery.preferences.MediaGridSurface
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
+import arrow.core.Either
 import java.time.ZoneId
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Composable
 fun FoldersRoute(
     folder: FolderId?,
     hiltViewModelFactory: ViewModelProvider.Factory,
+    initialPreferences: AppPreferences,
+    preferenceStore: PreferenceStore,
     previewRenderer: PreviewRenderer,
     onOpenFolder: (FolderId) -> Unit,
     onBack: () -> Unit,
@@ -92,9 +111,58 @@ fun FoldersRoute(
                 }))
         }
     }
-    FoldersScreen(folder, presentation.state, paging.items, paging.identity, preview, onOpenFolder, onBack,
-        onOpenSettings, requestAccess, model::retry, model::updateAnchor, layoutRegions,
-        onPlacement = { identity, key ->
-            viewerReturn?.let { model.viewerReturn.placed(it.id, identity.sequence, key) }
-        })
+    val loadedPreferences by preferenceStore.state.collectAsStateWithLifecycle(
+        PreferenceLoadState.Ready(initialPreferences),
+    )
+    val preferences = (loadedPreferences as? PreferenceLoadState.Ready)?.preferences ?: initialPreferences
+    val snackbar = remember { SnackbarHostState() }
+    val writeMutex = remember { Mutex() }
+    val scope = rememberCoroutineScope()
+    val writeFailed = stringResource(R.string.browse_preference_update_failed)
+    Box(Modifier.fillMaxSize()) {
+        FoldersScreen(
+            folder = folder,
+            state = presentation.state,
+            items = paging.items,
+            pagingIdentity = paging.identity,
+            preview = preview,
+            onOpenFolder = onOpenFolder,
+            onBack = onBack,
+            onOpenSettings = onOpenSettings,
+            onRequestAccess = requestAccess,
+            onRetry = model::retry,
+            onAnchorChanged = model::updateAnchor,
+            layoutRegions = layoutRegions,
+            layout = preferences.foldersLayout,
+            mediaGridConfiguration = MediaGridConfiguration(preferences.folderMediaGridDensity),
+            onLayoutChanged = {
+                scope.launch {
+                    writeMutex.withLock {
+                        val next = when (preferences.foldersLayout) {
+                            CollectionLayout.GRID -> CollectionLayout.LIST
+                            CollectionLayout.LIST -> CollectionLayout.GRID
+                        }
+                        if (preferenceStore.updateFoldersLayout(next) is Either.Left) {
+                            snackbar.showSnackbar(writeFailed)
+                        }
+                    }
+                }
+            },
+            onMediaGridDensityChanged = { density ->
+                writeMutex.withLock {
+                    when (preferenceStore.updateMediaGridDensity(MediaGridSurface.FOLDER_MEDIA, density)) {
+                        is Either.Right -> TimelineGridPreferenceWriteResult.SAVED
+                        is Either.Left -> {
+                            scope.launch { snackbar.showSnackbar(writeFailed) }
+                            TimelineGridPreferenceWriteResult.FAILED
+                        }
+                    }
+                }
+            },
+            onPlacement = { identity, key ->
+                viewerReturn?.let { model.viewerReturn.placed(it.id, identity.sequence, key) }
+            },
+        )
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+    }
 }
