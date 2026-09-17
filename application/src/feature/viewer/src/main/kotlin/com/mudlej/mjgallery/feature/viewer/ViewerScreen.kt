@@ -32,11 +32,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -65,17 +65,17 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.domain.media.MediaKind
-import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.media.ViewerFrame
 import com.mudlej.mjgallery.media.PreviewLoader
 import com.mudlej.mjgallery.media.StillZoomRenderer
 import com.mudlej.mjgallery.media.ViewerGifState
 import com.mudlej.mjgallery.media.ViewerVideoState
+import com.mudlej.mjgallery.media.ViewerPreviewSession
 import com.mudlej.mjgallery.media.isGif
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -86,10 +86,12 @@ fun ViewerScreen(
     onChrome: (Boolean) -> Unit,
     onClose: (MediaViewingRequest) -> Unit,
     initialFrame: ViewerFrame? = null,
-    initialFailure: MediaKey? = null,
+    onPresented: (ViewerState, ViewerStillState) -> Unit = { _, _ -> },
 ) {
     val state by model.state.collectAsStateWithLifecycle()
+    val stillState by model.stillState.collectAsStateWithLifecycle()
     val request = state.request ?: return
+    SideEffect { onPresented(state, stillState) }
     var shown by remember { mutableStateOf(state) }
     var chrome by rememberSaveable { mutableStateOf(true) }
     var chromeItem by remember { mutableStateOf(request.item.key) }
@@ -103,6 +105,13 @@ fun ViewerScreen(
         pageCount = { shown.pages.size },
     )
     val scope = rememberCoroutineScope()
+    var exiting by remember { mutableStateOf(false) }
+    val close = {
+        exiting = true
+        scope.cancel()
+        model.close()
+        onClose(checkNotNull(model.state.value.request))
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, model) {
         val observer = LifecycleEventObserver { _, _ ->
@@ -116,7 +125,6 @@ fun ViewerScreen(
         snapshotFlow { !pager.isScrollInProgress }.first { it }
         val settled = shown.pages.getOrNull(pager.settledPage)?.media?.key
         if (settled != null && settled != state.request?.item?.key && state.request?.item?.key == shown.request?.item?.key) {
-            model.select(settled)
             return@LaunchedEffect
         }
         val index = state.pages.indexOfFirst { it.media.key == state.request?.item?.key }
@@ -128,12 +136,8 @@ fun ViewerScreen(
     LaunchedEffect(pager.isScrollInProgress) {
         model.setForeground(!pager.isScrollInProgress && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
-    LaunchedEffect(pager) {
-        snapshotFlow { if (pager.isScrollInProgress) null else shown.pages.getOrNull(pager.settledPage)?.media?.key }
-            .distinctUntilChanged().collect { it?.let(model::select) }
-    }
     LaunchedEffect(chrome) { onChrome(chrome) }
-    BackHandler { onClose(checkNotNull(model.state.value.request)) }
+    BackHandler { close() }
     val move: (Int) -> Unit = { delta ->
         scope.launch { pager.animateScrollToPage((pager.currentPage + delta).coerceIn(0, shown.pages.lastIndex)) }
     }
@@ -148,7 +152,7 @@ fun ViewerScreen(
                     if (request.item.isGif()) model.gif?.togglePlayback() else model.video?.togglePlayback()
                     true
                 }
-                Key.Escape -> { onClose(checkNotNull(model.state.value.request)); true }
+                Key.Escape -> { close(); true }
                 else -> false
             }
         }) {
@@ -158,24 +162,45 @@ fun ViewerScreen(
         val chromeInsets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
         HorizontalPager(pager, key = { shown.pages[it].media.key.toString() }, beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize()) { index ->
-            val page = shown.pages[index]
+            val shownPage = shown.pages[index]
+            val page = if (shownPage.media.key == request.item.key)
+                state.pages.firstOrNull { it.media.key == request.item.key } ?: shownPage else shownPage
             val selected = page.media.key == request.item.key
+            val retainedStill = selected && page.media.key.kind == MediaKind.IMAGE
             key(page.media.key, page.media.generationModified, page.media.size) {
-                var loading by remember { mutableStateOf(true) }
-                val initial = initialFrame?.takeIf { it.matches(page.media) } ?: images.cached(page.media, width, height)
-                val frame by produceState<ViewerFrame?>(initial, retry, page.available) {
-                    loading = true
-                    val prepared = if (page.available && (initialFailure != page.media.key || retry > 0) && (value == null || retry > 0))
-                        images.prepare(page.media, width, height).getOrNull() else null
-                    if (prepared != null) value = prepared
-                    loading = false
+                val initial = remember(images) { initialFrame?.takeIf { it.matches(page.media) } ?: images.cached(page.media, width, height) }
+                val preview = remember(images, scope) { ViewerPreviewSession(images, scope) }
+                val previewState by preview.state.collectAsStateWithLifecycle()
+                DisposableEffect(preview, width, height, retry, page.available, exiting, lifecycle, retainedStill) {
+                    fun start() {
+                        if (page.available && !exiting && !retainedStill) preview.load(page.media, width, height,
+                            preview.state.value.frame ?: initial)
+                    }
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_START -> start()
+                            Lifecycle.Event.ON_STOP -> preview.cancel()
+                            else -> Unit
+                        }
+                    }
+                    lifecycle.addObserver(observer)
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) start()
+                    onDispose { lifecycle.removeObserver(observer); preview.cancel() }
                 }
                 Box(Modifier.fillMaxSize().clipToBounds().testTag("viewer-page:${page.media.key.mediaStoreId}")) {
-                    val ready = frame
+                    val ready = if (retainedStill) stillState.frame?.takeIf { (state.confirmed || stillState.ready) && it.matches(page.media) }
+                        else previewState.frame ?: initial
+                    LaunchedEffect(pager.isScrollInProgress, pager.settledPage, ready) {
+                        if (!selected && !pager.isScrollInProgress && pager.settledPage == index) {
+                            model.select(page.media.key, ready)
+                        }
+                    }
                     when {
                         !page.available -> ViewerFailure { retry++; model.retry() }
-                        ready == null && loading -> Text(stringResource(R.string.viewer_preparing), Modifier.align(Alignment.Center))
-                        ready == null -> ViewerFailure { retry++; model.retry() }
+                        retainedStill && stillState.failed -> ViewerFailure { retry++; model.retry() }
+                        page.media.key.kind == MediaKind.IMAGE && ready == null && !previewState.failed ->
+                            Text(stringResource(R.string.viewer_loading), Modifier.align(Alignment.Center))
+                        page.media.key.kind == MediaKind.IMAGE && ready == null -> ViewerFailure { retry++; model.retry() }
                         page.media.isGif() -> {
                             val gif = model.gif
                             val playback = gif?.state?.collectAsStateWithLifecycle()?.value ?: ViewerGifState()
@@ -189,9 +214,9 @@ fun ViewerScreen(
                                     else -> R.string.viewer_paused
                                 }))
                             if (selected && playback.animated == false) {
-                                stills.Still(ready, Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
+                                stills.Still(checkNotNull(ready), Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
                             } else {
-                                images.Fit(ready, Modifier.fillMaxSize())
+                                images.Fit(checkNotNull(ready), Modifier.fillMaxSize())
                                 if (selected && state.confirmed && gif != null) {
                                     gif.Frame(page.media, width, height, toggleLabel, description,
                                         Modifier.fillMaxSize()) { chrome = !chrome }
@@ -208,17 +233,20 @@ fun ViewerScreen(
                             val description = stringResource(R.string.viewer_image_description,
                                 BidiFormatter.getInstance().unicodeWrap(page.media.displayName),
                                 shown.firstOrdinal + index + 1, shown.count)
-                            if (selected) stills.Still(ready, Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
-                            else images.Fit(ready, Modifier.fillMaxSize())
+                            if (selected) stills.Still(checkNotNull(ready), Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
+                            else images.Fit(checkNotNull(ready), Modifier.fillMaxSize())
                         }
                         else -> {
                             val video = model.video
                             val playback = video?.state?.collectAsStateWithLifecycle()?.value ?: ViewerVideoState()
                             val posterModifier = Modifier.fillMaxSize().background(Color.Black)
+                            val poster: @Composable () -> Unit = {
+                                Box(posterModifier) { if (ready != null) images.Fit(ready, Modifier.fillMaxSize()) }
+                            }
                             if (selected && state.confirmed && video != null) {
-                                video.Surface(Modifier.fillMaxSize()) { images.Fit(ready, posterModifier) }
-                                if (!playback.playbackRequested) images.Fit(ready, posterModifier)
-                            } else images.Fit(ready, posterModifier)
+                                video.Surface(Modifier.fillMaxSize(), poster)
+                                if (!playback.playbackRequested) poster()
+                            } else poster()
                             val duration = if (playback.durationMs > 0) DateUtils.formatElapsedTime(playback.durationMs / 1000)
                                 else stringResource(R.string.viewer_duration_unknown)
                             val description = stringResource(R.string.viewer_video_description,
@@ -235,6 +263,11 @@ fun ViewerScreen(
                                 ViewerVideoControls(video, chrome, onShowControls = { chrome = true },
                                     modifier = Modifier.fillMaxSize().windowInsetsPadding(chromeInsets))
                             }
+                            if (previewState.failed && !playback.playbackRequested) {
+                                Text(stringResource(R.string.viewer_poster_unavailable), color = Color.White,
+                                    modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(24.dp)
+                                        .testTag("viewer-poster-failure"))
+                            }
                         }
                     }
                 }
@@ -244,7 +277,7 @@ fun ViewerScreen(
             Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.85f))
                 .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { onClose(checkNotNull(model.state.value.request)) }) {
+                    IconButton(onClick = close) {
                         Icon(Icons.AutoMirrored.Default.ArrowBack, stringResource(R.string.viewer_close))
                     }
                     Text(BidiFormatter.getInstance().unicodeWrap(request.item.displayName),

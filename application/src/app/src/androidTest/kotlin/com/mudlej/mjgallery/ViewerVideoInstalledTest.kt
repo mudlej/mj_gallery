@@ -87,6 +87,8 @@ class ViewerVideoInstalledTest {
                 assertNotNull(tile)
                 tile!!.click()
                 assertTrue(device.wait(Until.hasObject(By.res("media-viewer")), 5_000))
+                assertFalse("Video launch cannot wait behind Preparing", device.hasObject(By.textContains("Preparing")))
+                assertTrue("Player admission is independent of poster readiness", hasControl("Play"))
                 instrumentation.runOnMainSync {
                     val activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
                         .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<ViewerActivity>().single()
@@ -193,9 +195,7 @@ class ViewerVideoInstalledTest {
                     com.mudlej.mjgallery.feature.viewer.R.string.viewer_load_failed))), 5000)
                 if (!failedVisible) screenshot("video-controls-failure.png")
                 assertTrue("The unreadable neighboring video must show its recovery UI", failedVisible)
-                assertTrue(device.wait(Until.hasObject(By.text(context.getString(
-                    com.mudlej.mjgallery.feature.viewer.R.string.viewer_retry))), 3000))
-                assertFalse("A failed poster must not offer playback without a video surface", hasControl("Play", 100))
+                assertTrue("Even a failed poster must retain independent player recovery", hasControl("Play"))
                 device.pressBack()
                 assertTrue(device.wait(Until.gone(By.res("media-viewer")), 3_000))
             }

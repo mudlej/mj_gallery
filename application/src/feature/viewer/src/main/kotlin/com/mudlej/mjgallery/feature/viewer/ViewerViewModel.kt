@@ -6,15 +6,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.ViewerReader
 import com.mudlej.mjgallery.media.VideoSessionEngineFactory
 import com.mudlej.mjgallery.media.AnimatedMediaEngineFactory
+import com.mudlej.mjgallery.media.PreviewLoader
+import com.mudlej.mjgallery.media.ViewerFrame
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -35,24 +39,61 @@ class ViewerViewModel @Inject constructor(
     private val reader: ViewerReader,
     videoFactory: VideoSessionEngineFactory,
     gifFactory: AnimatedMediaEngineFactory,
+    images: PreviewLoader,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ViewerState())
     val state = mutableState.asStateFlow()
     private val playback = ViewerPlaybackSession(videoFactory, gifFactory)
+    private val still = ViewerStillAdmission(images, viewModelScope)
+    val stillState = still.state
+    private var viewport: Pair<Int, Int>? = null
     val video get() = playback.video
     val gif get() = playback.animated
     private var observation: Job? = null
+    private var observationEpoch = 0L
+    private var closed = false
     private var unavailable = saved.get<Boolean>("viewer.unavailable") ?: false
 
-    fun open(initial: MediaViewingRequest) {
-        if (state.value.request != null) return
-        val restored = saved.get<Bundle>("viewer.request")?.viewerRequest()
-        val request = restored ?: initial
-        mutableState.value = ViewerState(request, listOf(ViewerPage(request.item)))
+    fun attach(width: Int, height: Int, handoff: ViewerFrame? = null) {
+        if (closed) return
+        viewport = width.coerceAtLeast(1) to height.coerceAtLeast(1)
+        val request = state.value.request ?: return
+        mutableState.value = state.value.copy(confirmed = false)
+        beginStill(request.item, handoff)
         observe(request)
     }
 
-    fun select(key: MediaKey) {
+    fun detach() {
+        observationEpoch++
+        observation?.cancel()
+        still.suspendAdmission()
+        mutableState.value = state.value.copy(confirmed = false)
+    }
+
+    fun canExpose(): Boolean {
+        val state = state.value
+        val item = state.request?.item ?: return false
+        return item.key.kind == MediaKind.VIDEO || state.failed || still.state.value.failed ||
+            state.pages.any { it.media.key == item.key && !it.available } ||
+            state.confirmed && still.state.value.ready && still.state.value.frame?.matches(item) == true
+    }
+
+    private fun beginStill(source: MediaTile, handoff: ViewerFrame? = null, alreadyPresented: Boolean = false) {
+        val bounds = viewport ?: return
+        if (source.key.kind == MediaKind.IMAGE) still.begin(source, bounds.first, bounds.second, handoff, alreadyPresented)
+        else still.clear()
+    }
+
+    fun open(initial: MediaViewingRequest) {
+        if (closed || state.value.request != null) return
+        val restored = saved.get<Bundle>("viewer.request")?.viewerRequest()
+        val request = restored ?: initial
+        mutableState.value = ViewerState(request, listOf(ViewerPage(request.item, available = !unavailable)))
+        observe(request)
+    }
+
+    fun select(key: MediaKey, presented: ViewerFrame? = null) {
+        if (closed) return
         val state = state.value
         if (state.request?.item?.key == key) return
         val page = state.pages.firstOrNull { it.media.key == key } ?: return
@@ -60,22 +101,28 @@ class ViewerViewModel @Inject constructor(
         unavailable = false
         saved["viewer.unavailable"] = false
         val request = checkNotNull(state.request).copy(item = page.media)
-        mutableState.value = state.copy(request = request, confirmed = false)
         playback.select(null)
+        beginStill(page.media, presented, alreadyPresented = true)
+        mutableState.value = state.copy(request = request, confirmed = false)
         observe(request)
     }
 
-    fun retry() { state.value.request?.let(::observe) }
+    fun retry() { state.value.request?.let { beginStill(it.item); observe(it) } }
 
     private fun observe(request: MediaViewingRequest) {
+        if (closed) return
         observation?.cancel()
+        val epoch = ++observationEpoch
         saved["viewer.request"] = request.toViewerBundle()
-        observation = viewModelScope.launch {
+        observation = viewModelScope.launch(start = CoroutineStart.LAZY) {
             reader.observe(request.collection, TimelinePosition(request.item.timelineInstant,
                 request.item.dateAdded, request.item.key)).collect { result ->
-                if (state.value.request?.item?.key != request.item.key) return@collect
+                val selected = state.value.request?.item
+                if (closed || epoch != observationEpoch || selected?.key != request.item.key ||
+                    selected.generationModified != request.item.generationModified || selected.size != request.item.size) return@collect
                 when (result) {
                     is Either.Left -> {
+                        still.fail()
                         playback.select(null)
                         mutableState.value = state.value.copy(failed = true,
                             pages = listOf(ViewerPage(request.item, false)), confirmed = false)
@@ -93,10 +140,15 @@ class ViewerViewModel @Inject constructor(
                             window.ordinal - window.before.size, window.count + if (window.current == null) 1 else 0,
                             confirmed = true)
                         saved["viewer.request"] = updated.toViewerBundle()
+                        if (current.key.kind == MediaKind.IMAGE) still.confirm(current, !unavailable)
+                        if (current.generationModified != request.item.generationModified || current.size != request.item.size) {
+                            observe(updated)
+                        }
                     }
                 }
             }
         }
+        observation?.start()
     }
 
     fun setForeground(active: Boolean) {
@@ -107,5 +159,13 @@ class ViewerViewModel @Inject constructor(
         playback.pause()
     }
 
-    override fun onCleared() { playback.close() }
+    fun close() {
+        closed = true
+        observationEpoch++
+        observation?.cancel()
+        still.clear()
+        playback.close()
+    }
+
+    override fun onCleared() { close() }
 }

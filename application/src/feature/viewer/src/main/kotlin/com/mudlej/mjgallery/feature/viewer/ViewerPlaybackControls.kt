@@ -102,9 +102,9 @@ internal fun ViewerPlaybackControls(
                     )
                     Text(duration, color = Color.White, style = timeStyle)
                 }
-                if (state.failed) Text(stringResource(R.string.viewer_load_failed), color = Color.White,
-                    modifier = Modifier.padding(bottom = 16.dp))
             }
+            if (state.failed) Text(stringResource(R.string.viewer_load_failed), color = Color.White,
+                modifier = Modifier.padding(bottom = 16.dp))
             Box(Modifier.fillMaxWidth()) {
                 Row(Modifier.align(Alignment.Center).padding(horizontal = if (showControls) 48.dp else 0.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

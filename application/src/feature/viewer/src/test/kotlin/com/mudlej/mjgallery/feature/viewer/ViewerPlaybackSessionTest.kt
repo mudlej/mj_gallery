@@ -2,6 +2,7 @@ package com.mudlej.mjgallery.feature.viewer
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import arrow.core.left
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
@@ -11,6 +12,14 @@ import com.mudlej.mjgallery.media.VideoSessionEngine
 import com.mudlej.mjgallery.media.VideoSessionEngineFactory
 import com.mudlej.mjgallery.media.ViewerGifState
 import com.mudlej.mjgallery.media.ViewerVideoState
+import com.mudlej.mjgallery.media.PreviewLoader
+import com.mudlej.mjgallery.media.ViewerFrame
+import com.mudlej.mjgallery.media.ViewerMediaFailure
+import com.mudlej.mjgallery.media.ViewerPreviewSession
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
@@ -136,6 +145,31 @@ class ViewerPlaybackSessionTest {
         assertEquals(0, animatedCreations)
     }
 
+    @Test fun `poster failure cannot revoke an admitted video session or Play`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val images = object : PreviewLoader {
+            override fun cached(source: MediaTile, width: Int, height: Int): ViewerFrame? = null
+            override suspend fun prepare(source: MediaTile, width: Int, height: Int) = ViewerMediaFailure.UNAVAILABLE.left()
+            override fun offerOpening(frame: ViewerFrame): String = error("No poster")
+            override fun takeOpening(id: String?, source: MediaTile): ViewerFrame? = null
+            override fun discardOpening(id: String?) = Unit
+            @Composable override fun Fit(frame: ViewerFrame, modifier: Modifier) = Unit
+        }
+        try {
+            val source = item(MediaKind.VIDEO, "video/mp4")
+            val poster = ViewerPreviewSession(images, scope)
+            session.setForeground(true)
+            session.select(source)
+            poster.load(source, 1080, 2400)
+            assertTrue(poster.state.value.failed)
+            checkNotNull(session.video).togglePlayback()
+            assertEquals(1, video.playToggles)
+            assertEquals(listOf(source), video.selections)
+            assertEquals(1, videoCreations)
+            assertFalse(video.state.value.failed)
+        } finally { scope.cancel(); session.close() }
+    }
+
     private fun item(kind: MediaKind, mime: String) = MediaTile(
         MediaKey.create("external_primary", kind, 1).getOrNull()!!,
         "source", mime, 20, 30, 0, 1000, 1, 1, 100,
@@ -147,11 +181,12 @@ class ViewerPlaybackSessionTest {
         val foreground = mutableListOf<Boolean>()
         var closes = 0
         var pauses = 0
+        var playToggles = 0
         override fun select(source: MediaTile?) { selections += source }
         override fun setForeground(active: Boolean) { foreground += active }
         override fun pause() { pauses++ }
         override fun close() { closes++ }
-        override fun togglePlayback() = Unit
+        override fun togglePlayback() { playToggles++ }
         override fun toggleMute() = Unit
         override fun seek(position: Long) = Unit
         override fun sample() = Unit

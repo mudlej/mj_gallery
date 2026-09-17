@@ -199,6 +199,7 @@ internal fun AppShell(
         return
     }
     val scope = rememberCoroutineScope()
+    val viewer = rememberViewerNavigation(activity, hiltViewModelFactory)
     val snackbar = remember { SnackbarHostState() }
     val navigationChanges = remember(preferenceStore) {
         LatestNavigationCoordinator { request ->
@@ -209,6 +210,7 @@ internal fun AppShell(
         }
     }
     fun applyNavigation(request: NavigationRequest) {
+        viewer.cancelPending()
         val desired = request.stack
         var sharedCount = backStack.indices
             .takeWhile { it < desired.size && backStack[it] == desired[it] }
@@ -224,6 +226,7 @@ internal fun AppShell(
         stack: List<AppNavKey>,
         onCompleted: ((Boolean) -> Unit)? = null,
     ) {
+        viewer.cancelPending()
         navigationChanges.request(NavigationRequest(stack.toList()), onCompleted)
             ?.let { first ->
                 scope.launch {
@@ -300,7 +303,6 @@ internal fun AppShell(
         themeMode = preferences.theme.toMjThemeMode(),
         palette = preferences.palette.toMjPalette(),
     ) {
-        val viewer = rememberViewerNavigation(activity, hiltViewModelFactory)
         val statusBarIsLight =
             MaterialTheme.colorScheme.surfaceContainer.luminance() >
                 MaterialTheme.colorScheme.onSurface.luminance()
@@ -550,6 +552,7 @@ internal fun AppShell(
             }
         }
         }
+        viewer.opening()
     }
 }
 

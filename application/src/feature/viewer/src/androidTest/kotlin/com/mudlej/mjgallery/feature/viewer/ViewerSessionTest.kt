@@ -2,9 +2,15 @@ package com.mudlej.mjgallery.feature.viewer
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import com.mudlej.mjgallery.media.PreviewLoader
+import com.mudlej.mjgallery.media.ViewerFrame
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import arrow.core.right
+import arrow.core.Either
+import arrow.core.left
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
@@ -15,16 +21,29 @@ import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.ViewerReader
 import com.mudlej.mjgallery.library.ViewerWindow
+import com.mudlej.mjgallery.library.TimelineReaderFailure
 import com.mudlej.mjgallery.media.VideoSessionEngineFactory
 import com.mudlej.mjgallery.media.AnimatedMediaEngineFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ViewerSessionTest {
+    private val previews = object : PreviewLoader {
+        override fun cached(source: MediaTile, width: Int, height: Int): ViewerFrame? = null
+        override suspend fun prepare(source: MediaTile, width: Int, height: Int): Nothing = error("No attached viewport")
+        override fun offerOpening(frame: ViewerFrame): String = error("Not opening")
+        override fun takeOpening(id: String?, source: MediaTile): ViewerFrame? = null
+        override fun discardOpening(id: String?) = Unit
+        @Composable override fun Fit(frame: ViewerFrame, modifier: Modifier) = Unit
+    }
     @Test fun requestRoundTripsAndRejectsUnknownVersion() {
         val request = MediaViewingRequest(MediaCollection(MediaCollectionSurface.FOLDER,
             AlbumId("external_primary", "Pictures/صور/")), item(1))
@@ -54,7 +73,7 @@ class ViewerSessionTest {
         instrumentation.runOnMainSync {
             model = ViewerViewModel(saved, reader,
                 VideoSessionEngineFactory { error("Still session must not create video") },
-                AnimatedMediaEngineFactory { error("Still session must not create animation") })
+                AnimatedMediaEngineFactory { error("Still session must not create animation") }, previews)
             owner.put("viewer", model)
             model.open(request)
         }
@@ -78,7 +97,7 @@ class ViewerSessionTest {
                 owner.clear()
                 model = ViewerViewModel(saved, reader,
                     VideoSessionEngineFactory { error("Restored still session must not create video") },
-                    AnimatedMediaEngineFactory { error("Restored still session must not create animation") })
+                    AnimatedMediaEngineFactory { error("Restored still session must not create animation") }, previews)
                 owner.put("restored", model)
                 model.open(request)
             }
@@ -89,4 +108,118 @@ class ViewerSessionTest {
 
     private fun item(id: Long) = MediaTile(MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull()!!,
         "$id.jpg", "image/jpeg", 20, 30, 0, id * 1000, id, 1, 100)
+
+    @Test fun replacedReaderDropsOldSuccessFailureAndCallbacksAfterBack() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val callbacks = mutableListOf<FlowCollector<Either<TimelineReaderFailure, ViewerWindow>>>()
+        var cancelled = 0
+        val reader = object : ViewerReader {
+            override fun observe(collection: MediaCollection, anchor: TimelinePosition) =
+                object : Flow<Either<TimelineReaderFailure, ViewerWindow>> {
+                    override suspend fun collect(collector: FlowCollector<Either<TimelineReaderFailure, ViewerWindow>>) {
+                        callbacks += collector
+                        try { awaitCancellation() } finally { cancelled++ }
+                    }
+                }
+        }
+        val original = item(1)
+        val replacement = original.copy(generationModified = 2, size = 200)
+        val request = MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE), original)
+        instrumentation.runOnMainSync {
+            val model = ViewerViewModel(SavedStateHandle(), reader,
+                VideoSessionEngineFactory { error("Still must not create video") },
+                AnimatedMediaEngineFactory { error("Still must not create animation") }, previews)
+            fun window(source: MediaTile) = ViewerWindow(emptyList(), source, emptyList(), 0, 1, 1).right()
+            model.open(request)
+            runBlocking { callbacks[0].emit(window(replacement)) }
+            assertEquals(replacement, model.state.value.request!!.item)
+            assertEquals(2, callbacks.size)
+            runBlocking {
+                callbacks[0].emit(TimelineReaderFailure.NOT_READY.left())
+                callbacks[0].emit(window(original))
+            }
+            assertFalse(model.state.value.failed)
+            assertEquals(replacement, model.state.value.request!!.item)
+            model.retry()
+            runBlocking { callbacks[1].emit(TimelineReaderFailure.NOT_READY.left()) }
+            assertFalse(model.state.value.failed)
+            val beforeBack = model.state.value
+            model.close()
+            runBlocking {
+                callbacks.last().emit(window(original))
+                callbacks.last().emit(TimelineReaderFailure.NOT_READY.left())
+            }
+            assertEquals(beforeBack, model.state.value)
+        }
+        instrumentation.waitForIdleSync()
+        assertEquals(3, cancelled)
+    }
+
+    @Test fun processRestorationWithoutPixelsPreservesKnownUnavailableStateBeforeReaderCompletes() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val request = MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE), item(2))
+        val saved = SavedStateHandle(mapOf("viewer.request" to request.toViewerBundle(), "viewer.unavailable" to true))
+        val reader = object : ViewerReader {
+            override fun observe(collection: MediaCollection, anchor: TimelinePosition) =
+                kotlinx.coroutines.flow.flow<Either<TimelineReaderFailure, ViewerWindow>> { awaitCancellation() }
+        }
+        instrumentation.runOnMainSync {
+            val model = ViewerViewModel(saved, reader,
+                VideoSessionEngineFactory { error("Unavailable source must not create video") },
+                AnimatedMediaEngineFactory { error("Unavailable source must not create animation") }, previews)
+            model.open(request.copy(item = item(1)))
+            assertEquals(request, model.state.value.request)
+            assertFalse(model.state.value.confirmed)
+            assertFalse(model.state.value.pages.single().available)
+            model.close()
+        }
+    }
+
+    @Test fun oldVersionHandoffCannotExposeBeforeReaderAndNewVersionFitAgree() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val old = item(1)
+        val current = old.copy(generationModified = 2, size = 200)
+        fun frame(source: MediaTile) = object : ViewerFrame {
+            override val source = source
+            override fun fits(width: Int, height: Int) = true
+        }
+        val replacement = frame(current)
+        val decode = kotlinx.coroutines.CompletableDeferred<ViewerFrame>()
+        val images = object : PreviewLoader by previews {
+            override suspend fun prepare(source: MediaTile, width: Int, height: Int): Either<com.mudlej.mjgallery.media.ViewerMediaFailure, ViewerFrame> {
+                assertEquals(current, source)
+                return decode.await().right()
+            }
+        }
+        val callbacks = mutableListOf<FlowCollector<Either<TimelineReaderFailure, ViewerWindow>>>()
+        val reader = object : ViewerReader {
+            override fun observe(collection: MediaCollection, anchor: TimelinePosition) =
+                object : Flow<Either<TimelineReaderFailure, ViewerWindow>> {
+                    override suspend fun collect(collector: FlowCollector<Either<TimelineReaderFailure, ViewerWindow>>) {
+                        callbacks += collector
+                        awaitCancellation()
+                    }
+                }
+        }
+        lateinit var model: ViewerViewModel
+        instrumentation.runOnMainSync {
+            model = ViewerViewModel(SavedStateHandle(), reader,
+                VideoSessionEngineFactory { error("Still must not create video") },
+                AnimatedMediaEngineFactory { error("Still must not create animation") }, images)
+            model.open(MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE), old))
+            model.attach(1080, 2400, frame(old))
+            assertFalse("An unconfirmed handoff must not authorize first exposure", model.canExpose())
+            runBlocking { callbacks.last().emit(ViewerWindow(emptyList(), current, emptyList(), 0, 1, 1).right()) }
+            assertTrue(model.state.value.confirmed)
+            assertFalse("A new source needs its own matching fit", model.canExpose())
+            assertNull(model.stillState.value.frame)
+            decode.complete(replacement)
+        }
+        instrumentation.waitForIdleSync()
+        instrumentation.runOnMainSync {
+            assertTrue(model.canExpose())
+            assertSame(replacement, model.stillState.value.frame)
+            model.close()
+        }
+    }
 }

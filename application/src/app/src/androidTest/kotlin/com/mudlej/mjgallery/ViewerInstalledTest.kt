@@ -102,6 +102,9 @@ class ViewerInstalledTest {
                 val started = SystemClock.elapsedRealtime()
                 first.click()
                 assertTrue(device.wait(Until.hasObject(By.res("media-viewer")), 5_000))
+                assertFalse("Opening must never offer a blocking Preparing dialog", device.hasObject(By.textContains("Preparing")))
+                assertFalse("An ordinary still opening must arrive with its full fit, not an inline loading state",
+                    device.hasObject(By.text(context.getString(com.mudlej.mjgallery.feature.viewer.R.string.viewer_loading))))
                 val openMs = SystemClock.elapsedRealtime() - started
                 assertBars(statusVisible = true)
                 assertTrue("Controls must be visible without an initial tap",

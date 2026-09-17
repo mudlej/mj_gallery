@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="viewer_close">Close viewer</string>
-    <string name="viewer_preparing">Preparing image</string>
-    <string name="viewer_unavailable">Media unavailable</string>
+    <string name="viewer_loading">Loading image. You can go back at any time.</string>
+    <string name="viewer_poster_unavailable">Video preview unavailable. You can still try Play.</string>
     <string name="viewer_load_failed">Could not load this media. It may be unavailable or unsupported.</string>
     <string name="viewer_retry">Retry</string>
     <string name="viewer_cancel">Cancel</string>

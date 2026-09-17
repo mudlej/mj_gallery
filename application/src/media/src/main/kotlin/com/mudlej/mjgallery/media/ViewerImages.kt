@@ -57,13 +57,20 @@ private object NoViewerZoomHaptics : HapticFeedback {
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
 }
 
-class ViewerFrame internal constructor(
-    val source: MediaTile,
-    internal val image: coil3.Image,
-    internal val request: ImageRequest,
-) {
+interface ViewerFrame {
+    val source: MediaTile
+    fun fits(width: Int, height: Int): Boolean
     fun matches(source: MediaTile): Boolean = this.source.key == source.key &&
         this.source.generationModified == source.generationModified && this.source.size == source.size
+}
+
+internal class CoilViewerFrame(
+    override val source: MediaTile,
+    val image: coil3.Image,
+    val request: ImageRequest,
+) : ViewerFrame {
+    override fun fits(width: Int, height: Int): Boolean =
+        fitReady(image.width, image.height, source.width, source.height, width, height)
 }
 
 @Singleton
@@ -92,15 +99,22 @@ internal class ViewerImages @Inject constructor(
 
     override fun cached(source: MediaTile, width: Int, height: Int): ViewerFrame? {
         val request = request(source, width, height)
-        val image = loader.memoryCache?.get(MemoryCache.Key(fitKey(source, width, height)))?.image
-            ?: return null
-        return ViewerFrame(source, image, request)
+        val cache = loader.memoryCache ?: return null
+        val image = cache[MemoryCache.Key(fitKey(source, width, height))]?.image ?: run {
+            val prefix = PreviewSource(source.key, source.generationModified, source.size, 1)
+                .identity.canonicalKey.substringBeforeLast('|') + "|"
+            cache.keys.asSequence().filter { it.key.startsWith(prefix) }
+                .mapNotNull { cache[it]?.image }
+                .filter { fitReady(it.width, it.height, source.width, source.height, width, height) }
+                .minByOrNull { it.width.toLong() * it.height } ?: return null
+        }
+        return CoilViewerFrame(source, image, request)
     }
 
     override suspend fun prepare(source: MediaTile, width: Int, height: Int): Either<ViewerMediaFailure, ViewerFrame> {
         val request = request(source, width, height)
         val result = loader.execute(request)
-        return if (result is SuccessResult) ViewerFrame(source, result.image, request).right()
+        return if (result is SuccessResult) CoilViewerFrame(source, result.image, request).right()
         else ViewerMediaFailure.UNAVAILABLE.left()
     }
 
@@ -142,7 +156,7 @@ internal class ViewerImages @Inject constructor(
         Box(modifier.then(imageSemantics)) {
             CompositionLocalProvider(LocalHapticFeedback provides NoViewerZoomHaptics) {
                 ZoomableAsyncImage(
-                    model = frame.request,
+                    model = (frame as CoilViewerFrame).request,
                     imageLoader = loader,
                     contentDescription = null,
                     state = imageState,
@@ -164,7 +178,7 @@ internal class ViewerImages @Inject constructor(
     @Composable
     override fun Fit(frame: ViewerFrame, modifier: Modifier) {
         val context = LocalContext.current
-        val painter = remember(frame, context) { frame.image.asPainter(context) }
+        val painter = remember(frame, context) { (frame as CoilViewerFrame).image.asPainter(context) }
         Image(painter, null, modifier, contentScale = ContentScale.Fit)
     }
 }
@@ -176,3 +190,13 @@ internal fun MediaTile.viewerUri(): Uri = when (key.kind) {
 
 internal fun fitKey(source: MediaTile, width: Int, height: Int): String =
     "mj-viewer-fit-v1|${source.key}|${source.generationModified}|${source.size}|${width}x$height"
+
+internal fun fitReady(imageWidth: Int, imageHeight: Int, sourceWidth: Int, sourceHeight: Int,
+    viewportWidth: Int, viewportHeight: Int): Boolean {
+    if (imageWidth <= 0 || imageHeight <= 0) return false
+    val fitScale = minOf(viewportWidth.toDouble() / imageWidth, viewportHeight.toDouble() / imageHeight)
+    if (fitScale <= 1.0) return true
+    return sourceWidth > 0 && sourceHeight > 0 &&
+        maxOf(imageWidth, imageHeight) >= maxOf(sourceWidth, sourceHeight) &&
+        minOf(imageWidth, imageHeight) >= minOf(sourceWidth, sourceHeight)
+}

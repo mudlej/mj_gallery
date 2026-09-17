@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="viewer_close">إغلاق العارض</string>
-    <string name="viewer_preparing">جارٍ تجهيز الصورة</string>
-    <string name="viewer_unavailable">الوسائط غير متاحة</string>
+    <string name="viewer_loading">جارٍ تحميل الصورة. يمكنك الرجوع في أي وقت.</string>
+    <string name="viewer_poster_unavailable">معاينة الفيديو غير متاحة. لا يزال بإمكانك محاولة التشغيل.</string>
     <string name="viewer_load_failed">تعذر تحميل هذه الوسائط. قد تكون غير متاحة أو غير مدعومة.</string>
     <string name="viewer_retry">إعادة المحاولة</string>
     <string name="viewer_cancel">إلغاء</string>
