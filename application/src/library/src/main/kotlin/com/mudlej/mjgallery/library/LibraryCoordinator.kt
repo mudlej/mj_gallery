@@ -40,7 +40,6 @@ class LibraryCoordinator @Inject internal constructor(
 ) {
     private val mutableState = MutableStateFlow<LibraryState>(LibraryState.Bootstrapping)
     val state: StateFlow<LibraryState> = mutableState.asStateFlow()
-
     private val workRunning = AtomicBoolean(false)
     private val accessCheckRunning = AtomicBoolean(false)
     private val pendingRefresh = AtomicReference<RefreshTrigger?>(null)
@@ -59,21 +58,18 @@ class LibraryCoordinator @Inject internal constructor(
         permissionGateway, mountedVolumeGateway, mediaStoreGateway, dao, volumeGates,
     )
     private lateinit var processScope: CoroutineScope
-
     fun start(scope: CoroutineScope) {
         if (!started.compareAndSet(false, true)) return
         processScope = scope
         invalidationSource.start(::enqueueInvalidation)
         requestRefresh(RefreshTrigger.PROCESS_START)
     }
-
     fun requestRefresh(trigger: RefreshTrigger) {
         check(started.get()) { "LibraryCoordinator must be started by the application owner" }
         rememberRefresh(trigger)
         pendingAccessCheck.updateAndGet { previous -> previous.merge(trigger) }
         scheduleAccessCheck()
     }
-
     private fun scheduleAccessCheck() {
         if (!accessCheckRunning.compareAndSet(false, true)) return
         processScope.launch {
@@ -188,7 +184,13 @@ class LibraryCoordinator @Inject internal constructor(
         val initialVolumes = mountedVolumeGateway.currentSpecificVolumes()
         mountedVolumeNames.set(initialVolumes)
         dao.gateMountedVolumes(initialVolumes)
-        val published = dao.readPublishedProjection()
+        var published = dao.readPublishedProjection()
+        val cachedProjection = published
+        if (cachedProjection?.scope == initialScope && !cachedProjection.albumMetadataReady) {
+            mutableState.value = LibraryState.Ready(initialScope, cachedProjection.itemCount,
+                cachedProjection.presentationRevision, refreshing = true, visibility = cachedProjection.visibility())
+            if (dao.rebuildCachedCollectionProjectionIfRequired()) published = dao.readPublishedProjection()
+        }
 
         if (initialScope.bothDenied) {
             updateRegistrations(initialScope, emptySet())

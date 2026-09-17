@@ -34,9 +34,20 @@ sealed interface FolderEntry {
     }
 }
 
-data class FolderPageItem(val entry: FolderEntry, val globalOrdinal: Int, val presentationRevision: Long)
+data class FolderPageItem(
+    val entry: FolderEntry,
+    val globalOrdinal: Int,
+    val presentationRevision: Long,
+    val folderSortKey: ByteArray? = null,
+)
 
-data class FolderTarget(val stableKey: String, val fallbackOrdinal: Int, val mediaPosition: TimelinePosition? = null) {
+data class FolderTarget(
+    val stableKey: String,
+    val fallbackOrdinal: Int,
+    val mediaPosition: TimelinePosition? = null,
+    val folder: FolderId? = null,
+    val volumeName: String? = null,
+) {
     init { require(fallbackOrdinal >= 0) }
 }
 

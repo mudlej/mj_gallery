@@ -29,18 +29,25 @@ class RoomAlbumReader @Inject internal constructor(
         target: AlbumCatalogTarget?,
     ): Either<AlbumReaderFailure, AlbumCatalogGeneration> = read {
         val snapshot = readySnapshot()
-        val albumIds = catalogAlbumIds(snapshot)
-        val count = albumIds.size
+        val count = dao.catalogCount(snapshot.presentationRevision)
         val exact = target?.let {
             dao.catalogExact(snapshot.presentationRevision, it.album.volumeName, it.album.relativePath)
         }
-        val ordinal = if (count == 0) 0 else exact?.ordinal(snapshot)
-            ?: target?.fallbackOrdinal?.coerceAtMost(count - 1) ?: 0
-        val offset = albumCatalogPageStart(ordinal)
-        val initialItems = dao.catalogPage(snapshot.presentationRevision, DEEP_TIMELINE_PAGE_SIZE, offset)
-            .mapIndexed { index, row -> row.toCatalogItem(offset + index, snapshot.presentationRevision) }
-        val resolved = initialItems.firstOrNull { it.globalOrdinal == ordinal }
-        if ((resolved == null) != (count == 0) || initialItems.size != minOf(count - offset, DEEP_TIMELINE_PAGE_SIZE)) {
+        val resolvedRow = when {
+            count == 0 -> null
+            exact != null -> exact
+            target?.previousPosition != null -> catalogAfter(snapshot, target.previousPosition)
+                ?: catalogBefore(snapshot, target.previousPosition)
+                ?: catalogStart(snapshot)
+            else -> catalogStart(snapshot)
+        }
+        val ordinal = resolvedRow?.ordinal(snapshot)
+        val resolved = resolvedRow?.toCatalogItem(
+            requireNotNull(ordinal),
+            snapshot.presentationRevision,
+        )
+        val initialItems = resolved?.let { catalogWindow(snapshot, count, it) }.orEmpty()
+        if ((resolved == null) != (count == 0) || initialItems.size != minOf(count, DEEP_TIMELINE_PAGE_SIZE)) {
             throw AlbumReadException(AlbumReaderFailure.STALE_GENERATION)
         }
         ensureCurrent(snapshot)
@@ -51,9 +58,8 @@ class RoomAlbumReader @Inject internal constructor(
             pages = albumPagingFlow(
                 database,
                 ioDispatcher,
-                offset,
+                resolved,
             ) { AlbumCatalogPagingSource(dao, snapshot, count, initialItems) },
-            albumIds = albumIds,
             initialItems = initialItems,
         )
     }
@@ -65,7 +71,6 @@ class RoomAlbumReader @Inject internal constructor(
     ): Either<AlbumReaderFailure, AlbumContentGeneration> = read {
         ZoneId.of(timeZoneId)
         val snapshot = readySnapshot()
-        val albumIds = catalogAlbumIds(snapshot)
         val count = dao.contentCount(
             snapshot.presentationRevision,
             album.volumeName,
@@ -86,14 +91,8 @@ class RoomAlbumReader @Inject internal constructor(
                     AlbumPageKey(it.position, it.globalOrdinal, snapshot.presentationRevision)
                 },
             ) { AlbumContentPagingSource(dao, album, timeZoneId, snapshot, count) },
-            albumIds = albumIds,
         )
     }
-
-    private suspend fun catalogAlbumIds(snapshot: TimelinePresentationSnapshot): List<AlbumId> =
-        dao.catalogIdentities(snapshot.presentationRevision).map {
-            AlbumId(it.volumeName, it.relativePath)
-        }
 
     private suspend fun readySnapshot(): TimelinePresentationSnapshot {
         val snapshot = dao.presentationSnapshot()
@@ -109,10 +108,70 @@ class RoomAlbumReader @Inject internal constructor(
         dao.catalogOrdinal(
             snapshot.presentationRevision,
             pinRank,
-            newestTimelineInstant,
+            descendingTimelineComponent(newestTimelineInstant),
             volumeName,
             relativePath,
         )
+
+    private suspend fun catalogStart(snapshot: TimelinePresentationSnapshot) =
+        dao.catalogStart(snapshot.presentationRevision, 1).singleOrNull()
+            ?: throw AlbumReadException(AlbumReaderFailure.STALE_GENERATION)
+
+    private suspend fun catalogAfter(
+        snapshot: TimelinePresentationSnapshot,
+        position: AlbumCatalogPosition,
+    ) = dao.catalogAfter(
+        snapshot.presentationRevision,
+        position.pinRank,
+        descendingTimelineComponent(position.newestTimelineInstant),
+        position.album.volumeName,
+        position.album.relativePath,
+        1,
+    ).singleOrNull()
+
+    private suspend fun catalogBefore(
+        snapshot: TimelinePresentationSnapshot,
+        position: AlbumCatalogPosition,
+    ) = dao.catalogBefore(
+        snapshot.presentationRevision,
+        position.pinRank,
+        descendingTimelineComponent(position.newestTimelineInstant),
+        position.album.volumeName,
+        position.album.relativePath,
+        1,
+    ).singleOrNull()
+
+    private suspend fun catalogWindow(
+        snapshot: TimelinePresentationSnapshot,
+        count: Int,
+        anchor: AlbumCatalogItem,
+    ): List<AlbumCatalogItem> {
+        var beforeCount = minOf(anchor.globalOrdinal, DEEP_TIMELINE_PAGE_SIZE / 2)
+        var afterCount = minOf(count - anchor.globalOrdinal - 1, DEEP_TIMELINE_PAGE_SIZE - beforeCount - 1)
+        beforeCount = minOf(anchor.globalOrdinal, DEEP_TIMELINE_PAGE_SIZE - afterCount - 1)
+        val position = anchor.catalogPosition
+        val before = dao.catalogBefore(
+            snapshot.presentationRevision,
+            position.pinRank,
+            descendingTimelineComponent(position.newestTimelineInstant),
+            position.album.volumeName,
+            position.album.relativePath,
+            beforeCount,
+        ).asReversed().mapIndexed { index, row ->
+            row.toCatalogItem(anchor.globalOrdinal - beforeCount + index, snapshot.presentationRevision)
+        }
+        val after = dao.catalogAfter(
+            snapshot.presentationRevision,
+            position.pinRank,
+            descendingTimelineComponent(position.newestTimelineInstant),
+            position.album.volumeName,
+            position.album.relativePath,
+            afterCount,
+        ).mapIndexed { index, row ->
+            row.toCatalogItem(anchor.globalOrdinal + index + 1, snapshot.presentationRevision)
+        }
+        return before + anchor + after
+    }
 
     private suspend fun resolveContentTarget(
         snapshot: TimelinePresentationSnapshot,

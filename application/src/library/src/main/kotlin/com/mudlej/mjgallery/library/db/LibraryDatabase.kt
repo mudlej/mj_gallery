@@ -14,8 +14,13 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReconcileStagingEntity::class,
         TimelineSeekStateEntity::class,
         TimelineSeekAnchorEntity::class,
+        AlbumAggregateEntity::class,
+        FolderNodeEntity::class,
+        FolderMembershipEntity::class,
+        FolderSortKeyEntity::class,
+        CollectionProjectionControlEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 @TypeConverters(LibraryTypeConverters::class)
@@ -200,5 +205,16 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
             )
             """.trimIndent(),
         )
+    }
+}
+
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        installCollectionProjectionSchema(db)
+        db.execSQL(
+            "UPDATE `collection_projection_control` SET `cachedRebuildAllowed` = " +
+                "(SELECT `albumMetadataReady` FROM `access_state` WHERE `singletonId` = 1)",
+        )
+        db.execSQL("UPDATE `access_state` SET `albumMetadataReady` = 0")
     }
 }

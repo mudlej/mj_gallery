@@ -77,6 +77,7 @@
     <string name="browse_albums_unavailable">The current albums could not be verified. No stale collection is shown.</string>
     <string name="browse_albums_page_unavailable">Albums could not be loaded. No unverified collection is shown.</string>
     <string name="browse_album_description">%1$s, %2$s, %3$s</string>
+    <string name="browse_album_title_description">%1$s, %2$s</string>
     <plurals name="browse_album_item_count">
         <item quantity="one">%1$s item</item>
         <item quantity="other">%1$s items</item>

@@ -18,11 +18,28 @@ interface AlbumDao {
     @Query(AlbumSql.CATALOG_COUNT)
     suspend fun catalogCount(expectedRevision: Long): Int
 
-    @Query(AlbumSql.CATALOG_IDENTITIES)
-    suspend fun catalogIdentities(expectedRevision: Long): List<AlbumIdentityRow>
+    @Query(AlbumSql.CATALOG_START)
+    suspend fun catalogStart(expectedRevision: Long, limit: Int): List<AlbumSummaryRow>
 
-    @Query(AlbumSql.CATALOG_PAGE)
-    suspend fun catalogPage(expectedRevision: Long, limit: Int, offset: Int): List<AlbumSummaryRow>
+    @Query(AlbumSql.CATALOG_AFTER)
+    suspend fun catalogAfter(
+        expectedRevision: Long,
+        pinRank: Int,
+        coverTimelineSortInstant: Long,
+        volumeName: String,
+        relativePath: String,
+        limit: Int,
+    ): List<AlbumSummaryRow>
+
+    @Query(AlbumSql.CATALOG_BEFORE)
+    suspend fun catalogBefore(
+        expectedRevision: Long,
+        pinRank: Int,
+        coverTimelineSortInstant: Long,
+        volumeName: String,
+        relativePath: String,
+        limit: Int,
+    ): List<AlbumSummaryRow>
 
     @Query(AlbumSql.CATALOG_EXACT)
     suspend fun catalogExact(
@@ -35,7 +52,7 @@ interface AlbumDao {
     suspend fun catalogOrdinal(
         expectedRevision: Long,
         pinRank: Int,
-        newestTimelineInstant: Long,
+        coverTimelineSortInstant: Long,
         volumeName: String,
         relativePath: String,
     ): Int

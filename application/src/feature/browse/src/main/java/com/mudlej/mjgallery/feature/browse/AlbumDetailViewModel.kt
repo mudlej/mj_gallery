@@ -230,7 +230,6 @@ internal class AlbumDetailViewModel private constructor(
                 resolvedAnchor,
                 placement,
                 library.refreshFailed,
-                generation.albumIds,
                 latest.refreshing,
                 latest.visibility,
             ),

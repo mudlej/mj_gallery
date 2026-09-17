@@ -2,6 +2,7 @@ package com.mudlej.mjgallery.library
 
 import androidx.paging.PagingSource
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mudlej.mjgallery.domain.media.FolderId
@@ -9,11 +10,16 @@ import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.library.db.LibraryDatabase
+import com.mudlej.mjgallery.library.db.COLLECTION_PROJECTION_CALLBACK
 import com.mudlej.mjgallery.library.db.ReconcileStagingEntity
 import com.mudlej.mjgallery.library.db.ReconcileState
 import com.mudlej.mjgallery.library.db.VolumeCheckpointEntity
+import com.mudlej.mjgallery.library.db.publishMissingFolderSortKeys
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,28 +53,50 @@ class FolderReaderTest {
     }
 
     @Test fun hundredThousandItemsReturnBoundedPagesWithoutChangingTheProjection(): Unit = runBlocking {
-        val db = database()
+        val recording = AtomicBoolean(false)
+        val queries = CopyOnWriteArrayList<String>()
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), LibraryDatabase::class.java)
+            .addCallback(COLLECTION_PROJECTION_CALLBACK)
+            .setQueryCallback(
+                RoomDatabase.QueryCallback { sql, _ -> if (recording.get()) queries += sql },
+                Executor(Runnable::run),
+            )
+            .build()
         try {
             val dao = db.libraryDao()
             val epoch = dao.beginScopeReplacement(MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL))
             repeat(100) { batch ->
                 dao.insertStaging((1..1000).map { index ->
                     val id = batch * 1000L + index
-                    row(epoch, id, if (id % 2 == 0L) "Pictures/Folder${id % 200}/Deep/" else "Pictures/")
+                    row(epoch, id, "Pictures/Folder${id % 2_000}/")
                 })
             }
             assertTrue(dao.publishSnapshot("folders", epoch, listOf(VolumeCheckpointEntity("external_primary", "v1", 1, true, ReconcileState.READY, epoch))))
             val before = db.albumDao().presentationSnapshot()
             val reader = RoomFolderReader(db, Dispatchers.IO)
             val timings = mutableListOf<String>()
-            for (path in listOf(null, "Pictures/", "Pictures/Folder0/Deep/")) repeat(4) { iteration ->
+            for (path in listOf(null, "Pictures/", "Pictures/Folder0/")) repeat(4) { iteration ->
+                queries.clear()
+                recording.set(true)
                 val started = System.nanoTime()
                 val opened = reader.open(query(path)).getOrNull()!!
                 val elapsed = (System.nanoTime() - started) / 1_000_000.0
+                recording.set(false)
                 assertEquals(minOf(60, opened.itemCount), opened.initialItems.size)
                 assertEquals(before, db.albumDao().presentationSnapshot())
-                timings += "path=$path iteration=$iteration openMs=$elapsed items=${opened.itemCount}"
+                val coverQueries = queries.count { it.contains("ORDER BY m.timelineSortInstant") && it.contains("LIMIT 1") }
+                assertEquals(0, coverQueries)
+                assertTrue("queries=${queries.size}", queries.size <= 9)
+                timings += "path=$path iteration=$iteration openMs=$elapsed items=${opened.itemCount} " +
+                    "queryCount=${queries.size} coverQueries=$coverQueries materialized=${opened.initialItems.size}"
             }
+            val revision = requireNotNull(db.albumDao().presentationSnapshot()).presentationRevision
+            val plan = folderChildrenPlan(db, revision)
+            assertTrue(plan.toString(), plan.any { it.contains("index_folder_sort_key_en") })
+            assertTrue(plan.toString(), plan.none { it.contains("TEMP B-TREE") || it.contains("SCAN m") })
+            val exactPlan = folderExactPlan(db, revision)
+            assertTrue(exactPlan.toString(), exactPlan.any { it.contains("sqlite_autoindex_folder_node_1") })
+            timings += "childrenPlan=$plan"
             androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let {
                 java.io.File(it, "folder-opening-scale.txt").writeText(timings.joinToString("\n"))
             }
@@ -89,17 +117,16 @@ class FolderReaderTest {
             assertEquals(7, rootFolders.first { it.id.relativePath == "Pictures/" && it.id.volumeName == "external_primary" }.itemCount)
             assertEquals(2, root.initialItems.count { it.entry is FolderEntry.Volume })
             assertEquals(2, root.initialItems.count { it.entry is FolderEntry.Media })
-            assertEquals(2, db.folderDao().directCounts(
+            assertEquals(2, db.folderDao().node(
                 db.albumDao().presentationSnapshot()!!.presentationRevision,
                 "external_primary",
                 "",
-            ).single().itemCount)
-            assertEquals(setOf(9L, 10L), db.folderDao().directPage(
+            )!!.directItemCount)
+            assertEquals(setOf(9L, 10L), db.folderDao().directStart(
                 db.albumDao().presentationSnapshot()!!.presentationRevision,
                 "external_primary",
                 "",
                 60,
-                0,
             ).mapTo(mutableSetOf()) { it.mediaStoreId })
             val pictures = reader.open(query("Pictures/")).getOrNull()!!
             val dirs = pictures.initialItems.map { it.entry }.filterIsInstance<FolderEntry.Directory>()
@@ -129,6 +156,35 @@ class FolderReaderTest {
         } finally { db.close() }
     }
 
+    @Test fun staleIcuSortKeysAreRegeneratedInBoundedBatches() = runBlocking {
+        val db = database()
+        try {
+            seed(db, listOf("Pictures/صور/", "Pictures/ألبوم/", "Pictures/رحلات/", "Pictures/Trips/"))
+            db.openHelper.writableDatabase.execSQL(
+                "UPDATE folder_sort_key SET englishKey = X'FF', arabicKey = X'FF', keyVersion = 'old'",
+            )
+            db.openHelper.writableDatabase.execSQL(
+                "UPDATE collection_projection_control SET sortKeyVersion = 'old'",
+            )
+            assertEquals(
+                FolderReaderFailure.NOT_READY,
+                RoomFolderReader(db, Dispatchers.IO)
+                    .open(query("Pictures/").copy(localeTag = "ar")).leftOrNull(),
+            )
+
+            db.libraryDao().publishMissingFolderSortKeys()
+
+            val actual = RoomFolderReader(db, Dispatchers.IO)
+                .open(query("Pictures/").copy(localeTag = "ar")).getOrNull()!!.initialItems
+                .map { (it.entry as FolderEntry.Directory).id.name }
+            assertEquals(actual.sortedWith(java.text.Collator.getInstance(java.util.Locale.forLanguageTag("ar"))), actual)
+            db.query("SELECT COUNT(*) FROM folder_sort_key WHERE keyVersion = 'old'", emptyArray()).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
+            }
+        } finally { db.close() }
+    }
+
     @Test fun missingPathsResolveOnlyToSurvivingAncestorsAndStalePagesAreRejected() = runBlocking {
         val db = database()
         try {
@@ -138,11 +194,11 @@ class FolderReaderTest {
                 reader.open(query("Pictures/Trips/Gone/Deep/")).getOrNull()!!.query.folder)
             assertNull(reader.open(query("Gone/Deep/")).getOrNull()!!.query.folder)
             val snapshot = db.albumDao().presentationSnapshot()!!
-            val listing = FolderListing(db, snapshot, query()).apply { prepare() }
-            val seed = listing.page(0, 60)
+            val listing = FolderListing(db.folderDao(), db.albumDao(), snapshot, query()).apply { prepare() }
+            val seed = reader.open(query()).getOrNull()!!.initialItems
             val source = FolderPagingSource(listing, seed, Dispatchers.IO)
             db.libraryDao().beginScopeReplacement(MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED))
-            assertTrue(source.load(PagingSource.LoadParams.Refresh(0, 60, false)) is PagingSource.LoadResult.Invalid)
+            assertTrue(source.load(PagingSource.LoadParams.Refresh(seed.first(), 60, false)) is PagingSource.LoadResult.Invalid)
             assertEquals(FolderReaderFailure.NOT_READY, reader.open(query()).leftOrNull())
         } finally { db.close() }
     }
@@ -156,8 +212,20 @@ class FolderReaderTest {
             val opened = reader.open(query("Pictures/")).getOrNull()!!
             assertEquals(260, opened.itemCount)
             assertEquals(60, opened.initialItems.size)
-            val listing = FolderListing(db, db.albumDao().presentationSnapshot()!!, query("Pictures/")).apply { prepare() }
-            val all = (0 until 260 step 60).flatMap { listing.page(it, 60) }
+            val listing = FolderListing(db.folderDao(), db.albumDao(), db.albumDao().presentationSnapshot()!!,
+                query("Pictures/")).apply { prepare() }
+            val source = FolderPagingSource(listing, opened.initialItems, Dispatchers.IO)
+            val fromStart = source.load(PagingSource.LoadParams.Refresh(null, 60, false)) as PagingSource.LoadResult.Page
+            assertEquals(60, fromStart.data.size)
+            assertEquals(0, fromStart.data.first().globalOrdinal)
+            val all = mutableListOf<FolderPageItem>()
+            var load = source.load(PagingSource.LoadParams.Refresh(opened.resolvedTarget, 60, false))
+            while (true) {
+                val page = load as PagingSource.LoadResult.Page
+                all += page.data
+                val next = page.nextKey ?: break
+                load = source.load(PagingSource.LoadParams.Append(next, 60, false))
+            }
             assertEquals(260, all.size)
             assertEquals(260, all.map { it.entry.stableKey }.distinct().size)
             assertTrue(all.take(130).all { it.entry is FolderEntry.Directory })
@@ -169,6 +237,9 @@ class FolderReaderTest {
             assertEquals(target.entry.stableKey, restored.resolvedTarget!!.entry.stableKey)
             assertEquals(210, restored.resolvedTarget!!.globalOrdinal)
             assertTrue(restored.initialItems.any { it.entry.stableKey == target.entry.stableKey })
+            val headers = restored.initialItems.mapNotNull { (it.entry as? FolderEntry.Media)?.item }
+                .filter { it.startsEpochDay }.map { it.media.key.volumeName to it.epochDay }
+            assertEquals(headers.distinct(), headers)
         } finally { db.close() }
     }
 
@@ -197,7 +268,50 @@ class FolderReaderTest {
         }
     }
 
-    private fun database() = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), LibraryDatabase::class.java).build()
+    @Test fun emptyFolderPagingRefreshWithNoAnchorReturnsAnEmptyTerminalPage() = runBlocking {
+        val db = database()
+        try {
+            seed(db, emptyList())
+            val snapshot = requireNotNull(db.albumDao().presentationSnapshot())
+            val listing = FolderListing(db.folderDao(), db.albumDao(), snapshot, query()).apply { prepare() }
+            val page = FolderPagingSource(listing, emptyList(), Dispatchers.IO)
+                .load(PagingSource.LoadParams.Refresh(null, 60, false)) as PagingSource.LoadResult.Page
+            assertTrue(page.data.isEmpty())
+            assertNull(page.prevKey)
+            assertNull(page.nextKey)
+        } finally { db.close() }
+    }
+
+    private fun database() = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), LibraryDatabase::class.java)
+        .addCallback(COLLECTION_PROJECTION_CALLBACK).build()
+
+    private fun folderChildrenPlan(database: LibraryDatabase, revision: Long): List<String> {
+        val explained = com.mudlej.mjgallery.library.db.FolderSql.CHILDREN_EN_START
+            .replace(":expectedRevision", revision.toString())
+            .replace(":volumeName", "'external_primary'")
+            .replace(":parent", "'Pictures/'")
+            .replace(":limit", "60")
+        return database.query("EXPLAIN QUERY PLAN $explained", emptyArray()).use { cursor ->
+            buildList {
+                val detail = cursor.getColumnIndexOrThrow("detail")
+                while (cursor.moveToNext()) add(cursor.getString(detail))
+            }
+        }
+    }
+
+    private fun folderExactPlan(database: LibraryDatabase, revision: Long): List<String> {
+        val explained = com.mudlej.mjgallery.library.db.FolderSql.CHILD_EXACT
+            .replace(":expectedRevision", revision.toString())
+            .replace(":volumeName", "'external_primary'")
+            .replace(":parent", "'Pictures/'")
+            .replace(":relativePath", "'Pictures/Folder0/'")
+        return database.query("EXPLAIN QUERY PLAN $explained", emptyArray()).use { cursor ->
+            buildList {
+                val detail = cursor.getColumnIndexOrThrow("detail")
+                while (cursor.moveToNext()) add(cursor.getString(detail))
+            }
+        }
+    }
 
     private fun query(path: String? = null) = FolderQuery(path?.let { FolderId("external_primary", it) }, "en", "UTC")
 

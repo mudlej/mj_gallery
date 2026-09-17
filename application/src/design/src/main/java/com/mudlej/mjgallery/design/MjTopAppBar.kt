@@ -27,6 +27,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -50,6 +52,7 @@ enum class MjIconGlyph {
 fun MjTopAppBar(
     title: String,
     modifier: Modifier = Modifier,
+    titleContentDescription: String? = null,
     navigation: (@Composable () -> Unit)? = null,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
@@ -57,6 +60,9 @@ fun MjTopAppBar(
         title = {
             Text(
                 text = title,
+                modifier = if (titleContentDescription == null) Modifier else Modifier.semantics {
+                    contentDescription = titleContentDescription
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

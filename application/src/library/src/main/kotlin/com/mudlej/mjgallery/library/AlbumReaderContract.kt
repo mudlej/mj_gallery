@@ -43,11 +43,23 @@ data class AlbumCatalogItem(
     val summary: AlbumSummary,
     val globalOrdinal: Int,
     val presentationRevision: Long,
+    val catalogPosition: AlbumCatalogPosition = AlbumCatalogPosition(
+        if (summary.pinned) 0 else 2,
+        summary.newestTimelineInstant,
+        summary.id,
+    ),
+)
+
+data class AlbumCatalogPosition(
+    val pinRank: Int,
+    val newestTimelineInstant: Long,
+    val album: AlbumId,
 )
 
 data class AlbumCatalogTarget(
     val album: AlbumId,
     val fallbackOrdinal: Int,
+    val previousPosition: AlbumCatalogPosition? = null,
 ) {
     init {
         require(fallbackOrdinal >= 0)
@@ -59,7 +71,6 @@ class AlbumCatalogGeneration(
     val itemCount: Int,
     val resolvedTarget: AlbumCatalogItem?,
     val pages: Flow<PagingData<AlbumCatalogItem>>,
-    val albumIds: List<AlbumId> = emptyList(),
     val initialItems: List<AlbumCatalogItem> = emptyList(),
 ) {
     init {
@@ -95,7 +106,6 @@ class AlbumContentGeneration(
     val itemCount: Int,
     val resolvedTarget: AlbumResolvedMedia?,
     val pages: Flow<PagingData<TimelinePageItem>>,
-    val albumIds: List<AlbumId> = listOf(album),
 ) {
     init {
         ZoneId.of(timeZoneId)

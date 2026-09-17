@@ -68,39 +68,84 @@ internal class AlbumCatalogPagingSource(
     private val generation: TimelinePresentationSnapshot,
     private val albumCount: Int,
     private val initialItems: List<AlbumCatalogItem> = emptyList(),
-) : PagingSource<Int, AlbumCatalogItem>() {
-    override fun getRefreshKey(state: PagingState<Int, AlbumCatalogItem>): Int? =
+) : PagingSource<AlbumCatalogItem, AlbumCatalogItem>() {
+    override fun getRefreshKey(state: PagingState<AlbumCatalogItem, AlbumCatalogItem>): AlbumCatalogItem? =
         state.anchorPosition?.let(state::closestItemToPosition)
-            ?.globalOrdinal
-            ?.let(::albumCatalogPageStart)
 
-    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, AlbumCatalogItem> = try {
+    override suspend fun load(
+        params: LoadParams<AlbumCatalogItem>,
+    ): LoadResult<AlbumCatalogItem, AlbumCatalogItem> = try {
         currentCoroutineContext().ensureActive()
         if (!dao.presentationSnapshot().matchesAlbum(generation)) return LoadResult.Invalid()
-        val offset = (params.key ?: 0).coerceIn(0, albumCount)
-        val size = minOf(params.loadSize, albumCount - offset)
-        val values = if (initialItems.firstOrNull()?.globalOrdinal == offset && initialItems.size == size) {
-            initialItems
-        } else {
-            dao.catalogPage(generation.presentationRevision, size, offset).mapIndexed { index, row ->
-                row.toCatalogItem(offset + index, generation.presentationRevision)
-            }
+        val loadSize = params.loadSize.coerceAtMost(DEEP_TIMELINE_PAGE_SIZE)
+        val values = when (params) {
+            is LoadParams.Refresh -> loadRefresh(params.key, loadSize)
+            is LoadParams.Append -> loadAfter(params.key, loadSize)
+            is LoadParams.Prepend -> loadBefore(params.key, loadSize)
         }
-        if (values.size != size || !dao.presentationSnapshot().matchesAlbum(generation)) {
+        if (!dao.presentationSnapshot().matchesAlbum(generation)) {
             return LoadResult.Invalid()
         }
+        val first = values.firstOrNull()
+        val last = values.lastOrNull()
         LoadResult.Page(
             data = values,
-            prevKey = (offset - params.loadSize).coerceAtLeast(0).takeIf { offset > 0 },
-            nextKey = (offset + size).takeIf { it < albumCount },
-            itemsBefore = offset,
-            itemsAfter = albumCount - offset - size,
+            prevKey = first?.takeIf { it.globalOrdinal > 0 },
+            nextKey = last?.takeIf { it.globalOrdinal < albumCount - 1 },
+            itemsBefore = first?.globalOrdinal ?: 0,
+            itemsAfter = last?.let { albumCount - it.globalOrdinal - 1 } ?: albumCount,
         )
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (failure: SQLiteException) {
         if (failure.toTimelineReaderFailure() == null) throw failure
         LoadResult.Error(failure)
+    }
+
+    private suspend fun loadRefresh(key: AlbumCatalogItem?, size: Int): List<AlbumCatalogItem> {
+        if (albumCount == 0) return emptyList()
+        if (key == null) return dao.catalogStart(generation.presentationRevision, minOf(size, albumCount))
+            .mapIndexed { index, row -> row.toCatalogItem(index, generation.presentationRevision) }
+        if (!key.belongsTo(generation.presentationRevision, albumCount)) return emptyList()
+        if (initialItems.any { it.summary.id == key.summary.id } && initialItems.size == minOf(size, albumCount)) {
+            return initialItems
+        }
+        var beforeCount = minOf(key.globalOrdinal, size / 2)
+        var afterCount = minOf(albumCount - key.globalOrdinal - 1, size - beforeCount - 1)
+        beforeCount = minOf(key.globalOrdinal, size - afterCount - 1)
+        return loadBefore(key, beforeCount) + key + loadAfter(key, afterCount)
+    }
+
+    private suspend fun loadAfter(key: AlbumCatalogItem, size: Int): List<AlbumCatalogItem> {
+        if (!key.belongsTo(generation.presentationRevision, albumCount) || size == 0) return emptyList()
+        val position = key.catalogPosition
+        val expected = minOf(size, albumCount - key.globalOrdinal - 1)
+        return dao.catalogAfter(
+            generation.presentationRevision,
+            position.pinRank,
+            descendingTimelineComponent(position.newestTimelineInstant),
+            position.album.volumeName,
+            position.album.relativePath,
+            expected,
+        ).mapIndexed { index, row ->
+            row.toCatalogItem(key.globalOrdinal + index + 1, generation.presentationRevision)
+        }.takeIf { it.size == expected }.orEmpty()
+    }
+
+    private suspend fun loadBefore(key: AlbumCatalogItem, size: Int): List<AlbumCatalogItem> {
+        if (!key.belongsTo(generation.presentationRevision, albumCount) || size == 0) return emptyList()
+        val position = key.catalogPosition
+        val expected = minOf(size, key.globalOrdinal)
+        return dao.catalogBefore(
+            generation.presentationRevision,
+            position.pinRank,
+            descendingTimelineComponent(position.newestTimelineInstant),
+            position.album.volumeName,
+            position.album.relativePath,
+            expected,
+        ).asReversed().mapIndexed { index, row ->
+            row.toCatalogItem(key.globalOrdinal - expected + index, generation.presentationRevision)
+        }.takeIf { it.size == expected }.orEmpty()
     }
 }
 
@@ -278,7 +323,15 @@ internal fun AlbumSummaryRow.toCatalogItem(ordinal: Int, revision: Long) = Album
     ),
     globalOrdinal = ordinal,
     presentationRevision = revision,
+    catalogPosition = AlbumCatalogPosition(
+        pinRank,
+        newestTimelineInstant,
+        AlbumId(volumeName, relativePath),
+    ),
 )
+
+private fun AlbumCatalogItem.belongsTo(revision: Long, count: Int) =
+    presentationRevision == revision && globalOrdinal in 0 until count
 
 private fun AlbumPageKey.belongsTo(revision: Long, count: Int) =
     presentationRevision == revision && globalOrdinal in 0 until count

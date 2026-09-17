@@ -176,7 +176,7 @@ class AlbumGridDensityStateTest {
                         state = AlbumDetailScreenState.Content(
                             album, FULL, media.size, identity,
                             AlbumMediaAnchor(media[18].position, 18, 80, identity),
-                            AlbumDetailPlacement.RESTORED_MEDIA, false, listOf(album),
+                            AlbumDetailPlacement.RESTORED_MEDIA, false,
                         ),
                         items = items,
                         pagingIdentity = identity,
@@ -264,7 +264,7 @@ class AlbumGridDensityStateTest {
     private fun content(identity: AlbumCatalogIdentity, albums: List<AlbumId>, target: AlbumId) =
         AlbumsScreenState.Content(
             FULL, albums.size, identity,
-            AlbumLandingAnchor(target, albums.indexOf(target), 80, identity), false, albums,
+            AlbumLandingAnchor(target, albums.indexOf(target), 80, identity), false,
         )
 
     private fun catalog(identity: AlbumCatalogIdentity, albums: List<AlbumId>) =

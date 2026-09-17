@@ -1,26 +1,20 @@
 package com.mudlej.mjgallery.library.db
 
 internal object AlbumSql {
-    private const val ACTIVE_ROWS = """
+    private const val ACTIVE_MEDIA = """
         FROM media_item AS m
         JOIN access_state AS a
-          ON a.singletonId = 1
-         AND a.phase = 'READY'
-         AND a.albumMetadataReady = 1
-         AND a.presentationRevision = :expectedRevision
-         AND a.accessEpoch = m.accessEpoch
+          ON a.singletonId = 1 AND a.phase = 'READY' AND a.albumMetadataReady = 1
+         AND a.presentationRevision = :expectedRevision AND a.accessEpoch = m.accessEpoch
         JOIN volume_checkpoint AS v
-          ON v.volumeName = m.volumeName
-         AND v.mounted = 1
-         AND v.reconcileState = 'READY'
+          ON v.volumeName = m.volumeName AND v.mounted = 1 AND v.reconcileState = 'READY'
          AND v.committedAccessEpoch = a.accessEpoch
         WHERE ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
             OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
     """
 
-    private const val ALBUM_ROWS = ACTIVE_ROWS + """
-        AND m.volumeName = :volumeName
-        AND m.relativePath = :relativePath
+    private const val ALBUM_ROWS = ACTIVE_MEDIA + """
+        AND m.volumeName = :volumeName AND m.relativePath = :relativePath
     """
 
     private const val SELECT_MEDIA = """
@@ -39,94 +33,104 @@ internal object AlbumSql {
                  m.volumeName DESC, m.kind DESC, m.mediaStoreIdSortValue DESC
     """
 
-    private const val GROUP_ROWS = """
-            SELECT m.volumeName, m.relativePath, m.accessEpoch, a.imageGrant, a.videoGrant,
-                   COUNT(*) AS itemCount,
-                   MIN(m.timelineSortInstant) AS newestSortInstant,
-                   CASE
-                     WHEN lower(rtrim(m.relativePath, '/')) = 'camera'
-                       OR lower(rtrim(m.relativePath, '/')) LIKE '%/camera' THEN 0
-                     WHEN lower(rtrim(m.relativePath, '/')) = 'screenshots'
-                       OR lower(rtrim(m.relativePath, '/')) LIKE '%/screenshots' THEN 1
-                     ELSE 2
-                   END AS pinRank
-             """ + ACTIVE_ROWS + """
-               AND m.relativePath IS NOT NULL
+    private const val ACTIVE_ALBUMS = """
+        FROM album_aggregate AS g INDEXED BY index_album_aggregate_catalog_order
+        CROSS JOIN access_state AS a
+          ON a.singletonId = 1 AND a.phase = 'READY' AND a.albumMetadataReady = 1
+         AND a.presentationRevision = :expectedRevision
+        CROSS JOIN volume_checkpoint AS v
+          ON v.volumeName = g.volumeName AND v.mounted = 1 AND v.reconcileState = 'READY'
+         AND v.committedAccessEpoch = a.accessEpoch
     """
-    private const val GROUP_BY = " GROUP BY m.volumeName, m.relativePath "
-    private const val GROUPS = GROUP_ROWS + GROUP_BY
 
-    private const val COVERS = """
+    private const val CATALOG_SELECT = """
         SELECT g.volumeName, g.relativePath, g.itemCount,
-               9223372036854775807 - g.newestSortInstant AS newestTimelineInstant, g.pinRank,
-               m.kind AS coverKind, m.mediaStoreId AS coverMediaStoreId,
-               m.displayName AS coverDisplayName, m.mimeType AS coverMimeType,
-               m.width AS coverWidth, m.height AS coverHeight,
-               m.durationMillis AS coverDurationMillis,
-               m.timelineInstant AS coverTimelineInstant, m.dateAdded AS coverDateAdded,
-               m.generationModified AS coverGenerationModified, m.size AS coverSize
-        FROM albums AS g
-        JOIN media_item AS m ON m.rowid = (
-            SELECT c.rowid FROM media_item AS c
-            WHERE c.accessEpoch = g.accessEpoch AND c.volumeName = g.volumeName
-              AND c.relativePath = g.relativePath
-              AND ((c.kind = 'IMAGE' AND g.imageGrant != 'DENIED')
-                OR (c.kind = 'VIDEO' AND g.videoGrant != 'DENIED'))
-            ORDER BY c.timelineSortInstant, c.dateAddedSortValue, c.kind, c.mediaStoreIdSortValue
-            LIMIT 1
-        )
+               c.timelineInstant AS newestTimelineInstant, g.pinRank,
+               c.kind AS coverKind, c.mediaStoreId AS coverMediaStoreId,
+               c.displayName AS coverDisplayName, c.mimeType AS coverMimeType,
+               c.width AS coverWidth, c.height AS coverHeight,
+               c.durationMillis AS coverDurationMillis,
+               c.timelineInstant AS coverTimelineInstant, c.dateAdded AS coverDateAdded,
+               c.generationModified AS coverGenerationModified, c.size AS coverSize
+    """
+
+    private const val CATALOG_FROM = ACTIVE_ALBUMS + """
+        CROSS JOIN media_item AS c
+          ON c.volumeName = g.volumeName AND c.kind = g.coverKind
+         AND c.mediaStoreId = g.coverMediaStoreId AND c.accessEpoch = a.accessEpoch
+    """
+    private const val CATALOG_EXACT_FROM = """
+        FROM album_aggregate AS g INDEXED BY sqlite_autoindex_album_aggregate_1
+        CROSS JOIN access_state AS a
+          ON a.singletonId = 1 AND a.phase = 'READY' AND a.albumMetadataReady = 1
+         AND a.presentationRevision = :expectedRevision
+        CROSS JOIN volume_checkpoint AS v
+          ON v.volumeName = g.volumeName AND v.mounted = 1 AND v.reconcileState = 'READY'
+         AND v.committedAccessEpoch = a.accessEpoch
+        CROSS JOIN media_item AS c
+          ON c.volumeName = g.volumeName AND c.kind = g.coverKind
+         AND c.mediaStoreId = g.coverMediaStoreId AND c.accessEpoch = a.accessEpoch
     """
 
     private const val CATALOG_ORDER = """
-        ORDER BY pinRank ASC, newestSortInstant ASC,
-                  m.volumeName COLLATE BINARY ASC, m.relativePath COLLATE BINARY ASC
+        ORDER BY g.pinRank, g.coverTimelineSortInstant,
+                 g.volumeName COLLATE BINARY, g.relativePath COLLATE BINARY
     """
 
-    const val CATALOG_IDENTITIES = "SELECT DISTINCT m.volumeName, m.relativePath " + ACTIVE_ROWS +
-        " AND m.relativePath IS NOT NULL"
-    const val CATALOG_COUNT = "SELECT COUNT(*) FROM (" + CATALOG_IDENTITIES + ")"
-    const val CATALOG_PAGE = "WITH albums AS (" + GROUPS + CATALOG_ORDER +
-        " LIMIT :limit OFFSET :offset) " + COVERS + """
-        ORDER BY g.pinRank, g.newestSortInstant, g.volumeName COLLATE BINARY, g.relativePath COLLATE BINARY
+    private const val CATALOG_REVERSE_ORDER = """
+        ORDER BY g.pinRank DESC, g.coverTimelineSortInstant DESC,
+                 g.volumeName COLLATE BINARY DESC, g.relativePath COLLATE BINARY DESC
     """
-    const val CATALOG_EXACT = "WITH albums AS (" + GROUP_ROWS +
-        " AND m.volumeName = :volumeName AND m.relativePath = :relativePath " + GROUP_BY + ") " + COVERS
-    const val CATALOG_ORDINAL = "SELECT COUNT(*) FROM (" + GROUPS + """
-        ) WHERE pinRank < :pinRank
-           OR (pinRank = :pinRank AND newestSortInstant < 9223372036854775807 - :newestTimelineInstant)
-           OR (pinRank = :pinRank AND newestSortInstant = 9223372036854775807 - :newestTimelineInstant
-                AND volumeName COLLATE BINARY < :volumeName)
-           OR (pinRank = :pinRank AND newestSortInstant = 9223372036854775807 - :newestTimelineInstant
-               AND volumeName = :volumeName AND relativePath COLLATE BINARY < :relativePath)
+
+    private const val AFTER_CATALOG_POSITION = """
+        WHERE (g.pinRank, g.coverTimelineSortInstant, g.volumeName, g.relativePath) >
+              (:pinRank, :coverTimelineSortInstant, :volumeName, :relativePath)
+    """
+
+    private const val BEFORE_CATALOG_POSITION = """
+        WHERE (g.pinRank, g.coverTimelineSortInstant, g.volumeName, g.relativePath) <
+              (:pinRank, :coverTimelineSortInstant, :volumeName, :relativePath)
+    """
+
+    const val CATALOG_COUNT = "SELECT COUNT(*) " + ACTIVE_ALBUMS
+    const val CATALOG_START = CATALOG_SELECT + CATALOG_FROM + CATALOG_ORDER + " LIMIT :limit"
+    const val CATALOG_AFTER = CATALOG_SELECT + CATALOG_FROM + AFTER_CATALOG_POSITION +
+        CATALOG_ORDER + " LIMIT :limit"
+    const val CATALOG_BEFORE = CATALOG_SELECT + CATALOG_FROM + BEFORE_CATALOG_POSITION +
+        CATALOG_REVERSE_ORDER + " LIMIT :limit"
+    const val CATALOG_EXACT = CATALOG_SELECT + CATALOG_EXACT_FROM +
+        " WHERE g.volumeName = :volumeName AND g.relativePath = :relativePath LIMIT 1"
+    const val CATALOG_ORDINAL = "SELECT COUNT(*) " + ACTIVE_ALBUMS + """
+        WHERE g.pinRank < :pinRank
+           OR (g.pinRank = :pinRank AND g.coverTimelineSortInstant < :coverTimelineSortInstant)
+           OR (g.pinRank = :pinRank AND g.coverTimelineSortInstant = :coverTimelineSortInstant
+               AND g.volumeName COLLATE BINARY < :volumeName)
+           OR (g.pinRank = :pinRank AND g.coverTimelineSortInstant = :coverTimelineSortInstant
+               AND g.volumeName = :volumeName AND g.relativePath COLLATE BINARY < :relativePath)
     """
 
     const val CONTENT_COUNT = "SELECT COUNT(*) " + ALBUM_ROWS
     const val CONTENT_START = SELECT_MEDIA + ALBUM_ROWS + NEWEST_ORDER + " LIMIT :limit"
     const val CONTENT_AFTER = SELECT_MEDIA + ALBUM_ROWS + """
         AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,
-             m.mediaStoreIdSortValue)
-            > (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind,
-               :mediaStoreIdSortValue)
+             m.mediaStoreIdSortValue) >
+            (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind, :mediaStoreIdSortValue)
     """ + NEWEST_ORDER + " LIMIT :limit"
     const val CONTENT_AT_OR_AFTER = SELECT_MEDIA + ALBUM_ROWS + """
         AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,
-             m.mediaStoreIdSortValue)
-            >= (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind,
-                :mediaStoreIdSortValue)
+             m.mediaStoreIdSortValue) >=
+            (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind, :mediaStoreIdSortValue)
     """ + NEWEST_ORDER + " LIMIT :limit"
     const val CONTENT_BEFORE = SELECT_MEDIA + ALBUM_ROWS + """
         AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,
-             m.mediaStoreIdSortValue)
-            < (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind,
-               :mediaStoreIdSortValue)
+             m.mediaStoreIdSortValue) <
+            (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind, :mediaStoreIdSortValue)
     """ + OLDEST_ORDER + " LIMIT :limit"
-    const val CONTENT_EXACT = SELECT_MEDIA + ALBUM_ROWS + """
-        AND m.kind = :kind AND m.mediaStoreId = :mediaStoreId LIMIT 1
-    """
+    const val CONTENT_EXACT = SELECT_MEDIA + ALBUM_ROWS +
+        " AND m.kind = :kind AND m.mediaStoreId = :mediaStoreId LIMIT 1"
     const val CONTENT_COUNT_BEFORE = "SELECT COUNT(*) " + ALBUM_ROWS + """
         AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,
-             m.mediaStoreIdSortValue)
-            < (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind,
-               :mediaStoreIdSortValue)
+             m.mediaStoreIdSortValue) <
+            (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind, :mediaStoreIdSortValue)
     """
 }

@@ -8,7 +8,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -45,7 +48,7 @@ class AlbumGridFollowUpTest {
     val compose = createComposeRule()
 
     @Test
-    fun collidingCardAndDetailUseTheSameResolvedNameWithoutSubtitle() {
+    fun collidingCardAndDetailKeepSimpleVisibleNameAndExactAccessibleContext() {
         val internal = AlbumId("external_primary", "DCIM/Camera/")
         val external = AlbumId("card-a", "Pictures/Camera/")
         val identity = AlbumCatalogIdentity(1, 2)
@@ -64,7 +67,7 @@ class AlbumGridFollowUpTest {
                         state = AlbumDetailScreenState.Content(
                             internal, FULL, 1, detailIdentity,
                             AlbumMediaAnchor(media.position, 0, 0, detailIdentity),
-                            AlbumDetailPlacement.START_GROUP_HEADER, false, listOf(internal, external),
+                            AlbumDetailPlacement.START_GROUP_HEADER, false,
                         ),
                         items = detailItems,
                         pagingIdentity = detailIdentity,
@@ -79,7 +82,6 @@ class AlbumGridFollowUpTest {
                     AlbumsScreen(
                         AlbumsScreenState.Content(
                             FULL, 2, identity, AlbumLandingAnchor(internal, 0, 0, identity), false,
-                            listOf(internal, external),
                         ),
                         items, identity, EMPTY_PREVIEW, { showDetail.value = true }, {}, {}, {}, {}, emptyList(),
                     )
@@ -88,8 +90,13 @@ class AlbumGridFollowUpTest {
         }
 
         compose.onNodeWithTag("albums-grid-columns").assertDoesNotExist()
-        compose.onNodeWithText("Internal/Camera").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Internal/Camera").assertIsDisplayed()
+        compose.onNodeWithText("Internal/Camera").assertDoesNotExist()
+        compose.onAllNodesWithText("Camera").assertCountEquals(2)
+        compose.onNodeWithContentDescription("DCIM/Camera - external_primary", substring = true)
+            .assertIsDisplayed().performClick()
+        compose.onNodeWithText("Camera").assertIsDisplayed()
+        compose.onNodeWithContentDescription("DCIM/Camera - external_primary", substring = true)
+            .assertIsDisplayed()
         compose.onNodeWithTag("album-content-grid-columns").assertDoesNotExist()
         compose.onNodeWithText("DCIM/Camera - external_primary").assertDoesNotExist()
     }
@@ -108,7 +115,7 @@ class AlbumGridFollowUpTest {
                     AlbumsScreen(
                         AlbumsScreenState.Content(
                             FULL, albums.size, identity,
-                            AlbumLandingAnchor(target, 18, 80, identity), false, albums,
+                            AlbumLandingAnchor(target, 18, 80, identity), false,
                         ),
                         items, identity, EMPTY_PREVIEW, {}, {}, {}, {}, {}, emptyList(),
                         TimelineGridConfiguration(TimelineGridProfile.COMPACT, TimelineGridColumnChoice.THREE),

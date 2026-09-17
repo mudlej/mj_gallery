@@ -7,6 +7,7 @@ import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.AlbumCatalogItem
+import com.mudlej.mjgallery.library.AlbumCatalogPosition
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.LibraryVisibility
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +27,7 @@ data class AlbumLandingAnchor(
     val globalOrdinal: Int,
     val pixelOffset: Int,
     val identity: AlbumCatalogIdentity,
+    val catalogPosition: AlbumCatalogPosition? = null,
 )
 
 sealed interface AlbumsScreenState {
@@ -39,7 +41,6 @@ sealed interface AlbumsScreenState {
         val identity: AlbumCatalogIdentity,
         val resolvedAnchor: AlbumLandingAnchor,
         val refreshFailed: Boolean,
-        val albumIds: List<AlbumId> = emptyList(),
         val refreshing: Boolean = false,
         val initialItems: List<AlbumCatalogPagingItem> = emptyList(),
         val visibility: LibraryVisibility? = null,
@@ -92,7 +93,6 @@ sealed interface AlbumDetailScreenState {
         val resolvedAnchor: AlbumMediaAnchor,
         val placement: AlbumDetailPlacement,
         val refreshFailed: Boolean,
-        val albumIds: List<AlbumId> = listOf(album),
         val refreshing: Boolean = false,
         val visibility: LibraryVisibility? = null,
         val outdated: Boolean = false,

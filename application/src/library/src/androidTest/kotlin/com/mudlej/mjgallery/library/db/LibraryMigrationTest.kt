@@ -26,6 +26,107 @@ class LibraryMigrationTest {
     )
 
     @Test
+    fun versionFourPreservesAuthorityRowsAndRequiresCollectionProjectionRebuild() {
+        helper.createDatabase(VERSION_FOUR_DATABASE, 4).apply {
+            execSQL(
+                """
+                INSERT INTO access_state (
+                    singletonId, imageGrant, videoGrant, accessEpoch, phase, diagnosticId,
+                    presentationRevision, timelineItemCount, albumMetadataReady
+                ) VALUES (1, 'FULL', 'FULL', 13, 'READY', NULL, 8, 1, 1)
+                """.trimIndent(),
+            )
+            execSQL(
+                """
+                INSERT INTO volume_checkpoint (
+                    volumeName, opaqueVersion, durableGeneration, mounted,
+                    reconcileState, committedAccessEpoch
+                ) VALUES ('external_primary', 'v4', 22, 1, 'READY', 13)
+                """.trimIndent(),
+            )
+            execSQL(
+                """
+                INSERT INTO media_item (
+                    volumeName, kind, mediaStoreId, relativePath, displayName, mimeType,
+                    width, height, durationMillis, timelineInstant, dateAdded,
+                    generationModified, size, accessEpoch, timelineSortInstant,
+                    dateAddedSortValue, mediaStoreIdSortValue
+                ) VALUES (
+                    'external_primary', 'IMAGE', 7, 'Pictures/Trips/', 'seven.jpg',
+                    'image/jpeg', 1, 1, 0, 700, 7, 22, 1, 13,
+                    9223372036854775107, 9223372036854775800, 9223372036854775800
+                )
+                """.trimIndent(),
+            )
+            execSQL(
+                """
+                INSERT INTO reconcile_staging (
+                    runId, volumeName, kind, mediaStoreId, relativePath, displayName,
+                    mimeType, width, height, durationMillis, timelineInstant, dateAdded,
+                    generationModified, size, isPending, isTrashed, candidateAccessEpoch,
+                    seenInFinalFence
+                ) VALUES (
+                    'unfinished', 'external_primary', 'IMAGE', 9, 'Pictures/Pending/',
+                    'nine.jpg', 'image/jpeg', 1, 1, 0, 900, 9, 23, 1, 0, 0, 13, 1
+                )
+                """.trimIndent(),
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            VERSION_FOUR_DATABASE,
+            5,
+            true,
+            MIGRATION_4_5,
+        )
+        migrated.query("SELECT albumMetadataReady FROM access_state WHERE singletonId = 1").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(0, it.getInt(0))
+        }
+        migrated.query("SELECT cachedRebuildAllowed FROM collection_projection_control").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(1, it.getInt(0))
+        }
+        listOf("media_item", "volume_checkpoint", "reconcile_staging").forEach { table ->
+            migrated.query("SELECT COUNT(*) FROM $table").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(1, it.getInt(0))
+            }
+        }
+        listOf("album_aggregate", "folder_node", "folder_membership", "folder_sort_key").forEach { table ->
+            migrated.query("SELECT COUNT(*) FROM $table").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
+            }
+        }
+        migrated.close()
+
+        val database = Room.databaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            LibraryDatabase::class.java,
+            VERSION_FOUR_DATABASE,
+        ).addCallback(COLLECTION_PROJECTION_CALLBACK)
+            .addMigrations(MIGRATION_4_5).build()
+        try {
+            runBlocking {
+                val dao = database.libraryDao()
+                assertEquals(false, requireNotNull(dao.readPublishedProjection()).albumMetadataReady)
+                assertTrue(dao.rebuildCachedCollectionProjectionIfRequired())
+                val rebuilt = requireNotNull(dao.readPublishedProjection())
+                assertTrue(rebuilt.albumMetadataReady)
+                assertEquals(1, rebuilt.itemCount)
+                assertEquals("Pictures/Trips/", database.albumDao()
+                    .catalogStart(rebuilt.presentationRevision, 1).single().relativePath)
+                assertEquals(1, dao.mediaRowsForTest().size)
+                assertEquals(1, dao.stagingCountForTest("unfinished"))
+            }
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun versionOneCheckpointAndStagingTruthMigratesThroughCurrentVersion() {
         helper.createDatabase(VERSION_ONE_DATABASE, 1).apply {
             execSQL(
@@ -59,11 +160,12 @@ class LibraryMigrationTest {
 
         val migrated = helper.runMigrationsAndValidate(
             VERSION_ONE_DATABASE,
-            4,
+            5,
             true,
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
+            MIGRATION_4_5,
         )
         migrated.query(
             """
@@ -127,10 +229,11 @@ class LibraryMigrationTest {
 
         val migrated = helper.runMigrationsAndValidate(
             VERSION_TWO_READY_DATABASE,
-            4,
+            5,
             true,
             MIGRATION_2_3,
             MIGRATION_3_4,
+            MIGRATION_4_5,
         )
         migrated.query(
             "SELECT presentationRevision, timelineItemCount FROM access_state WHERE singletonId = 1",
@@ -183,10 +286,11 @@ class LibraryMigrationTest {
 
         val migrated = helper.runMigrationsAndValidate(
             VERSION_TWO_UNAVAILABLE_DATABASE,
-            4,
+            5,
             true,
             MIGRATION_2_3,
             MIGRATION_3_4,
+            MIGRATION_4_5,
         )
         migrated.query(
             """
@@ -242,9 +346,10 @@ class LibraryMigrationTest {
 
         val migrated = helper.runMigrationsAndValidate(
             VERSION_THREE_DATABASE,
-            4,
+            5,
             true,
             MIGRATION_3_4,
+            MIGRATION_4_5,
         )
         migrated.query(
             "SELECT albumMetadataReady, presentationRevision, timelineItemCount FROM access_state",
@@ -263,13 +368,18 @@ class LibraryMigrationTest {
             assertEquals(8L, cursor.getLong(2))
             assertTrue(cursor.isNull(3))
         }
+        migrated.query("SELECT cachedRebuildAllowed FROM collection_projection_control").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0, cursor.getInt(0))
+        }
         migrated.close()
 
         val database = Room.databaseBuilder(
             InstrumentationRegistry.getInstrumentation().targetContext,
             LibraryDatabase::class.java,
             VERSION_THREE_DATABASE,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+        ).addCallback(COLLECTION_PROJECTION_CALLBACK)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
         try {
             runBlocking {
                 val dao = database.libraryDao()
@@ -380,5 +490,6 @@ class LibraryMigrationTest {
         const val VERSION_TWO_READY_DATABASE = "library-migration-v2-ready-test"
         const val VERSION_TWO_UNAVAILABLE_DATABASE = "library-migration-v2-unavailable-test"
         const val VERSION_THREE_DATABASE = "library-migration-v3-album-test"
+        const val VERSION_FOUR_DATABASE = "library-migration-v4-collection-test"
     }
 }

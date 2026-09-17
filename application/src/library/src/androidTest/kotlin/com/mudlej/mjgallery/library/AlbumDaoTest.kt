@@ -7,10 +7,12 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.db.LibraryDatabase
+import com.mudlej.mjgallery.library.db.COLLECTION_PROJECTION_CALLBACK
 import com.mudlej.mjgallery.library.db.ReconcileStagingEntity
 import com.mudlej.mjgallery.library.db.ReconcileState
 import com.mudlej.mjgallery.library.db.VolumeCheckpointEntity
@@ -34,7 +36,7 @@ class AlbumDaoTest {
         database = Room.inMemoryDatabaseBuilder(
             ApplicationProvider.getApplicationContext<Context>(),
             LibraryDatabase::class.java,
-        ).build()
+        ).addCallback(COLLECTION_PROJECTION_CALLBACK).build()
     }
 
     @After
@@ -57,7 +59,7 @@ class AlbumDaoTest {
         )
         val snapshot = requireNotNull(database.albumDao().presentationSnapshot())
         assertEquals(epoch, snapshot.accessEpoch)
-        val albums = database.albumDao().catalogPage(snapshot.presentationRevision, 20, 0)
+        val albums = database.albumDao().catalogStart(snapshot.presentationRevision, 20)
 
         assertEquals(5, albums.size)
         assertEquals("DCIM/Camera/", albums[0].relativePath)
@@ -143,9 +145,15 @@ class AlbumDaoTest {
         val snapshot = requireNotNull(dao.presentationSnapshot())
 
         listOf(65, 80, 99).forEach { target ->
+            val targetRow = requireNotNull(dao.catalogExact(
+                snapshot.presentationRevision,
+                "external_primary",
+                "Pictures/Album${target.toString().padStart(3, '0')}/",
+            ))
+            val targetItem = targetRow.toCatalogItem(target, snapshot.presentationRevision)
             val source = AlbumCatalogPagingSource(dao, snapshot, 100)
             val refresh = source.load(
-                PagingSource.LoadParams.Refresh(albumCatalogPageStart(target), 60, false),
+                PagingSource.LoadParams.Refresh(targetItem, 60, false),
             ).page()
             val pages = mutableListOf(refresh)
             var previous = refresh.prevKey
@@ -172,7 +180,7 @@ class AlbumDaoTest {
     }
 
     @Test
-    fun readerCatalogIdentitySetIncludesOffPageCollisionsAndRefreshesAtRevisionFence() = runBlocking {
+    fun readerCatalogDoesNotMaterializeOffPageIdentitiesAndRefreshesAtRevisionFence() = runBlocking {
         val firstRows = Array(60) { ordinal ->
             row(
                 "external_primary",
@@ -184,25 +192,22 @@ class AlbumDaoTest {
             )
         }
         val visible = row("external_primary", "DCIM/Camera/", MediaKind.IMAGE, 100, 10, 10)
-        val offPage = row("card-a", "Archive/Camera/", MediaKind.IMAGE, 101, 9, 9)
+        val offPage = row("card-a", "Archive/OffPage/", MediaKind.IMAGE, 101, 9, 9)
         publish(*firstRows, visible, offPage)
         val reader = RoomAlbumReader(database, database.albumDao(), Dispatchers.IO)
 
         val first = requireNotNull(reader.openCatalog().getOrNull())
 
-        assertEquals(62, first.albumIds.size)
-        assertTrue(first.albumIds.contains(AlbumId("card-a", "Archive/Camera/")))
+        assertEquals(62, first.itemCount)
+        assertEquals(60, first.initialItems.size)
+        assertTrue(first.initialItems.none { it.summary.id == AlbumId("card-a", "Archive/OffPage/") })
         publish(visible, row("card-a", "Archive/Renamed/", MediaKind.IMAGE, 101, 11, 11))
         val refreshed = requireNotNull(reader.openCatalog().getOrNull())
 
         assertTrue(refreshed.presentationRevision > first.presentationRevision)
-        assertEquals(
-            setOf(
-                AlbumId("external_primary", "DCIM/Camera/"),
-                AlbumId("card-a", "Archive/Renamed/"),
-            ),
-            refreshed.albumIds.toSet(),
-        )
+        assertEquals(2, refreshed.itemCount)
+        assertEquals(setOf("DCIM/Camera/", "Archive/Renamed/"),
+            refreshed.initialItems.mapTo(mutableSetOf()) { it.summary.id.relativePath })
     }
 
     @Test
@@ -270,7 +275,7 @@ class AlbumDaoTest {
         )
 
         assertTrue(
-            source.load(PagingSource.LoadParams.Refresh(0, 60, false)) is
+            source.load(PagingSource.LoadParams.Refresh(null, 60, false)) is
                 PagingSource.LoadResult.Invalid,
         )
     }
@@ -310,12 +315,115 @@ class AlbumDaoTest {
             ),
         )
         val revision = requireNotNull(projection.accessState()).presentationRevision
-        val albums = database.albumDao().catalogPage(revision, 10, 0)
+        val albums = database.albumDao().catalogStart(revision, 10)
 
         assertTrue(revision > beforeRevision)
         assertEquals(listOf("Pictures/New/"), albums.map { it.relativePath })
         assertEquals(4L, albums.single().coverMediaStoreId)
+        assertEquals(0, database.folderDao().descendantCount(revision, "external_primary", "Pictures/Old/"))
+        assertEquals(1, database.folderDao().descendantCount(revision, "external_primary", "Pictures/New/"))
+        assertEquals(1, database.folderDao().descendantCount(revision, "external_primary", ""))
     }
+
+    @Test
+    fun canonicalMoveDeletionAndInsertionRebuildAlbumAndFolderProjectionAtomically() = runBlocking {
+        val epoch = publish(
+            row("external_primary", "Pictures/Old/", MediaKind.IMAGE, 1, 300, 30),
+            row("external_primary", "Pictures/Delete/", MediaKind.IMAGE, 2, 200, 20),
+        )
+        val projection = database.libraryDao()
+        val fence = requireNotNull(projection.checkpoint("external_primary"))
+        val run = "canonical-collections"
+        projection.insertStaging(listOf(
+            row("external_primary", "Pictures/New/", MediaKind.IMAGE, 1, 400, 40)
+                .copy(runId = run, candidateAccessEpoch = epoch),
+            row("external_primary", "Pictures/New/", MediaKind.IMAGE, 3, 500, 50)
+                .copy(runId = run, candidateAccessEpoch = epoch),
+        ))
+
+        assertTrue(projection.commitCanonicalDelta(
+            runId = run,
+            expectedEpoch = epoch,
+            expectedScope = MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL),
+            volumeFence = fence.copy(durableGeneration = 2),
+            activeIds = mapOf(MediaKind.IMAGE to setOf(1L, 3L)),
+        ))
+
+        val revision = requireNotNull(projection.accessState()).presentationRevision
+        val albums = database.albumDao().catalogStart(revision, 10)
+        assertEquals(listOf("Pictures/New/"), albums.map { it.relativePath })
+        assertEquals(2, albums.single().itemCount)
+        assertEquals(3L, albums.single().coverMediaStoreId)
+        assertEquals(2, database.folderDao().descendantCount(revision, "external_primary", "Pictures/"))
+        assertEquals(0, database.folderDao().descendantCount(revision, "external_primary", "Pictures/Old/"))
+        assertEquals(0, database.folderDao().descendantCount(revision, "external_primary", "Pictures/Delete/"))
+    }
+
+    @Test
+    fun exactCoverDeletionSelectsTheNextAlbumAndFolderCover() = runBlocking {
+        val epoch = publish(
+            row("external_primary", "Pictures/Trips/", MediaKind.IMAGE, 1, 900, 90),
+            row("external_primary", "Pictures/Trips/", MediaKind.IMAGE, 2, 800, 80),
+        )
+        val projection = database.libraryDao()
+        val fence = requireNotNull(projection.checkpoint("external_primary"))
+
+        assertTrue(projection.commitExact(
+            expectedEpoch = epoch,
+            expectedScope = MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL),
+            expectedFence = fence,
+            item = null,
+            keyKind = MediaKind.IMAGE,
+            keyId = 1,
+        ))
+
+        val revision = requireNotNull(projection.accessState()).presentationRevision
+        val album = database.albumDao().catalogStart(revision, 1).single()
+        assertEquals(1, album.itemCount)
+        assertEquals(2L, album.coverMediaStoreId)
+        val folder = RoomFolderReader(database, Dispatchers.IO)
+            .open(FolderQuery(FolderId("external_primary", "Pictures/"), "en", "UTC"))
+            .getOrNull()!!
+        assertEquals(2L, (folder.initialItems.single().entry as FolderEntry.Directory).cover.key.mediaStoreId)
+    }
+
+    @Test
+    fun cancelledEvaluatingReplacementRestoresRowsAndLeavesPriorAggregatesIntact() = runBlocking {
+        val oldEpoch = publish(
+            row("external_primary", "Pictures/Old/", MediaKind.IMAGE, 1, 300, 30),
+        )
+        val projection = database.libraryDao()
+        val previous = requireNotNull(projection.checkpoint("external_primary"))
+        val newEpoch = projection.beginScopeReplacement(MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL))
+        val backup = "replacement-backup"
+        projection.stageVolumeBackup(backup, "external_primary")
+        val run = "replacement-candidate"
+        projection.insertStaging(listOf(
+            row("external_primary", "Pictures/New/", MediaKind.IMAGE, 2, 400, 40)
+                .copy(runId = run, candidateAccessEpoch = newEpoch),
+        ))
+        val candidate = VolumeCheckpointEntity(
+            "external_primary", "v2", 2, true, ReconcileState.READY, newEpoch,
+        )
+
+        assertTrue(projection.commitEvaluatingVolume(
+            run,
+            MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL),
+            candidate,
+        ))
+        assertEquals(listOf("Pictures/Old/"), rawAlbumPaths())
+
+        projection.restoreEvaluatingCheckpoint(candidate, previous, backup)
+
+        assertEquals(oldEpoch, projection.mediaRowsForTest().single().accessEpoch)
+        assertEquals("Pictures/Old/", projection.mediaRowsForTest().single().relativePath)
+        assertEquals(listOf("Pictures/Old/"), rawAlbumPaths())
+    }
+
+    private fun rawAlbumPaths(): List<String> = database.query(
+        "SELECT relativePath FROM album_aggregate ORDER BY relativePath",
+        emptyArray(),
+    ).use { cursor -> buildList { while (cursor.moveToNext()) add(cursor.getString(0)) } }
 
     private suspend fun publish(vararg rows: ReconcileStagingEntity): Long {
         val projection = database.libraryDao()
@@ -344,14 +452,15 @@ class AlbumDaoTest {
         )
         val dao = database.albumDao()
         val revision = requireNotNull(dao.presentationSnapshot()).presentationRevision
-        val page = dao.catalogPage(revision, 60, 0)
+        val page = dao.catalogStart(revision, 60)
         assertEquals(listOf(1L, 4L, 6L), page.map { it.coverMediaStoreId })
         assertEquals(4, page[1].itemCount)
         assertEquals(Long.MAX_VALUE, page[1].newestTimelineInstant)
         assertEquals(3, dao.catalogCount(revision))
         page.forEachIndexed { index, album ->
             assertEquals(album, dao.catalogExact(revision, album.volumeName, album.relativePath))
-            assertEquals(index, dao.catalogOrdinal(revision, album.pinRank, album.newestTimelineInstant,
+            assertEquals(index, dao.catalogOrdinal(revision, album.pinRank,
+                descendingTimelineComponent(album.newestTimelineInstant),
                 album.volumeName, album.relativePath))
         }
     }

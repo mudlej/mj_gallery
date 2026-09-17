@@ -11,6 +11,7 @@ import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.library.db.AccessPhase
+import com.mudlej.mjgallery.library.db.COLLECTION_PROJECTION_CALLBACK
 import com.mudlej.mjgallery.library.db.LibraryDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -22,9 +23,11 @@ import org.junit.Assert.assertEquals
 internal class LibraryCoordinatorFixture(databaseName: String? = null) {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     val database = if (databaseName == null) {
-        Room.inMemoryDatabaseBuilder(context, LibraryDatabase::class.java).build()
+        Room.inMemoryDatabaseBuilder(context, LibraryDatabase::class.java)
+            .addCallback(COLLECTION_PROJECTION_CALLBACK).build()
     } else {
-        Room.databaseBuilder(context, LibraryDatabase::class.java, databaseName).build()
+        Room.databaseBuilder(context, LibraryDatabase::class.java, databaseName)
+            .addCallback(COLLECTION_PROJECTION_CALLBACK).build()
     }
     val permission = FakePermission(FULL)
     val volumes = FakeVolumes(setOf("external_primary", "card"))

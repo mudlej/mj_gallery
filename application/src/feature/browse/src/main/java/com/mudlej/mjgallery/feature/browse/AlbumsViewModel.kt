@@ -124,7 +124,7 @@ internal class AlbumsViewModel private constructor(
             do {
                 requestedAnchor = anchor
                 result = reader.openCatalog(requestedAnchor?.let {
-                    AlbumCatalogTarget(it.album, it.globalOrdinal)
+                    AlbumCatalogTarget(it.album, it.globalOrdinal, it.catalogPosition)
                 })
                 currentCoroutineContext().ensureActive()
             } while (retaining && result.isRight() && requestedAnchor?.album != anchor?.album)
@@ -169,6 +169,7 @@ internal class AlbumsViewModel private constructor(
             resolved.globalOrdinal,
             anchor?.pixelOffset ?: 0,
             identity,
+            resolved.catalogPosition,
         )
         val lifetime = SupervisorJob(viewModelScope.coroutineContext[Job])
         pageLifetime = lifetime
@@ -182,7 +183,6 @@ internal class AlbumsViewModel private constructor(
                 identity,
                 resolvedAnchor,
                 library.refreshFailed,
-                generation.albumIds,
                 latest.refreshing,
                 generation.initialItems.map { AlbumCatalogPagingItem(identity, it) },
                 library.visibility,
@@ -231,6 +231,8 @@ private const val ALBUM_ANCHOR_VOLUME = "albums.anchor.volume"
 private const val ALBUM_ANCHOR_PATH = "albums.anchor.path"
 private const val ALBUM_ANCHOR_ORDINAL = "albums.anchor.ordinal"
 private const val ALBUM_ANCHOR_OFFSET = "albums.anchor.offset"
+private const val ALBUM_ANCHOR_PIN = "albums.anchor.pin"
+private const val ALBUM_ANCHOR_ACTIVITY = "albums.anchor.activity"
 
 private fun SavedStateHandle.readAlbumLandingAnchor(): AlbumLandingAnchor? {
     val volume = get<String>(ALBUM_ANCHOR_VOLUME) ?: return null
@@ -238,7 +240,13 @@ private fun SavedStateHandle.readAlbumLandingAnchor(): AlbumLandingAnchor? {
     val ordinal = get<Int>(ALBUM_ANCHOR_ORDINAL) ?: return null
     val offset = get<Int>(ALBUM_ANCHOR_OFFSET) ?: return null
     if (ordinal < 0) return null
-    return AlbumLandingAnchor(AlbumId(volume, path), ordinal, offset, AlbumCatalogIdentity(0, 0))
+    val album = AlbumId(volume, path)
+    val pin = get<Int>(ALBUM_ANCHOR_PIN)
+    val activity = get<Long>(ALBUM_ANCHOR_ACTIVITY)
+    val position = if (pin != null && activity != null && activity >= 0) {
+        com.mudlej.mjgallery.library.AlbumCatalogPosition(pin, activity, album)
+    } else null
+    return AlbumLandingAnchor(album, ordinal, offset, AlbumCatalogIdentity(0, 0), position)
 }
 
 private fun SavedStateHandle.writeAlbumLandingAnchor(anchor: AlbumLandingAnchor) {
@@ -246,4 +254,6 @@ private fun SavedStateHandle.writeAlbumLandingAnchor(anchor: AlbumLandingAnchor)
     this[ALBUM_ANCHOR_PATH] = anchor.album.relativePath
     this[ALBUM_ANCHOR_ORDINAL] = anchor.globalOrdinal
     this[ALBUM_ANCHOR_OFFSET] = anchor.pixelOffset
+    this[ALBUM_ANCHOR_PIN] = anchor.catalogPosition?.pinRank
+    this[ALBUM_ANCHOR_ACTIVITY] = anchor.catalogPosition?.newestTimelineInstant
 }

@@ -214,6 +214,7 @@ private fun AlbumsGrid(
                 measured.item.globalOrdinal,
                 visible.offset.y,
                 content.identity,
+                measured.item.catalogPosition,
             ),
         )
     }
@@ -231,6 +232,7 @@ private fun AlbumsGrid(
                     it.item.globalOrdinal,
                     visible.offset.y,
                     content.identity,
+                    it.item.catalogPosition,
                 )
             }
         }.filterNotNull().distinctUntilChanged().collect(onAnchorChanged)
@@ -270,7 +272,6 @@ private fun AlbumsGrid(
             with(density) { 8.dp.roundToPx() },
             with(density) { TIMELINE_GRID_ITEM_GAP_DP.dp.roundToPx() },
         )
-        val names = resolvedAlbumDisplayNames(content.albumIds)
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
@@ -292,7 +293,7 @@ private fun AlbumsGrid(
                 if (value != null && value.identity == content.identity) {
                     AlbumCard(
                         value.item,
-                        names[value.item.summary.id] ?: value.item.summary.id.ordinaryDisplayName(),
+                        value.item.summary.id.isolatedDisplayName(),
                         tileEdgePx,
                         preview,
                         onOpenAlbum,
@@ -351,8 +352,9 @@ private fun AlbumCard(
 
 internal fun AlbumId.displayName(): String = ordinaryDisplayName()
 
+@Composable
 internal fun AlbumId.displayContext(): String {
-    val bidi = BidiFormatter.getInstance()
+    val bidi = BidiFormatter.getInstance(LocalConfiguration.current.locales[0])
     val path = if (relativePath.isEmpty()) "/" else relativePath
         .split('/')
         .filter(String::isNotEmpty)

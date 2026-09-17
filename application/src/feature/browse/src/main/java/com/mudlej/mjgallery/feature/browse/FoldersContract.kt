@@ -39,8 +39,13 @@ internal sealed interface FoldersState {
     ) : FoldersState
 }
 
-internal fun FolderPageItem.target() = FolderTarget(entry.stableKey, globalOrdinal,
-    (entry as? FolderEntry.Media)?.item?.position)
+internal fun FolderPageItem.target() = FolderTarget(
+    stableKey = entry.stableKey,
+    fallbackOrdinal = globalOrdinal,
+    mediaPosition = (entry as? FolderEntry.Media)?.item?.position,
+    folder = (entry as? FolderEntry.Directory)?.id,
+    volumeName = (entry as? FolderEntry.Volume)?.volumeName,
+)
 
 internal fun SavedStateHandle.folderViewport(): FolderViewport? {
     val key = get<String>("folders.key") ?: return null
@@ -54,7 +59,14 @@ internal fun SavedStateHandle.folderViewport(): FolderViewport? {
     val position = if (volume != null && kind != null && id != null && instant != null && added != null && instant >= 0 && added >= 0) {
         MediaKey.create(volume, kind, id).getOrNull()?.let { TimelinePosition(instant, added, it) }
     } else null
-    return FolderViewport(FolderTarget(key, ordinal, position), offset, get<Boolean>("folders.header") ?: false)
+    val folderVolume = get<String>("folders.folder.volume")
+    val folderPath = get<String>("folders.folder.path")
+    val folder = if (folderVolume != null && folderPath != null) FolderId(folderVolume, folderPath) else null
+    return FolderViewport(
+        FolderTarget(key, ordinal, position, folder, get<String>("folders.volume")),
+        offset,
+        get<Boolean>("folders.header") ?: false,
+    )
 }
 
 internal fun SavedStateHandle.writeFolderViewport(anchor: FolderViewport) {
@@ -68,4 +80,7 @@ internal fun SavedStateHandle.writeFolderViewport(anchor: FolderViewport) {
     this["folders.media.id"] = position?.key?.mediaStoreId
     this["folders.media.instant"] = position?.timelineInstant
     this["folders.media.added"] = position?.dateAdded
+    this["folders.folder.volume"] = anchor.target.folder?.volumeName
+    this["folders.folder.path"] = anchor.target.folder?.relativePath
+    this["folders.volume"] = anchor.target.volumeName
 }

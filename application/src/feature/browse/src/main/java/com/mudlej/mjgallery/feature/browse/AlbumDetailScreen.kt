@@ -55,8 +55,12 @@ internal fun AlbumDetailScreen(
     onPlacement: (AlbumContentIdentity, MediaKey) -> Unit = { _, _ -> },
 ) {
     val content = state as? AlbumDetailScreenState.Content
-    val title = resolvedAlbumDisplayNames(content?.albumIds ?: listOf(album))[album]
-        ?: album.ordinaryDisplayName()
+    val title = album.isolatedDisplayName()
+    val titleDescription = stringResource(
+        R.string.browse_album_title_description,
+        title,
+        album.displayContext(),
+    )
     val pageRefreshFailed = content != null && !content.outdated && pagingIdentity == content.identity &&
         items.loadState.refresh is LoadState.Error
     val retry = if (pageRefreshFailed) items::retry else onRetry
@@ -66,6 +70,7 @@ internal fun AlbumDetailScreen(
         header = {
             MjTopAppBar(
                 title = title,
+                titleContentDescription = titleDescription,
                 navigation = {
                     MjTopAppBarIconButton(
                         MjIconGlyph.BACK,

@@ -505,7 +505,7 @@ class AlbumsScreenTest {
             }
         }
 
-        val card = compose.onNodeWithContentDescription("عنصران", substring = true)
+        val card = compose.onNodeWithContentDescription("external_primary", substring = true)
             .assertIsDisplayed()
             .assertHasClickAction()
         focusWithTab(card)
