@@ -61,6 +61,7 @@ internal class AlbumDetailViewModel private constructor(
 
     private val album = MutableStateFlow<AlbumId?>(null)
     private val timeZoneId = MutableStateFlow(ZoneId.systemDefault().id)
+    private val retries = MutableStateFlow(0L)
     private val mutablePresentation = MutableStateFlow(EMPTY_DETAIL_PRESENTATION)
     val presentation = mutablePresentation.asStateFlow()
     val state = presentation.map { it.state }
@@ -71,22 +72,26 @@ internal class AlbumDetailViewModel private constructor(
 
     init {
         viewModelScope.launch {
-            combine(libraryStates, album, timeZoneId) { library, currentAlbum, zone ->
-                Triple(library, currentAlbum, zone)
-            }.onEach { (library, currentAlbum, zone) ->
+            combine(libraryStates, album, timeZoneId, retries) { library, currentAlbum, zone, retry ->
+                AlbumDetailOpenInput(library, currentAlbum, zone, retry)
+            }.onEach { input ->
+                val (library, currentAlbum, zone) = input
                 val current = presentation.value.state as? AlbumDetailScreenState.Content
                 if (library is LibraryState.Ready && current != null &&
                     current.identity.presentationRevision == library.presentationRevision &&
                     current.scope == library.scope && current.album == currentAlbum &&
-                    current.identity.timeZoneId == zone
+                    current.identity.timeZoneId == zone && current.visibility == library.visibility
                 ) {
                     mutablePresentation.value = presentation.value.copy(
-                        state = current.copy(refreshing = library.refreshing),
+                        state = current.copy(
+                            refreshFailed = library.refreshFailed,
+                            refreshing = library.refreshing,
+                        ),
                     )
                 }
             }.distinctUntilChanged { old, new ->
-                old.second == new.second && old.third == new.third &&
-                    old.first.sameExceptRefreshActivity(new.first)
+                old.album == new.album && old.timeZoneId == new.timeZoneId && old.retry == new.retry &&
+                    old.library.sameExceptRefreshActivity(new.library)
             }.collectLatest { (library, currentAlbum, zone) ->
                 if (currentAlbum != null) open(library, currentAlbum, zone)
             }
@@ -123,7 +128,8 @@ internal class AlbumDetailViewModel private constructor(
         val current = presentation.value.state as? AlbumDetailScreenState.Content
         if (
             !force && viewerReturn.pending == null && current?.identity?.presentationRevision == library.presentationRevision &&
-            current.identity.album == album && current.identity.timeZoneId == zone
+            current.identity.album == album && current.identity.timeZoneId == zone &&
+            current.scope == library.scope && current.visibility == library.visibility
         ) {
             mutablePresentation.value = presentation.value.copy(
                 state = current.copy(
@@ -134,7 +140,15 @@ internal class AlbumDetailViewModel private constructor(
             )
             return
         }
-        mutablePresentation.value = EMPTY_DETAIL_PRESENTATION
+        val retaining = current != null && current.visibility != null && current.visibility == library.visibility &&
+            current.scope == library.scope && current.identity.album == album && current.identity.timeZoneId == zone
+        mutablePresentation.value = if (retaining) presentation.value.copy(
+            state = requireNotNull(current).copy(
+                refreshing = true,
+                refreshFailed = false,
+                outdated = true,
+            ),
+        ) else EMPTY_DETAIL_PRESENTATION
         viewerReturn.resolving()
         val restoredAnchor = anchor
         val returning = viewerReturn.pending
@@ -158,10 +172,30 @@ internal class AlbumDetailViewModel private constructor(
             generation == null || generation.presentationRevision != library.presentationRevision ||
             generation.album != album || generation.timeZoneId != zone
         ) {
-            mutablePresentation.value = EMPTY_DETAIL_PRESENTATION.copy(
-                state = if (returning != null) AlbumDetailScreenState.Unavailable(album) else if (generation == null) {
-                    opened.leftOrNull().toAlbumDetailFailureState(album, library)
-                } else AlbumDetailScreenState.Unavailable(album),
+            val failure = opened.leftOrNull()
+            val retained = presentation.value.state as? AlbumDetailScreenState.Content
+            val staleRead = failure == AlbumReaderFailure.STALE_GENERATION ||
+                generation != null && generation.presentationRevision != library.presentationRevision
+            if (returning == null && retaining && retained != null && staleRead) {
+                mutablePresentation.value = presentation.value.copy(state = retained.copy(
+                    refreshFailed = false,
+                    refreshing = true,
+                    outdated = true,
+                ))
+                return
+            }
+            mutablePresentation.value = if (returning == null && retaining && retained != null &&
+                failure in RECOVERABLE_ALBUM_READ_FAILURES
+            ) {
+                presentation.value.copy(state = retained.copy(
+                    refreshFailed = true,
+                    refreshing = false,
+                    outdated = true,
+                ))
+            } else EMPTY_DETAIL_PRESENTATION.copy(
+                state = if (returning != null) AlbumDetailScreenState.Unavailable(album)
+                else if (generation == null) failure.toAlbumDetailFailureState(album, library)
+                else AlbumDetailScreenState.Unavailable(album),
             )
             viewerReturn.fallback()
             return
@@ -198,6 +232,7 @@ internal class AlbumDetailViewModel private constructor(
                 library.refreshFailed,
                 generation.albumIds,
                 latest.refreshing,
+                latest.visibility,
             ),
             generation.pages.map { page -> page.map { AlbumMediaPagingItem(identity, it) } },
         )
@@ -219,8 +254,18 @@ internal class AlbumDetailViewModel private constructor(
     }
 
     fun permissionResult() = requestRefresh(RefreshTrigger.PERMISSION_RESULT)
-    fun retry() = retryLibrary()
+    fun retry() {
+        retries.value++
+        retryLibrary()
+    }
 }
+
+private data class AlbumDetailOpenInput(
+    val library: LibraryState,
+    val album: AlbumId?,
+    val timeZoneId: String,
+    val retry: Long,
+)
 
 private fun LibraryState.toAlbumDetailState(album: AlbumId): AlbumDetailScreenState = when (this) {
     LibraryState.Bootstrapping -> AlbumDetailScreenState.Bootstrapping
@@ -242,6 +287,12 @@ private fun AlbumReaderFailure?.toAlbumDetailFailureState(
 private val EMPTY_DETAIL_PRESENTATION = AlbumDetailUiPresentation(
     AlbumDetailScreenState.Bootstrapping,
     flowOf(PagingData.empty()),
+)
+
+private val RECOVERABLE_ALBUM_READ_FAILURES = setOf(
+    AlbumReaderFailure.DATABASE_BUSY,
+    AlbumReaderFailure.DATABASE_IO,
+    AlbumReaderFailure.DATABASE_FULL,
 )
 
 private const val DETAIL_VOLUME = "album.detail.volume"

@@ -10,8 +10,10 @@ import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
 import com.mudlej.mjgallery.domain.navigation.AppearanceRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.AlbumRouteDescriptor
 import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.FolderRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.SettingsRouteDescriptor
 import java.io.File
@@ -211,6 +213,50 @@ class DataStorePreferenceStoreTest {
         val reopened = ready(createStore(file))
         assertEquals(RootDestination.ALBUMS, reopened.selectedRoot)
         assertEquals(listOf(route), reopened.secondaryRoutes)
+    }
+
+    @Test
+    fun `exact non-root folder route persists only beneath Folders`() = runBlocking {
+        val file = preferencesFile("folder-route")
+        val store = createStore(file)
+        val routes = listOf(
+            FolderRouteDescriptor(FolderId("card", "Pictures/")),
+            FolderRouteDescriptor(FolderId("card", "Pictures/Trips/")),
+        )
+
+        assertTrue(store.updateNavigation(RootDestination.FOLDERS, routes) is Either.Right)
+        restartScope()
+        val reopened = ready(createStore(file))
+        assertEquals(RootDestination.FOLDERS, reopened.selectedRoot)
+        assertEquals(routes, reopened.secondaryRoutes)
+    }
+
+    @Test
+    fun `corrupt directory route identities and unknown types are malformed stored values`() = runBlocking {
+        val corrupt = listOf(
+            RootDestination.ALBUMS to
+                """[{"type":"album","album":{"volumeName":" ","relativePath":"Pictures/Test/"}}]""",
+            RootDestination.FOLDERS to
+                """[{"type":"folder","folder":{"volumeName":" ","relativePath":"Pictures/Test/"}}]""",
+            RootDestination.FOLDERS to
+                """[{"type":"folder","folder":{"volumeName":"external_primary","relativePath":""}}]""",
+            RootDestination.FOLDERS to """[{"type":"folder_v99","folder":{}}]""",
+        )
+        corrupt.forEachIndexed { index, (root, routes) ->
+            val file = preferencesFile("corrupt-route-$index")
+            seed(file, mutablePreferencesOf(
+                stringPreferencesKey("selected_root") to root.name,
+                stringPreferencesKey("secondary_routes") to routes,
+            ))
+            val store = createStore(file)
+            val loaded = store.state.first { it !is PreferenceLoadState.Loading }
+            assertTrue(loaded is PreferenceLoadState.Failed)
+            assertEquals(
+                PreferenceFailureCode.MALFORMED_STORED_VALUE,
+                (loaded as PreferenceLoadState.Failed).failure.code,
+            )
+            restartScope()
+        }
     }
 
     @Test

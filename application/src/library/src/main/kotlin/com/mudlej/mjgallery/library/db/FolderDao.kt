@@ -2,6 +2,7 @@ package com.mudlej.mjgallery.library.db
 
 import androidx.room.Dao
 import androidx.room.Query
+import com.mudlej.mjgallery.domain.media.MediaKind
 
 @Dao
 interface FolderDao {
@@ -19,6 +20,53 @@ interface FolderDao {
 
     @Query(FolderSql.DIRECT_PAGE)
     suspend fun directPage(expectedRevision: Long, volumeName: String, parent: String, limit: Int, offset: Int): List<TimelinePageRow>
+
+    @Query(FolderSql.DIRECT_COUNT)
+    suspend fun directCount(expectedRevision: Long, volumeName: String, parent: String): Int
+
+    @Query(FolderSql.DIRECT_EXACT)
+    suspend fun directExact(
+        expectedRevision: Long,
+        volumeName: String,
+        parent: String,
+        kind: MediaKind,
+        mediaStoreId: Long,
+    ): TimelinePageRow?
+
+    @Query(FolderSql.DIRECT_BEFORE)
+    suspend fun directBefore(
+        expectedRevision: Long,
+        volumeName: String,
+        parent: String,
+        timelineSortInstant: Long,
+        dateAddedSortValue: Long,
+        kind: MediaKind,
+        mediaStoreIdSortValue: Long,
+        limit: Int,
+    ): List<TimelinePageRow>
+
+    @Query(FolderSql.DIRECT_AFTER)
+    suspend fun directAfter(
+        expectedRevision: Long,
+        volumeName: String,
+        parent: String,
+        timelineSortInstant: Long,
+        dateAddedSortValue: Long,
+        kind: MediaKind,
+        mediaStoreIdSortValue: Long,
+        limit: Int,
+    ): List<TimelinePageRow>
+
+    @Query(FolderSql.DIRECT_COUNT_BEFORE)
+    suspend fun directCountBefore(
+        expectedRevision: Long,
+        volumeName: String,
+        parent: String,
+        timelineSortInstant: Long,
+        dateAddedSortValue: Long,
+        kind: MediaKind,
+        mediaStoreIdSortValue: Long,
+    ): Int
 }
 
 data class FolderChildRow(val volumeName: String, val relativePath: String, val itemCount: Int)
@@ -50,8 +98,12 @@ internal object FolderSql {
           AND length(m.relativePath) > length(:parent))
         GROUP BY volumeName, relativePath
     """
-    const val DIRECT_COUNTS = "SELECT m.volumeName, COUNT(*) AS itemCount " + ACTIVE +
-        " AND m.relativePath = :parent GROUP BY m.volumeName"
+    private const val DIRECT = ACTIVE + """
+        AND ((:parent = '' AND (m.relativePath IS NULL OR m.relativePath = ''))
+          OR (:parent != '' AND m.relativePath = :parent))
+    """
+    const val DIRECT_COUNTS = "SELECT m.volumeName, COUNT(*) AS itemCount " + DIRECT +
+        " GROUP BY m.volumeName"
     private const val FOLDER_RANGE = """
         AND m.volumeName = :volumeName
         AND m.relativePath < CASE WHEN substr(:parent, -1) = '/'
@@ -66,5 +118,29 @@ internal object FolderSql {
         ORDER BY m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind, m.mediaStoreIdSortValue
     """
     const val COVER = MEDIA + DESCENDANTS + FOLDER_RANGE + ORDER + " LIMIT 1"
-    const val DIRECT_PAGE = MEDIA + ACTIVE + " AND m.volumeName = :volumeName AND m.relativePath = :parent " + ORDER + " LIMIT :limit OFFSET :offset"
+    const val DIRECT_PAGE = MEDIA + DIRECT + ORDER + " LIMIT :limit OFFSET :offset"
+    const val DIRECT_COUNT = "SELECT COUNT(*) " + DIRECT
+    const val DIRECT_EXACT = MEDIA + DIRECT +
+        " AND m.kind = :kind AND m.mediaStoreId = :mediaStoreId LIMIT 1"
+    const val DIRECT_AFTER = MEDIA + DIRECT + """
+        AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,
+             m.mediaStoreIdSortValue)
+            > (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind,
+               :mediaStoreIdSortValue)
+    """ + ORDER + " LIMIT :limit"
+    const val DIRECT_BEFORE = MEDIA + DIRECT + """
+        AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,
+             m.mediaStoreIdSortValue)
+            < (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind,
+               :mediaStoreIdSortValue)
+        ORDER BY m.timelineSortInstant DESC, m.dateAddedSortValue DESC,
+                 m.volumeName DESC, m.kind DESC, m.mediaStoreIdSortValue DESC
+        LIMIT :limit
+    """
+    const val DIRECT_COUNT_BEFORE = "SELECT COUNT(*) " + DIRECT + """
+        AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,
+             m.mediaStoreIdSortValue)
+            < (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind,
+               :mediaStoreIdSortValue)
+    """
 }

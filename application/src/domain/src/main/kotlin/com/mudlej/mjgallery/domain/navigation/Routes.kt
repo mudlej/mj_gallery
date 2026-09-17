@@ -99,6 +99,7 @@ fun List<SecondaryRouteDescriptor>.isValidSecondaryRouteStack(): Boolean {
 
 fun List<SecondaryRouteDescriptor>.isValidForRoot(root: RootDestination): Boolean = when {
     firstOrNull() is FolderRouteDescriptor -> root == RootDestination.FOLDERS &&
+        all { (it as? FolderRouteDescriptor)?.folder?.relativePath?.isNotEmpty() == true } &&
         (first() as FolderRouteDescriptor).folder.parent == null &&
         all { it is FolderRouteDescriptor } && zipWithNext().all { (parent, child) ->
             (child as FolderRouteDescriptor).folder.parent == (parent as FolderRouteDescriptor).folder

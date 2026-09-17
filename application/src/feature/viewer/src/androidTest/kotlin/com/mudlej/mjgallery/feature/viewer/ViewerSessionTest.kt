@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import android.os.Parcel
 import com.mudlej.mjgallery.media.PreviewLoader
 import com.mudlej.mjgallery.media.ViewerFrame
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -11,9 +12,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import arrow.core.right
 import arrow.core.Either
 import arrow.core.left
-import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaCollection
-import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
@@ -44,13 +45,66 @@ class ViewerSessionTest {
         override fun discardOpening(id: String?) = Unit
         @Composable override fun Fit(frame: ViewerFrame, modifier: Modifier) = Unit
     }
-    @Test fun requestRoundTripsAndRejectsUnknownVersion() {
-        val request = MediaViewingRequest(MediaCollection(MediaCollectionSurface.FOLDER,
-            AlbumId("external_primary", "Pictures/صور/")), item(1))
-        val bundle = request.toViewerBundle()
-        assertEquals(request, bundle.viewerRequest())
-        bundle.putInt("version", 99)
-        assertNull(bundle.viewerRequest())
+    @Test fun requestMembershipParcelsAndVersionOneMigratesByRetainedSurface() {
+        val requests = listOf(
+            MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), item(1)),
+            MediaViewingRequest(MediaCollection(MediaCollectionMembership.Album(
+                com.mudlej.mjgallery.domain.media.AlbumId("external_primary", "Pictures/صور/"))), item(1)),
+            MediaViewingRequest(MediaCollection(MediaCollectionMembership.Folder(
+                FolderId("external_primary", "Pictures/صور/"))), item(1)),
+            MediaViewingRequest(MediaCollection(MediaCollectionMembership.Folder(
+                FolderId("external_primary", ""))), item(1)),
+        )
+        requests.forEach { request ->
+            val parcel = Parcel.obtain()
+            val restored = try {
+                parcel.writeBundle(request.toViewerBundle())
+                parcel.setDataPosition(0)
+                requireNotNull(parcel.readBundle(javaClass.classLoader))
+            } finally {
+                parcel.recycle()
+            }
+            assertEquals(request, restored.viewerRequest())
+        }
+
+        requests.forEach { request ->
+            val legacy = request.toViewerBundle().apply {
+                putInt("version", 1)
+                remove("membership")
+                putString("surface", request.collection.surface.name)
+                when (val membership = request.collection.membership) {
+                    MediaCollectionMembership.Timeline -> {
+                        putString("directory.volume", null)
+                        putString("directory.path", null)
+                    }
+                    is MediaCollectionMembership.Album -> {
+                        putString("directory.volume", membership.album.volumeName)
+                        putString("directory.path", membership.album.relativePath)
+                    }
+                    is MediaCollectionMembership.Folder -> {
+                        putString("directory.volume", membership.folder.volumeName)
+                        putString("directory.path", membership.folder.relativePath)
+                    }
+                }
+                remove("identity.volume")
+                remove("identity.path")
+            }
+            assertEquals(request, legacy.viewerRequest())
+        }
+    }
+
+    @Test fun requestDescriptorRejectsMalformedAndUnknownVersions() {
+        val valid = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Folder(
+            FolderId("external_primary", "Pictures/Test/"))), item(1)).toViewerBundle()
+        assertNull(android.os.Bundle(valid).apply { putInt("version", 99) }.viewerRequest())
+        assertNull(android.os.Bundle(valid).apply { putString("membership", "UNKNOWN") }.viewerRequest())
+        assertNull(android.os.Bundle(valid).apply { putString("identity.volume", " ") }.viewerRequest())
+        assertNull(android.os.Bundle(valid).apply { remove("identity.path") }.viewerRequest())
+        assertNull(android.os.Bundle(valid).apply { putInt("width", -1) }.viewerRequest())
+        listOf("width", "height", "duration", "instant", "added", "generation", "size").forEach { field ->
+            assertNull(android.os.Bundle(valid).apply { remove(field) }.viewerRequest())
+            assertNull(android.os.Bundle(valid).apply { putString(field, "bad") }.viewerRequest())
+        }
     }
 
     @Test fun insertionKeepsTheKeyRemovalStaysUnavailableAndRestorationUsesTheSettledItem() {
@@ -58,7 +112,7 @@ class ViewerSessionTest {
         val first = item(2)
         val next = item(1)
         val inserted = item(3)
-        val request = MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE), first)
+        val request = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), first)
         val windows = MutableStateFlow(mapOf(
             first.key to ViewerWindow(emptyList(), first, listOf(next), 0, 2, 1),
             next.key to ViewerWindow(listOf(first), next, emptyList(), 1, 2, 1),
@@ -124,7 +178,7 @@ class ViewerSessionTest {
         }
         val original = item(1)
         val replacement = original.copy(generationModified = 2, size = 200)
-        val request = MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE), original)
+        val request = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), original)
         instrumentation.runOnMainSync {
             val model = ViewerViewModel(SavedStateHandle(), reader,
                 VideoSessionEngineFactory { error("Still must not create video") },
@@ -157,7 +211,7 @@ class ViewerSessionTest {
 
     @Test fun processRestorationWithoutPixelsPreservesKnownUnavailableStateBeforeReaderCompletes() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val request = MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE), item(2))
+        val request = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), item(2))
         val saved = SavedStateHandle(mapOf("viewer.request" to request.toViewerBundle(), "viewer.unavailable" to true))
         val reader = object : ViewerReader {
             override fun observe(collection: MediaCollection, anchor: TimelinePosition) =
@@ -206,7 +260,7 @@ class ViewerSessionTest {
             model = ViewerViewModel(SavedStateHandle(), reader,
                 VideoSessionEngineFactory { error("Still must not create video") },
                 AnimatedMediaEngineFactory { error("Still must not create animation") }, images)
-            model.open(MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE), old))
+            model.open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), old))
             model.attach(1080, 2400, frame(old))
             assertFalse("An unconfirmed handoff must not authorize first exposure", model.canExpose())
             runBlocking { callbacks.last().emit(ViewerWindow(emptyList(), current, emptyList(), 0, 1, 1).right()) }

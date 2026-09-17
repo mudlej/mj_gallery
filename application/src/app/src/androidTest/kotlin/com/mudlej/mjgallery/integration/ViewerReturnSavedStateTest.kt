@@ -87,7 +87,7 @@ class ViewerReturnSavedStateTest {
     }
 
     private companion object {
-        val RESULT = MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE),
+        val RESULT = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline),
             MediaTile(requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, 7).getOrNull()),
                 "one.jpg", "image/jpeg", 100, 100, 0, 1000, 1, 1, 100))
     }

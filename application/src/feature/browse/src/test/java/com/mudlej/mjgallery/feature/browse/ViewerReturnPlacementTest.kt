@@ -49,6 +49,6 @@ class ViewerReturnPlacementTest {
         assertEquals(ViewerReturnOutcome.TERMINAL_FALLBACK, owner.state.value?.receipt?.outcome)
     }
 
-    private fun request(id: String) = ViewerReturnRequest(id, MediaCollection(MediaCollectionSurface.TIMELINE),
+    private fun request(id: String) = ViewerReturnRequest(id, MediaCollection(MediaCollectionMembership.Timeline),
         TimelinePosition(1000, 1, requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull())))
 }

@@ -20,7 +20,7 @@ import androidx.lifecycle.SavedStateHandle
 import arrow.core.Either
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.MediaCollection
-import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
@@ -72,7 +72,7 @@ class ViewerPageContinuityTest {
             model = ViewerViewModel(SavedStateHandle(), reader,
                 VideoSessionEngineFactory { error("Still-only viewer") },
                 AnimatedMediaEngineFactory { error("Still-only viewer") }, images)
-            model.open(MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE), a))
+            model.open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), a))
             model.attach(1080, 2400)
         }
         compose.setContent { MaterialTheme { ViewerScreen(model, images, images, {}, {}) } }

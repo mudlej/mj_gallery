@@ -8,7 +8,7 @@ import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaCollection
-import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
@@ -210,7 +210,7 @@ class TimelineViewerReturnTest {
     }
 
     private fun request(id: String, key: Long) = ViewerReturnRequest(
-        id, MediaCollection(MediaCollectionSurface.TIMELINE), position(key),
+        id, MediaCollection(MediaCollectionMembership.Timeline), position(key),
     )
 
     private fun position(id: Long) = TimelinePosition(

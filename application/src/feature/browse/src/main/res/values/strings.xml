@@ -3,6 +3,8 @@
     <string name="browse_folder_back">Back to parent folder</string>
     <string name="browse_folder_open">Open folder</string>
     <string name="browse_folder_retry">Retry this folder</string>
+    <string name="browse_folder_retry_refresh">Retry refreshing folder</string>
+    <string name="browse_folder_stale_refresh_failed">Showing saved folder content. Refresh failed.</string>
     <string name="browse_folders_loading">Loading folders.</string>
     <string name="browse_folders_empty">No accessible folders</string>
     <string name="browse_folders_empty_message">No accessible photos or videos have a known folder here.</string>

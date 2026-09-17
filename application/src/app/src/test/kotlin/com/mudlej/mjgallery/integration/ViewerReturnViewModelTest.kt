@@ -54,8 +54,67 @@ class ViewerReturnViewModelTest {
         }
     }
 
+    @Test fun `legacy return descriptor migrates by surface and malformed versions are rejected`() {
+        val key = requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull())
+        val encodedKey = MediaKeyCodec().encode(key)
+        val legacyCases = listOf(
+            Triple(MediaCollectionSurface.TIMELINE, "" to "", MediaCollectionMembership.Timeline),
+            Triple(MediaCollectionSurface.ALBUM, "external_primary" to "Pictures/Test/",
+                MediaCollectionMembership.Album(ALBUM)),
+            Triple(MediaCollectionSurface.FOLDER, "external_primary" to "Pictures/Test/",
+                MediaCollectionMembership.Folder(FolderId("external_primary", "Pictures/Test/"))),
+            Triple(MediaCollectionSurface.FOLDER, "external_primary" to "",
+                MediaCollectionMembership.Folder(FolderId("external_primary", ""))),
+        )
+        legacyCases.forEach { (surface, identity, expected) ->
+            val legacy = SavedStateHandle(mapOf(
+                "viewer.return.request" to arrayListOf(
+                    "legacy",
+                    surface.name,
+                    identity.first,
+                    identity.second,
+                    TimelineDirection.NEWEST_FIRST.name,
+                    "1000",
+                    "1",
+                ),
+                "viewer.return.key" to encodedKey,
+            ))
+            val restored = requireNotNull(ViewerReturnViewModel(legacy).state.value?.pending)
+            assertEquals(expected, restored.collection.membership)
+        }
+
+        val unknown = SavedStateHandle(mapOf(
+            "viewer.return.request" to arrayListOf(
+                "99", "id", MediaCollectionSurface.TIMELINE.name, "", "",
+                TimelineDirection.NEWEST_FIRST.name, "1000", "1",
+            ),
+            "viewer.return.key" to encodedKey,
+        ))
+        assertNull(ViewerReturnViewModel(unknown).state.value)
+        for ((surface, volume, path) in listOf(
+            Triple(MediaCollectionSurface.TIMELINE, "external_primary", ""),
+            Triple(MediaCollectionSurface.ALBUM, " ", "Pictures/Test/"),
+            Triple(MediaCollectionSurface.FOLDER, " ", ""),
+        )) {
+            val malformed = SavedStateHandle(mapOf(
+                "viewer.return.request" to arrayListOf(
+                    "legacy", surface.name, volume, path,
+                    TimelineDirection.NEWEST_FIRST.name, "1000", "1",
+                ),
+                "viewer.return.key" to encodedKey,
+            ))
+            assertNull(ViewerReturnViewModel(malformed).state.value)
+        }
+    }
+
     private fun result(surface: MediaCollectionSurface = MediaCollectionSurface.TIMELINE) = MediaViewingRequest(
-        MediaCollection(surface, ALBUM.takeUnless { surface == MediaCollectionSurface.TIMELINE }),
+        MediaCollection(when (surface) {
+            MediaCollectionSurface.TIMELINE -> MediaCollectionMembership.Timeline
+            MediaCollectionSurface.ALBUM -> MediaCollectionMembership.Album(ALBUM)
+            MediaCollectionSurface.FOLDER -> MediaCollectionMembership.Folder(
+                FolderId(ALBUM.volumeName, ALBUM.relativePath),
+            )
+        }),
         MediaTile(requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull()),
             "not-persisted.jpg", "image/jpeg", 100, 100, 0, 1000, 1, 1, 100),
     )

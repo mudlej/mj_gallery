@@ -148,7 +148,7 @@ class ViewerReturnNavigationTest {
     }
 
     private companion object {
-        val RESULT = MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE),
+        val RESULT = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline),
             MediaTile(requireNotNull(MediaKey.create("external_primary", MediaKind.VIDEO, 7).getOrNull()),
                 "one.mp4", "video/mp4", 100, 100, 1000, 1000, 1, 1, 100))
     }

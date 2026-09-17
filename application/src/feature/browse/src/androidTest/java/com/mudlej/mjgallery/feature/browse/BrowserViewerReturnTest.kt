@@ -232,7 +232,16 @@ class BrowserViewerReturnTest {
         val KEY = requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull())
         val SURVIVOR = requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, 2).getOrNull())
         val POSITION = TimelinePosition(1000, 1, KEY)
-        fun request(id: String, surface: MediaCollectionSurface) = ViewerReturnRequest(id, MediaCollection(surface, ALBUM), POSITION)
+        fun request(id: String, surface: MediaCollectionSurface): ViewerReturnRequest {
+            val membership = when (surface) {
+                MediaCollectionSurface.TIMELINE -> MediaCollectionMembership.Timeline
+                MediaCollectionSurface.ALBUM -> MediaCollectionMembership.Album(ALBUM)
+                MediaCollectionSurface.FOLDER -> MediaCollectionMembership.Folder(
+                    FolderId(ALBUM.volumeName, ALBUM.relativePath),
+                )
+            }
+            return ViewerReturnRequest(id, MediaCollection(membership), POSITION)
+        }
         fun onMain(block: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
     }
 }

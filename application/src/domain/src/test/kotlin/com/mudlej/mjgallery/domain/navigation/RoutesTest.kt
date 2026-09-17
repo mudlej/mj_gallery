@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.domain.navigation
 
 import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.FolderId
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -48,5 +49,14 @@ class RoutesTest {
         assertTrue(routes.isValidForRoot(RootDestination.ALBUMS))
         assertFalse(routes.isValidForRoot(RootDestination.TIMELINE))
         assertFalse(routes.isValidSecondaryRouteStack())
+    }
+
+    @Test
+    fun `folder root is represented by the root route and never a persisted empty folder id`() {
+        val nested = listOf(FolderRouteDescriptor(FolderId("external_primary", "Pictures/")))
+        val root = listOf(FolderRouteDescriptor(FolderId("external_primary", "")))
+
+        assertTrue(nested.isValidForRoot(RootDestination.FOLDERS))
+        assertFalse(root.isValidForRoot(RootDestination.FOLDERS))
     }
 }

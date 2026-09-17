@@ -4,9 +4,10 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaCollection
-import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
@@ -41,7 +42,7 @@ class ViewerReaderTest {
                 listOf(VolumeCheckpointEntity("external_primary", "v1", 1, true, ReconcileState.READY, epoch))))
             val reader = RoomViewerReader(db)
             val anchor = TimelinePosition(500_000, 500, MediaKey.create("external_primary", MediaKind.IMAGE, 500).getOrNull()!!)
-            val all = MediaCollection(MediaCollectionSurface.TIMELINE)
+            val all = MediaCollection(MediaCollectionMembership.Timeline)
             val window = reader.observe(all, anchor).first().getOrNull()!!
             assertEquals(1000, window.count)
             assertEquals(500, window.ordinal)
@@ -52,10 +53,14 @@ class ViewerReaderTest {
             assertEquals(499, reverse.ordinal)
             assertEquals(window.after.reversed(), reverse.before)
             assertEquals(window.before.reversed(), reverse.after)
-            val directory = MediaCollection(MediaCollectionSurface.FOLDER, AlbumId("external_primary", "Pictures/Test/"))
+            val directory = MediaCollection(MediaCollectionMembership.Folder(
+                FolderId("external_primary", "Pictures/Test/")))
             val folder = reader.observe(directory, anchor).first().getOrNull()!!
             assertTrue((folder.before + folder.after).none { it.key.mediaStoreId % 3L == 0L })
             assertEquals(window.current, folder.current)
+            val album = reader.observe(MediaCollection(MediaCollectionMembership.Album(
+                AlbumId("external_primary", "Pictures/Test/"))), anchor).first().getOrNull()!!
+            assertEquals(folder, album)
             val absent = anchor.copy(key = MediaKey.create("external_primary", MediaKind.IMAGE, 1001).getOrNull()!!)
             val missing = reader.observe(all, absent).first().getOrNull()!!
             assertNull(missing.current)
@@ -63,5 +68,45 @@ class ViewerReaderTest {
             dao.beginScopeReplacement(MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED))
             assertTrue(reader.observe(all, anchor).first().isLeft())
         } finally { db.close() }
+    }
+
+    @Test fun folderRootIncludesOnlyNullAndEmptyPathsWhileAlbumsRemainExact() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), LibraryDatabase::class.java).build()
+        try {
+            val dao = db.libraryDao()
+            val epoch = dao.beginScopeReplacement(MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL))
+            fun row(id: Long, path: String?, volume: String = "external_primary") = ReconcileStagingEntity(
+                runId = "root-viewer", volumeName = volume, kind = MediaKind.IMAGE, mediaStoreId = id,
+                relativePath = path, displayName = "$id.jpg", mimeType = "image/jpeg", width = 32, height = 32,
+                durationMillis = 0, timelineInstant = id * 1000, dateAdded = id, generationModified = 1,
+                size = 128, candidateAccessEpoch = epoch,
+            )
+            dao.insertStaging(listOf(row(1, null), row(2, ""), row(3, "Pictures/"), row(4, null, "card")))
+            assertTrue(dao.publishSnapshot("root-viewer", epoch, listOf("external_primary", "card").map {
+                VolumeCheckpointEntity(it, "v1", 1, true, ReconcileState.READY, epoch)
+            }))
+            val reader = RoomViewerReader(db)
+            val anchor = TimelinePosition(2_000, 2,
+                MediaKey.create("external_primary", MediaKind.IMAGE, 2).getOrNull()!!)
+
+            val root = reader.observe(MediaCollection(MediaCollectionMembership.Folder(
+                FolderId("external_primary", ""))), anchor).first().getOrNull()!!
+            assertEquals(2, root.count)
+            assertEquals(setOf(1L, 2L), (root.before + listOfNotNull(root.current) + root.after)
+                .mapTo(mutableSetOf()) { it.key.mediaStoreId })
+
+            val album = reader.observe(MediaCollection(MediaCollectionMembership.Album(
+                AlbumId("external_primary", ""))), anchor).first().getOrNull()!!
+            assertEquals(1, album.count)
+            assertEquals(2L, album.current?.key?.mediaStoreId)
+
+            val nested = reader.observe(MediaCollection(MediaCollectionMembership.Folder(
+                FolderId("external_primary", "Pictures/"))), anchor).first().getOrNull()!!
+            assertEquals(1, nested.count)
+            assertNull(nested.current)
+            assertEquals(listOf(3L), (nested.before + nested.after).map { it.key.mediaStoreId })
+        } finally {
+            db.close()
+        }
     }
 }

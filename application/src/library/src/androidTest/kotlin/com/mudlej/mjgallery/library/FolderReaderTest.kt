@@ -88,7 +88,19 @@ class FolderReaderTest {
             assertEquals(3, rootFolders.size)
             assertEquals(7, rootFolders.first { it.id.relativePath == "Pictures/" && it.id.volumeName == "external_primary" }.itemCount)
             assertEquals(2, root.initialItems.count { it.entry is FolderEntry.Volume })
-            assertEquals(1, root.initialItems.count { it.entry is FolderEntry.Media })
+            assertEquals(2, root.initialItems.count { it.entry is FolderEntry.Media })
+            assertEquals(2, db.folderDao().directCounts(
+                db.albumDao().presentationSnapshot()!!.presentationRevision,
+                "external_primary",
+                "",
+            ).single().itemCount)
+            assertEquals(setOf(9L, 10L), db.folderDao().directPage(
+                db.albumDao().presentationSnapshot()!!.presentationRevision,
+                "external_primary",
+                "",
+                60,
+                0,
+            ).mapTo(mutableSetOf()) { it.mediaStoreId })
             val pictures = reader.open(query("Pictures/")).getOrNull()!!
             val dirs = pictures.initialItems.map { it.entry }.filterIsInstance<FolderEntry.Directory>()
             assertEquals(setOf("Trips", "A%_", "Axx", "TripsExtra"), dirs.map { it.id.name }.toSet())
@@ -97,6 +109,19 @@ class FolderReaderTest {
             assertEquals(2, dirs.first { it.id.name == "A%_" }.itemCount)
             assertEquals(6L, dirs.first { it.id.name == "A%_" }.cover.key.mediaStoreId)
             assertTrue(pictures.initialItems.last().entry is FolderEntry.Media)
+            val rootPosition = com.mudlej.mjgallery.domain.media.TimelinePosition(
+                10_000,
+                10,
+                com.mudlej.mjgallery.domain.media.MediaKey.create(
+                    "external_primary",
+                    MediaKind.IMAGE,
+                    10,
+                ).getOrNull()!!,
+            )
+            val restoredRoot = reader.open(query(), FolderTarget("missing-stable-key", 0, rootPosition))
+                .getOrNull()!!
+            assertEquals(10L, (restoredRoot.resolvedTarget!!.entry as FolderEntry.Media)
+                .item.media.key.mediaStoreId)
             val leaf = reader.open(query("Pictures/A%_/")).getOrNull()!!
             assertEquals(2, leaf.itemCount)
             assertEquals("Deep", (leaf.initialItems.first().entry as FolderEntry.Directory).id.name)
@@ -145,6 +170,31 @@ class FolderReaderTest {
             assertEquals(210, restored.resolvedTarget!!.globalOrdinal)
             assertTrue(restored.initialItems.any { it.entry.stableKey == target.entry.stableKey })
         } finally { db.close() }
+    }
+
+    @Test fun deletedRootMediaAnchorResolvesAfterThenBeforeWithTheExactOrdinal() = runBlocking {
+        val db = database()
+        try {
+            seed(db, listOf("", ""))
+            val reader = RoomFolderReader(db, Dispatchers.IO)
+            fun missing(instant: Long) = com.mudlej.mjgallery.domain.media.TimelinePosition(
+                instant,
+                instant / 1000,
+                com.mudlej.mjgallery.domain.media.MediaKey.create(
+                    "external_primary",
+                    MediaKind.IMAGE,
+                    99,
+                ).getOrNull()!!,
+            )
+            for (position in listOf(missing(1_500), missing(500))) {
+                val opened = reader.open(query(), FolderTarget("deleted", 0, position)).getOrNull()!!
+                val resolved = requireNotNull(opened.resolvedTarget)
+                assertEquals(1L, (resolved.entry as FolderEntry.Media).item.media.key.mediaStoreId)
+                assertEquals(2, resolved.globalOrdinal)
+            }
+        } finally {
+            db.close()
+        }
     }
 
     private fun database() = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), LibraryDatabase::class.java).build()

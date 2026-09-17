@@ -6,8 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.clickable
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.MediaCollection
-import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
-import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
 import androidx.paging.LoadState
@@ -49,9 +48,10 @@ fun FoldersRoute(
     val model: FoldersViewModel = viewModel(factory = hiltViewModelFactory)
     LaunchedEffect(viewerReturn) {
         if (viewerReturn == null) model.viewerReturn.cancel()
-        viewerReturn?.takeIf { it.collection.surface == MediaCollectionSurface.FOLDER &&
-            (if (folder == null) it.collection.directory?.relativePath == "" else
-                it.collection.directory == AlbumId(folder.volumeName, folder.relativePath)) }
+        viewerReturn?.takeIf {
+            val membership = it.collection.membership as? MediaCollectionMembership.Folder
+            membership != null && if (folder == null) membership.folder.isRoot else membership.folder == folder
+        }
             ?.let(model::returnFromViewer)
     }
     var zone by remember { mutableStateOf(ZoneId.systemDefault().id) }
@@ -87,8 +87,8 @@ fun FoldersRoute(
         TimelinePreview { tile, description, failure, edge, modifier ->
             previewRenderer(PreviewRequest(tile.toPreviewSource(edge), description, failure),
                 (if (onOpenMedia == null) modifier else modifier.clickable {
-                    onOpenMedia(MediaViewingRequest(MediaCollection(MediaCollectionSurface.FOLDER,
-                        AlbumId(tile.key.volumeName, folder?.relativePath ?: "")), tile))
+                    onOpenMedia(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Folder(
+                        FolderId(tile.key.volumeName, folder?.relativePath.orEmpty()))), tile))
                 }))
         }
     }

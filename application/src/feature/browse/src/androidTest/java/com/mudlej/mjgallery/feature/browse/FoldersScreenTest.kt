@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.browse
 
+import android.graphics.Bitmap
 import android.content.res.Configuration
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -11,19 +12,30 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.paging.PagingData
+import androidx.paging.Pager
+import androidx.paging.PagingConfig
+import androidx.paging.PagingSource
+import androidx.paging.PagingState
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
@@ -31,6 +43,8 @@ import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.TimelinePageItem
+import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.FolderEntry
 import com.mudlej.mjgallery.library.FolderPageItem
 import com.mudlej.mjgallery.library.FolderQuery
@@ -41,12 +55,14 @@ import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.LibraryVisibility
 import arrow.core.right
 import java.util.Locale
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,6 +72,117 @@ class FoldersScreenTest {
     @get:Rule val compose = createComposeRule()
     @Test fun seededFolderOpensBeforePagingAndHandoffKeepsGeometry() = show("en", 1f)
     @Test fun arabicLargeTextFolderAndBackRemainOperable() = show("ar", 2f)
+
+    @Test fun arabicInitialErrorAndRetainedStaleContentAreExplicitAndAccessible() {
+        val query = FolderQuery(FolderId("external_primary", "Pictures/"), "ar", "UTC")
+        val identity = FolderIdentity(1, query, 1)
+        val item = FolderPagingItem(identity, directoryItem(1))
+        val content = FoldersState.Content(
+            identity,
+            MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL),
+            LibraryVisibility(1, mapOf("external_primary" to "v1")),
+            1,
+            FolderViewport(item.item.target(), 0),
+            listOf(item),
+            outdated = true,
+            refreshFailed = true,
+        )
+        var state by mutableStateOf<FoldersState>(FoldersState.Unavailable)
+        var retries = 0
+        compose.setContent {
+            val base = LocalContext.current
+            val configuration = Configuration(LocalConfiguration.current).apply {
+                setLocale(Locale.forLanguageTag("ar"))
+            }
+            val context = base.createConfigurationContext(configuration)
+            CompositionLocalProvider(
+                LocalContext provides context,
+                LocalConfiguration provides configuration,
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+            ) {
+                val items = flowOf(PagingData.empty<FolderPagingItem>()).collectAsLazyPagingItems()
+                MjGalleryTheme {
+                    FoldersScreen(query.folder, state, items, null, TimelinePreview { _, _, _, _, _ -> },
+                        {}, {}, {}, {}, { retries++ }, { _, _ -> }, emptyList())
+                }
+            }
+        }
+        compose.onNodeWithText("تعذر التحقق من المجلدات. حاول مجددًا أو ارجع.").assertIsDisplayed()
+        compose.runOnIdle { state = content }
+        val stale = "يتم عرض محتوى المجلد المحفوظ. فشل التحديث."
+        compose.onNodeWithText(stale).assertIsDisplayed()
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, stale))
+            .assertIsDisplayed()
+        InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let { directory ->
+            val output = File(directory).apply { mkdirs() }.resolve("folder-stale-ar.png")
+            output.outputStream().use {
+                compose.onRoot().captureToImage().asAndroidBitmap()
+                    .compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        compose.onNodeWithContentDescription("إعادة محاولة تحميل المجلد").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, retries) }
+    }
+
+    @Test fun appendFailureKeepsFolderContentAndOffersOnlyThePagingRetry() {
+        val query = FolderQuery(FolderId("external_primary", "Pictures/"), "en", "UTC")
+        val identity = FolderIdentity(1, query, 1)
+        val item = mediaItem(identity)
+        val source = AppendFailureSource(item)
+        val pages = Pager(PagingConfig(pageSize = 1, initialLoadSize = 1, prefetchDistance = 1)) { source }.flow
+        val content = FoldersState.Content(
+            identity,
+            MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL),
+            LibraryVisibility(1, mapOf("external_primary" to "v1")),
+            2,
+            FolderViewport(item.item.target(), 0),
+            listOf(item),
+        )
+        compose.setContent {
+            val items = pages.collectAsLazyPagingItems()
+            MjGalleryTheme {
+                FoldersScreen(query.folder, content, items, identity, TimelinePreview { _, _, _, _, _ -> },
+                    {}, {}, {}, {}, {}, { _, _ -> }, emptyList())
+            }
+        }
+        compose.onNodeWithContentDescription("photo.jpg", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Retry loading more").assertIsDisplayed()
+        compose.onNodeWithText("Showing saved folder content. Refresh failed.").assertDoesNotExist()
+        val loads = source.appendLoads.get()
+        compose.onNodeWithText("Retry loading more").performClick()
+        compose.waitUntil(5_000) { source.appendLoads.get() > loads }
+        assertTrue(source.appendLoads.get() >= 2)
+    }
+
+    @Test fun pagingRefreshFailureKeepsContentWithStaleDisclosureAndDedicatedRetry() {
+        val query = FolderQuery(FolderId("external_primary", "Pictures/"), "en", "UTC")
+        val identity = FolderIdentity(1, query, 1)
+        val item = mediaItem(identity)
+        val source = RefreshFailureSource()
+        val pages = Pager(PagingConfig(pageSize = 1, initialLoadSize = 1)) { source }.flow
+        val content = FoldersState.Content(
+            identity,
+            MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL),
+            LibraryVisibility(1, mapOf("external_primary" to "v1")),
+            1,
+            FolderViewport(item.item.target(), 0),
+            listOf(item),
+        )
+        compose.setContent {
+            val items = pages.collectAsLazyPagingItems()
+            MjGalleryTheme {
+                FoldersScreen(query.folder, content, items, identity, TimelinePreview { _, _, _, _, _ -> },
+                    {}, {}, {}, {}, {}, { _, _ -> }, emptyList())
+            }
+        }
+        compose.onNodeWithContentDescription("photo.jpg", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Showing saved folder content. Refresh failed.").assertIsDisplayed()
+        compose.onNodeWithText("Retry refreshing folder").assertIsDisplayed()
+        compose.onNodeWithText("Retry loading more").assertDoesNotExist()
+        val loads = source.refreshLoads.get()
+        compose.onNodeWithText("Retry refreshing folder").performClick()
+        compose.waitUntil(5_000) { source.refreshLoads.get() > loads }
+    }
 
     @Test fun scrolledParentReturnsAtTheSameStableRowWithoutReopening() {
         val query = FolderQuery(FolderId("external_primary", "Pictures/"), "en", "UTC")
@@ -136,5 +263,51 @@ class FoldersScreenTest {
         compose.onNodeWithContentDescription(if (language == "ar") "الرجوع إلى المجلد الأب" else "Back to parent folder")
             .assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(1, backs) }
+    }
+
+    private fun directoryItem(revision: Long): FolderPageItem {
+        val media = MediaTile(MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull()!!,
+            "photo.jpg", "image/jpeg", 32, 32, 0, 1000, 1, 1, 128)
+        return FolderPageItem(FolderEntry.Directory(
+            FolderId("external_primary", "Pictures/Trips/"), 1, media), 0, revision)
+    }
+
+    private fun mediaItem(identity: FolderIdentity): FolderPagingItem {
+        val key = MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull()!!
+        val media = MediaTile(key, "photo.jpg", "image/jpeg", 32, 32, 0, 1000, 1, 1, 128)
+        return FolderPagingItem(identity, FolderPageItem(FolderEntry.Media(
+            TimelinePageItem(media, TimelinePosition(1000, 1, key), 0, identity.revision, 0, true), 2,
+        ), 0, identity.revision))
+    }
+
+    private class AppendFailureSource(
+        private val item: FolderPagingItem,
+    ) : PagingSource<Int, FolderPagingItem>() {
+        val appendLoads = AtomicInteger()
+
+        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, FolderPagingItem> = when (params) {
+            is LoadParams.Refresh -> LoadResult.Page(listOf(item), null, 1)
+            is LoadParams.Append -> {
+                appendLoads.incrementAndGet()
+                LoadResult.Error(IllegalStateException("controlled append"))
+            }
+            is LoadParams.Prepend -> LoadResult.Page(emptyList(), null, null)
+        }
+
+        override fun getRefreshKey(state: PagingState<Int, FolderPagingItem>): Int? = null
+    }
+
+    private class RefreshFailureSource : PagingSource<Int, FolderPagingItem>() {
+        val refreshLoads = AtomicInteger()
+
+        override suspend fun load(params: LoadParams<Int>): LoadResult<Int, FolderPagingItem> = when (params) {
+            is LoadParams.Refresh -> {
+                refreshLoads.incrementAndGet()
+                LoadResult.Error(IllegalStateException("controlled refresh"))
+            }
+            is LoadParams.Append, is LoadParams.Prepend -> LoadResult.Page(emptyList(), null, null)
+        }
+
+        override fun getRefreshKey(state: PagingState<Int, FolderPagingItem>): Int? = null
     }
 }

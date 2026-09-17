@@ -1,13 +1,20 @@
 package com.mudlej.mjgallery.domain.media
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 
-@Serializable
+@Serializable(with = FolderIdSerializer::class)
 data class FolderId(val volumeName: String, val relativePath: String) {
     init {
         require(volumeName.isNotBlank())
-        require(relativePath.isNotEmpty())
     }
+
+    val isRoot: Boolean
+        get() = relativePath.isEmpty()
 
     val parent: FolderId?
         get() {
@@ -26,3 +33,26 @@ data class FolderId(val volumeName: String, val relativePath: String) {
     val stableKey: String
         get() = "folder:${volumeName.length}:$volumeName:${relativePath.length}:$relativePath"
 }
+
+object FolderIdSerializer : KSerializer<FolderId> {
+    override val descriptor: SerialDescriptor = DirectoryIdSurrogate.serializer().descriptor
+
+    override fun serialize(encoder: Encoder, value: FolderId) {
+        encoder.encodeSerializableValue(
+            DirectoryIdSurrogate.serializer(),
+            DirectoryIdSurrogate(value.volumeName, value.relativePath),
+        )
+    }
+
+    override fun deserialize(decoder: Decoder): FolderId {
+        val value = decoder.decodeSerializableValue(DirectoryIdSurrogate.serializer())
+        if (value.volumeName.isBlank()) throw SerializationException("Folder volume is blank")
+        return FolderId(value.volumeName, value.relativePath)
+    }
+}
+
+@Serializable
+internal data class DirectoryIdSurrogate(
+    val volumeName: String,
+    val relativePath: String,
+)

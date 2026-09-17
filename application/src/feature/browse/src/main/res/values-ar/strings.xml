@@ -3,6 +3,8 @@
     <string name="browse_folder_back">الرجوع إلى المجلد الأب</string>
     <string name="browse_folder_open">فتح المجلد</string>
     <string name="browse_folder_retry">إعادة محاولة تحميل المجلد</string>
+    <string name="browse_folder_retry_refresh">إعادة محاولة تحديث المجلد</string>
+    <string name="browse_folder_stale_refresh_failed">يتم عرض محتوى المجلد المحفوظ. فشل التحديث.</string>
     <string name="browse_folders_loading">جارٍ تحميل المجلدات.</string>
     <string name="browse_folders_empty">لا توجد مجلدات متاحة</string>
     <string name="browse_folders_empty_message">لا توجد هنا صور أو فيديوهات متاحة ذات مجلد معروف.</string>

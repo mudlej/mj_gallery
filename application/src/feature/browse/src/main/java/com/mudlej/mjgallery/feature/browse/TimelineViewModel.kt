@@ -9,7 +9,7 @@ import androidx.paging.map
 import arrow.core.Either
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.MediaCollection
-import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.domain.media.TimelineDirection
@@ -168,7 +168,7 @@ internal class TimelineViewModel private constructor(
 
     fun returnFromViewer(request: ViewerReturnRequest) {
         if (!returnPlacement.begin(request)) return
-        if (request.collection != MediaCollection(MediaCollectionSurface.TIMELINE, direction = query.value.direction)) {
+        if (request.collection != MediaCollection(MediaCollectionMembership.Timeline, direction = query.value.direction)) {
             returnPlacement.fallback()
             return
         }

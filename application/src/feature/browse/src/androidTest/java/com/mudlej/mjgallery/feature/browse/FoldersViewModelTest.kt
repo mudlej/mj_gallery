@@ -106,7 +106,10 @@ class FoldersViewModelTest {
             fixture.reader.failure = FolderReaderFailure.DATABASE_BUSY
             fixture.reader.release.complete(Unit)
             withTimeout(5_000) { fixture.model.presentation.first { (it.state as? FoldersState.Content)?.refreshFailed == true } }
-            assertEquals(-47, fixture.content().anchor.pixelOffset)
+            val failed = fixture.content()
+            assertEquals(-47, failed.anchor.pixelOffset)
+            assertTrue(failed.outdated)
+            assertFalse(failed.refreshing)
             fixture.reader.failure = null
             instrumentation.runOnMainSync { fixture.model.retry() }
             assertEquals(-47, fixture.content(2).anchor.pixelOffset)

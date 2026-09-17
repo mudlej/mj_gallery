@@ -17,7 +17,7 @@ import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.MediaCollection
-import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
@@ -37,7 +37,7 @@ class ViewerOpeningUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private val source = MediaTile(MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull()!!,
         "still.jpg", "image/jpeg", 1920, 1080, 0, 1, 1, 3, 1024)
-    private val request = MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE), source)
+    private val request = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), source)
     private val images = Previews()
     private val model = ViewerOpeningViewModel(images)
     private val launches = mutableListOf<ViewerLaunch>()

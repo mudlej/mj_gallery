@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.MediaCollection
-import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
 import androidx.paging.LoadState
@@ -57,7 +57,7 @@ fun AlbumDetailRoute(
     LaunchedEffect(model, album) { model.attach(album) }
     LaunchedEffect(viewerReturn) {
         if (viewerReturn == null) model.viewerReturn.cancel()
-        viewerReturn?.takeIf { it.collection.surface == MediaCollectionSurface.ALBUM && it.collection.directory == album }
+        viewerReturn?.takeIf { it.collection.membership == MediaCollectionMembership.Album(album) }
             ?.let(model::returnFromViewer)
     }
     val presentation by model.presentation.collectAsStateWithLifecycle()
@@ -94,7 +94,7 @@ fun AlbumDetailRoute(
         TimelinePreview { tile, description, failure, edge, modifier ->
             previewRenderer(PreviewRequest(tile.toPreviewSource(edge), description, failure),
                 (if (onOpenMedia == null) modifier else modifier.clickable {
-                    onOpenMedia(MediaViewingRequest(MediaCollection(MediaCollectionSurface.ALBUM, album), tile))
+                    onOpenMedia(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Album(album)), tile))
                 }))
         }
     }

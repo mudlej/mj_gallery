@@ -25,8 +25,7 @@ import com.mudlej.mjgallery.ViewerActivity
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
-import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
-import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.AlbumKey
 import com.mudlej.mjgallery.navigation.FolderKey
@@ -123,12 +122,12 @@ internal class ViewerReturnDrawGate(private val view: View) : ViewTreeObserver.O
     }
 }
 
-internal fun ViewerReturnRequest.matches(route: AppNavKey?): Boolean = when (collection.surface) {
-    MediaCollectionSurface.TIMELINE -> route == RootKey(RootDestination.TIMELINE)
-    MediaCollectionSurface.ALBUM -> route is AlbumKey && route.album == collection.directory
-    MediaCollectionSurface.FOLDER -> when (route) {
-        is FolderKey -> collection.directory == AlbumId(route.folder.volumeName, route.folder.relativePath)
-        is RootKey -> route.destination == RootDestination.FOLDERS && collection.directory?.relativePath == ""
+internal fun ViewerReturnRequest.matches(route: AppNavKey?): Boolean = when (val membership = collection.membership) {
+    MediaCollectionMembership.Timeline -> route == RootKey(RootDestination.TIMELINE)
+    is MediaCollectionMembership.Album -> route is AlbumKey && route.album == membership.album
+    is MediaCollectionMembership.Folder -> when (route) {
+        is FolderKey -> membership.folder == route.folder
+        is RootKey -> route.destination == RootDestination.FOLDERS && membership.folder.isRoot
         else -> false
     }
 }

@@ -115,17 +115,17 @@ internal class FolderListing(
             if (child >= 0) return section.start + (if (section.header) 1 else 0) + child
             val position = target.mediaPosition ?: continue
             if (position.key.volumeName != section.volume || section.directCount == 0) continue
-            val exact = albums.contentExact(snapshot.presentationRevision, section.volume, section.path,
+            val exact = folders.directExact(snapshot.presentationRevision, section.volume, section.path,
                 position.key.kind, position.key.mediaStoreId)
-            val replacement = exact ?: albums.contentAfter(snapshot.presentationRevision, section.volume, section.path,
+            val replacement = exact ?: folders.directAfter(snapshot.presentationRevision, section.volume, section.path,
                 descendingTimelineComponent(position.timelineInstant), descendingTimelineComponent(position.dateAdded),
                 position.key.kind, descendingTimelineComponent(position.key.mediaStoreId), 1).firstOrNull()
-                ?: albums.contentBefore(snapshot.presentationRevision, section.volume, section.path,
+                ?: folders.directBefore(snapshot.presentationRevision, section.volume, section.path,
                     descendingTimelineComponent(position.timelineInstant), descendingTimelineComponent(position.dateAdded),
                     position.key.kind, descendingTimelineComponent(position.key.mediaStoreId), 1).firstOrNull()
             if (replacement != null) {
                 val resolved = replacement.position()
-                return section.mediaStart + albums.contentCountBefore(snapshot.presentationRevision, section.volume, section.path,
+                return section.mediaStart + folders.directCountBefore(snapshot.presentationRevision, section.volume, section.path,
                     descendingTimelineComponent(resolved.timelineInstant), descendingTimelineComponent(resolved.dateAdded),
                     resolved.key.kind, descendingTimelineComponent(resolved.key.mediaStoreId))
             }

@@ -10,7 +10,7 @@ import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
 import com.mudlej.mjgallery.domain.media.MediaCollection
-import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHost
@@ -203,7 +203,8 @@ fun TimelineRoute(
                 ),
                 (if (onOpenMedia == null) previewModifier else previewModifier.clickable {
                     val query = content?.generationIdentity?.query ?: return@clickable
-                    onOpenMedia(MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE, direction = query.direction), tile))
+                    onOpenMedia(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline,
+                        direction = query.direction), tile))
                 }),
             )
         }

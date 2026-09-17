@@ -7,7 +7,7 @@ import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.MediaCollection
-import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
@@ -261,7 +261,7 @@ class ViewerOpeningTest {
     }
 
     private fun model(images: PreviewLoader) = ViewerOpeningViewModel(images).apply { setForeground(true) }
-    private fun request(source: MediaTile) = MediaViewingRequest(MediaCollection(MediaCollectionSurface.TIMELINE), source)
+    private fun request(source: MediaTile) = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), source)
     private fun frame(source: MediaTile) = object : ViewerFrame {
         override val source = source
         override fun fits(width: Int, height: Int) = true

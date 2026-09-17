@@ -3,7 +3,9 @@ package com.mudlej.mjgallery.integration
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaCollection
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
 import com.mudlej.mjgallery.domain.media.MediaKeyCodec
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
@@ -27,8 +29,9 @@ internal class ViewerReturnViewModel(private val saved: SavedStateHandle) : View
     fun delivered(result: MediaViewingRequest) {
         val request = ViewerReturnRequest(UUID.randomUUID().toString(), result.collection,
             TimelinePosition(result.item.timelineInstant, result.item.dateAdded, result.item.key))
-        saved[KEY] = arrayListOf(request.id, request.collection.surface.name,
-            request.collection.directory?.volumeName.orEmpty(), request.collection.directory?.relativePath.orEmpty(),
+        val identity = request.collection.membership.identityFields()
+        saved[KEY] = arrayListOf(RETURN_DESCRIPTOR_VERSION, request.id, request.collection.surface.name,
+            identity.first, identity.second,
             request.collection.direction.name, request.position.timelineInstant.toString(),
             request.position.dateAdded.toString())
         saved[MEDIA_KEY] = MediaKeyCodec().encode(request.position.key)
@@ -49,19 +52,47 @@ internal class ViewerReturnViewModel(private val saved: SavedStateHandle) : View
     }
 
     private fun restore(): ViewerReturnState? {
-        val fields = saved.get<ArrayList<String>>(KEY)?.takeIf { it.size == 7 } ?: return null
+        val stored = saved.get<ArrayList<String>>(KEY) ?: return null
+        val fields = when {
+            stored.size == 8 && stored[0] == RETURN_DESCRIPTOR_VERSION -> stored.drop(1)
+            stored.size == 7 -> stored
+            else -> return null
+        }
         val surface = MediaCollectionSurface.entries.firstOrNull { it.name == fields[1] } ?: return null
         val direction = TimelineDirection.entries.firstOrNull { it.name == fields[4] } ?: return null
         val key = saved.get<ByteArray>(MEDIA_KEY)?.let { MediaKeyCodec().decode(it).getOrNull() } ?: return null
         val instant = fields[5].toLongOrNull()?.takeIf { it >= 0 } ?: return null
         val added = fields[6].toLongOrNull()?.takeIf { it >= 0 } ?: return null
-        val directory = if (surface == MediaCollectionSurface.TIMELINE) null else AlbumId(fields[2], fields[3])
-        return ViewerReturnState(ViewerReturnRequest(fields[0], MediaCollection(surface, directory, direction),
+        val membership = decodeMembership(surface, fields[2], fields[3]) ?: return null
+        return ViewerReturnState(ViewerReturnRequest(fields[0], MediaCollection(membership, direction),
             TimelinePosition(instant, added, key)), ViewerReturnOutcome.RESOLVING)
     }
 
     private companion object {
         const val KEY = "viewer.return.request"
         const val MEDIA_KEY = "viewer.return.key"
+        const val RETURN_DESCRIPTOR_VERSION = "2"
+    }
+}
+
+private fun MediaCollectionMembership.identityFields(): Pair<String, String> = when (this) {
+    MediaCollectionMembership.Timeline -> "" to ""
+    is MediaCollectionMembership.Album -> album.volumeName to album.relativePath
+    is MediaCollectionMembership.Folder -> folder.volumeName to folder.relativePath
+}
+
+private fun decodeMembership(
+    surface: MediaCollectionSurface,
+    volume: String,
+    path: String,
+): MediaCollectionMembership? = when (surface) {
+    MediaCollectionSurface.TIMELINE -> if (volume.isEmpty() && path.isEmpty()) {
+        MediaCollectionMembership.Timeline
+    } else null
+    MediaCollectionSurface.ALBUM -> volume.takeIf(String::isNotBlank)?.let {
+        MediaCollectionMembership.Album(AlbumId(it, path))
+    }
+    MediaCollectionSurface.FOLDER -> volume.takeIf(String::isNotBlank)?.let {
+        MediaCollectionMembership.Folder(FolderId(it, path))
     }
 }

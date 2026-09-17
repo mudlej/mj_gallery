@@ -57,7 +57,7 @@ internal fun AlbumDetailScreen(
     val content = state as? AlbumDetailScreenState.Content
     val title = resolvedAlbumDisplayNames(content?.albumIds ?: listOf(album))[album]
         ?: album.ordinaryDisplayName()
-    val pageRefreshFailed = content != null && pagingIdentity == content.identity &&
+    val pageRefreshFailed = content != null && !content.outdated && pagingIdentity == content.identity &&
         items.loadState.refresh is LoadState.Error
     val retry = if (pageRefreshFailed) items::retry else onRetry
     MjRegionAwareRootLayout(

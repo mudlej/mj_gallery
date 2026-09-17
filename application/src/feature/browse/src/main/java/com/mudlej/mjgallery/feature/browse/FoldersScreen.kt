@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
@@ -85,8 +86,9 @@ internal fun FoldersScreen(
     onPlacement: (FolderIdentity, com.mudlej.mjgallery.domain.media.MediaKey?) -> Unit = { _, _ -> },
 ) {
     val content = state as? FoldersState.Content
-    val pageFailed = content != null && !content.outdated && pagingIdentity == content.identity && items.loadState.refresh is LoadState.Error
-    val retry = if (pageFailed) items::retry else onRetry
+    val pageRefreshFailed = content != null && !content.outdated && pagingIdentity == content.identity &&
+        items.loadState.refresh is LoadState.Error
+    val retry = if (pageRefreshFailed) items::retry else onRetry
     val bidi = BidiFormatter.getInstance(LocalConfiguration.current.locales[0])
     MjRegionAwareRootLayout(layoutRegions, ready = false, header = {
         Column {
@@ -98,7 +100,7 @@ internal fun FoldersScreen(
                 if (content?.scope?.isPartial == true || state is FoldersState.Empty && state.scope.isPartial) {
                     MjTopAppBarIconButton(MjIconGlyph.MANAGE_ACCESS, stringResource(R.string.browse_albums_change_access), onRequestAccess)
                 }
-                if (content?.refreshFailed == true || pageFailed) MjTopAppBarIconButton(MjIconGlyph.REFRESH,
+                if (content?.refreshFailed == true || pageRefreshFailed) MjTopAppBarIconButton(MjIconGlyph.REFRESH,
                     stringResource(R.string.browse_folder_retry), retry)
                 if (folder == null) MjTopAppBarIconButton(MjIconGlyph.SETTINGS,
                     stringResource(com.mudlej.mjgallery.design.R.string.design_settings), onOpenSettings)
@@ -106,6 +108,13 @@ internal fun FoldersScreen(
             if (folder != null) Text(folderContext(folder), style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
+            if (content?.refreshFailed == true || pageRefreshFailed) {
+                val status = stringResource(R.string.browse_folder_stale_refresh_failed)
+                Text(status, style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+                        .semantics { stateDescription = status })
+            }
         }
     }) { _, _, bottom, regionModifier ->
         BrowseRefreshOverlay(content?.refreshing == true, regionModifier) { modifier ->
@@ -120,7 +129,7 @@ internal fun FoldersScreen(
                 FoldersState.Unavailable -> MjErrorState(stringResource(R.string.browse_folders_unavailable), onRetry, modifier)
                 is FoldersState.Content -> key(state.identity) {
                     FolderGrid(state, items, pagingIdentity, preview, onOpenFolder, onAnchorChanged,
-                        bottom, pageFailed, retry, modifier, onPlacement)
+                        bottom, pageRefreshFailed, modifier, onPlacement)
                 }
             }
         }
@@ -145,8 +154,7 @@ private fun FolderGrid(
     onOpenFolder: (FolderId) -> Unit,
     onAnchorChanged: (FolderIdentity, FolderViewport) -> Unit,
     bottom: Float,
-    pageFailed: Boolean,
-    onRetry: () -> Unit,
+    pageRefreshFailed: Boolean,
     modifier: Modifier,
     onPlacement: (FolderIdentity, com.mudlej.mjgallery.domain.media.MediaKey?) -> Unit,
 ) {
@@ -203,7 +211,7 @@ private fun FolderGrid(
                 GridItemSpan(if (slots[it].dayHeader || slots[it].value.item.entry !is FolderEntry.Media) maxLineSpan else 1)
             }) { index ->
                 val slot = slots[index]
-                val value = if (usingSeed || content.outdated || pageFailed) slot.value else items[slot.pageIndex] ?: slot.value
+                val value = if (usingSeed || content.outdated || pageRefreshFailed) slot.value else items[slot.pageIndex] ?: slot.value
                 if (value.identity == content.identity) when (val entry = value.item.entry) {
                     is FolderEntry.Volume -> Text(volumeLabel(entry.volumeName), style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.fillMaxWidth().padding(12.dp).semantics { heading() })
@@ -212,9 +220,16 @@ private fun FolderGrid(
                         else TimelineTile(entry.item, entry.directItemCount, preview, edge, false)
                 }
             }
-            if (pageFailed || !content.outdated && items.loadState.append is LoadState.Error) {
-                item(key = "folder-page-error", span = { GridItemSpan(maxLineSpan) }) {
-                    Button(onClick = if (pageFailed) onRetry else items::retry, modifier = Modifier.fillMaxWidth()) {
+            if (pageRefreshFailed) {
+                item(key = "folder-refresh-error", span = { GridItemSpan(maxLineSpan) }) {
+                    Button(onClick = items::retry, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.browse_folder_retry_refresh))
+                    }
+                }
+            }
+            if (!content.outdated && !pageRefreshFailed && items.loadState.append is LoadState.Error) {
+                item(key = "folder-append-error", span = { GridItemSpan(maxLineSpan) }) {
+                    Button(onClick = items::retry, modifier = Modifier.fillMaxWidth()) {
                         Text(stringResource(R.string.browse_timeline_retry_more))
                     }
                 }
