@@ -38,11 +38,11 @@ data class ViewerVideoState(
 internal class ViewerVideoFactory @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : VideoSessionEngineFactory {
-    private val positions = LinkedHashMap<MediaKey, Long>()
+    private val positions = HashMap<MediaKey, Long>()
     override fun create(): VideoSessionEngine = ViewerVideo(context, positions)
 }
 
-internal class ViewerVideo(context: Context, private val positions: LinkedHashMap<MediaKey, Long>) : VideoSessionEngine {
+internal class ViewerVideo(context: Context, private val positions: MutableMap<MediaKey, Long>) : VideoSessionEngine {
     private val player = ExoPlayer.Builder(context.applicationContext).build()
     private val mutableState = MutableStateFlow(ViewerVideoState())
     override val state = mutableState.asStateFlow()
@@ -142,9 +142,7 @@ internal class ViewerVideo(context: Context, private val positions: LinkedHashMa
         player.pause()
         player.setAudioAttributes(audio, false)
         selected?.let {
-            positions.remove(it.key)
             positions[it.key] = if (player.playbackState == Player.STATE_ENDED) 0 else player.currentPosition.coerceAtLeast(0)
-            if (positions.size > 128) positions.remove(positions.keys.first())
         }
         sample()
     }

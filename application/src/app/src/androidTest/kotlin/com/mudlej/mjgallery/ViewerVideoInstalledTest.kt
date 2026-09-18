@@ -94,11 +94,16 @@ class ViewerVideoInstalledTest {
                         .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<ViewerActivity>().single()
                     val model = androidx.lifecycle.ViewModelProvider(activity)[com.mudlej.mjgallery.feature.viewer.ViewerViewModel::class.java]
                     val selected = checkNotNull(model.state.value.request).item
-                    val absent = com.mudlej.mjgallery.domain.media.MediaKey.create(selected.key.volumeName,
-                        selected.key.kind, Long.MAX_VALUE).getOrNull()!!
                     val video = checkNotNull(model.video)
-                    video.select(selected.copy(key = absent))
+                    video.seek(3000)
+                    repeat(129) { offset ->
+                        val absent = com.mudlej.mjgallery.domain.media.MediaKey.create(selected.key.volumeName,
+                            selected.key.kind, Long.MAX_VALUE - offset).getOrNull()!!
+                        video.select(selected.copy(key = absent))
+                    }
                     video.select(selected)
+                    assertEquals("Process-lifetime positions must not be evicted by later visits", 3000L, video.state.value.positionMs)
+                    video.seek(0)
                 }
                 val play = device.wait(Until.findObject(By.desc("Play")), 3_000)
                 assertNotNull(play)
