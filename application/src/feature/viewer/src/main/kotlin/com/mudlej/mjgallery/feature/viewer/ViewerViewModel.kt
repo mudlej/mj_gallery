@@ -159,6 +159,8 @@ class ViewerViewModel @Inject constructor(
         playback.pause()
     }
 
+    fun trimMemory() = playback.trimMemory()
+
     fun close() {
         closed = true
         observationEpoch++

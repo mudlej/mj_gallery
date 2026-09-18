@@ -52,4 +52,10 @@ internal class ViewerPlaybackSession(
         video?.close()
         animated?.close()
     }
+
+    fun trimMemory() {
+        if (closed) return
+        video?.trimMemory()
+        animated?.trimMemory()
+    }
 }

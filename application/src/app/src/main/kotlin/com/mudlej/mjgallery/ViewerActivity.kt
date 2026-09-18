@@ -90,6 +90,11 @@ class ViewerActivity : AppCompatActivity() {
 
     override fun onStop() { model.detach(); super.onStop() }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) model.trimMemory()
+    }
+
     override fun onDestroy() {
         firstDraw?.let(window.decorView.viewTreeObserver::removeOnPreDrawListener)
         super.onDestroy()

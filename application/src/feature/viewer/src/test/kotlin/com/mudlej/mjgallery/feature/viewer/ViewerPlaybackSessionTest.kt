@@ -186,6 +186,7 @@ class ViewerPlaybackSessionTest {
         override fun setForeground(active: Boolean) { foreground += active }
         override fun pause() { pauses++ }
         override fun close() { closes++ }
+        override fun trimMemory() = Unit
         override fun togglePlayback() { playToggles++ }
         override fun toggleMute() = Unit
         override fun seek(position: Long) = Unit
@@ -202,7 +203,11 @@ class ViewerPlaybackSessionTest {
         override fun select(source: MediaTile?) { selections += source }
         override fun setForeground(active: Boolean) { foreground += active }
         override fun pause() { pauses++ }
-        override fun close() { closes++ }
+        override fun close(): kotlinx.coroutines.Job {
+            closes++
+            return kotlinx.coroutines.Job().apply { complete() }
+        }
+        override fun trimMemory() = Unit
         override fun togglePlayback() = Unit
         override fun seek(positionMs: Long) = Unit
         override fun setViewport(width: Int, height: Int) = Unit

@@ -92,6 +92,11 @@ internal class ViewerVideo(context: Context, private val positions: LinkedHashMa
     override fun setForeground(active: Boolean) {
         foreground = active
         if (!active) pause()
+        else if (!closed && selected != null && player.playbackState == Player.STATE_IDLE) player.prepare()
+    }
+
+    override fun trimMemory() {
+        if (!closed && !foreground) { pause(); player.stop() }
     }
 
     override fun togglePlayback() {

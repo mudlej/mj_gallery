@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.MediaTile
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Job
 
 interface PreviewLoader {
     @MainThread fun offerOpening(frame: ViewerFrame): String
@@ -43,6 +44,7 @@ interface VideoSessionEngine {
     fun sample()
     fun pause()
     fun close()
+    fun trimMemory()
 
     @Composable
     fun Surface(modifier: Modifier, shutter: @Composable () -> Unit)
@@ -60,7 +62,8 @@ interface AnimatedMediaEngine {
     fun togglePlayback()
     fun seek(positionMs: Long)
     fun pause()
-    fun close()
+    fun close(): Job
+    fun trimMemory()
 
     @Composable
     fun Frame(
