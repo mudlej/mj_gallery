@@ -93,7 +93,7 @@ List<Map<String, Object>> releaseDependencyEdges(Project owner, String appRef) {
     externalChildren = { component, Set<Object> visited ->
         if (!visited.add(component.id)) return []
         component.dependencies
-            .findAll { it instanceof ResolvedDependencyResult }
+            .findAll { it instanceof ResolvedDependencyResult && it.selected.id != component.id }
             .collectMany { ResolvedDependencyResult dependency ->
                 def selected = dependency.selected
                 selected.id instanceof ModuleComponentIdentifier
