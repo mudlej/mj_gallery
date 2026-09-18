@@ -38,7 +38,6 @@ import com.mudlej.mjgallery.library.permissionsForMediaAccessRequest
 import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.media.PreviewRequest
 import com.mudlej.mjgallery.preferences.AppPreferences
-import com.mudlej.mjgallery.preferences.CollectionLayout
 import com.mudlej.mjgallery.preferences.MediaGridSurface
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
@@ -133,21 +132,7 @@ fun FoldersRoute(
             onRetry = model::retry,
             onAnchorChanged = model::updateAnchor,
             layoutRegions = layoutRegions,
-            layout = preferences.foldersLayout,
             mediaGridConfiguration = MediaGridConfiguration(preferences.folderMediaGridDensity),
-            onLayoutChanged = {
-                scope.launch {
-                    writeMutex.withLock {
-                        val next = when (preferences.foldersLayout) {
-                            CollectionLayout.GRID -> CollectionLayout.LIST
-                            CollectionLayout.LIST -> CollectionLayout.GRID
-                        }
-                        if (preferenceStore.updateFoldersLayout(next) is Either.Left) {
-                            snackbar.showSnackbar(writeFailed)
-                        }
-                    }
-                }
-            },
             onMediaGridDensityChanged = { density ->
                 writeMutex.withLock {
                     when (preferenceStore.updateMediaGridDensity(MediaGridSurface.FOLDER_MEDIA, density)) {

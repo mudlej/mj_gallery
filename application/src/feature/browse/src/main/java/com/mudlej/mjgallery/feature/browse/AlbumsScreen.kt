@@ -8,13 +8,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -29,10 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -59,6 +54,7 @@ import com.mudlej.mjgallery.design.MjTopAppBarIconButton
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.library.AlbumCatalogItem
 import com.mudlej.mjgallery.preferences.CollectionLayout
+import com.mudlej.mjgallery.preferences.MediaGridDensity
 import java.text.NumberFormat
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -78,6 +74,9 @@ internal fun AlbumsScreen(
     layoutRegions: List<MjRootLayoutRegion>,
     layout: CollectionLayout = CollectionLayout.GRID,
     onLayoutChanged: () -> Unit = {},
+    gridConfiguration: MediaGridConfiguration = MediaGridConfiguration(MediaGridDensity.AUTOMATIC),
+    onGridDensityChanged: suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult =
+        { TimelineGridPreferenceWriteResult.SAVED },
 ) {
     val content = state as? AlbumsScreenState.Content
     val pageRefreshFailed = content != null && !content.catalogOutdated && pagingIdentity == content.identity &&
@@ -159,6 +158,8 @@ internal fun AlbumsScreen(
                         bottomClearance,
                         modifier,
                         layout,
+                        gridConfiguration,
+                        onGridDensityChanged,
                     )
                 }
             }
@@ -177,6 +178,8 @@ private fun AlbumsGrid(
     bottomClearanceDp: Float,
     modifier: Modifier,
     layout: CollectionLayout,
+    gridConfiguration: MediaGridConfiguration,
+    onGridDensityChanged: suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult,
 ) {
     val pagedValues = items.itemSnapshotList.items
     val usingSeed = pagingIdentity != content.identity || pagedValues.isEmpty()
@@ -239,8 +242,31 @@ private fun AlbumsGrid(
         }.filterNotNull().distinctUntilChanged().collect(onAnchorChanged)
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
+        val densityLayout = rememberMediaGridDensityLayout(
+            configuration = if (gridConfiguration.density == MediaGridDensity.AUTOMATIC) {
+                MediaGridConfiguration(requireNotNull(MediaGridDensity.fixed(resolveCollectionGridColumnCount(maxWidth.value))))
+            } else gridConfiguration,
+            contentGeneration = content.identity,
+            availableWidthDp = maxWidth.value,
+            anchorAt = { centroid ->
+                gridState.layoutInfo.visibleItemsInfo.mapNotNull { info ->
+                    pageValues.getOrNull(info.index)?.takeIf { it.item.summary.id.stableKey() == info.key }?.let {
+                        val dx = info.offset.x + info.size.width / 2f - centroid.x
+                        val dy = info.offset.y + info.size.height / 2f - centroid.y
+                        GridDensityAnchor(info.key as String, info.index, info.offset.y) to (dx * dx + dy * dy)
+                    }
+                }.minByOrNull { it.second }?.first
+            },
+            gestureAllowed = { layout == CollectionLayout.GRID && placementAcknowledged && !content.catalogOutdated },
+            onReflow = { anchor ->
+                if (pageValues.getOrNull(anchor.index)?.item?.summary?.id?.stableKey() == anchor.key) {
+                    gridState.requestScrollToItem(anchor.index, anchor.pixelOffset.toScrollOffset())
+                }
+            },
+            onPersist = onGridDensityChanged,
+        )
         val columns = if (layout == CollectionLayout.GRID) {
-            resolveCollectionGridColumnCount(maxWidth.value)
+            densityLayout.columns
         } else {
             1
         }
@@ -253,12 +279,12 @@ private fun AlbumsGrid(
                 with(density) { TIMELINE_GRID_ITEM_GAP_DP.dp.roundToPx() },
             )
         } else {
-            with(density) { 72.dp.roundToPx() }
+            with(density) { 64.dp.roundToPx() }
         }
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
-            modifier = Modifier.testTag("albums-grid"),
+            modifier = Modifier.fillMaxSize().then(densityLayout.inputModifier).testTag("albums-grid"),
             contentPadding = PaddingValues(
                 start = 4.dp,
                 top = 4.dp,
@@ -308,6 +334,12 @@ private fun AlbumCard(
     )
     val context = item.summary.id.displayContext()
     val description = stringResource(R.string.browse_album_description, name, countText, context)
+    if (layout == CollectionLayout.LIST) {
+        CollectionRow(name, countText, description, item.summary.cover, preview,
+            onOpen = { onOpenAlbum(item.summary.id) },
+            path = BidiFormatter.getInstance(locale).unicodeWrap(item.summary.id.relativePath.ifEmpty { "/" }))
+        return
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -317,29 +349,8 @@ private fun AlbumCard(
             .semantics(mergeDescendants = true) { contentDescription = description },
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        if (layout == CollectionLayout.GRID) {
-            Column {
-                Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                    preview(
-                        item.summary.cover,
-                        description,
-                        stringResource(R.string.browse_timeline_preview_unavailable),
-                        tileEdgePx,
-                        Modifier.fillMaxSize(),
-                    )
-                }
-                Column(Modifier.padding(MjSpacing.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(countText, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp).padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MjSpacing.md),
-            ) {
-                Box(Modifier.size(72.dp)) {
+        Column {
+            Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
                 preview(
                     item.summary.cover,
                     description,
@@ -347,18 +358,10 @@ private fun AlbumCard(
                     tileEdgePx,
                     Modifier.fillMaxSize(),
                 )
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(countText, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        context,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+            }
+            Column(Modifier.padding(MjSpacing.sm), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(countText, style = MaterialTheme.typography.labelLarge)
             }
         }
     }

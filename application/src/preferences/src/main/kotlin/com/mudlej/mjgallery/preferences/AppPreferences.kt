@@ -86,6 +86,7 @@ enum class MediaGridDensity(val columns: Int?) {
 }
 
 enum class MediaGridSurface {
+    ALBUMS,
     ALBUM_CONTENT,
     FOLDER_MEDIA,
 }
@@ -104,6 +105,7 @@ data class AppPreferences(
     val palette: AppPalette = AppPalette.DYNAMIC,
     val compactTimelineGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
     val expandedTimelineGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
+    val albumsGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val albumContentGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val folderMediaGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val albumsLayout: CollectionLayout = CollectionLayout.GRID,
@@ -116,6 +118,7 @@ data class AppPreferences(
     }
 
     fun mediaGridDensity(surface: MediaGridSurface): MediaGridDensity = when (surface) {
+        MediaGridSurface.ALBUMS -> albumsGridDensity
         MediaGridSurface.ALBUM_CONTENT -> albumContentGridDensity
         MediaGridSurface.FOLDER_MEDIA -> folderMediaGridDensity
     }

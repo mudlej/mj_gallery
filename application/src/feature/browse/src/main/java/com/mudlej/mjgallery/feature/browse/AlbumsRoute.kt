@@ -24,6 +24,7 @@ import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.media.PreviewRequest
 import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.preferences.CollectionLayout
+import com.mudlej.mjgallery.preferences.MediaGridSurface
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import arrow.core.Either
@@ -87,6 +88,18 @@ fun AlbumsRoute(
             onAnchorChanged = model::updateAnchor,
             layoutRegions = layoutRegions,
             layout = preferences.albumsLayout,
+            gridConfiguration = MediaGridConfiguration(preferences.albumsGridDensity),
+            onGridDensityChanged = { density ->
+                preferenceWriteMutex.withLock {
+                    when (preferenceStore.updateMediaGridDensity(MediaGridSurface.ALBUMS, density)) {
+                        is Either.Right -> TimelineGridPreferenceWriteResult.SAVED
+                        is Either.Left -> {
+                            scope.launch { snackbar.showSnackbar(writeFailed) }
+                            TimelineGridPreferenceWriteResult.FAILED
+                        }
+                    }
+                }
+            },
             onLayoutChanged = {
                 scope.launch {
                     preferenceWriteMutex.withLock {

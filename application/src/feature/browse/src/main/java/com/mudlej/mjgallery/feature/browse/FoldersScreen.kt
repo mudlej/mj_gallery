@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -61,8 +60,8 @@ import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
 import com.mudlej.mjgallery.domain.media.FolderId
+import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.FolderEntry
-import com.mudlej.mjgallery.preferences.CollectionLayout
 import com.mudlej.mjgallery.preferences.MediaGridDensity
 import java.text.NumberFormat
 import java.time.Instant
@@ -85,9 +84,7 @@ internal fun FoldersScreen(
     onRetry: () -> Unit,
     onAnchorChanged: (FolderIdentity, FolderViewport) -> Unit,
     layoutRegions: List<MjRootLayoutRegion>,
-    layout: CollectionLayout = CollectionLayout.LIST,
     mediaGridConfiguration: MediaGridConfiguration = MediaGridConfiguration(MediaGridDensity.AUTOMATIC),
-    onLayoutChanged: () -> Unit = {},
     onMediaGridDensityChanged:
         suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult =
         { TimelineGridPreferenceWriteResult.SAVED },
@@ -110,11 +107,6 @@ internal fun FoldersScreen(
                 }
                 if (content?.refreshFailed == true || pageRefreshFailed) MjTopAppBarIconButton(MjIconGlyph.REFRESH,
                     stringResource(R.string.browse_folder_retry), retry)
-                MjTopAppBarIconButton(
-                    if (layout == CollectionLayout.GRID) MjIconGlyph.LIST else MjIconGlyph.GRID,
-                    stringResource(if (layout == CollectionLayout.GRID) R.string.browse_show_list else R.string.browse_show_grid),
-                    onLayoutChanged,
-                )
                 if (folder == null) MjTopAppBarIconButton(MjIconGlyph.SETTINGS,
                     stringResource(com.mudlej.mjgallery.design.R.string.design_settings), onOpenSettings)
             })
@@ -142,7 +134,7 @@ internal fun FoldersScreen(
                 FoldersState.Unavailable -> MjErrorState(stringResource(R.string.browse_folders_unavailable), onRetry, modifier)
                 is FoldersState.Content -> key(state.identity) {
                     FolderGrid(state, items, pagingIdentity, preview, onOpenFolder, onAnchorChanged,
-                        bottom, pageRefreshFailed, modifier, layout, mediaGridConfiguration,
+                        bottom, pageRefreshFailed, modifier, mediaGridConfiguration,
                         onMediaGridDensityChanged, onPlacement)
                 }
             }
@@ -170,7 +162,6 @@ private fun FolderGrid(
     bottom: Float,
     pageRefreshFailed: Boolean,
     modifier: Modifier,
-    layout: CollectionLayout,
     mediaGridConfiguration: MediaGridConfiguration,
     onMediaGridDensityChanged: suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult,
     onPlacement: (FolderIdentity, com.mudlej.mjgallery.domain.media.MediaKey?) -> Unit,
@@ -241,24 +232,19 @@ private fun FolderGrid(
             onPersist = onMediaGridDensityChanged,
         )
         val mediaColumns = densityLayout.columns
-        val folderColumns = resolveCollectionGridColumnCount(maxWidth.value)
-        val columns = leastCommonMultiple(mediaColumns, folderColumns)
-        val mediaSpan = columns / mediaColumns
-        val folderSpan = columns / folderColumns
         val edge = resolveTimelineTileEdgePx(constraints.maxWidth, mediaColumns, with(density) { 8.dp.roundToPx() },
             with(density) { 4.dp.roundToPx() })
-        LazyVerticalGrid(columns = GridCells.Fixed(columns), state = grid,
+        LazyVerticalGrid(columns = GridCells.Fixed(mediaColumns), state = grid,
             modifier = Modifier.fillMaxSize().then(densityLayout.inputModifier)
-                .testTag(if (layout == CollectionLayout.GRID) "folders-grid" else "folders-list"),
+                .testTag("folders-list"),
             contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = maxOf(4f, bottom).dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(slots.size, key = { slots[it].key }, span = {
                 val slot = slots[it]
                 GridItemSpan(when {
                     slot.dayHeader || slot.value.item.entry is FolderEntry.Volume -> maxLineSpan
-                    slot.value.item.entry is FolderEntry.Directory && layout == CollectionLayout.LIST -> maxLineSpan
-                    slot.value.item.entry is FolderEntry.Directory -> folderSpan
-                    else -> mediaSpan
+                    slot.value.item.entry is FolderEntry.Directory -> maxLineSpan
+                    else -> 1
                 })
             }) { index ->
                 val slot = slots[index]
@@ -266,11 +252,7 @@ private fun FolderGrid(
                 if (value.identity == content.identity) when (val entry = value.item.entry) {
                     is FolderEntry.Volume -> Text(volumeLabel(entry.volumeName), style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.fillMaxWidth().padding(12.dp).semantics { heading() })
-                    is FolderEntry.Directory -> if (layout == CollectionLayout.GRID) {
-                        FolderCard(entry, preview, onOpenFolder)
-                    } else {
-                        FolderRow(entry, preview, onOpenFolder)
-                    }
+                    is FolderEntry.Directory -> FolderRow(entry, preview, onOpenFolder)
                     is FolderEntry.Media -> if (slot.dayHeader) TimelineDayHeader(entry.item.epochDay, locale)
                         else TimelineTile(entry.item, entry.directItemCount, preview, edge, false)
                 }
@@ -294,52 +276,35 @@ private fun FolderGrid(
 }
 
 @Composable
-private fun FolderCard(entry: FolderEntry.Directory, preview: TimelinePreview, onOpen: (FolderId) -> Unit) {
-    val locale = LocalConfiguration.current.locales[0]
-    val name = BidiFormatter.getInstance(locale).unicodeWrap(entry.id.name)
-    val count = pluralStringResource(R.plurals.browse_album_item_count, entry.itemCount,
-        NumberFormat.getIntegerInstance(locale).format(entry.itemCount))
-    val description = stringResource(R.string.browse_folder_description, name, count, folderContext(entry.id))
-    val edge = with(LocalDensity.current) { 160.dp.roundToPx() }
-    Column(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
-            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.browse_folder_open)) { onOpen(entry.id) }
-            .semantics(mergeDescendants = true) { contentDescription = description },
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium).clearAndSetSemantics {}) {
-            preview(entry.cover, description, stringResource(R.string.browse_preview_unavailable), edge, Modifier.fillMaxSize())
-            MjIcon(
-                glyph = MjIconGlyph.FOLDER,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp)
-                    .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.extraSmall)
-                    .padding(4.dp).size(16.dp),
-            )
-        }
-        Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp))
-        Text(count, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp))
-    }
-}
-
-@Composable
 private fun FolderRow(entry: FolderEntry.Directory, preview: TimelinePreview, onOpen: (FolderId) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val name = BidiFormatter.getInstance(locale).unicodeWrap(entry.id.name)
     val count = pluralStringResource(R.plurals.browse_album_item_count, entry.itemCount,
         NumberFormat.getIntegerInstance(locale).format(entry.itemCount))
     val description = stringResource(R.string.browse_folder_description, name, count, folderContext(entry.id))
+    CollectionRow(name, count, description, entry.cover, preview, onOpen = { onOpen(entry.id) }, folderBadge = true)
+}
+
+@Composable
+internal fun CollectionRow(
+    name: String,
+    count: String,
+    description: String,
+    cover: MediaTile,
+    preview: TimelinePreview,
+    onOpen: () -> Unit,
+    path: String? = null,
+    folderBadge: Boolean = false,
+) {
     val edge = with(LocalDensity.current) { 64.dp.roundToPx() }
     Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
-        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.browse_folder_open)) { onOpen(entry.id) }
+        .clickable(role = Role.Button, onClick = onOpen)
         .semantics(mergeDescendants = true) { contentDescription = description }
         .heightIn(min = 80.dp).padding(8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.size(64.dp).clip(MaterialTheme.shapes.small).clearAndSetSemantics {}) {
-            preview(entry.cover, description, stringResource(R.string.browse_preview_unavailable), edge, Modifier.fillMaxSize())
-            MjIcon(
+            preview(cover, description, stringResource(R.string.browse_preview_unavailable), edge, Modifier.fillMaxSize())
+            if (folderBadge) MjIcon(
                 glyph = MjIconGlyph.FOLDER,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp)
@@ -350,6 +315,8 @@ private fun FolderRow(entry: FolderEntry.Directory, preview: TimelinePreview, on
         Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(count, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (path != null) Text(path, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -367,8 +334,3 @@ private fun folderContext(folder: FolderId): String {
 }
 
 private fun Int.folderScrollOffset() = if (this == Int.MIN_VALUE) Int.MAX_VALUE else -this
-
-private fun leastCommonMultiple(first: Int, second: Int): Int = first / greatestCommonDivisor(first, second) * second
-
-private tailrec fun greatestCommonDivisor(first: Int, second: Int): Int =
-    if (second == 0) first else greatestCommonDivisor(second, first % second)

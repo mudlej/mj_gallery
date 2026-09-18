@@ -178,6 +178,7 @@ class DataStorePreferenceStoreTest {
     fun `media densities and collection layouts persist independently across reopen`() = runBlocking {
         val file = preferencesFile("surface-preferences-reopen")
         val first = createStore(file)
+        assertTrue(first.updateMediaGridDensity(MediaGridSurface.ALBUMS, MediaGridDensity.THREE) is Either.Right)
         assertTrue(first.updateMediaGridDensity(
             MediaGridSurface.ALBUM_CONTENT,
             MediaGridDensity.FOUR,
@@ -192,6 +193,7 @@ class DataStorePreferenceStoreTest {
         restartScope()
         val reopened = ready(createStore(file))
 
+        assertEquals(MediaGridDensity.THREE, reopened.albumsGridDensity)
         assertEquals(MediaGridDensity.FOUR, reopened.albumContentGridDensity)
         assertEquals(MediaGridDensity.NINE, reopened.folderMediaGridDensity)
         assertEquals(CollectionLayout.LIST, reopened.albumsLayout)

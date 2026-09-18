@@ -354,6 +354,7 @@ internal class DataStorePreferenceStore(
             Keys.albumContentGridDensity,
             MediaGridDensity.AUTOMATIC,
         ) ?: return null
+        val albumsGridDensity = stored.enumValue(Keys.albumsGridDensity, MediaGridDensity.AUTOMATIC) ?: return null
         val folderMediaGridDensity = stored.enumValue(
             Keys.folderMediaGridDensity,
             MediaGridDensity.AUTOMATIC,
@@ -368,6 +369,7 @@ internal class DataStorePreferenceStore(
             compactTimelineGridColumns = compactTimelineGridColumns,
             expandedTimelineGridColumns = expandedTimelineGridColumns,
             albumContentGridDensity = albumContentGridDensity,
+            albumsGridDensity = albumsGridDensity,
             folderMediaGridDensity = folderMediaGridDensity,
             albumsLayout = albumsLayout,
             foldersLayout = foldersLayout,
@@ -410,6 +412,7 @@ internal class DataStorePreferenceStore(
         val compactTimelineGridColumns = stringPreferencesKey("timeline_grid_compact_columns")
         val expandedTimelineGridColumns = stringPreferencesKey("timeline_grid_expanded_columns")
         val albumContentGridDensity = stringPreferencesKey("album_content_grid_columns")
+        val albumsGridDensity = stringPreferencesKey("albums_grid_columns")
         val folderMediaGridDensity = stringPreferencesKey("folder_media_grid_columns")
         val albumsLayout = stringPreferencesKey("albums_layout")
         val foldersLayout = stringPreferencesKey("folders_layout")
@@ -422,6 +425,7 @@ internal class DataStorePreferenceStore(
         }
 
         fun mediaGridDensity(surface: MediaGridSurface): Preferences.Key<String> = when (surface) {
+            MediaGridSurface.ALBUMS -> albumsGridDensity
             MediaGridSurface.ALBUM_CONTENT -> albumContentGridDensity
             MediaGridSurface.FOLDER_MEDIA -> folderMediaGridDensity
         }

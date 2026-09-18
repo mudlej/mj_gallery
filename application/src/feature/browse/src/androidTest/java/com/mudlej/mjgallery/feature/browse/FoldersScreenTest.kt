@@ -53,7 +53,6 @@ import com.mudlej.mjgallery.library.FolderTarget
 import com.mudlej.mjgallery.library.FolderGeneration
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.LibraryVisibility
-import com.mudlej.mjgallery.preferences.CollectionLayout
 import com.mudlej.mjgallery.preferences.MediaGridDensity
 import arrow.core.right
 import java.util.Locale
@@ -75,7 +74,7 @@ class FoldersScreenTest {
     @Test fun seededFolderOpensBeforePagingAndHandoffKeepsGeometry() = show("en", 1f)
     @Test fun arabicLargeTextFolderAndBackRemainOperable() = show("ar", 2f)
 
-    @Test fun hierarchyGridListAndLooseMediaDensityRemainIndependent() {
+    @Test fun hierarchyStaysInRowsWhileLooseMediaDensityChanges() {
         val query = FolderQuery(FolderId("external_primary", "Pictures/"), "en", "UTC")
         val identity = FolderIdentity(1, query, 1)
         val directory = FolderPagingItem(identity, directoryItem(1))
@@ -89,7 +88,6 @@ class FoldersScreenTest {
             FolderViewport(directory.item.target(), 0),
             values,
         )
-        val layout = mutableStateOf(CollectionLayout.LIST)
         val density = mutableStateOf(MediaGridDensity.TWO)
         compose.setContent {
             val items = flowOf(PagingData.from(values)).collectAsLazyPagingItems()
@@ -107,9 +105,7 @@ class FoldersScreenTest {
                     onRetry = {},
                     onAnchorChanged = { _, _ -> },
                     layoutRegions = emptyList(),
-                    layout = layout.value,
                     mediaGridConfiguration = MediaGridConfiguration(density.value),
-                    onLayoutChanged = { layout.value = CollectionLayout.GRID },
                     onMediaGridDensityChanged = {
                         density.value = it
                         TimelineGridPreferenceWriteResult.SAVED
@@ -124,8 +120,7 @@ class FoldersScreenTest {
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertEquals(first.top, second.top, 1f)
 
-        compose.onNodeWithContentDescription("Grid").performClick()
-        compose.onNodeWithTag("folders-grid").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Grid").assertDoesNotExist()
         compose.onNodeWithContentDescription("Folder Trips,", substring = true).assertIsDisplayed()
         compose.runOnIdle { density.value = MediaGridDensity.FOUR }
         val fourth = compose.onNodeWithContentDescription("photo-4.jpg", substring = true)
@@ -317,7 +312,7 @@ class FoldersScreenTest {
             }
         }
         val folderDescription = "Trips"
-        compose.onNodeWithContentDescription(if (language == "ar") "شبكة" else "Grid").assertIsDisplayed()
+        compose.onNodeWithContentDescription(if (language == "ar") "شبكة" else "Grid").assertDoesNotExist()
         compose.onNodeWithContentDescription(folderDescription, substring = true).assertIsDisplayed().performClick()
         val bounds = compose.onNodeWithTag("folders-list").fetchSemanticsNode().boundsInRoot
         compose.runOnIdle { assertEquals(listOf(id), opened); assertEquals(0, loaded.get()); release.complete(Unit) }

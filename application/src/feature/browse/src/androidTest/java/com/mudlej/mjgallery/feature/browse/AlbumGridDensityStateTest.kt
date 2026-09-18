@@ -50,6 +50,7 @@ class AlbumGridDensityStateTest {
         val identity = AlbumCatalogIdentity(10, 10)
         val albums = albums()
         val layout = mutableStateOf(CollectionLayout.GRID)
+        val density = mutableStateOf(MediaGridDensity.AUTOMATIC)
         compose.setContent {
             val items = remember { flowOf(PagingData.from(catalog(identity, albums))) }
                 .collectAsLazyPagingItems()
@@ -68,19 +69,40 @@ class AlbumGridDensityStateTest {
                         layoutRegions = emptyList(),
                         layout = layout.value,
                         onLayoutChanged = { layout.value = CollectionLayout.LIST },
+                        gridConfiguration = MediaGridConfiguration(density.value),
+                        onGridDensityChanged = {
+                            density.value = it
+                            TimelineGridPreferenceWriteResult.SAVED
+                        },
                     )
                 }
             }
         }
         compose.onNodeWithText("Album18").assertIsDisplayed()
 
+        val before = compose.onNodeWithContentDescription("Album18,", substring = true)
+            .fetchSemanticsNode().boundsInRoot
+        val grid = compose.onNodeWithTag("albums-grid").fetchSemanticsNode().boundsInRoot
+        val center = before.center - grid.topLeft
+        compose.onNodeWithTag("albums-grid").performTouchInput {
+            pinch(center - Offset(60f, 0f), center - Offset(40f, 0f),
+                center + Offset(60f, 0f), center + Offset(40f, 0f))
+        }
+        val after = compose.onNodeWithContentDescription("Album18,", substring = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("Pinching Albums must increase the column count", after.width < before.width)
+        compose.runOnIdle { assertTrue(requireNotNull(density.value.columns) > 2) }
+        pinchAtBounds(after, "albums-grid")
+        compose.waitUntil(5_000) { density.value == MediaGridDensity.TWO }
+
         val showList = InstrumentationRegistry.getInstrumentation().targetContext
             .getString(R.string.browse_show_list)
         compose.onNodeWithContentDescription(showList).performClick()
 
         compose.onNodeWithTag("albums-grid").assertIsDisplayed()
-        compose.onNodeWithText("Album18").assertIsDisplayed()
-        compose.onNodeWithText("Pictures/Album18 - external_primary").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Album18,", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Pictures/Album18/", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("Pictures/Album18 - external_primary").assertDoesNotExist()
     }
 
     @Test
