@@ -74,15 +74,13 @@ internal fun PreviewSource.imageRequest(
 ): ImageRequest {
     val cacheKey = identity.canonicalKey
     return ImageRequest.Builder(context)
-        .data(key.contentUri())
+        .data(this)
         .size(identity.decodeSizeBucketPx, identity.decodeSizeBucketPx)
         .scale(Scale.FILL)
         .precision(Precision.EXACT)
         .memoryCacheKey(cacheKey)
         .diskCacheKey(cacheKey)
-        .diskCachePolicy(
-            if (key.kind == MediaKind.VIDEO) CachePolicy.DISABLED else CachePolicy.ENABLED,
-        )
+        .diskCachePolicy(CachePolicy.ENABLED)
         .target(
             onError = { completed(PreviewLoadOutcome.Error) },
             onSuccess = { image -> completed(PreviewLoadOutcome.Success(image)) },
@@ -91,7 +89,7 @@ internal fun PreviewSource.imageRequest(
         .build()
 }
 
-private fun MediaKey.contentUri(): Uri = when (kind) {
+internal fun MediaKey.contentUri(): Uri = when (kind) {
     MediaKind.IMAGE -> MediaStore.Images.Media.getContentUri(volumeName, mediaStoreId)
     MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(volumeName, mediaStoreId)
 }
@@ -101,15 +99,16 @@ private fun MediaKey.contentUri(): Uri = when (kind) {
 internal object CoilLoaderModule {
     @Provides
     @Singleton
-    fun imageLoader(@ApplicationContext context: Context): ImageLoader {
+    fun imageLoader(@ApplicationContext context: Context, previews: PreviewDiskCache): ImageLoader {
         val activityManager = checkNotNull(context.getSystemService(ActivityManager::class.java))
-        return createPreviewImageLoader(context, activityManager.isLowRamDevice)
+        return createPreviewImageLoader(context, activityManager.isLowRamDevice, previews)
     }
 }
 
 internal fun createPreviewImageLoader(
     context: Context,
     isLowRamDevice: Boolean,
+    previews: PreviewDiskCache? = null,
 ): ImageLoader {
     val fetchDecodeContext = Dispatchers.IO.limitedParallelism(PREVIEW_FETCH_DECODE_PARALLELISM)
     return ImageLoader.Builder(context)
@@ -126,6 +125,12 @@ internal fun createPreviewImageLoader(
         }
         .fetcherCoroutineContext(fetchDecodeContext)
         .decoderCoroutineContext(fetchDecodeContext)
-        .components { add(VideoFrameDecoder.Factory()) }
+        .components {
+            add(VideoFrameDecoder.Factory())
+            if (previews != null) {
+                add(previews as coil3.intercept.Interceptor)
+                add(previews as coil3.fetch.Fetcher.Factory<AuthorizedPreview>)
+            }
+        }
         .build()
 }

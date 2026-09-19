@@ -38,17 +38,19 @@ class ViewerFrameHandoffTest {
         val source = MediaTile(MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull()!!,
             "wide.png", "image/png", 400, 200, 0, 1, 1, 1, bytes.size.toLong())
         val preview = PreviewSource(source.key, source.generationModified, source.size, 104)
+        val authority = PreviewTestAuthority()
+        val cacheKey = preview.identity.canonicalKey + previewVersionSuffix(authority.permit.volumeVersion)
         try {
             val result = loader.execute(preview.imageRequest(context) {}.newBuilder()
-                .data(bytes).allowHardware(false).build()) as SuccessResult
-            val cached = checkNotNull(loader.memoryCache?.get(MemoryCache.Key(preview.identity.canonicalKey))).image
+                .data(bytes).memoryCacheKey(cacheKey).allowHardware(false).build()) as SuccessResult
+            val cached = checkNotNull(loader.memoryCache?.get(MemoryCache.Key(cacheKey))).image
             assertSame(result.image, cached)
             assertEquals("FILL samples 208x104, not a cropped 104x104 square", 208, cached.width)
             assertEquals(104, cached.height)
             val decoded = cached.toBitmap()
             assertEquals(android.graphics.Color.RED, decoded.getPixel(4, 52))
             assertEquals(android.graphics.Color.BLUE, decoded.getPixel(204, 52))
-            val images = ViewerImages(context, loader)
+            val images = ViewerImages(context, loader, authority)
             assertSame(cached, (images.cached(source, 200, 400) as CoilViewerFrame).image)
             assertNull("Complete but undersampled pixels must not introduce a fit-quality ramp", images.cached(source, 1080, 2400))
             assertNull(images.cached(source.copy(generationModified = 2), 200, 400))
@@ -70,7 +72,8 @@ class ViewerFrameHandoffTest {
         val source = MediaTile(MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull()!!,
             "hdr.jpg", "image/jpeg", 64, 48, 0, 1, 1, 1, 100)
         try {
-            val images = ViewerImages(context, loader)
+            val authority = PreviewTestAuthority()
+            val images = ViewerImages(context, loader, authority)
             val frame = CoilViewerFrame(source, pixels.asImage(), ImageRequest.Builder(context).data("unused").size(1080, 2400).build())
             instrumentation.runOnMainSync {
                 val id = images.offerOpening(frame)
@@ -79,7 +82,7 @@ class ViewerFrameHandoffTest {
                 assertSame("Opening must transfer the prepared image, not look it up or decode again", frame, images.takeOpening(id, source))
                 assertTrue(pixels.hasGainmap())
                 loader.memoryCache?.set(MemoryCache.Key(PreviewSource(source.key, source.generationModified,
-                    source.size, 48).identity.canonicalKey), MemoryCache.Value(pixels.asImage()))
+                    source.size, 48).identity.canonicalKey + previewVersionSuffix(authority.permit.volumeVersion)), MemoryCache.Value(pixels.asImage()))
                 val cached = images.cached(source, 1080, 2400) as CoilViewerFrame
                 assertSame(pixels, cached.image.toBitmap())
                 assertTrue(cached.image.toBitmap().hasGainmap())

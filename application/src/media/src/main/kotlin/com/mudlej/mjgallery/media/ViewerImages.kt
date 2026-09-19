@@ -77,6 +77,7 @@ internal class CoilViewerFrame(
 internal class ViewerImages @Inject constructor(
     @ApplicationContext private val context: Context,
     private val loader: ImageLoader,
+    private val authority: com.mudlej.mjgallery.domain.media.MediaReadAuthority,
 ) : PreviewLoader, StillZoomRenderer {
     private var opening: Pair<String, ViewerFrame>? = null
 
@@ -103,7 +104,8 @@ internal class ViewerImages @Inject constructor(
         val image = cache[MemoryCache.Key(fitKey(source, width, height))]?.image ?: run {
             val prefix = PreviewSource(source.key, source.generationModified, source.size, 1)
                 .identity.canonicalKey.substringBeforeLast('|') + "|"
-            cache.keys.asSequence().filter { it.key.startsWith(prefix) }
+            val suffix = authority.volumeVersion(source.key.volumeName)?.let(::previewVersionSuffix) ?: return null
+            cache.keys.asSequence().filter { it.key.startsWith(prefix) && it.key.endsWith(suffix) }
                 .mapNotNull { cache[it]?.image }
                 .filter { fitReady(it.width, it.height, source.width, source.height, width, height) }
                 .minByOrNull { it.width.toLong() * it.height } ?: return null

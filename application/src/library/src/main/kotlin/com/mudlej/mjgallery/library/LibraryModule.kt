@@ -35,6 +35,7 @@ annotation class LibraryDefault
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class LibraryAuthorityBindings {
+    @Binds abstract fun bindMediaReadAuthority(authority: LibraryMediaReadAuthority): com.mudlej.mjgallery.domain.media.MediaReadAuthority
     @Binds abstract fun bindPermissionGateway(gateway: AndroidMediaPermissionGateway): MediaPermissionGateway
     @Binds abstract fun bindMountedVolumeGateway(gateway: AndroidMountedVolumeGateway): MountedVolumeGateway
     @Binds abstract fun bindMediaStoreGateway(gateway: AndroidMediaStoreGateway): MediaStoreGateway

@@ -1,0 +1,179 @@
+package com.mudlej.mjgallery.media
+
+import android.graphics.Bitmap
+import android.os.Build
+import coil3.ImageLoader
+import coil3.asImage
+import coil3.decode.DataSource
+import coil3.disk.DiskCache
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.ImageFetchResult
+import coil3.fetch.SourceFetchResult
+import coil3.intercept.Interceptor
+import coil3.request.ErrorResult
+import coil3.request.ImageResult
+import coil3.request.Options
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import coil3.toCoilUri
+import com.mudlej.mjgallery.domain.media.MediaReadAuthority
+import com.mudlej.mjgallery.domain.media.MediaReadIdentity
+import com.mudlej.mjgallery.domain.media.MediaReadPermit
+import java.io.IOException
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlin.coroutines.coroutineContext
+import okio.buffer
+
+internal data class AuthorizedPreview(val source: PreviewSource, val permit: MediaReadPermit)
+
+@Singleton
+internal class PreviewDiskCache @Inject constructor(
+    private val authority: MediaReadAuthority,
+    private val counters: PreviewPerformanceCounters,
+) : Interceptor, Fetcher.Factory<AuthorizedPreview> {
+    private val reads = Semaphore(PREVIEW_FETCH_DECODE_PARALLELISM)
+    private val writes = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val writing = mutableSetOf<String>()
+    private var retainedBytes = 0L
+
+    override suspend fun intercept(chain: Interceptor.Chain): ImageResult {
+        val source = chain.request.data as? PreviewSource ?: return chain.proceed()
+        return withContext(Dispatchers.IO) {
+            reads.withPermit {
+                val permit = authority.authorize(source.readIdentity).getOrNull()
+                    ?: return@withPermit ErrorResult(null, chain.request, IOException("Preview source unavailable"))
+                val key = diskKey(source, permit.volumeVersion)
+                val request = chain.request.newBuilder()
+                    .data(AuthorizedPreview(source, permit))
+                    .memoryCacheKey(key)
+                    .diskCacheKey(key)
+                    .allowHardware(false)
+                    .build()
+                val result = chain.withRequest(request).proceed()
+                coroutineContext.ensureActive()
+                if (authority.authorize(source.readIdentity).getOrNull() != permit) {
+                    return@withPermit ErrorResult(null, chain.request, IOException("Preview authority changed"))
+                }
+                if (result is SuccessResult && result.dataSource == DataSource.MEMORY_CACHE) counters.memoryHit()
+                result
+            }
+        }
+    }
+
+    override fun create(data: AuthorizedPreview, options: Options, imageLoader: ImageLoader): Fetcher = object : Fetcher {
+        override suspend fun fetch(): FetchResult {
+            val key = diskKey(data.source, data.permit.volumeVersion)
+            val cache = imageLoader.diskCache
+            read(cache, key)?.let { result ->
+                counters.diskHit()
+                return result
+            }
+            counters.sourceDecode()
+            val uri = data.source.key.contentUri().toCoilUri()
+            val fetcher = checkNotNull(imageLoader.components.newFetcher(uri, options, imageLoader)).first
+            val fetched = checkNotNull(fetcher.fetch())
+            val decoded = try {
+                when (fetched) {
+                    is ImageFetchResult -> fetched
+                    is SourceFetchResult -> {
+                        var index = 0
+                        var result: coil3.decode.DecodeResult? = null
+                        while (result == null) {
+                            val decoder = checkNotNull(imageLoader.components.newDecoder(fetched, options, imageLoader, index))
+                            index = decoder.second + 1
+                            result = decoder.first.decode()
+                        }
+                        ImageFetchResult(result.image, result.isSampled, fetched.dataSource)
+                    }
+                }
+            } finally {
+                (fetched as? SourceFetchResult)?.source?.close()
+            }
+            coroutineContext.ensureActive()
+            if (cache != null) scheduleWrite(cache, key, data, decoded.image.toBitmap(), decoded.isSampled)
+            return decoded
+        }
+    }
+
+    private fun read(cache: DiskCache?, key: String): ImageFetchResult? {
+        if (cache == null) return null
+        try {
+            cache.openSnapshot(key)?.use { entry ->
+                val sampled = cache.fileSystem.source(entry.metadata).buffer().use {
+                    when (it.readByte().toInt()) {
+                        0 -> false
+                        1 -> true
+                        else -> throw IOException("Invalid preview sampling metadata")
+                    }
+                }
+                cache.fileSystem.source(entry.data).use { source ->
+                    return ImageFetchResult(PreviewPixels.read(source.buffer().inputStream()).asImage(), sampled, DataSource.DISK)
+                }
+            }
+        } catch (_: IOException) {
+            counters.diskFailure()
+            try { cache.remove(key) } catch (_: IOException) { }
+        }
+        return null
+    }
+
+    private fun scheduleWrite(cache: DiskCache, key: String, source: AuthorizedPreview, bitmap: Bitmap, sampled: Boolean) {
+        val bytes = PreviewPixels.allocation(bitmap)
+        if (bitmap.config == Bitmap.Config.HARDWARE || bytes > previewPixelBudget()) return
+        synchronized(writing) {
+            if (key in writing || writing.size >= 4 || retainedBytes + bytes > 2L * previewPixelBudget()) return
+            writing += key
+            retainedBytes += bytes
+        }
+        writes.launch {
+            try {
+                if (authority.authorize(source.source.readIdentity).getOrNull() != source.permit) return@launch
+                if (cache.openSnapshot(key)?.use { true } == true) return@launch
+                val editor = cache.openEditor(key) ?: return@launch
+                var committed = false
+                try {
+                    cache.fileSystem.sink(editor.metadata).buffer().use { it.writeByte(if (sampled) 1 else 0) }
+                    cache.fileSystem.sink(editor.data).use { sink ->
+                        sink.buffer().outputStream().use { PreviewPixels.write(bitmap, it) }
+                    }
+                    coroutineContext.ensureActive()
+                    if (authority.authorize(source.source.readIdentity).getOrNull() != source.permit) return@launch
+                    editor.commit()
+                    committed = true
+                    counters.diskWrite()
+                } finally {
+                    if (!committed) editor.abort()
+                }
+            } catch (_: IOException) {
+                counters.diskFailure()
+            }
+        }.invokeOnCompletion {
+            synchronized(writing) {
+                writing.remove(key)
+                retainedBytes -= bytes
+            }
+        }
+    }
+
+    internal suspend fun close() { writes.coroutineContext.job.cancelAndJoin() }
+
+    internal fun diskKey(source: PreviewSource, version: String): String =
+        source.identity.canonicalKey + previewVersionSuffix(version)
+}
+
+internal val PreviewSource.readIdentity get() = MediaReadIdentity(key, generationModified, sourceSize)
+
+internal fun previewVersionSuffix(version: String) = "|raster-v1-api${Build.VERSION.SDK_INT}|${version.length}:$version"

@@ -140,6 +140,11 @@ data class PreviewPerformanceSnapshot(
     val successfulCurrentIdentity: Long,
     val failedCurrentIdentity: Long,
     val requestedSizeBuckets: Map<Int, Long>,
+    val memoryHits: Long = 0,
+    val thumbnailDiskHits: Long = 0,
+    val originalSourceDecodes: Long = 0,
+    val thumbnailDiskWrites: Long = 0,
+    val thumbnailDiskFailures: Long = 0,
 )
 
 @Singleton
@@ -152,6 +157,11 @@ class PreviewPerformanceCounters @Inject constructor() {
     private val successfulCurrentIdentity = AtomicLong()
     private val failedCurrentIdentity = AtomicLong()
     private val requestedSizeBuckets = ConcurrentHashMap<Int, AtomicLong>()
+    private val memoryHits = AtomicLong()
+    private val diskHits = AtomicLong()
+    private val sourceDecodes = AtomicLong()
+    private val diskWrites = AtomicLong()
+    private val diskFailures = AtomicLong()
 
     fun setEnabled(enabled: Boolean) {
         this.enabled = enabled
@@ -165,6 +175,11 @@ class PreviewPerformanceCounters @Inject constructor() {
         successfulCurrentIdentity.set(0L)
         failedCurrentIdentity.set(0L)
         requestedSizeBuckets.clear()
+        memoryHits.set(0)
+        diskHits.set(0)
+        sourceDecodes.set(0)
+        diskWrites.set(0)
+        diskFailures.set(0)
     }
 
     fun snapshot() = PreviewPerformanceSnapshot(
@@ -176,6 +191,11 @@ class PreviewPerformanceCounters @Inject constructor() {
         failedCurrentIdentity = failedCurrentIdentity.get(),
         requestedSizeBuckets = requestedSizeBuckets.entries
             .associateTo(sortedMapOf()) { (bucket, count) -> bucket to count.get() },
+        memoryHits = memoryHits.get(),
+        thumbnailDiskHits = diskHits.get(),
+        originalSourceDecodes = sourceDecodes.get(),
+        thumbnailDiskWrites = diskWrites.get(),
+        thumbnailDiskFailures = diskFailures.get(),
     )
 
     internal fun renderRequested(bucketPx: Int) = record(renderRequests, bucketPx)
@@ -195,6 +215,12 @@ class PreviewPerformanceCounters @Inject constructor() {
     internal fun currentFailed() {
         if (enabled) failedCurrentIdentity.incrementAndGet()
     }
+
+    internal fun memoryHit() { if (enabled) memoryHits.incrementAndGet() }
+    internal fun diskHit() { if (enabled) diskHits.incrementAndGet() }
+    internal fun sourceDecode() { if (enabled) sourceDecodes.incrementAndGet() }
+    internal fun diskWrite() { if (enabled) diskWrites.incrementAndGet() }
+    internal fun diskFailure() { if (enabled) diskFailures.incrementAndGet() }
 
     private fun record(counter: AtomicLong, bucketPx: Int) {
         if (!enabled) return
