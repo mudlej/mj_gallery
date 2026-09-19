@@ -105,17 +105,20 @@ class ThumbnailPersistenceInstalledTest {
                 counters.setEnabled(true)
                 counters.reset()
                 val started = android.os.SystemClock.elapsedRealtimeNanos()
-                scenario.onActivity { owner ->
-                    owner.setContent {
-                        key(pass.intValue) {
-                            Column {
-                                sources.forEach { source ->
-                                    owner.previewRenderer(PreviewRequest(source, "thumbnail-${source.key.kind}", "Unavailable"), Modifier.size(128.dp))
+                fun bind() {
+                    scenario.onActivity { owner ->
+                        owner.setContent {
+                            key(pass.intValue) {
+                                Column {
+                                    sources.forEach { source ->
+                                        owner.previewRenderer(PreviewRequest(source, "thumbnail-${source.key.kind}", "Unavailable"), Modifier.size(128.dp))
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                bind()
                 withTimeout(10_000) { while (counters.snapshot().successfulCurrentIdentity < 2L) delay(10) }
                 val firstMs = (android.os.SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
                 assertEquals(0L, counters.snapshot().failedCurrentIdentity)
@@ -126,13 +129,32 @@ class ThumbnailPersistenceInstalledTest {
                     withTimeout(10_000) { while (counters.snapshot().thumbnailDiskWrites < 2L) delay(10) }
                     assertEquals(2L, counters.snapshot().originalSourceDecodes)
                 }
+                scenario.onActivity { it.setContent {} }
+                instrumentation.waitForIdleSync()
+                val hiddenStarted = android.os.SystemClock.elapsedRealtimeNanos()
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                instrumentation.runOnMainSync {
+                    (context.applicationContext as MjGalleryApplication)
+                        .onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+                }
+                scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                bind()
+                withTimeout(10_000) { while (counters.snapshot().successfulCurrentIdentity < 4L) delay(10) }
+                val hiddenMs = (android.os.SystemClock.elapsedRealtimeNanos() - hiddenStarted) / 1_000_000.0
+                val memory = android.os.Debug.MemoryInfo().also(android.os.Debug::getMemoryInfo)
+                instrumentation.sendStatus(0, android.os.Bundle().apply {
+                    putString("thumbnail_background", "returnMs=$hiddenMs sampledPssKb=${memory.totalPss} counters=${counters.snapshot()}")
+                })
+                assertEquals("Backgrounding must preserve this small working set", 2L, counters.snapshot().memoryHits)
+                assertEquals(4L, counters.snapshot().successfulCurrentIdentity)
+                assertEquals(if (phase == "verify") 2L else 0L, counters.snapshot().thumbnailDiskHits)
+                assertEquals(if (phase == "verify") 0L else 2L, counters.snapshot().originalSourceDecodes)
                 scenario.onActivity {
-                    @Suppress("DEPRECATION")
-                    (it.application as MjGalleryApplication).previewCacheController.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+                    (it.application as MjGalleryApplication).onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
                     pass.intValue++
                 }
                 val warmStarted = android.os.SystemClock.elapsedRealtimeNanos()
-                withTimeout(10_000) { while (counters.snapshot().successfulCurrentIdentity < 4L) delay(10) }
+                withTimeout(10_000) { while (counters.snapshot().successfulCurrentIdentity < 6L) delay(10) }
                 val warmMs = (android.os.SystemClock.elapsedRealtimeNanos() - warmStarted) / 1_000_000.0
                 assertEquals(if (phase == "verify") 0L else 2L, counters.snapshot().originalSourceDecodes)
                 assertEquals(if (phase == "verify") 4L else 2L, counters.snapshot().thumbnailDiskHits)

@@ -188,7 +188,7 @@ class PreviewWorkCoordinatorTest {
         val receipt = fixture.coordinator.prefetchReceipt()
         val results = mutableListOf<PreviewLoadOutcome>()
 
-        fixture.coordinator.cancelPrefetch()
+        CoilPreviewCacheController(fixture.coordinator).onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
         fixture.coordinator.acquirePrefetch(source(1), receipt, results::add)
 
         assertTrue(fixture.engine.entries.isEmpty())
@@ -201,7 +201,8 @@ class PreviewWorkCoordinatorTest {
         val session = fixture.session()
         session.update(context(), emptyList(), listOf(source(1), source(2)))
 
-        fixture.coordinator.cancelPrefetch()
+        @Suppress("DEPRECATION")
+        CoilPreviewCacheController(fixture.coordinator).onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE)
 
         assertTrue(fixture.engine.entries.single().disposed)
         fixture.engine.complete(0, PreviewLoadOutcome.Cancelled)
@@ -216,7 +217,8 @@ class PreviewWorkCoordinatorTest {
         val session = fixture.session()
         session.update(context(), emptyList(), listOf(source(1)))
 
-        fixture.coordinator.cancelPrefetch()
+        @Suppress("DEPRECATION")
+        CoilPreviewCacheController(fixture.coordinator).onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
 
         assertFalse(fixture.engine.entries.single().disposed)
         val success = PreviewLoadOutcome.Success(TEST_IMAGE)

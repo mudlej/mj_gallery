@@ -32,15 +32,17 @@ class PreviewCoilPolicyTest {
     fun configuredCachesStayInsideHeapAndDiskBudgets() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val activityManager = context.getSystemService(ActivityManager::class.java)
-        val loader = createPreviewImageLoader(context, activityManager.isLowRamDevice)
-        try {
-            val percent = previewMemoryCachePercent(activityManager.isLowRamDevice)
-            val heapClassBytes = activityManager.memoryClass.toLong() * 1024L * 1024L
-            assertTrue(requireNotNull(loader.memoryCache).maxSize <= (heapClassBytes * percent).toLong())
-            assertEquals(PREVIEW_DISK_CACHE_MAX_BYTES, requireNotNull(loader.diskCache).maxSize)
-        } finally {
-            loader.diskCache?.shutdown()
-            loader.shutdown()
+        for (lowRam in listOf(false, true)) {
+            val loader = createPreviewImageLoader(context, lowRam)
+            try {
+                val percent = previewMemoryCachePercent(lowRam)
+                val heapClassBytes = activityManager.memoryClass.toLong() * 1024L * 1024L
+                assertTrue(requireNotNull(loader.memoryCache).maxSize <= (heapClassBytes * percent).toLong())
+                assertEquals(PREVIEW_DISK_CACHE_MAX_BYTES, requireNotNull(loader.diskCache).maxSize)
+            } finally {
+                loader.diskCache?.shutdown()
+                loader.shutdown()
+            }
         }
     }
 

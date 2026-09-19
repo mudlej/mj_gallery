@@ -64,8 +64,8 @@ class ViewerRestorationInstalledTest {
                     model = ViewModelProvider(original)[ViewerViewModel::class.java]
                     retained = checkNotNull(model.stillState.value.frame)
                     assertTrue(model.canExpose())
-                    (context.applicationContext as MjGalleryApplication).previewCacheController
-                        .onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+                    (context.applicationContext as MjGalleryApplication)
+                        .onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
                     val bounds = original.windowManager.currentWindowMetrics.bounds
                     assertNull("The recreation must not depend on a Coil cache hit", original.images.cached(retained.source, bounds.width(), bounds.height()))
                 }

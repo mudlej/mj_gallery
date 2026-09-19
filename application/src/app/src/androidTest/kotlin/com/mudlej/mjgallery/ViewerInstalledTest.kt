@@ -39,6 +39,13 @@ class ViewerInstalledTest {
         Configurator.getInstance().waitForIdleTimeout = 0
         val uris = mutableListOf<Uri>()
         val prefix = "mj-viewer-${System.nanoTime()}"
+        var previewCounters: com.mudlej.mjgallery.media.PreviewPerformanceCounters? = null
+        fun memoryReceipt(phase: String) {
+            val memory = android.os.Debug.MemoryInfo().also(android.os.Debug::getMemoryInfo)
+            instrumentation.sendStatus(0, android.os.Bundle().apply {
+                putString("viewer_memory", "phase=$phase sampledPssKb=${memory.totalPss} previews=${previewCounters?.snapshot()}")
+            })
+        }
         var originalLocales = LocaleListCompat.getEmptyLocaleList()
         instrumentation.runOnMainSync { originalLocales = AppCompatDelegate.getApplicationLocales() }
         fun assertBars(statusVisible: Boolean) {
@@ -83,7 +90,10 @@ class ViewerInstalledTest {
                 bitmap.recycle()
                 assertEquals(1, resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null))
             }
-            ActivityScenario.launch(MainActivity::class.java).use {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity {
+                    previewCounters = it.previewPerformanceCounters.also { counters -> counters.setEnabled(true); counters.reset() }
+                }
                 val first = device.wait(Until.findObject(By.descContains(prefix)), 10_000)
                 if (first == null) device.dumpWindowHierarchy(System.out)
                 assertNotNull("Seed image must reach the real browser", first)
@@ -99,6 +109,7 @@ class ViewerInstalledTest {
                 val entryOrdinal = order.indexOf(entry)
                 val delta = if (entryOrdinal < 18) 1 else -1
                 val exit = order[entryOrdinal + delta * 18]
+                memoryReceipt("before-viewer")
                 val started = SystemClock.elapsedRealtime()
                 first.click()
                 assertTrue(device.wait(Until.hasObject(By.res("media-viewer")), 5_000))
@@ -136,6 +147,7 @@ class ViewerInstalledTest {
                     device.click(device.displayWidth / 2, device.displayHeight / 2)
                     assertTrue("Must commit page $target", device.wait(Until.hasObject(By.text("$prefix-$target.png")), 3_000))
                 }
+                memoryReceipt("after-18-pages")
                 val shot = instrumentation.uiAutomation.takeScreenshot()
                 assertNotNull(shot)
                 val center = shot!!.getPixel(shot.width / 2, shot.height / 2)
@@ -248,6 +260,7 @@ class ViewerInstalledTest {
                 }
                 assertTrue(device.wait(Until.gone(By.res("media-viewer")), 3_000))
                 assertNotNull("Return must expose the exited media", device.wait(Until.findObject(By.descContains("$prefix-$exit.png")), 5_000))
+                memoryReceipt("browser-return")
                 device.findObject(By.descContains("$prefix-$exit.png")).click()
                 assertTrue(device.wait(Until.hasObject(By.res("media-viewer")), 5000))
                 assertEquals(1, resolver.delete(uris[exit], null, null))
@@ -263,6 +276,7 @@ class ViewerInstalledTest {
                 }
             }
         } finally {
+            previewCounters?.setEnabled(false)
             device.pressBack()
             uris.forEach { resolver.delete(it, null, null) }
             instrumentation.runOnMainSync { AppCompatDelegate.setApplicationLocales(originalLocales) }

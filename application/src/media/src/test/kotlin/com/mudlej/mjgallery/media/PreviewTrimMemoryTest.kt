@@ -1,44 +1,45 @@
 package com.mudlej.mjgallery.media
 
 import android.content.ComponentCallbacks2
-import coil3.memory.MemoryCache
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Test
 
+@Suppress("DEPRECATION")
 class PreviewTrimMemoryTest {
-    @Suppress("DEPRECATION")
-    @Test
-    fun `process trim clears recreatable preview entries at running low and above`() {
-        val cache = RecordingMemoryCache()
-        var prefetchCancellations = 0
-        val cancelPrefetch = { prefetchCancellations += 1 }
-        trimPreviewMemoryCache(
-            cache,
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE,
-            cancelPrefetch,
-        )
-        assertEquals(0, cache.clearCount)
-        assertEquals(0, prefetchCancellations)
+    private val requests = PreviewWorkCoordinator(
+        PreviewWorkEngine { _, _ -> error("Trimming must never enqueue work") },
+        PreviewPerformanceCounters(),
+    )
+    private val controller = CoilPreviewCacheController(requests)
 
-        trimPreviewMemoryCache(cache, ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW, cancelPrefetch)
-        trimPreviewMemoryCache(cache, ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN, cancelPrefetch)
-        assertEquals(2, cache.clearCount)
-        assertEquals(2, prefetchCancellations)
+    @Test fun `unknown levels below the first pressure band do not cancel prefetch`() {
+        val receipt = requests.prefetchReceipt()
+        for (level in listOf(-1, 0, ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE - 1)) {
+            controller.onTrimMemory(level)
+            assertEquals(receipt, requests.prefetchReceipt())
+        }
     }
 
-    private class RecordingMemoryCache : MemoryCache {
-        var clearCount = 0
-        override val size = 0L
-        override var maxSize = 1L
-        @OptIn(coil3.annotation.ExperimentalCoilApi::class)
-        override val initialMaxSize = 1L
-        override val keys = emptySet<MemoryCache.Key>()
-        override fun get(key: MemoryCache.Key): MemoryCache.Value? = null
-        override fun set(key: MemoryCache.Key, value: MemoryCache.Value) = Unit
-        override fun remove(key: MemoryCache.Key) = false
-        override fun trimToSize(size: Long) = Unit
-        override fun clear() {
-            clearCount += 1
+    @Test fun `all pressure and visibility bands invalidate speculative receipts including intermediate levels`() {
+        for (level in listOf(
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE,
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW - 1,
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW,
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
+            ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN - 1,
+            ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN,
+            ComponentCallbacks2.TRIM_MEMORY_BACKGROUND - 1,
+            ComponentCallbacks2.TRIM_MEMORY_BACKGROUND,
+            ComponentCallbacks2.TRIM_MEMORY_MODERATE,
+            ComponentCallbacks2.TRIM_MEMORY_COMPLETE,
+            ComponentCallbacks2.TRIM_MEMORY_COMPLETE + 1,
+        )) {
+            repeat(2) {
+                val receipt = requests.prefetchReceipt()
+                controller.onTrimMemory(level)
+                assertNotEquals(receipt, requests.prefetchReceipt(), "level=$level")
+            }
         }
     }
 }

@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import coil3.ImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
+import coil3.memoryCacheMaxSizePercentWhileInBackground
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.size.Precision
@@ -31,24 +32,11 @@ fun interface PreviewCacheController {
 
 @Singleton
 internal class CoilPreviewCacheController @Inject constructor(
-    private val imageLoader: ImageLoader,
     private val requests: PreviewWorkCoordinator,
 ) : PreviewCacheController {
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
-        trimPreviewMemoryCache(imageLoader.memoryCache, level, requests::cancelPrefetch)
-    }
-}
-
-@Suppress("DEPRECATION")
-internal fun trimPreviewMemoryCache(
-    memoryCache: MemoryCache?,
-    level: Int,
-    cancelPrefetch: () -> Unit,
-) {
-    if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-        cancelPrefetch()
-        memoryCache?.clear()
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE) requests.cancelPrefetch()
     }
 }
 
@@ -112,6 +100,7 @@ internal fun createPreviewImageLoader(
 ): ImageLoader {
     val fetchDecodeContext = Dispatchers.IO.limitedParallelism(PREVIEW_FETCH_DECODE_PARALLELISM)
     return ImageLoader.Builder(context)
+        .memoryCacheMaxSizePercentWhileInBackground(0.5)
         .memoryCache {
             MemoryCache.Builder()
                 .maxSizePercent(context, previewMemoryCachePercent(isLowRamDevice))

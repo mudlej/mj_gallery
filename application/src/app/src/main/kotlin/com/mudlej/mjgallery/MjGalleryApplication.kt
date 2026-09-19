@@ -40,4 +40,10 @@ class MjGalleryApplication : Application() {
         super.onTrimMemory(level)
         previewCacheController.onTrimMemory(level)
     }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        previewCacheController.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+    }
 }
