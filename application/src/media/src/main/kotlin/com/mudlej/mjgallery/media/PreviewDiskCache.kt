@@ -38,6 +38,7 @@ import kotlin.coroutines.coroutineContext
 import okio.buffer
 
 internal data class AuthorizedPreview(val source: PreviewSource, val permit: MediaReadPermit)
+internal class PreviewAuthorityLost : IOException("Preview authority unavailable or changed")
 
 @Singleton
 internal class PreviewDiskCache @Inject constructor(
@@ -54,7 +55,7 @@ internal class PreviewDiskCache @Inject constructor(
         return withContext(Dispatchers.IO) {
             reads.withPermit {
                 val permit = authority.authorize(source.readIdentity).getOrNull()
-                    ?: return@withPermit ErrorResult(null, chain.request, IOException("Preview source unavailable"))
+                    ?: return@withPermit ErrorResult(null, chain.request, PreviewAuthorityLost())
                 val key = diskKey(source, permit.volumeVersion)
                 val request = chain.request.newBuilder()
                     .data(AuthorizedPreview(source, permit))
@@ -65,10 +66,10 @@ internal class PreviewDiskCache @Inject constructor(
                 val result = chain.withRequest(request).proceed()
                 coroutineContext.ensureActive()
                 if (authority.authorize(source.readIdentity).getOrNull() != permit) {
-                    return@withPermit ErrorResult(null, chain.request, IOException("Preview authority changed"))
+                    return@withPermit ErrorResult(null, chain.request, PreviewAuthorityLost())
                 }
                 if (result is SuccessResult && result.dataSource == DataSource.MEMORY_CACHE) counters.memoryHit()
-                result
+                if (result is SuccessResult) result.copy(request = request) else result
             }
         }
     }

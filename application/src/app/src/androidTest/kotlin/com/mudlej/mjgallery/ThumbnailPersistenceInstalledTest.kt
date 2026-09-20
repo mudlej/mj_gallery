@@ -99,11 +99,21 @@ class ThumbnailPersistenceInstalledTest {
                 lateinit var counters: PreviewPerformanceCounters
                 scenario.onActivity { activity = it; counters = it.previewPerformanceCounters }
                 withTimeout(10_000) { activity.libraryCoordinator.state.first { it is LibraryState.Ready && !it.refreshing } }
-                scenario.onActivity { it.setContent {} }
-                instrumentation.waitForIdleSync()
+                suspend fun disposeTiles() {
+                    val disposed = kotlinx.coroutines.CompletableDeferred<Unit>()
+                    scenario.onActivity { it.setContent { androidx.compose.runtime.SideEffect { disposed.complete(Unit) } } }
+                    withTimeout(10_000) { disposed.await() }
+                }
+                disposeTiles()
                 val pass = mutableIntStateOf(0)
                 counters.setEnabled(true)
                 counters.reset()
+                suspend fun awaitCompletions(count: Long) {
+                    try { withTimeout(10_000) { while (counters.snapshot().successfulCurrentIdentity < count) delay(10) } }
+                    catch (failure: kotlinx.coroutines.TimeoutCancellationException) {
+                        throw AssertionError("Expected $count completions: ${counters.snapshot()}; library=${activity.libraryCoordinator.state.value}", failure)
+                    }
+                }
                 val started = android.os.SystemClock.elapsedRealtimeNanos()
                 fun bind() {
                     scenario.onActivity { owner ->
@@ -119,7 +129,7 @@ class ThumbnailPersistenceInstalledTest {
                     }
                 }
                 bind()
-                withTimeout(10_000) { while (counters.snapshot().successfulCurrentIdentity < 2L) delay(10) }
+                awaitCompletions(2)
                 val firstMs = (android.os.SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
                 assertEquals(0L, counters.snapshot().failedCurrentIdentity)
                 if (phase == "verify") {
@@ -129,8 +139,7 @@ class ThumbnailPersistenceInstalledTest {
                     withTimeout(10_000) { while (counters.snapshot().thumbnailDiskWrites < 2L) delay(10) }
                     assertEquals(2L, counters.snapshot().originalSourceDecodes)
                 }
-                scenario.onActivity { it.setContent {} }
-                instrumentation.waitForIdleSync()
+                disposeTiles()
                 val hiddenStarted = android.os.SystemClock.elapsedRealtimeNanos()
                 scenario.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
                 instrumentation.runOnMainSync {
@@ -139,7 +148,7 @@ class ThumbnailPersistenceInstalledTest {
                 }
                 scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
                 bind()
-                withTimeout(10_000) { while (counters.snapshot().successfulCurrentIdentity < 4L) delay(10) }
+                awaitCompletions(4)
                 val hiddenMs = (android.os.SystemClock.elapsedRealtimeNanos() - hiddenStarted) / 1_000_000.0
                 val memory = android.os.Debug.MemoryInfo().also(android.os.Debug::getMemoryInfo)
                 instrumentation.sendStatus(0, android.os.Bundle().apply {
@@ -154,7 +163,7 @@ class ThumbnailPersistenceInstalledTest {
                     pass.intValue++
                 }
                 val warmStarted = android.os.SystemClock.elapsedRealtimeNanos()
-                withTimeout(10_000) { while (counters.snapshot().successfulCurrentIdentity < 6L) delay(10) }
+                awaitCompletions(6)
                 val warmMs = (android.os.SystemClock.elapsedRealtimeNanos() - warmStarted) / 1_000_000.0
                 assertEquals(if (phase == "verify") 0L else 2L, counters.snapshot().originalSourceDecodes)
                 assertEquals(if (phase == "verify") 4L else 2L, counters.snapshot().thumbnailDiskHits)

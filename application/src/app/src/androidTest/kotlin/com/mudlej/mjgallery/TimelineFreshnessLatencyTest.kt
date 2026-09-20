@@ -34,6 +34,9 @@ class TimelineFreshnessLatencyTest {
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName,
             if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE)
         val resolver = context.contentResolver
+        resolver.delete(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+            "${MediaStore.Images.Media.RELATIVE_PATH} = ? AND ${MediaStore.Images.Media.DISPLAY_NAME} LIKE ? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?",
+            arrayOf("Pictures/MJTimelineLatency/", "mj-latency-%", context.packageName))
         val uris = mutableListOf<Uri>()
         val timings = mutableListOf<String>()
         fun pending(name: String): Uri {

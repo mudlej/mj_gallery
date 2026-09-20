@@ -27,7 +27,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -132,7 +131,7 @@ internal fun FoldersScreen(
                     R.string.browse_empty_selection_title else R.string.browse_folders_empty),
                     stringResource(R.string.browse_folders_empty_message), modifier)
                 FoldersState.Unavailable -> MjErrorState(stringResource(R.string.browse_folders_unavailable), onRetry, modifier)
-                is FoldersState.Content -> key(state.identity) {
+                is FoldersState.Content -> key(state.identity.query) {
                     FolderGrid(state, items, pagingIdentity, preview, onOpenFolder, onAnchorChanged,
                         bottom, pageRefreshFailed, modifier, mediaGridConfiguration,
                         onMediaGridDensityChanged, onPlacement)
@@ -177,7 +176,7 @@ private fun FolderGrid(
             }
         }
     }
-    val slots by rememberUpdatedState(computedSlots)
+    val slots = computedSlots
     val headerPosition = content.anchor.target.mediaPosition?.takeIf { content.anchor.dayHeader }
     val targetKey = if (headerPosition != null) folderDayKey(headerPosition.key.volumeName,
         Instant.ofEpochMilli(headerPosition.timelineInstant).atZone(ZoneId.of(content.identity.query.timeZoneId)).toLocalDate().toEpochDay())
@@ -185,18 +184,19 @@ private fun FolderGrid(
     val initialIndex = slots.indexOfFirst { it.key == targetKey }.coerceAtLeast(0)
     val grid = rememberLazyGridState(initialIndex, content.anchor.pixelOffset.folderScrollOffset())
     var placed by remember(content.identity) { mutableStateOf(false) }
-    LaunchedEffect(content.identity, pagingIdentity) {
+    LaunchedEffect(content.identity, pagingIdentity, slots) {
         if (placed) return@LaunchedEffect
         val index = slots.indexOfFirst { it.key == targetKey }
             .takeIf { it >= 0 } ?: slots.indexOfFirst { it.value.item.entry.stableKey == content.anchor.target.stableKey }
         if (index < 0) return@LaunchedEffect
         val key = slots[index].key
-        grid.scrollToItem(index, content.anchor.pixelOffset.folderScrollOffset())
-        snapshotFlow { grid.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
+        val beforePlacement = grid.layoutInfo
+        grid.requestScrollToItem(index, content.anchor.pixelOffset.folderScrollOffset())
+        snapshotFlow { grid.layoutInfo !== beforePlacement && grid.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
         placed = true
         onPlacement(content.identity, content.anchor.target.mediaPosition?.key)
     }
-    LaunchedEffect(grid, content.identity, placed) {
+    LaunchedEffect(grid, content.identity, placed, slots) {
         snapshotFlow {
             if (!placed) return@snapshotFlow null
             val visible = grid.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@snapshotFlow null

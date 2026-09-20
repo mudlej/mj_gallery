@@ -23,7 +23,7 @@ class PreviewWorkCoordinatorTest {
         fixture.coordinator.acquireVisible(source(1), renderResults::add)
 
         assertEquals(1, fixture.engine.entries.size)
-        val success = PreviewLoadOutcome.Success(TEST_IMAGE)
+        val success = PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1))
         fixture.engine.complete(0, success)
 
         assertEquals(listOf(success), prefetchResults)
@@ -113,7 +113,7 @@ class PreviewWorkCoordinatorTest {
         val candidates = (1L..3L).map(::source)
         session.update(context(), emptyList(), candidates)
         candidates.indices.forEach { index ->
-            fixture.engine.complete(index, PreviewLoadOutcome.Success(TEST_IMAGE))
+            fixture.engine.complete(index, PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1)))
         }
 
         session.update(context(), emptyList(), candidates)
@@ -145,17 +145,17 @@ class PreviewWorkCoordinatorTest {
         val session = fixture.session()
         val candidate = source(1)
         session.update(context(), emptyList(), listOf(candidate))
-        fixture.engine.complete(0, PreviewLoadOutcome.Success(TEST_IMAGE))
+        fixture.engine.complete(0, PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1)))
 
         session.update(context(generation = 2), emptyList(), listOf(candidate))
         assertEquals(2, fixture.engine.entries.size)
-        fixture.engine.complete(1, PreviewLoadOutcome.Success(TEST_IMAGE))
+        fixture.engine.complete(1, PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1)))
 
         val resumedDemand = demand(context(generation = 2), emptyList(), listOf(candidate))
         session.updateInputs(resumedDemand, inputEligible = false)
         session.updateInputs(resumedDemand, inputEligible = true)
         assertEquals(3, fixture.engine.entries.size)
-        fixture.engine.complete(2, PreviewLoadOutcome.Success(TEST_IMAGE))
+        fixture.engine.complete(2, PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1)))
 
         fixture.coordinator.cancelPrefetch()
         session.update(context(generation = 2), emptyList(), listOf(candidate))
@@ -172,10 +172,10 @@ class PreviewWorkCoordinatorTest {
         val firstWindow = (1L..PREVIEW_VIEWPORT_MAX_CANDIDATES).map(::source)
         session.update(context(), emptyList(), firstWindow)
         firstWindow.indices.forEach { index ->
-            fixture.engine.complete(index, PreviewLoadOutcome.Success(TEST_IMAGE))
+            fixture.engine.complete(index, PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1)))
         }
         session.update(context(), emptyList(), listOf(source(21)))
-        fixture.engine.complete(PREVIEW_VIEWPORT_MAX_CANDIDATES, PreviewLoadOutcome.Success(TEST_IMAGE))
+        fixture.engine.complete(PREVIEW_VIEWPORT_MAX_CANDIDATES, PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1)))
 
         session.update(context(), emptyList(), listOf(source(1)))
 
@@ -221,7 +221,7 @@ class PreviewWorkCoordinatorTest {
         CoilPreviewCacheController(fixture.coordinator).onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
 
         assertFalse(fixture.engine.entries.single().disposed)
-        val success = PreviewLoadOutcome.Success(TEST_IMAGE)
+        val success = PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1))
         fixture.engine.complete(0, success)
         assertEquals(listOf(success), visibleResults)
     }

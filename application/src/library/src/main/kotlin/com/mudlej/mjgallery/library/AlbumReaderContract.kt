@@ -106,10 +106,13 @@ class AlbumContentGeneration(
     val itemCount: Int,
     val resolvedTarget: AlbumResolvedMedia?,
     val pages: Flow<PagingData<TimelinePageItem>>,
+    val initialItems: List<TimelinePageItem> = emptyList(),
 ) {
     init {
         ZoneId.of(timeZoneId)
         require(itemCount >= 0)
         require((resolvedTarget == null) == (itemCount == 0))
+        require(initialItems.size <= 60)
+        require(initialItems.all { it.presentationRevision == presentationRevision && it.globalOrdinal in 0 until itemCount })
     }
 }

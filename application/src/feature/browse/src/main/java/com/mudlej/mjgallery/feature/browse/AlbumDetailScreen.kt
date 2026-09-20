@@ -1,6 +1,11 @@
 package com.mudlej.mjgallery.feature.browse
 
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
@@ -64,33 +69,40 @@ internal fun AlbumDetailScreen(
         layoutRegions = emptyList(),
         ready = content != null,
         header = {
-            MjTopAppBar(
-                title = title,
-                titleContentDescription = titleDescription,
-                navigation = {
-                    MjTopAppBarIconButton(
-                        MjIconGlyph.BACK,
-                        stringResource(R.string.browse_back_to_albums),
-                        onBack,
-                    )
-                },
-                actions = {
-                    if (content?.scope?.isPartial == true) {
+            Column {
+                MjTopAppBar(
+                    title = title,
+                    titleContentDescription = titleDescription,
+                    navigation = {
                         MjTopAppBarIconButton(
-                            MjIconGlyph.MANAGE_ACCESS,
-                            stringResource(R.string.browse_albums_change_access),
-                            onRequestAccess,
+                            MjIconGlyph.BACK,
+                            stringResource(R.string.browse_back_to_albums),
+                            onBack,
                         )
-                    }
-                    if (content?.refreshFailed == true || pageRefreshFailed) {
-                        MjTopAppBarIconButton(
-                            MjIconGlyph.REFRESH,
-                            stringResource(R.string.browse_album_retry),
-                            retry,
-                        )
-                    }
-                },
-            )
+                    },
+                    actions = {
+                        if (content?.scope?.isPartial == true) {
+                            MjTopAppBarIconButton(
+                                MjIconGlyph.MANAGE_ACCESS,
+                                stringResource(R.string.browse_albums_change_access),
+                                onRequestAccess,
+                            )
+                        }
+                        if (content?.refreshFailed == true || pageRefreshFailed) {
+                            MjTopAppBarIconButton(
+                                MjIconGlyph.REFRESH,
+                                stringResource(R.string.browse_album_retry),
+                                retry,
+                            )
+                        }
+                    },
+                )
+                if (content?.refreshFailed == true || pageRefreshFailed) {
+                    Text(stringResource(R.string.browse_saved_refresh_failed),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                }
+            }
         },
     ) { _, _, _, regionModifier ->
         BrowseRefreshOverlay(content?.refreshing == true && !pageRefreshFailed, regionModifier) { modifier ->
@@ -114,7 +126,7 @@ internal fun AlbumDetailScreen(
                     onRetry = onRetry,
                     modifier = modifier,
                 )
-                is AlbumDetailScreenState.Content -> if (pageRefreshFailed) {
+                is AlbumDetailScreenState.Content -> if (pageRefreshFailed && items.itemCount == 0 && state.initialItems.isEmpty()) {
                     MjErrorState(
                         message = stringResource(R.string.browse_album_page_unavailable),
                         onRetry = items::retry,
@@ -151,7 +163,8 @@ private fun AlbumMediaGrid(
     onPlacement: (AlbumContentIdentity, MediaKey) -> Unit,
 ) {
     val gridState = rememberLazyGridState()
-    val pageValues = items.itemSnapshotList.items
+    val usingSeed = pagingIdentity != content.identity || items.itemSnapshotList.items.isEmpty()
+    val pageValues = if (usingSeed) content.initialItems else items.itemSnapshotList.items
     val slots = remember(pageValues, content.identity) {
         buildList(pageValues.size * 2) {
             pageValues.forEachIndexed { index, value ->
@@ -160,7 +173,7 @@ private fun AlbumMediaGrid(
                 if (item.startsEpochDay) {
                     add(MediaGridSlot.Header(
                         item.epochDay,
-                        "album-day:${content.identity.presentationRevision}:${item.globalOrdinal}:${item.epochDay}",
+                        "album-day:${item.epochDay}",
                     ))
                 }
                 add(MediaGridSlot.Media(index, item))
@@ -170,10 +183,7 @@ private fun AlbumMediaGrid(
     var placementAcknowledged by remember(content.identity) { mutableStateOf(false) }
     LaunchedEffect(content.identity, pagingIdentity, slots) {
         if (placementAcknowledged || pagingIdentity != content.identity) return@LaunchedEffect
-        val values = snapshotFlow { items.itemSnapshotList.items }
-            .first { values ->
-                values.any { it.identity == content.identity && it.item.media.key == content.resolvedAnchor.position.key }
-            }
+        val values = pageValues
         val pageIndex = values.indexOfFirst {
             it.identity == content.identity && it.item.media.key == content.resolvedAnchor.position.key
         }
@@ -192,13 +202,14 @@ private fun AlbumMediaGrid(
             AlbumDetailPlacement.START_GROUP_HEADER -> 0
             AlbumDetailPlacement.RESTORED_MEDIA -> content.resolvedAnchor.pixelOffset
         }
-        gridState.scrollToItem(
+        val beforePlacement = gridState.layoutInfo
+        gridState.requestScrollToItem(
             targetSlot,
             targetOffset.toAlbumScrollOffset(),
         )
         snapshotFlow {
             val layout = gridState.layoutInfo
-            layout.visibleItemsInfo.any { it.key == targetKey }
+            layout !== beforePlacement && layout.visibleItemsInfo.any { it.key == targetKey }
         }.first { it }
         val visible = gridState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { info ->
             (slots.getOrNull(info.index) as? MediaGridSlot.Media)?.let { info to it }
@@ -273,7 +284,8 @@ private fun AlbumMediaGrid(
             locale = locale,
             contentPadding = timelineContentPadding(0f),
             mediaAt = { slot ->
-                items[slot.pageIndex]?.takeIf {
+                (if (usingSeed || content.outdated || items.loadState.refresh is LoadState.Error) null
+                    else if (slot.pageIndex in 0 until items.itemCount) items[slot.pageIndex] else null)?.takeIf {
                     it.identity == content.identity && it.item.media.key == slot.fallback.media.key
                 }?.item ?: slot.fallback
             },

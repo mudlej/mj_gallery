@@ -17,4 +17,8 @@ internal class PreviewTestAuthority : MediaReadAuthority {
         beforeRead()
         return if (allowed) permit.right() else MediaReadFailure.UNAVAILABLE.left()
     }
+    override fun observe(source: MediaReadIdentity) = kotlinx.coroutines.flow.flow {
+        emit(authorize(source).getOrNull())
+        kotlinx.coroutines.awaitCancellation()
+    }
 }

@@ -5,6 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.map
+import androidx.paging.cachedIn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
@@ -67,6 +71,7 @@ internal class AlbumDetailViewModel private constructor(
     val state = presentation.map { it.state }
     private var generationSequence = 0L
     private var openSequence = 0L
+    private var pageLifetime: Job? = null
     private var anchor = savedStateHandle.readAlbumMediaAnchor()
     val viewerReturn = ViewerReturnPlacement()
 
@@ -119,6 +124,7 @@ internal class AlbumDetailViewModel private constructor(
     private suspend fun open(library: LibraryState, album: AlbumId, zone: String, force: Boolean = false) {
         val request = ++openSequence
         if (library !is LibraryState.Ready) {
+            pageLifetime?.cancel()
             mutablePresentation.value = EMPTY_DETAIL_PRESENTATION.copy(
                 state = library.toAlbumDetailState(album),
             )
@@ -140,6 +146,7 @@ internal class AlbumDetailViewModel private constructor(
             )
             return
         }
+        pageLifetime?.cancel()
         val retaining = current != null && current.visibility != null && current.visibility == library.visibility &&
             current.scope == library.scope && current.identity.album == album && current.identity.timeZoneId == zone
         mutablePresentation.value = if (retaining) presentation.value.copy(
@@ -221,6 +228,8 @@ internal class AlbumDetailViewModel private constructor(
             if (returning != null) 0 else anchor?.pixelOffset ?: 0,
             identity,
         )
+        val lifetime = SupervisorJob(viewModelScope.coroutineContext[Job])
+        pageLifetime = lifetime
         mutablePresentation.value = AlbumDetailUiPresentation(
             AlbumDetailScreenState.Content(
                 album,
@@ -232,8 +241,10 @@ internal class AlbumDetailViewModel private constructor(
                 library.refreshFailed,
                 latest.refreshing,
                 latest.visibility,
+                initialItems = generation.initialItems.map { AlbumMediaPagingItem(identity, it) },
             ),
-            generation.pages.map { page -> page.map { AlbumMediaPagingItem(identity, it) } },
+            generation.pages.map { page -> page.map { AlbumMediaPagingItem(identity, it) } }
+                .cachedIn(CoroutineScope(viewModelScope.coroutineContext + lifetime)),
         )
         viewerReturn.resolved(identity.generationId, resolved.position.key)
     }

@@ -13,7 +13,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
@@ -21,6 +25,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
+import com.mudlej.mjgallery.domain.media.MediaKey
 import java.util.Locale
 
 @Composable
@@ -37,6 +42,10 @@ internal fun TimelineRows(
 ) {
     val density = LocalDensity.current
     val edge = with(density) { navigation.tileEdgePx.toDp() }
+    val currentPreview by rememberUpdatedState(preview)
+    val currentCount by rememberUpdatedState(itemCount)
+    val currentMarkers by rememberUpdatedState(renderIdentityMarkers)
+    val tiles = remember { mutableMapOf<MediaKey, @Composable (TimelinePageItem, Int) -> Unit>() }
     LazyColumn(
         state = state,
         contentPadding = contentPadding,
@@ -47,7 +56,7 @@ internal fun TimelineRows(
             count = navigation.lineCount,
             key = { line ->
                 val day = navigation.dayAtLine(line)
-                "${navigation.days.presentationRevision}:${navigation.epochDay(day)}:${line - navigation.lineAt(navigation.ordinal(day), true)}"
+                "${navigation.epochDay(day)}:${line - navigation.lineAt(navigation.ordinal(day), true)}"
             },
             contentType = { if (navigation.isHeader(it)) "header" else "row" },
         ) { line ->
@@ -68,10 +77,17 @@ internal fun TimelineRows(
                         val item = if (inDay) mediaAt(ordinal) else null
                         Box(Modifier.weight(1f)) {
                             if (item != null) {
-                                key(item.media.key) {
-                                    TimelineTile(item, itemCount, preview, navigation.tileEdgePx.toInt(),
-                                        renderIdentityMarkers)
+                                val tile = remember(item.media.key) {
+                                    tiles.getOrPut(item.media.key) {
+                                        movableContentOf { value: TimelinePageItem, size: Int ->
+                                            DisposableEffect(value.media.key) {
+                                                onDispose { tiles.remove(value.media.key) }
+                                            }
+                                            TimelineTile(value, currentCount, currentPreview, size, currentMarkers)
+                                        }
+                                    }
                                 }
+                                tile(item, navigation.tileEdgePx.toInt())
                             } else if (inDay) {
                                 Box(Modifier.fillMaxSize().aspectRatio(1f)
                                     .clip(MaterialTheme.shapes.small)

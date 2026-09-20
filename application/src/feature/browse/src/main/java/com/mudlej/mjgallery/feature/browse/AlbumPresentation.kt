@@ -96,6 +96,7 @@ sealed interface AlbumDetailScreenState {
         val refreshing: Boolean = false,
         val visibility: LibraryVisibility? = null,
         val outdated: Boolean = false,
+        val initialItems: List<AlbumMediaPagingItem> = emptyList(),
     ) : AlbumDetailScreenState
     data class Unavailable(val album: AlbumId?) : AlbumDetailScreenState
 }

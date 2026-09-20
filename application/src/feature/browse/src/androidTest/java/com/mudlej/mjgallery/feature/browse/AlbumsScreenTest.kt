@@ -196,7 +196,7 @@ class AlbumsScreenTest {
     }
 
     @Test
-    fun catalogRefreshFailureHidesPreviouslyLoadedCards() {
+    fun catalogRefreshFailureRetainsPreviouslyLoadedCards() {
         val identity = AlbumCatalogIdentity(4, 6)
         val album = AlbumId("external_primary", "Pictures/Cached/")
         val value = AlbumCatalogPagingItem(
@@ -231,11 +231,10 @@ class AlbumsScreenTest {
         factory.fail.set(true)
         factory.sources.last().invalidate()
 
-        compose.onNodeWithText("Albums could not be loaded. No unverified collection is shown.")
-            .assertIsDisplayed()
-        compose.onNodeWithText("Cached").assertDoesNotExist()
+        compose.onNodeWithText("Cached").assertIsDisplayed()
+        compose.onNodeWithText("Albums could not be loaded. No unverified collection is shown.").assertDoesNotExist()
         val loads = factory.loadCount()
-        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithContentDescription("Retry refreshing Albums").performClick()
         compose.waitUntil(5_000) { factory.loadCount() > loads }
     }
 
@@ -279,7 +278,7 @@ class AlbumsScreenTest {
     }
 
     @Test
-    fun detailRefreshFailureHidesPreviouslyLoadedMedia() {
+    fun detailRefreshFailureRetainsPreviouslyLoadedMedia() {
         val album = AlbumId("external_primary", "Pictures/Trips/")
         val identity = AlbumContentIdentity(6, 8, album, "UTC")
         val item = pageItem(1, 2_000, 0, 0, true, 8)
@@ -315,11 +314,10 @@ class AlbumsScreenTest {
         factory.fail.set(true)
         factory.sources.last().invalidate()
 
-        compose.onNodeWithText("This exact album could not be loaded. No unverified media is shown.")
-            .assertIsDisplayed()
-        compose.onNodeWithContentDescription("1.jpg", substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("1.jpg", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("This exact album could not be loaded. No unverified media is shown.").assertDoesNotExist()
         val loads = factory.loadCount()
-        compose.onNodeWithText("Try again").performClick()
+        compose.onNodeWithContentDescription("Retry this album").performClick()
         compose.waitUntil(5_000) { factory.loadCount() > loads }
     }
 

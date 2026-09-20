@@ -9,6 +9,18 @@ import com.mudlej.mjgallery.domain.media.MediaKind
 
 @Dao
 abstract class TimelineDao {
+    @Query("""
+        SELECT m.generationModified, m.size, a.accessEpoch, v.opaqueVersion AS volumeVersion
+        FROM media_item AS m
+        JOIN access_state AS a ON a.singletonId = 1 AND a.phase = 'READY' AND a.accessEpoch = m.accessEpoch
+        JOIN volume_checkpoint AS v ON v.volumeName = m.volumeName AND v.mounted = 1
+          AND v.reconcileState = 'READY' AND v.committedAccessEpoch = a.accessEpoch
+        WHERE m.volumeName = :volumeName AND m.kind = :kind AND m.mediaStoreId = :mediaStoreId
+          AND ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED') OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
+    """)
+    abstract fun observePreviewSource(volumeName: String, kind: MediaKind, mediaStoreId: Long):
+        kotlinx.coroutines.flow.Flow<PreviewReadSnapshot?>
+
     @Query(
         """
         SELECT imageGrant, videoGrant, accessEpoch, phase, diagnosticId,
@@ -247,6 +259,8 @@ abstract class TimelineDao {
         return true
     }
 }
+
+data class PreviewReadSnapshot(val generationModified: Long, val size: Long, val accessEpoch: Long, val volumeVersion: String)
 
 private fun TimelinePresentationSnapshot?.matchesSeek(
     revision: Long,

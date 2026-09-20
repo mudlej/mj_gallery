@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="browse_saved_refresh_failed">يتم عرض المحتوى المحفوظ. فشل التحديث.</string>
     <string name="browse_folder_back">الرجوع إلى المجلد الأب</string>
     <string name="browse_folder_open">فتح المجلد</string>
     <string name="browse_folder_retry">إعادة محاولة تحميل المجلد</string>

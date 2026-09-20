@@ -10,6 +10,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,8 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.mudlej.mjgallery.domain.media.MediaReadAuthority
+import com.mudlej.mjgallery.domain.media.MediaReadPermit
 import coil3.Image
 import coil3.compose.asPainter
 import com.mudlej.mjgallery.domain.media.MediaKey
@@ -232,40 +235,48 @@ class PreviewPerformanceCounters @Inject constructor() {
 @Singleton
 internal class CoilMediaPreview @Inject constructor(
     private val requests: PreviewWorkCoordinator,
+    private val authority: MediaReadAuthority,
 ) : PreviewRenderer {
     @Composable
     override fun invoke(request: PreviewRequest, modifier: Modifier) {
         val identity = request.source.identity
-        var presentation by remember(identity) {
+        var presentation by remember(request.source.readIdentity) {
             mutableStateOf(PreviewPresentationState(identity))
         }
+        presentation = presentation.requested(identity)
+        var permit by remember(request.source.readIdentity) { mutableStateOf<MediaReadPermit?>(null) }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
-
-        DisposableEffect(requests, identity, lifecycle) {
-            var handle: PreviewWorkHandle? = null
-            fun start() {
-                if (handle != null) return
-                handle = requests.acquireVisible(request.source) { completed ->
-                    presentation = presentation.completed(identity, completed)
+        LaunchedEffect(authority, request.source.readIdentity, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                try {
+                    authority.observe(request.source.readIdentity).collect { current ->
+                        permit = current
+                        val displayed = presentation.outcome as? PreviewLoadOutcome.Success
+                        if (current == null || displayed != null && displayed.permit != current) {
+                            presentation = PreviewPresentationState(presentation.identity)
+                        }
+                    }
+                } finally {
+                    permit = null
+                    presentation = presentation.ownershipStopped()
                 }
             }
-            fun stop() {
-                handle?.dispose()
-                handle = null
-                presentation = presentation.ownershipStopped()
-            }
-            val observer = LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_START -> start()
-                    Lifecycle.Event.ON_STOP -> stop()
-                    else -> Unit
+        }
+        DisposableEffect(requests, identity, permit, lifecycle) {
+            var active = true
+            val authorized = permit
+            val displayed = presentation.outcome as? PreviewLoadOutcome.Success
+            val handle = if (authorized != null && !(displayed?.permit == authorized && presentation.loadedIdentity == identity)) {
+                requests.acquireVisible(request.source) { completed ->
+                    if (active && permit == authorized && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        presentation = presentation.completed(identity, if (completed is PreviewLoadOutcome.Success && completed.permit != authorized)
+                            PreviewLoadOutcome.AuthorityLost else completed)
+                    }
                 }
-            }
-            lifecycle.addObserver(observer)
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) start()
+            } else null
             onDispose {
-                lifecycle.removeObserver(observer)
-                stop()
+                active = false
+                handle?.dispose()
             }
         }
 
@@ -273,7 +284,7 @@ internal class CoilMediaPreview @Inject constructor(
             modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
-            val image = (presentation.outcome as? PreviewLoadOutcome.Success)?.image
+            val image = (presentation.outcome as? PreviewLoadOutcome.Success)?.takeIf { permit != null && it.permit == permit }?.image
             if (image != null) {
                 val context = LocalContext.current
                 val painter = remember(image, context) { image.asPainter(context) }
@@ -284,7 +295,7 @@ internal class CoilMediaPreview @Inject constructor(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (presentation.outcome == PreviewLoadOutcome.Error) {
+            if (presentation.outcome == PreviewLoadOutcome.Error || presentation.outcome == PreviewLoadOutcome.AuthorityLost) {
                 Icon(
                     imageVector = Icons.Outlined.BrokenImage,
                     contentDescription = request.failureDescription,
@@ -296,20 +307,29 @@ internal class CoilMediaPreview @Inject constructor(
 }
 
 internal sealed interface PreviewLoadOutcome {
-    data class Success(val image: Image) : PreviewLoadOutcome
+    data class Success(val image: Image, val permit: MediaReadPermit) : PreviewLoadOutcome
     data object Error : PreviewLoadOutcome
+    data object AuthorityLost : PreviewLoadOutcome
     data object Cancelled : PreviewLoadOutcome
 }
 
 internal data class PreviewPresentationState(
     val identity: PreviewRequestIdentity,
     val outcome: PreviewLoadOutcome? = null,
+    val loadedIdentity: PreviewRequestIdentity? = null,
 ) {
+    fun requested(next: PreviewRequestIdentity): PreviewPresentationState = if (next == identity) this else {
+        val sameSource = identity.copy(decodeSizeBucketPx = next.decodeSizeBucketPx) == next
+        PreviewPresentationState(next, outcome.takeIf { sameSource && it is PreviewLoadOutcome.Success }, loadedIdentity.takeIf { sameSource })
+    }
+
     fun completed(
         completedIdentity: PreviewRequestIdentity,
         completedOutcome: PreviewLoadOutcome,
     ): PreviewPresentationState = if (completedIdentity == identity) {
-        copy(outcome = completedOutcome)
+        if (outcome is PreviewLoadOutcome.Success &&
+            (completedOutcome == PreviewLoadOutcome.Cancelled || completedOutcome == PreviewLoadOutcome.Error)
+        ) this else copy(outcome = completedOutcome, loadedIdentity = identity.takeIf { completedOutcome is PreviewLoadOutcome.Success })
     } else {
         this
     }

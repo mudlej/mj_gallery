@@ -23,7 +23,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -86,37 +85,44 @@ internal fun AlbumsScreen(
         layoutRegions = layoutRegions,
         ready = false,
         header = {
-            MjTopAppBar(
-                title = stringResource(R.string.browse_title_albums),
-                actions = {
-                    if (content?.scope?.isPartial == true) {
+            Column {
+                MjTopAppBar(
+                    title = stringResource(R.string.browse_title_albums),
+                    actions = {
+                        if (content?.scope?.isPartial == true) {
+                            MjTopAppBarIconButton(
+                                MjIconGlyph.MANAGE_ACCESS,
+                                stringResource(R.string.browse_albums_change_access),
+                                onRequestAccess,
+                            )
+                        }
+                        if (content?.refreshFailed == true || pageRefreshFailed) {
+                            MjTopAppBarIconButton(
+                                MjIconGlyph.REFRESH,
+                                stringResource(R.string.browse_albums_retry),
+                                retry,
+                            )
+                        }
                         MjTopAppBarIconButton(
-                            MjIconGlyph.MANAGE_ACCESS,
-                            stringResource(R.string.browse_albums_change_access),
-                            onRequestAccess,
+                            glyph = if (layout == CollectionLayout.GRID) MjIconGlyph.LIST else MjIconGlyph.GRID,
+                            contentDescription = stringResource(
+                                if (layout == CollectionLayout.GRID) R.string.browse_show_list else R.string.browse_show_grid,
+                            ),
+                            onClick = onLayoutChanged,
                         )
-                    }
-                    if (content?.refreshFailed == true || pageRefreshFailed) {
                         MjTopAppBarIconButton(
-                            MjIconGlyph.REFRESH,
-                            stringResource(R.string.browse_albums_retry),
-                            retry,
+                            MjIconGlyph.SETTINGS,
+                            stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
+                            onOpenSettings,
                         )
-                    }
-                    MjTopAppBarIconButton(
-                        glyph = if (layout == CollectionLayout.GRID) MjIconGlyph.LIST else MjIconGlyph.GRID,
-                        contentDescription = stringResource(
-                            if (layout == CollectionLayout.GRID) R.string.browse_show_list else R.string.browse_show_grid,
-                        ),
-                        onClick = onLayoutChanged,
-                    )
-                    MjTopAppBarIconButton(
-                        MjIconGlyph.SETTINGS,
-                        stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
-                        onOpenSettings,
-                    )
-                },
-            )
+                    },
+                )
+                if (content?.refreshFailed == true || pageRefreshFailed) {
+                    Text(stringResource(R.string.browse_saved_refresh_failed),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+                }
+            }
         },
     ) { _, _, bottomClearance, regionModifier ->
         BrowseRefreshOverlay(content?.refreshing == true && !pageRefreshFailed, regionModifier) { modifier ->
@@ -141,7 +147,7 @@ internal fun AlbumsScreen(
                     onRetry = onRetry,
                     modifier = modifier,
                 )
-                is AlbumsScreenState.Content -> if (pageRefreshFailed) {
+                is AlbumsScreenState.Content -> if (pageRefreshFailed && items.itemCount == 0 && state.initialItems.isEmpty()) {
                     MjErrorState(
                         message = stringResource(R.string.browse_albums_page_unavailable),
                         onRetry = items::retry,
@@ -183,7 +189,7 @@ private fun AlbumsGrid(
 ) {
     val pagedValues = items.itemSnapshotList.items
     val usingSeed = pagingIdentity != content.identity || pagedValues.isEmpty()
-    val pageValues by rememberUpdatedState(if (usingSeed) content.initialItems else pagedValues)
+    val pageValues = if (usingSeed) content.initialItems else pagedValues
     val gridState = rememberLazyGridState(
         initialFirstVisibleItemIndex = content.initialItems.indexOfFirst {
             it.item.summary.id == content.resolvedAnchor.album
@@ -191,7 +197,7 @@ private fun AlbumsGrid(
         initialFirstVisibleItemScrollOffset = content.resolvedAnchor.pixelOffset.toScrollOffset(),
     )
     var placementAcknowledged by remember(content.identity) { mutableStateOf(false) }
-    LaunchedEffect(content.identity, pagingIdentity) {
+    LaunchedEffect(content.identity, pagingIdentity, pageValues) {
         if (placementAcknowledged || pagingIdentity != content.identity) return@LaunchedEffect
         val values = snapshotFlow { pageValues }
             .first { values ->
@@ -222,7 +228,7 @@ private fun AlbumsGrid(
             ),
         )
     }
-    LaunchedEffect(gridState, content.identity, pagingIdentity, placementAcknowledged) {
+    LaunchedEffect(gridState, content.identity, pagingIdentity, placementAcknowledged, pageValues) {
         snapshotFlow {
             if (
                 !placementAcknowledged || gridState.isScrollInProgress ||
@@ -298,7 +304,8 @@ private fun AlbumsGrid(
                 count = pageValues.size,
                 key = { index -> pageValues.getOrNull(index)?.item?.summary?.id?.stableKey() ?: "album:$index" },
             ) { index ->
-                val value = if (usingSeed || content.catalogOutdated) pageValues.getOrNull(index) else items[index]
+                val value = if (usingSeed || content.catalogOutdated || items.loadState.refresh is LoadState.Error) pageValues.getOrNull(index)
+                    else items[index]
                 if (value != null && value.identity == content.identity) {
                     AlbumCard(
                         value.item,
@@ -334,8 +341,9 @@ private fun AlbumCard(
     )
     val context = item.summary.id.displayContext()
     val description = stringResource(R.string.browse_album_description, name, countText, context)
+    val stablePreview = rememberMovableCollectionPreview(preview)
     if (layout == CollectionLayout.LIST) {
-        CollectionRow(name, countText, description, item.summary.cover, preview,
+        CollectionRow(name, countText, description, item.summary.cover, stablePreview,
             onOpen = { onOpenAlbum(item.summary.id) },
             path = BidiFormatter.getInstance(locale).unicodeWrap(item.summary.id.relativePath.ifEmpty { "/" }))
         return
@@ -351,7 +359,7 @@ private fun AlbumCard(
     ) {
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                preview(
+                stablePreview(
                     item.summary.cover,
                     description,
                     stringResource(R.string.browse_timeline_preview_unavailable),

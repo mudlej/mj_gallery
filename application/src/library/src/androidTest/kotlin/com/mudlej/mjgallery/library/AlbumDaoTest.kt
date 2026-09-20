@@ -19,6 +19,7 @@ import com.mudlej.mjgallery.library.db.VolumeCheckpointEntity
 import com.mudlej.mjgallery.library.db.descendingTimelineComponent
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -233,6 +234,37 @@ class AlbumDaoTest {
 
         assertEquals(2L, requireNotNull(generation).resolvedTarget?.position?.key?.mediaStoreId)
         assertEquals(1, generation.resolvedTarget?.globalOrdinal)
+        assertEquals(listOf(1L, 2L, 3L), generation.initialItems.map { it.media.key.mediaStoreId })
+    }
+
+    @Test fun albumSeedMatchesFirstPageAtADeepAnchorAndPreservesDayContext() = runBlocking {
+        publish(*Array(120) { index -> row("external_primary", "Pictures/Trips/", MediaKind.IMAGE,
+            index + 1L, 10_000L - index, 1) })
+        val album = AlbumId("external_primary", "Pictures/Trips/")
+        val key = com.mudlej.mjgallery.domain.media.MediaKey.create("external_primary", MediaKind.IMAGE, 66).getOrNull()!!
+        val opened = RoomAlbumReader(database, database.albumDao(), Dispatchers.IO)
+            .openAlbum(album, "UTC", AlbumContentTarget.Media(TimelinePosition(9_935, 1, key), 65)).getOrNull()!!
+        assertEquals(60, opened.initialItems.size)
+        assertEquals(35, opened.initialItems.first().globalOrdinal)
+        assertEquals(false, opened.initialItems.first().startsEpochDay)
+        val snapshot = database.albumDao().presentationSnapshot()!!
+        val source = AlbumContentPagingSource(database.albumDao(), album, "UTC", snapshot, 120, opened.initialItems)
+        val page = source.load(PagingSource.LoadParams.Refresh(AlbumPageKey(opened.resolvedTarget!!.position, 65,
+            opened.presentationRevision), 60, false)).page()
+        assertEquals(opened.initialItems, page.data)
+        assertEquals(35, page.itemsBefore)
+        assertEquals(25, page.itemsAfter)
+        database.libraryDao().gateAccess(MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED), false)
+        assertTrue(source.load(PagingSource.LoadParams.Refresh(null, 60, false)) is PagingSource.LoadResult.Invalid)
+    }
+
+    @Test fun observedPreviewRevisionIsExactAndAccessGated() = runBlocking {
+        val epoch = publish(row("external_primary", "Pictures/", MediaKind.IMAGE, 1, 1000, 1))
+        val observations = database.timelineDao().observePreviewSource("external_primary", MediaKind.IMAGE, 1)
+        assertEquals(com.mudlej.mjgallery.library.db.PreviewReadSnapshot(1, 1, epoch, "v1"), observations.first())
+        assertEquals(null, database.timelineDao().observePreviewSource("external_primary", MediaKind.VIDEO, 1).first())
+        database.libraryDao().gateAccess(MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED), false)
+        assertEquals(null, observations.first())
     }
 
     @Test

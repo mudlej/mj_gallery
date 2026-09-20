@@ -161,6 +161,7 @@ internal class AlbumContentPagingSource(
     private val timeZoneId: String,
     private val generation: TimelinePresentationSnapshot,
     private val albumCount: Int,
+    private val initialItems: List<TimelinePageItem> = emptyList(),
 ) : PagingSource<AlbumPageKey, TimelinePageItem>() {
     private val zoneId = ZoneId.of(timeZoneId)
 
@@ -191,6 +192,14 @@ internal class AlbumContentPagingSource(
         loadSize: Int,
     ): LoadResult.Page<AlbumPageKey, TimelinePageItem>? {
         if (albumCount == 0) return emptyPage()
+        if (initialItems.size == minOf(loadSize, albumCount) && initialItems.any { it.position == key?.position }) {
+            val first = initialItems.first()
+            val last = initialItems.last()
+            return LoadResult.Page(initialItems,
+                first.takeIf { it.globalOrdinal > 0 }?.toAlbumPageKey(),
+                last.takeIf { it.globalOrdinal < albumCount - 1 }?.toAlbumPageKey(),
+                first.globalOrdinal, albumCount - last.globalOrdinal - 1)
+        }
         if (key == null) {
             val expected = minOf(loadSize, albumCount)
             return dao.contentStart(

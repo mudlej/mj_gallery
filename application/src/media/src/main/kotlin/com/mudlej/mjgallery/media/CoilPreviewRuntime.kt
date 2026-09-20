@@ -69,11 +69,15 @@ internal fun PreviewSource.imageRequest(
         .memoryCacheKey(cacheKey)
         .diskCacheKey(cacheKey)
         .diskCachePolicy(CachePolicy.ENABLED)
-        .target(
-            onError = { completed(PreviewLoadOutcome.Error) },
-            onSuccess = { image -> completed(PreviewLoadOutcome.Success(image)) },
+        .listener(
+            onError = { _, result -> completed(if (result.throwable is PreviewAuthorityLost)
+                PreviewLoadOutcome.AuthorityLost else PreviewLoadOutcome.Error) },
+            onSuccess = { _, result ->
+                val permit = (result.request.data as? AuthorizedPreview)?.permit
+                completed(if (permit == null) PreviewLoadOutcome.AuthorityLost else PreviewLoadOutcome.Success(result.image, permit))
+            },
+            onCancel = { completed(PreviewLoadOutcome.Cancelled) },
         )
-        .listener(onCancel = { completed(PreviewLoadOutcome.Cancelled) })
         .build()
 }
 

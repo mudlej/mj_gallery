@@ -194,7 +194,7 @@ internal class PreviewWorkCoordinator @Inject constructor(
                     if (owner.visible) {
                         when (outcome) {
                             is PreviewLoadOutcome.Success -> counters.currentSucceeded()
-                            PreviewLoadOutcome.Error -> counters.currentFailed()
+                            PreviewLoadOutcome.Error, PreviewLoadOutcome.AuthorityLost -> counters.currentFailed()
                             PreviewLoadOutcome.Cancelled -> Unit
                         }
                     }

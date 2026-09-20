@@ -77,6 +77,15 @@ class RoomAlbumReader @Inject internal constructor(
             album.relativePath,
         )
         val resolved = resolveContentTarget(snapshot, album, count, target)
+        val initialKey = resolved?.let { AlbumPageKey(it.position, it.globalOrdinal, snapshot.presentationRevision) }
+        val initialPage = AlbumContentPagingSource(dao, album, timeZoneId, snapshot, count).load(
+            androidx.paging.PagingSource.LoadParams.Refresh(initialKey, DEEP_TIMELINE_PAGE_SIZE, false),
+        )
+        val initialItems = when (initialPage) {
+            is androidx.paging.PagingSource.LoadResult.Page -> initialPage.data
+            is androidx.paging.PagingSource.LoadResult.Error -> throw initialPage.throwable
+            is androidx.paging.PagingSource.LoadResult.Invalid -> throw AlbumReadException(AlbumReaderFailure.STALE_GENERATION)
+        }
         ensureCurrent(snapshot)
         AlbumContentGeneration(
             album = album,
@@ -87,10 +96,9 @@ class RoomAlbumReader @Inject internal constructor(
             pages = albumPagingFlow(
                 database,
                 ioDispatcher,
-                resolved?.let {
-                    AlbumPageKey(it.position, it.globalOrdinal, snapshot.presentationRevision)
-                },
-            ) { AlbumContentPagingSource(dao, album, timeZoneId, snapshot, count) },
+                initialKey,
+            ) { AlbumContentPagingSource(dao, album, timeZoneId, snapshot, count, initialItems) },
+            initialItems = initialItems,
         )
     }
 

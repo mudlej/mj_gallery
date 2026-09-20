@@ -150,7 +150,7 @@ class TimelineCachedPresentationTest {
                 }
             }
             compose.waitUntil(5_000) { (model.presentation.value.state as? TimelineScreenState.Content)?.settledPlacement == null && pageStarts.get() == 1 }
-            compose.onNodeWithTag("timeline-grid").performScrollToIndex(91)
+            compose.onNodeWithTag("timeline-grid").performScrollToIndex(1 + 90 / 3)
             val before = compose.onNodeWithContentDescription("cached-90.jpg", substring = true).fetchSemanticsNode().boundsInRoot
             compose.runOnIdle { shown = false }
             compose.runOnIdle { returning = true; shown = true }

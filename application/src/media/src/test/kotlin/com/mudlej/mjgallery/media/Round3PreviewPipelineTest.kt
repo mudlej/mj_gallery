@@ -145,7 +145,7 @@ class Round3PreviewPipelineTest {
         session.updateInputs(demand, inputEligible = true)
         val visibleResults = mutableListOf<PreviewLoadOutcome>()
         coordinator.acquireVisible(source(1), visibleResults::add)
-        val success = PreviewLoadOutcome.Success(TEST_IMAGE)
+        val success = PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1))
 
         val failure = runCatching { engine.completeFirst(success) }.exceptionOrNull()
 
@@ -180,7 +180,7 @@ class Round3PreviewPipelineTest {
         val executor = Executors.newSingleThreadExecutor()
         try {
             listOf(
-                PreviewLoadOutcome.Success(TEST_IMAGE),
+                PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1)),
                 PreviewLoadOutcome.Error,
                 PreviewLoadOutcome.Cancelled,
             ).forEach { outcome ->
@@ -285,7 +285,7 @@ class Round3PreviewPipelineTest {
         session.close()
         assertEquals(0, fixture.engine.entry(0).disposeCount.get())
 
-        val success = PreviewLoadOutcome.Success(TEST_IMAGE)
+        val success = PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1))
         fixture.engine.complete(0, success)
         assertEquals(listOf(success), visibleResults)
         assertEquals(0, fixture.counters.snapshot().prefetchRequests)
