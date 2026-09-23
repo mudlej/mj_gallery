@@ -65,6 +65,7 @@ internal fun TimelineGrid(
     renderIdentityMarkers: Boolean,
     bottomOverlayClearanceDp: Float,
     modifier: Modifier,
+    neighborLookup: PreviewNeighborLookup? = null,
 ) {
     val localLayout = windowLayout.forGeneration(content.generationIdentity)
     val gridState = rememberLazyListState()
@@ -230,7 +231,8 @@ internal fun TimelineGrid(
             }
         }
         TimelineViewportDemandEffect(gridState, navigation, localLayout, content.generationIdentity,
-            edge, columns, localLayout.generationMatches, placement == null, prefetchEligibility, previewPrefetchLifecycle)
+            edge, columns, localLayout.generationMatches, placement == null, prefetchEligibility, previewPrefetchLifecycle,
+            neighborLookup)
 
         fun beginInput() {
             viewportInputEpoch++

@@ -76,6 +76,9 @@ internal fun AlbumsScreen(
     gridConfiguration: MediaGridConfiguration = MediaGridConfiguration(MediaGridDensity.AUTOMATIC),
     onGridDensityChanged: suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult =
         { TimelineGridPreferenceWriteResult.SAVED },
+    coverPreview: CollectionCoverPreview? = null,
+    prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle? = null,
+    onWarmupAlbumPage: (suspend (AlbumId, Long) -> List<com.mudlej.mjgallery.domain.media.MediaTile>)? = null,
 ) {
     val content = state as? AlbumsScreenState.Content
     val pageRefreshFailed = content != null && !content.catalogOutdated && pagingIdentity == content.identity &&
@@ -166,6 +169,9 @@ internal fun AlbumsScreen(
                         layout,
                         gridConfiguration,
                         onGridDensityChanged,
+                        coverPreview,
+                        prefetch,
+                        onWarmupAlbumPage,
                     )
                 }
             }
@@ -186,6 +192,9 @@ private fun AlbumsGrid(
     layout: CollectionLayout,
     gridConfiguration: MediaGridConfiguration,
     onGridDensityChanged: suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult,
+    coverPreview: CollectionCoverPreview?,
+    prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle?,
+    onWarmupAlbumPage: (suspend (AlbumId, Long) -> List<com.mudlej.mjgallery.domain.media.MediaTile>)?,
 ) {
     val pagedValues = items.itemSnapshotList.items
     val usingSeed = pagingIdentity != content.identity || pagedValues.isEmpty()
@@ -287,6 +296,16 @@ private fun AlbumsGrid(
         } else {
             with(density) { 64.dp.roundToPx() }
         }
+        CollectionViewportDemandEffect(gridState, pageValues.map { value ->
+            val summary = value.item.summary
+            val source = coverPreview?.cachedSource(com.mudlej.mjgallery.library.CoverCollection.Album(summary.id), summary.cover) ?: summary.cover
+            PreviewCell(summary.id.stableKey(), source.toPreviewSource(tileEdgePx))
+        }, content.identity.generationId, "albums", columns,
+            placementAcknowledged && !content.catalogOutdated && !densityLayout.interacting, prefetch)
+        if (prefetch != null && onWarmupAlbumPage != null) {
+            AlbumEntryWarmupEffect(gridState, pageValues, content.identity,
+                placementAcknowledged && !content.catalogOutdated, prefetch, onWarmupAlbumPage)
+        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
@@ -314,6 +333,8 @@ private fun AlbumsGrid(
                         preview,
                         onOpenAlbum,
                         layout,
+                        coverPreview,
+                        content.visibility,
                     )
                 } else {
                     Box(Modifier.fillMaxWidth().aspectRatio(1f))
@@ -331,6 +352,8 @@ private fun AlbumCard(
     preview: TimelinePreview,
     onOpenAlbum: (AlbumId) -> Unit,
     layout: CollectionLayout,
+    coverPreview: CollectionCoverPreview?,
+    authority: com.mudlej.mjgallery.library.LibraryVisibility?,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val count = NumberFormat.getIntegerInstance(locale).format(item.summary.itemCount)
@@ -341,7 +364,11 @@ private fun AlbumCard(
     )
     val context = item.summary.id.displayContext()
     val description = stringResource(R.string.browse_album_description, name, countText, context)
-    val stablePreview = rememberMovableCollectionPreview(preview)
+    val stablePreview = rememberMovableCollectionPreview(TimelinePreview { tile, label, failure, edge, modifier ->
+        if (coverPreview == null) preview(tile, label, failure, edge, modifier)
+        else coverPreview(com.mudlej.mjgallery.library.CoverCollection.Album(item.summary.id), item.presentationRevision, authority,
+            item.summary.itemCount, tile, label, failure, edge, modifier)
+    })
     if (layout == CollectionLayout.LIST) {
         CollectionRow(name, countText, description, item.summary.cover, stablePreview,
             onOpen = { onOpenAlbum(item.summary.id) },

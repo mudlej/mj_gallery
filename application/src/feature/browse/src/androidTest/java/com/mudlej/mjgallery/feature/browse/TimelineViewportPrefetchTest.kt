@@ -18,6 +18,7 @@ import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mudlej.mjgallery.design.MjGalleryTheme
+import com.mudlej.mjgallery.media.PREVIEW_VIEWPORT_MAX_CANDIDATES
 import com.mudlej.mjgallery.media.PreviewViewportDemand
 import com.mudlej.mjgallery.media.PreviewViewportDirection
 import java.util.concurrent.atomic.AtomicInteger
@@ -35,7 +36,7 @@ class TimelineViewportPrefetchTest {
     private val fixture by lazy { TimelineScreenFixture(compose) }
 
     @Test
-    fun settledViewportExposesOnlyTwoDirectionAwareRowsForPrefetch() = with(fixture) {
+    fun settledViewportExposesFullSizedNearbyRowsAndSmallFartherPages() = with(fixture) {
         val prefetch = AtomicReference<PreviewViewportDemand>()
         val eligibleDemand = AtomicReference<Boolean>()
         val lifecycle = RecordingPrefetchLifecycle(onChanged = { demand, eligible ->
@@ -49,19 +50,68 @@ class TimelineViewportPrefetchTest {
             (1L..40L).mapIndexed { index, id -> item(id, index, startsDay = index == 0) },
             previewPrefetchLifecycle = lifecycle,
             modifier = Modifier.width(360.dp).height(320.dp),
-            density = Density(1f),
+            density = Density(3f),
         )
 
         compose.waitUntil(5_000) { prefetch.get() != null }
         val event = requireNotNull(prefetch.get())
         assertTrue(event.candidates.isNotEmpty())
-        assertTrue(event.candidates.size <= 6)
+        assertTrue(event.candidates.size > 6)
+        assertTrue(event.candidates.size <= PREVIEW_VIEWPORT_MAX_CANDIDATES)
+        val fullPage = pagePrefetchUnits(960f, event.visible.first().actualEdgePx.toFloat(), 12f, 3)
+        assertTrue(fullPage > 6)
+        assertTrue(event.candidates.take(fullPage).all { it.actualEdgePx > FAR_PREVIEW_EDGE_PX })
+        assertTrue(event.candidates.drop(fullPage).all { it.actualEdgePx == FAR_PREVIEW_EDGE_PX })
         assertTrue(
             event.visible.map { it.key }.toSet()
                 .intersect(event.candidates.map { it.key }.toSet()).isEmpty(),
         )
         assertEquals(PreviewViewportDirection.FORWARD, event.direction)
         assertEquals(true, eligibleDemand.get())
+    }
+
+    @Test
+    fun boundedIndexedLookaheadWarmsBeyondTheLoadedSixtyItemPage() = with(fixture) {
+        val latest = AtomicReference<PreviewViewportDemand>()
+        val lifecycle = RecordingPrefetchLifecycle(onChanged = { demand, eligible ->
+            if (eligible && demand != null) latest.set(demand)
+        })
+        val queryCount = AtomicInteger()
+        setTimeline(content(itemCount = 1_200),
+            (1L..60L).mapIndexed { index, id -> item(id, index, startsDay = index == 0) },
+            previewPrefetchLifecycle = lifecycle,
+            modifier = Modifier.width(360.dp).height(320.dp),
+            density = Density(3f),
+            neighborLookup = { anchor, direction, limit ->
+                queryCount.incrementAndGet()
+                assertEquals(PreviewViewportDirection.FORWARD, direction)
+                ((anchor.key.mediaStoreId + 1)..(anchor.key.mediaStoreId + limit)).map { id ->
+                    item(id, (id - 1).toInt()).media
+                }
+            })
+
+        compose.waitUntil(5_000) { latest.get()?.candidates?.size == PREVIEW_VIEWPORT_MAX_CANDIDATES }
+        val event = latest.get()
+        assertTrue(queryCount.get() > 0)
+        assertTrue(event.candidates.any { it.key.mediaStoreId > 60L })
+        val fullPage = pagePrefetchUnits(960f, event.visible.first().actualEdgePx.toFloat(), 12f, 3)
+        assertTrue(event.candidates.drop(fullPage).all { it.actualEdgePx == FAR_PREVIEW_EDGE_PX })
+    }
+
+    @Test
+    fun hiddenRetainedTimelineDoesNotQueryFarNeighbors() = with(fixture) {
+        val queries = AtomicInteger()
+        val eligible = AtomicReference<Boolean>()
+        setTimeline(content(itemCount = 400),
+            (1L..60L).mapIndexed { index, id -> item(id, index, startsDay = index == 0) },
+            previewPrefetchLifecycle = RecordingPrefetchLifecycle(onChanged = { _, active -> eligible.set(active) }),
+            neighborLookup = { _, _, _ -> queries.incrementAndGet(); emptyList() },
+            modifier = Modifier.width(360.dp).height(320.dp),
+            demandActive = false)
+
+        compose.waitForIdle()
+        assertEquals(0, queries.get())
+        assertEquals(false, eligible.get())
     }
 
     @Test

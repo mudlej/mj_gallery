@@ -4,7 +4,6 @@ import android.text.BidiFormatter
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.togetherWith
@@ -399,7 +398,7 @@ internal fun AppShell(
                                     hiltViewModelFactory = hiltViewModelFactory,
                                     initialPreferences = initialPreferences,
                                     preferenceStore = preferenceStore,
-                                    previewRenderer = previewRenderer,
+                                    previewRenderer = previewRenderer, previewPrefetchLifecycle = previewPrefetchLifecycle,
                                     onOpenAlbum = { navigate(AlbumKey(it)) },
                                     onOpenSettings = { navigate(SettingsKey) },
                                     layoutRegions = rootLayoutRegions,
@@ -409,7 +408,7 @@ internal fun AppShell(
                                 FoldersRoute(
                                     folder = null, hiltViewModelFactory = hiltViewModelFactory,
                                     initialPreferences = initialPreferences, preferenceStore = preferenceStore,
-                                    previewRenderer = previewRenderer,
+                                    previewRenderer = previewRenderer, previewPrefetchLifecycle = previewPrefetchLifecycle,
                                     onOpenFolder = { navigate(FolderKey(it)) },
                                     onBack = { pop() },
                                     onOpenSettings = { navigate(SettingsKey) },
@@ -431,7 +430,7 @@ internal fun AppShell(
                             hiltViewModelFactory = hiltViewModelFactory,
                             initialPreferences = initialPreferences,
                             preferenceStore = preferenceStore,
-                            previewRenderer = previewRenderer,
+                            previewRenderer = previewRenderer, previewPrefetchLifecycle = previewPrefetchLifecycle,
                             onBack = { pop() },
                             onOpenMedia = viewer.open,
                             viewerReturn = viewer.returned.value,
@@ -443,7 +442,7 @@ internal fun AppShell(
                             folder = key.folder,
                             hiltViewModelFactory = hiltViewModelFactory,
                             initialPreferences = initialPreferences, preferenceStore = preferenceStore,
-                            previewRenderer = previewRenderer,
+                            previewRenderer = previewRenderer, previewPrefetchLifecycle = previewPrefetchLifecycle,
                             onOpenFolder = { navigate(FolderKey(it)) },
                             onBack = { pop() },
                             onOpenSettings = { navigate(SettingsKey) },
@@ -526,9 +525,11 @@ internal fun AppShell(
             val decoratedEntries = rememberRetainedAppNavEntries(
                 backStack = backStack.map { it as AppNavKey },
                 entryProvider = appEntryProvider,
+                retainBrowseRoots = true,
             )
             NavDisplay(
                 entries = decoratedEntries,
+                sceneStrategies = listOf(rememberBrowseRetentionStrategy(current, decoratedEntries.last().contentKey)),
                 onBack = { pop() },
                 transitionSpec = { atomicShellRouteTransition() },
                 popTransitionSpec = { atomicShellRouteTransition() },
@@ -557,11 +558,10 @@ internal fun AppShell(
         viewer.opening()
     }
 }
-
 internal fun AppNavKey?.showsRootNavigation(): Boolean = this is RootKey
 
 internal fun atomicShellRouteTransition() =
-    fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
+    androidx.compose.animation.fadeIn(animationSpec = snap()) togetherWith fadeOut(animationSpec = snap())
 
 private fun Modifier.layoutBounds(bounds: MjLayoutBounds): Modifier = this
     .absoluteOffset(bounds.leftDp.dp, bounds.topDp.dp)

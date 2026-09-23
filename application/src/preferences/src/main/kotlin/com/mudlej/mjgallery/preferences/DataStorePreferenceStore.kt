@@ -298,9 +298,10 @@ internal class DataStorePreferenceStore(
 
     override suspend fun updateMediaGridDensity(
         surface: MediaGridSurface,
+        profile: TimelineGridProfile,
         density: MediaGridDensity,
     ): Either<PreferenceUpdateFailure, Unit> = update {
-        it[Keys.mediaGridDensity(surface)] = density.name
+        it[Keys.mediaGridDensity(surface, profile)] = density.name
     }
 
     override suspend fun updateAlbumsLayout(
@@ -355,10 +356,13 @@ internal class DataStorePreferenceStore(
             MediaGridDensity.AUTOMATIC,
         ) ?: return null
         val albumsGridDensity = stored.enumValue(Keys.albumsGridDensity, MediaGridDensity.AUTOMATIC) ?: return null
+        val expandedAlbumsGridDensity = stored.enumValue(Keys.expandedAlbumsGridDensity, MediaGridDensity.AUTOMATIC) ?: return null
+        val expandedAlbumContentGridDensity = stored.enumValue(Keys.expandedAlbumContentGridDensity, MediaGridDensity.AUTOMATIC) ?: return null
         val folderMediaGridDensity = stored.enumValue(
             Keys.folderMediaGridDensity,
             MediaGridDensity.AUTOMATIC,
         ) ?: return null
+        val expandedFolderMediaGridDensity = stored.enumValue(Keys.expandedFolderMediaGridDensity, MediaGridDensity.AUTOMATIC) ?: return null
         val albumsLayout = stored.enumValue(Keys.albumsLayout, CollectionLayout.GRID) ?: return null
         val foldersLayout = stored.enumValue(Keys.foldersLayout, CollectionLayout.LIST) ?: return null
         return AppPreferences(
@@ -369,8 +373,11 @@ internal class DataStorePreferenceStore(
             compactTimelineGridColumns = compactTimelineGridColumns,
             expandedTimelineGridColumns = expandedTimelineGridColumns,
             albumContentGridDensity = albumContentGridDensity,
+            expandedAlbumContentGridDensity = expandedAlbumContentGridDensity,
             albumsGridDensity = albumsGridDensity,
+            expandedAlbumsGridDensity = expandedAlbumsGridDensity,
             folderMediaGridDensity = folderMediaGridDensity,
+            expandedFolderMediaGridDensity = expandedFolderMediaGridDensity,
             albumsLayout = albumsLayout,
             foldersLayout = foldersLayout,
             secondaryRoutes = secondaryRoutes,
@@ -412,8 +419,11 @@ internal class DataStorePreferenceStore(
         val compactTimelineGridColumns = stringPreferencesKey("timeline_grid_compact_columns")
         val expandedTimelineGridColumns = stringPreferencesKey("timeline_grid_expanded_columns")
         val albumContentGridDensity = stringPreferencesKey("album_content_grid_columns")
+        val expandedAlbumContentGridDensity = stringPreferencesKey("album_content_grid_wide_columns")
         val albumsGridDensity = stringPreferencesKey("albums_grid_columns")
+        val expandedAlbumsGridDensity = stringPreferencesKey("albums_grid_wide_columns")
         val folderMediaGridDensity = stringPreferencesKey("folder_media_grid_columns")
+        val expandedFolderMediaGridDensity = stringPreferencesKey("folder_media_grid_wide_columns")
         val albumsLayout = stringPreferencesKey("albums_layout")
         val foldersLayout = stringPreferencesKey("folders_layout")
 
@@ -424,10 +434,10 @@ internal class DataStorePreferenceStore(
             TimelineGridProfile.EXPANDED -> expandedTimelineGridColumns
         }
 
-        fun mediaGridDensity(surface: MediaGridSurface): Preferences.Key<String> = when (surface) {
-            MediaGridSurface.ALBUMS -> albumsGridDensity
-            MediaGridSurface.ALBUM_CONTENT -> albumContentGridDensity
-            MediaGridSurface.FOLDER_MEDIA -> folderMediaGridDensity
+        fun mediaGridDensity(surface: MediaGridSurface, profile: TimelineGridProfile): Preferences.Key<String> = when (surface) {
+            MediaGridSurface.ALBUMS -> if (profile == TimelineGridProfile.COMPACT) albumsGridDensity else expandedAlbumsGridDensity
+            MediaGridSurface.ALBUM_CONTENT -> if (profile == TimelineGridProfile.COMPACT) albumContentGridDensity else expandedAlbumContentGridDensity
+            MediaGridSurface.FOLDER_MEDIA -> if (profile == TimelineGridProfile.COMPACT) folderMediaGridDensity else expandedFolderMediaGridDensity
         }
     }
 

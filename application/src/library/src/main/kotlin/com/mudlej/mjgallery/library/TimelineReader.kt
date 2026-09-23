@@ -52,7 +52,27 @@ class RoomTimelineReader @Inject internal constructor(
     private val dao: TimelineDao,
     @LibraryDefault private val preparationDispatcher: CoroutineDispatcher = Dispatchers.Default,
     @LibraryIo private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : TimelineReader {
+) : TimelineReader, TimelineWarmupReader {
+    override suspend fun neighbors(query: TimelineQuery, revision: Long, anchor: TimelinePosition,
+        side: PreviewNeighborSide, limit: Int): Either<TimelineReaderFailure, List<com.mudlej.mjgallery.domain.media.MediaTile>> {
+        require(limit in 1..PREVIEW_NEIGHBOR_READ_LIMIT)
+        return try {
+            val snapshot = dao.presentationSnapshot()?.takeIf { it.phase == AccessPhase.READY }
+                ?: return TimelineReaderFailure.NOT_READY.left()
+            if (snapshot.presentationRevision != revision) return TimelineReaderFailure.STALE_GENERATION.left()
+            val rows = when (side) {
+                PreviewNeighborSide.NEXT -> query.rowsAfter(dao, revision, anchor, limit)
+                PreviewNeighborSide.PREVIOUS -> query.rowsBefore(dao, revision, anchor, limit)
+            }
+            if (!dao.presentationSnapshot().matches(snapshot)) TimelineReaderFailure.STALE_GENERATION.left()
+            else rows.map { it.media() }.right()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: SQLiteException) {
+            failure.toTimelineReaderFailure()?.left() ?: throw failure
+        }
+    }
+
     private val mutableCounters = MutableTimelineReaderCounters()
     private val rebuildMutex = Mutex()
     private var rebuildObserver = TimelineSeekRebuildObserver {}

@@ -13,13 +13,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import com.mudlej.mjgallery.preferences.MediaGridDensity
+import com.mudlej.mjgallery.preferences.MediaGridSurface
+import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import kotlinx.coroutines.launch
 
 internal data class GridDensityLayout(
     val columns: Int,
     val inputModifier: Modifier,
+    val interacting: Boolean,
 )
+
+internal fun AppPreferences.collectionGridConfiguration(
+    surface: MediaGridSurface,
+    widthDp: Float,
+): MediaGridConfiguration = MediaGridConfiguration(mediaGridDensity(surface, resolveTimelineGridProfile(widthDp)))
 
 internal data class GridDensityAnchor(
     val key: String,
@@ -28,6 +36,7 @@ internal data class GridDensityAnchor(
 )
 
 private class GridDensitySession {
+    var interacting by mutableStateOf(false)
     var provisionalColumns by mutableStateOf<Int?>(null)
     var generation by mutableLongStateOf(0L)
     var reflowRequest by mutableStateOf<GridReflowRequest?>(null)
@@ -48,7 +57,8 @@ internal fun rememberMediaGridDensityLayout(
     onReflow: suspend (GridDensityAnchor) -> Unit,
     onPersist: suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult,
 ): GridDensityLayout {
-    val session = remember(contentGeneration) { GridDensitySession() }
+    val profile = resolveTimelineGridProfile(availableWidthDp)
+    val session = remember(contentGeneration, profile) { GridDensitySession() }
     val scope = rememberCoroutineScope()
     val maximum = resolveMediaGridColumnCount(
         availableWidthDp,
@@ -81,12 +91,14 @@ internal fun rememberMediaGridDensityLayout(
             anchorAt = { currentAnchorAt.value(it) },
             gestureAllowed = { currentGestureAllowed.value() },
             onStep = { steppedColumns, anchor ->
+                session.interacting = true
                 session.provisionalColumns = steppedColumns
                 val generation = ++session.generation
                 if (anchor != null) session.reflowRequest = GridReflowRequest(generation, anchor)
                 generation
             },
             onFinished = { _, finalColumns, anchor, finishedGeneration ->
+                session.interacting = false
                 scope.launch {
                     val density = MediaGridDensity.fixed(finalColumns) ?: return@launch
                     val result = currentPersist.value(density)
@@ -103,5 +115,5 @@ internal fun rememberMediaGridDensityLayout(
             },
         )
     }
-    return GridDensityLayout(columns, input)
+    return GridDensityLayout(columns, input, session.interacting)
 }

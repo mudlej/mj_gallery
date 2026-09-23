@@ -15,6 +15,37 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class LibraryMediaReadAuthorityTest {
+    @Test fun `only live observed authority permits synchronous reuse and shared observers avoid another provider query`() = runBlocking {
+        val fixture = Fixture()
+        assertNull(fixture.authority.currentPermit(fixture.source))
+        val first = Channel<MediaReadPermit?>(Channel.UNLIMITED)
+        val second = Channel<MediaReadPermit?>(Channel.UNLIMITED)
+        val one = launch { fixture.authority.observe(fixture.source).collect { first.send(it) } }
+        val permit = withTimeout(2000) { first.receive() }
+        assertEquals(permit, fixture.authority.currentPermit(fixture.source))
+        val two = launch { fixture.authority.observe(fixture.source).collect { second.send(it) } }
+        assertEquals(permit, withTimeout(2000) { second.receive() })
+        assertEquals(1, fixture.reads)
+        fixture.row = fixture.row!!.copy(generationModified = 3)
+        assertTrue(fixture.authority.authorize(fixture.source).isLeft())
+        assertNull(fixture.authority.currentPermit(fixture.source))
+        fixture.row = fixture.row!!.copy(generationModified = 2)
+        fixture.snapshot.value = fixture.snapshot.value!!.copy(generationModified = 3)
+        withTimeout(2000) { while (first.receive() != null) Unit }
+        withTimeout(2000) { while (second.receive() != null) Unit }
+        fixture.snapshot.value = fixture.snapshot.value!!.copy(generationModified = 2)
+        assertEquals(permit, withTimeout(2000) { first.receive() })
+        assertEquals(permit, withTimeout(2000) { second.receive() })
+        fixture.scope = MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED)
+        assertNull(fixture.authority.currentPermit(fixture.source))
+        fixture.scope = fixture.ready.scope
+        one.cancel(); one.join()
+        assertEquals(permit, fixture.authority.currentPermit(fixture.source))
+        two.cancel(); two.join()
+        assertNull(fixture.authority.currentPermit(fixture.source))
+        assertNull(fixture.authority.currentPermit(fixture.source.copy(generationModified = 3)))
+    }
+
     @Test fun `an unrelated provider publication during validation does not revoke unchanged pixels`() = runBlocking {
         val fixture = Fixture()
         fixture.afterRead = { fixture.generation++; fixture.afterRead = {} }
@@ -107,7 +138,7 @@ class LibraryMediaReadAuthorityTest {
     @Test fun `provider failure fails closed and cancellation propagates`() = runBlocking<Unit> {
         val fixture = Fixture()
         fixture.failed = true
-        assertTrue(fixture.authority.authorize(fixture.source).isLeft())
+        assertEquals(MediaReadFailure.TEMPORARY, fixture.authority.authorize(fixture.source).leftOrNull())
         fixture.afterRead = { throw CancellationException("cancelled") }
         assertThrows(CancellationException::class.java) { runBlocking { fixture.authority.authorize(fixture.source) } }
     }

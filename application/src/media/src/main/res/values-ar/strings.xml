@@ -4,4 +4,5 @@
     <string name="media_zoom_out">تصغير</string>
     <string name="media_zoom_reset">إعادة ضبط التكبير</string>
     <string name="media_zoom_level">التكبير %1$.1f مرة</string>
+    <string name="media_retry_preview">إعادة محاولة تحميل الصورة المصغرة</string>
 </resources>

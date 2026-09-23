@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import coil3.request.SuccessResult
 import coil3.request.ErrorResult
 import coil3.toBitmap
+import coil3.asImage
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import kotlinx.coroutines.delay
@@ -25,6 +26,56 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PreviewDiskCacheTest {
+    @Test fun scrollingBurstPersistsBeyondFourPendingWritesWithoutRetainingAnotherBitmapCache() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val counters = PreviewPerformanceCounters().apply { setEnabled(true) }
+        val previews = PreviewDiskCache(PreviewTestAuthority(), counters)
+        val base = createPreviewImageLoader(context, false, previews)
+        val cache = checkNotNull(base.diskCache)
+        cache.clear()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val loader = coil3.ImageLoader.Builder(context).diskCache(object : coil3.disk.DiskCache by cache {
+            override fun openEditor(key: String): coil3.disk.DiskCache.Editor? {
+                entered.countDown()
+                check(gate.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                return cache.openEditor(key)
+            }
+        }).components {
+            add(previews as coil3.intercept.Interceptor)
+            add(previews as coil3.fetch.Fetcher.Factory<AuthorizedPreview>)
+            add(coil3.fetch.Fetcher.Factory<coil3.Uri> { _, _, _ -> coil3.fetch.Fetcher {
+                coil3.fetch.ImageFetchResult(Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).asImage(),
+                    false, coil3.decode.DataSource.DISK)
+            } })
+        }.build()
+        val sources = (1L..24L).map { PreviewSource(MediaKey.create("external_primary", MediaKind.IMAGE, it).getOrNull()!!, 1, 100, 64) }
+        try {
+            val displayed = sources.map { source ->
+                val result = loader.execute(source.imageRequest(context) {})
+                if (result is ErrorResult) throw AssertionError("Burst load failed", result.throwable)
+                result as SuccessResult
+            }
+            assertTrue(entered.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(24, displayed.size)
+            assertTrue(counters.snapshot().thumbnailDiskWriteDeferrals >= 20)
+            gate.countDown()
+            withTimeout(10_000) { while (counters.snapshot().thumbnailDiskWrites < 24) delay(10) }
+            assertEquals(0L, counters.snapshot().thumbnailDiskWriteSkips)
+            assertTrue(counters.snapshot().thumbnailDiskEncodedBytes > 0)
+            loader.memoryCache!!.clear()
+            sources.forEach { assertTrue(loader.execute(it.imageRequest(context) {}) is SuccessResult) }
+            assertEquals(24L, counters.snapshot().originalSourceDecodes)
+            assertEquals(24L, counters.snapshot().thumbnailDiskHits)
+        } finally {
+            gate.countDown()
+            previews.close()
+            loader.shutdown()
+            base.shutdown()
+            cache.shutdown()
+        }
+    }
+
     @Test fun localPreviewProducesPersistentThumbnail() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val resolver = context.contentResolver
@@ -55,6 +106,12 @@ class PreviewDiskCacheTest {
             val cold = loader.execute(source.imageRequest(context) {}) as SuccessResult
             withTimeout(3_000) { while (counters.snapshot().thumbnailDiskWrites == 0L) delay(10) }
             assertTrue(loader.diskCache!!.size > 0L)
+            val observed = object : com.mudlej.mjgallery.domain.media.MediaReadAuthority by authority {
+                override fun currentPermit(source: com.mudlej.mjgallery.domain.media.MediaReadIdentity) = authority.permit.takeIf { authority.allowed }
+            }
+            val cached = CoilPreviewWorkEngine(context, loader, observed).cached(source, authority.permit)
+            assertTrue("Actual Coil result keys must support the fast memory path", cached != null)
+            assertTrue(cold.image.toBitmap().sameAs(cached!!.outcome.image.toBitmap()))
             assertTrue(loader.execute(source.imageRequest(context) {}) is SuccessResult)
             assertEquals(1L, counters.snapshot().memoryHits)
             loader.memoryCache!!.clear()

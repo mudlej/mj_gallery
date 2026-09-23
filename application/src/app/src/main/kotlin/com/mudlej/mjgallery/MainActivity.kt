@@ -5,12 +5,17 @@ import android.text.BidiFormatter
 import android.view.KeyEvent
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
 import com.mudlej.mjgallery.integration.AppShell
+import com.mudlej.mjgallery.feature.browse.StartupBrowsePreviewWarmup
+import com.mudlej.mjgallery.library.AlbumReader
+import com.mudlej.mjgallery.library.FolderReader
 import com.mudlej.mjgallery.library.LibraryCoordinator
 import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.media.PreviewPerformanceCounters
@@ -34,6 +39,8 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var previewPrefetchLifecycle: PreviewPrefetchLifecycle
     @Inject lateinit var previewPerformanceCounters: PreviewPerformanceCounters
     @Inject lateinit var libraryCoordinator: LibraryCoordinator
+    @Inject lateinit var albumReader: AlbumReader
+    @Inject lateinit var folderReader: FolderReader
 
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,6 +92,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
         setContent {
+            val library by libraryCoordinator.state.collectAsStateWithLifecycle()
+            val loadedPreferences by preferenceStore.state.collectAsStateWithLifecycle(PreferenceLoadState.Ready(initial))
+            val currentPreferences = (loadedPreferences as? PreferenceLoadState.Ready)?.preferences ?: initial
+            StartupBrowsePreviewWarmup(library, currentPreferences.selectedRoot,
+                currentPreferences.secondaryRoutes.isEmpty(), albumReader, folderReader, previewPrefetchLifecycle)
             AppShell(
                 activity = this,
                 hiltViewModelFactory = defaultViewModelProviderFactory,

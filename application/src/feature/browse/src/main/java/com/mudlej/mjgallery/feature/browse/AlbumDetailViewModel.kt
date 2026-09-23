@@ -40,6 +40,7 @@ import kotlinx.coroutines.launch
 internal class AlbumDetailViewModel private constructor(
     private val libraryStates: StateFlow<LibraryState>,
     private val reader: AlbumReader,
+    private val warmupReader: com.mudlej.mjgallery.library.AlbumWarmupReader?,
     private val savedStateHandle: SavedStateHandle,
     private val retryLibrary: () -> Unit,
     private val requestRefresh: (RefreshTrigger) -> Unit,
@@ -48,10 +49,12 @@ internal class AlbumDetailViewModel private constructor(
     constructor(
         coordinator: LibraryCoordinator,
         reader: AlbumReader,
+        warmupReader: com.mudlej.mjgallery.library.AlbumWarmupReader,
         savedStateHandle: SavedStateHandle,
     ) : this(
         coordinator.state,
         reader,
+        warmupReader,
         savedStateHandle,
         coordinator::retry,
         coordinator::requestRefresh,
@@ -61,7 +64,11 @@ internal class AlbumDetailViewModel private constructor(
         libraryStates: StateFlow<LibraryState>,
         reader: AlbumReader,
         savedStateHandle: SavedStateHandle,
-    ) : this(libraryStates, reader, savedStateHandle, {}, {})
+    ) : this(libraryStates, reader, null, savedStateHandle, {}, {})
+
+    suspend fun warmupNeighbors(album: AlbumId, revision: Long, anchor: TimelinePosition,
+        side: com.mudlej.mjgallery.library.PreviewNeighborSide, limit: Int): List<com.mudlej.mjgallery.domain.media.MediaTile> =
+        warmupReader?.neighbors(album, revision, anchor, side, limit)?.getOrNull().orEmpty()
 
     private val album = MutableStateFlow<AlbumId?>(null)
     private val timeZoneId = MutableStateFlow(ZoneId.systemDefault().id)

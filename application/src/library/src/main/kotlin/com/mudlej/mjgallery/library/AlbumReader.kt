@@ -24,7 +24,34 @@ class RoomAlbumReader @Inject internal constructor(
     private val database: LibraryDatabase,
     private val dao: AlbumDao,
     @LibraryIo private val ioDispatcher: CoroutineDispatcher,
-) : AlbumReader {
+) : AlbumReader, AlbumWarmupReader {
+    override suspend fun firstPage(album: AlbumId, revision: Long): Either<AlbumReaderFailure, List<com.mudlej.mjgallery.domain.media.MediaTile>> = read {
+        val snapshot = readySnapshot()
+        if (snapshot.presentationRevision != revision) throw AlbumReadException(AlbumReaderFailure.STALE_GENERATION)
+        val media = dao.contentStart(revision, album.volumeName, album.relativePath, DEEP_TIMELINE_PAGE_SIZE)
+            .map(TimelinePageRow::media)
+        ensureCurrent(snapshot)
+        media
+    }
+
+    override suspend fun neighbors(album: AlbumId, revision: Long, anchor: TimelinePosition,
+        side: PreviewNeighborSide, limit: Int): Either<AlbumReaderFailure, List<com.mudlej.mjgallery.domain.media.MediaTile>> = read {
+        require(limit in 1..PREVIEW_NEIGHBOR_READ_LIMIT)
+        require(anchor.key.volumeName == album.volumeName)
+        val snapshot = readySnapshot()
+        if (snapshot.presentationRevision != revision) throw AlbumReadException(AlbumReaderFailure.STALE_GENERATION)
+        val rows = when (side) {
+            PreviewNeighborSide.NEXT -> dao.contentAfter(revision, album.volumeName, album.relativePath,
+                descendingTimelineComponent(anchor.timelineInstant), descendingTimelineComponent(anchor.dateAdded),
+                anchor.key.kind, descendingTimelineComponent(anchor.key.mediaStoreId), limit)
+            PreviewNeighborSide.PREVIOUS -> dao.contentBefore(revision, album.volumeName, album.relativePath,
+                descendingTimelineComponent(anchor.timelineInstant), descendingTimelineComponent(anchor.dateAdded),
+                anchor.key.kind, descendingTimelineComponent(anchor.key.mediaStoreId), limit)
+        }
+        ensureCurrent(snapshot)
+        rows.map(TimelinePageRow::media)
+    }
+
     override suspend fun openCatalog(
         target: AlbumCatalogTarget?,
     ): Either<AlbumReaderFailure, AlbumCatalogGeneration> = read {

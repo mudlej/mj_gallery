@@ -4,6 +4,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material3.Icon
@@ -14,6 +16,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,7 +43,7 @@ import javax.inject.Singleton
 
 internal const val PREVIEW_TRANSFORM_CENTER_CROP = "center-crop"
 internal const val PREVIEW_FETCH_DECODE_PARALLELISM = 4
-const val PREVIEW_VIEWPORT_MAX_CANDIDATES = 20
+const val PREVIEW_VIEWPORT_MAX_CANDIDATES = 1_000
 internal const val PREVIEW_VIEWPORT_MAX_VISIBLE_SOURCES = 420
 internal const val PREVIEW_DISK_CACHE_MAX_BYTES = 250L * 1024L * 1024L
 
@@ -93,12 +98,22 @@ data class PreviewRequest(
     val source: PreviewSource,
     val contentDescription: String,
     val failureDescription: String,
+    val retryToken: Long = 0,
+    val retryAllowance: Int = 2,
+    val followUp: Boolean = false,
+    val onEvent: ((PreviewEvent) -> Unit)? = null,
+    val allowRetry: Boolean = true,
 )
+
+enum class PreviewStatus { SUCCESS, UNREADABLE, TEMPORARY, UNAVAILABLE }
+data class PreviewEvent(val identity: PreviewRequestIdentity, val status: PreviewStatus, val retriesUsed: Int)
 
 fun interface PreviewRenderer {
     @Composable
     operator fun invoke(request: PreviewRequest, modifier: Modifier)
 }
+
+val LocalPreviewDemandActive = androidx.compose.runtime.staticCompositionLocalOf { true }
 
 enum class PreviewViewportDirection { FORWARD, BACKWARD }
 
@@ -118,12 +133,6 @@ data class PreviewViewportDemand(
         require(queryToken.isNotBlank())
         require(visible.size <= PREVIEW_VIEWPORT_MAX_VISIBLE_SOURCES)
         require(candidates.size <= PREVIEW_VIEWPORT_MAX_CANDIDATES)
-        val buckets = (visible.asSequence() + candidates.asSequence())
-            .map { it.identity.decodeSizeBucketPx }
-            .distinct()
-            .take(2)
-            .toList()
-        require(buckets.size <= 1) { "One viewport demand must use one decode-size bucket" }
     }
 }
 
@@ -148,6 +157,10 @@ data class PreviewPerformanceSnapshot(
     val originalSourceDecodes: Long = 0,
     val thumbnailDiskWrites: Long = 0,
     val thumbnailDiskFailures: Long = 0,
+    val cachedRenditionFallbacks: Long = 0,
+    val thumbnailDiskWriteDeferrals: Long = 0,
+    val thumbnailDiskWriteSkips: Long = 0,
+    val thumbnailDiskEncodedBytes: Long = 0,
 )
 
 @Singleton
@@ -165,6 +178,10 @@ class PreviewPerformanceCounters @Inject constructor() {
     private val sourceDecodes = AtomicLong()
     private val diskWrites = AtomicLong()
     private val diskFailures = AtomicLong()
+    private val renditionFallbacks = AtomicLong()
+    private val diskDeferrals = AtomicLong()
+    private val diskSkips = AtomicLong()
+    private val diskBytes = AtomicLong()
 
     fun setEnabled(enabled: Boolean) {
         this.enabled = enabled
@@ -183,6 +200,10 @@ class PreviewPerformanceCounters @Inject constructor() {
         sourceDecodes.set(0)
         diskWrites.set(0)
         diskFailures.set(0)
+        renditionFallbacks.set(0)
+        diskDeferrals.set(0)
+        diskSkips.set(0)
+        diskBytes.set(0)
     }
 
     fun snapshot() = PreviewPerformanceSnapshot(
@@ -199,6 +220,10 @@ class PreviewPerformanceCounters @Inject constructor() {
         originalSourceDecodes = sourceDecodes.get(),
         thumbnailDiskWrites = diskWrites.get(),
         thumbnailDiskFailures = diskFailures.get(),
+        cachedRenditionFallbacks = renditionFallbacks.get(),
+        thumbnailDiskWriteDeferrals = diskDeferrals.get(),
+        thumbnailDiskWriteSkips = diskSkips.get(),
+        thumbnailDiskEncodedBytes = diskBytes.get(),
     )
 
     internal fun renderRequested(bucketPx: Int) = record(renderRequests, bucketPx)
@@ -222,8 +247,11 @@ class PreviewPerformanceCounters @Inject constructor() {
     internal fun memoryHit() { if (enabled) memoryHits.incrementAndGet() }
     internal fun diskHit() { if (enabled) diskHits.incrementAndGet() }
     internal fun sourceDecode() { if (enabled) sourceDecodes.incrementAndGet() }
-    internal fun diskWrite() { if (enabled) diskWrites.incrementAndGet() }
+    internal fun diskWrite(bytes: Long = 0) { if (enabled) { diskWrites.incrementAndGet(); diskBytes.addAndGet(bytes) } }
+    internal fun diskWriteDeferred() { if (enabled) diskDeferrals.incrementAndGet() }
+    internal fun diskWriteSkipped() { if (enabled) diskSkips.incrementAndGet() }
     internal fun diskFailure() { if (enabled) diskFailures.incrementAndGet() }
+    internal fun renditionFallback() { if (enabled) renditionFallbacks.incrementAndGet() }
 
     private fun record(counter: AtomicLong, bucketPx: Int) {
         if (!enabled) return
@@ -240,40 +268,90 @@ internal class CoilMediaPreview @Inject constructor(
     @Composable
     override fun invoke(request: PreviewRequest, modifier: Modifier) {
         val identity = request.source.identity
+        val demandActive = LocalPreviewDemandActive.current
+        val latestDemandActive by rememberUpdatedState(demandActive)
+        val latestSource by rememberUpdatedState(request.source)
+        val initialPermit = authority.currentPermit(request.source.readIdentity)
         var presentation by remember(request.source.readIdentity) {
-            mutableStateOf(PreviewPresentationState(identity))
+            val cached = initialPermit?.let { requests.cached(request.source, it) }
+            if (cached != null) requests.recordMemoryPresentation(request.source, cached.identity == identity)
+            mutableStateOf(PreviewPresentationState(identity, cached?.outcome, cached?.identity))
         }
         presentation = presentation.requested(identity)
-        var permit by remember(request.source.readIdentity) { mutableStateOf<MediaReadPermit?>(null) }
+        var permit by remember(request.source.readIdentity) { mutableStateOf(initialPermit) }
+        var retry by remember(request.source.readIdentity) { mutableLongStateOf(0) }
+        var appliedRetry by remember(request.source.readIdentity) { mutableStateOf(0L to 0L) }
+        var checked by remember(request.source.readIdentity) { mutableStateOf(false) }
+        var hadPermit by remember(request.source.readIdentity) { mutableStateOf(false) }
+        var validation by remember(request.source.readIdentity) { mutableLongStateOf(0) }
+        val event by rememberUpdatedState(request.onEvent)
         val lifecycle = LocalLifecycleOwner.current.lifecycle
-        LaunchedEffect(authority, request.source.readIdentity, lifecycle) {
+        LaunchedEffect(authority, request.source.readIdentity, lifecycle, retry, request.retryToken) {
+            if (appliedRetry != (retry to request.retryToken)) {
+                appliedRetry = retry to request.retryToken
+                requests.retry(request.source)
+                hadPermit = false
+            }
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 try {
                     authority.observe(request.source.readIdentity).collect { current ->
                         permit = current
+                        checked = true
+                        if (current != null) hadPermit = true else validation++
                         val displayed = presentation.outcome as? PreviewLoadOutcome.Success
                         if (current == null || displayed != null && displayed.permit != current) {
-                            presentation = PreviewPresentationState(presentation.identity)
+                            presentation = PreviewPresentationState(presentation.identity,
+                                if (current == null) PreviewLoadOutcome.AuthorityLost else null)
+                        }
+                        if (latestDemandActive && current != null && presentation.loadedIdentity != latestSource.identity) {
+                            requests.cached(latestSource, current)?.let { cached ->
+                                presentation = PreviewPresentationState(latestSource.identity, cached.outcome, cached.identity)
+                                requests.recordMemoryPresentation(latestSource, cached.identity == latestSource.identity)
+                            }
                         }
                     }
                 } finally {
                     permit = null
+                    checked = false
+                    validation++
                     presentation = presentation.ownershipStopped()
                 }
             }
         }
-        DisposableEffect(requests, identity, permit, lifecycle) {
+        val canRequest = demandActive && checked && (permit != null || !hadPermit)
+        val volumeVersion = authority.volumeVersion(request.source.key.volumeName)
+        DisposableEffect(requests, identity, volumeVersion, lifecycle, canRequest, validation, retry, request.retryToken) {
             var active = true
             val authorized = permit
+            val receipt = validation
+            if (demandActive && authorized != null && presentation.loadedIdentity != identity) {
+                requests.cached(request.source, authorized)?.takeIf { it.identity != presentation.loadedIdentity }?.let { cached ->
+                    presentation = PreviewPresentationState(identity, cached.outcome, cached.identity)
+                    requests.recordMemoryPresentation(request.source, cached.identity == identity)
+                }
+            }
             val displayed = presentation.outcome as? PreviewLoadOutcome.Success
-            val handle = if (authorized != null && !(displayed?.permit == authorized && presentation.loadedIdentity == identity)) {
-                requests.acquireVisible(request.source) { completed ->
-                    if (active && permit == authorized && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                        presentation = presentation.completed(identity, if (completed is PreviewLoadOutcome.Success && completed.permit != authorized)
-                            PreviewLoadOutcome.AuthorityLost else completed)
+            val handle = if (canRequest && !(displayed != null && displayed.permit == authorized && presentation.loadedIdentity == identity)) {
+                requests.acquireVisible(request.source, request.retryAllowance, request.followUp) { completed ->
+                    if (active && validation == receipt && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        val outcome = if (completed is PreviewLoadOutcome.Success && authorized != null && completed.permit != authorized)
+                            PreviewLoadOutcome.AuthorityLost else completed
+                        if (outcome is PreviewLoadOutcome.Success) { permit = outcome.permit; hadPermit = true }
+                        presentation = presentation.completed(identity, outcome)
+                        if (outcome != PreviewLoadOutcome.Cancelled) event?.invoke(PreviewEvent(identity, when (outcome) {
+                            is PreviewLoadOutcome.Success -> PreviewStatus.SUCCESS
+                            PreviewLoadOutcome.Unreadable -> PreviewStatus.UNREADABLE
+                            PreviewLoadOutcome.Transient -> PreviewStatus.TEMPORARY
+                            else -> PreviewStatus.UNAVAILABLE
+                        }, requests.retriesUsed(request.source)))
                     }
                 }
-            } else null
+            } else {
+                if (checked && authorized != null && displayed?.permit == authorized && presentation.loadedIdentity == identity) {
+                    event?.invoke(PreviewEvent(identity, PreviewStatus.SUCCESS, 0))
+                }
+                null
+            }
             onDispose {
                 active = false
                 handle?.dispose()
@@ -295,11 +373,14 @@ internal class CoilMediaPreview @Inject constructor(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (presentation.outcome == PreviewLoadOutcome.Error || presentation.outcome == PreviewLoadOutcome.AuthorityLost) {
+            if (image == null && presentation.outcome != null && presentation.outcome != PreviewLoadOutcome.Cancelled) {
                 Icon(
                     imageVector = Icons.Outlined.BrokenImage,
                     contentDescription = request.failureDescription,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = if (request.allowRetry) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .clickable(onClickLabel = androidx.compose.ui.res.stringResource(R.string.media_retry_preview)) { retry++ }
+                        else Modifier,
                 )
             }
         }
@@ -310,6 +391,8 @@ internal sealed interface PreviewLoadOutcome {
     data class Success(val image: Image, val permit: MediaReadPermit) : PreviewLoadOutcome
     data object Error : PreviewLoadOutcome
     data object AuthorityLost : PreviewLoadOutcome
+    data object Unreadable : PreviewLoadOutcome
+    data object Transient : PreviewLoadOutcome
     data object Cancelled : PreviewLoadOutcome
 }
 
@@ -328,7 +411,8 @@ internal data class PreviewPresentationState(
         completedOutcome: PreviewLoadOutcome,
     ): PreviewPresentationState = if (completedIdentity == identity) {
         if (outcome is PreviewLoadOutcome.Success &&
-            (completedOutcome == PreviewLoadOutcome.Cancelled || completedOutcome == PreviewLoadOutcome.Error)
+            (completedOutcome == PreviewLoadOutcome.Cancelled || completedOutcome == PreviewLoadOutcome.Error ||
+                completedOutcome == PreviewLoadOutcome.Unreadable || completedOutcome == PreviewLoadOutcome.Transient)
         ) this else copy(outcome = completedOutcome, loadedIdentity = identity.takeIf { completedOutcome is PreviewLoadOutcome.Success })
     } else {
         this

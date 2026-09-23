@@ -189,6 +189,7 @@ class AppLocalePolicyTest {
 
         override suspend fun updateMediaGridDensity(
             surface: MediaGridSurface,
+            profile: TimelineGridProfile,
             density: MediaGridDensity,
         ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
 

@@ -8,6 +8,7 @@ import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.TimelineQuery
+import com.mudlej.mjgallery.media.PREVIEW_VIEWPORT_MAX_CANDIDATES
 import com.mudlej.mjgallery.media.PreviewViewportDirection
 import java.time.LocalDate
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -123,6 +124,27 @@ class TimelineLocalLayoutTest {
                 limit = 6,
             ).map { it.globalOrdinal },
         )
+    }
+
+    @Test
+    fun `farther page candidates use a bounded small rendition while the next page retains tile size`() {
+        val values = List(TIMELINE_LOCAL_MEDIA_LIMIT) { index -> item(index) }
+        val local = layout(values, globalItemCount = 25_000)
+        val selected = local.prefetchCandidates(setOf(0, 1, 2), PreviewViewportDirection.FORWARD,
+            PREVIEW_VIEWPORT_MAX_CANDIDATES)
+            .map { it.media.toPreviewSource(480) }
+        val pageSize = pagePrefetchUnits(1_440f, 480f, 12f, columns = 3)
+        val tiered = viewportPrefetchRenditions(selected, nearCount = pageSize)
+
+        assertEquals(9, pageSize)
+        assertEquals(selected.size, tiered.size)
+        assertTrue(tiered.size > pageSize && tiered.size <= TIMELINE_LOCAL_MEDIA_LIMIT)
+        assertEquals(List(pageSize) { 480 }, tiered.take(pageSize).map { it.actualEdgePx })
+        assertEquals(List(selected.size - pageSize) { 128 },
+            tiered.drop(pageSize).map { it.actualEdgePx })
+        assertEquals(selected.map { it.key }, tiered.map { it.key })
+        assertEquals(selected.map { it.generationModified }, tiered.map { it.generationModified })
+        assertEquals(64, viewportPrefetchRenditions(selected.take(2).map { it.copy(actualEdgePx = 64) }, 0).first().actualEdgePx)
     }
 
     @Test

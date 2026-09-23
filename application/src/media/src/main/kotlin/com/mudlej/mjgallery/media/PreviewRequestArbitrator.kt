@@ -2,6 +2,8 @@ package com.mudlej.mjgallery.media
 
 import android.content.Context
 import coil3.ImageLoader
+import coil3.memory.MemoryCache
+import com.mudlej.mjgallery.domain.media.MediaReadPermit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
@@ -13,7 +15,11 @@ internal fun interface PreviewWorkHandle {
 
 internal fun interface PreviewWorkEngine {
     fun enqueue(source: PreviewSource, completed: (PreviewLoadOutcome) -> Unit): PreviewWorkHandle
+    fun volumeVersion(source: PreviewSource): String? = null
+    fun cached(source: PreviewSource, permit: MediaReadPermit): PreviewMemoryMatch? = null
 }
+
+internal data class PreviewMemoryMatch(val identity: PreviewRequestIdentity, val outcome: PreviewLoadOutcome.Success)
 
 @JvmInline
 internal value class PreviewPrefetchReceipt internal constructor(internal val epoch: Long)
@@ -22,7 +28,26 @@ internal value class PreviewPrefetchReceipt internal constructor(internal val ep
 internal class CoilPreviewWorkEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val imageLoader: ImageLoader,
+    private val authority: com.mudlej.mjgallery.domain.media.MediaReadAuthority,
 ) : PreviewWorkEngine {
+    override fun volumeVersion(source: PreviewSource) = authority.volumeVersion(source.key.volumeName)
+    override fun cached(source: PreviewSource, permit: MediaReadPermit): PreviewMemoryMatch? {
+        if (authority.currentPermit(source.readIdentity) != permit) return null
+        val cache = imageLoader.memoryCache ?: return null
+        val suffix = previewVersionSuffix(permit.volumeVersion)
+        val exact = MemoryCache.Key(source.identity.canonicalKey + suffix)
+        cache[exact]?.let { return PreviewMemoryMatch(source.identity, PreviewLoadOutcome.Success(it.image, permit)) }
+        val prefix = source.identity.canonicalKey.substringBeforeLast('|') + "|"
+        val candidates = cache.keys.asSequence().filter { it.key.startsWith(prefix) && it.key.endsWith(suffix) }
+            .mapNotNull { key ->
+                val size = key.key.removePrefix(prefix).removeSuffix(suffix).toIntOrNull() ?: return@mapNotNull null
+                cache[key]?.let { size to it.image }
+            }.toList()
+        val sufficient = candidates.filter { it.first >= source.identity.decodeSizeBucketPx }.minByOrNull { it.first }
+        val candidate = sufficient ?: candidates.maxByOrNull { it.first } ?: return null
+        return PreviewMemoryMatch(if (sufficient != null) source.identity else source.identity.copy(decodeSizeBucketPx = candidate.first),
+            PreviewLoadOutcome.Success(candidate.second, permit))
+    }
     override fun enqueue(
         source: PreviewSource,
         completed: (PreviewLoadOutcome) -> Unit,
@@ -36,19 +61,40 @@ internal class CoilPreviewWorkEngine @Inject constructor(
 internal class PreviewWorkCoordinator @Inject constructor(
     private val engine: PreviewWorkEngine,
     private val counters: PreviewPerformanceCounters,
+    private val recovery: PreviewRecovery = PreviewRecovery(),
 ) {
     private val lock = Any()
-    private val active = mutableMapOf<PreviewRequestIdentity, Work>()
+    private val active = linkedMapOf<PreviewRequestIdentity, Work>()
+    private var draining = false
+    private var wakeup: PreviewWorkHandle? = null
     private var nextOwnerId = 0L
     private var prefetchEpoch = 0L
 
+    fun cached(source: PreviewSource, permit: MediaReadPermit): PreviewMemoryMatch? = engine.cached(source, permit)
+
+    fun recordMemoryPresentation(source: PreviewSource, exact: Boolean) {
+        counters.memoryHit()
+        if (exact) {
+            counters.renderRequested(source.identity.decodeSizeBucketPx)
+            counters.currentSucceeded()
+        } else counters.renditionFallback()
+    }
+
+    fun acquireVisible(source: PreviewSource, completed: (PreviewLoadOutcome) -> Unit): PreviewWorkHandle =
+        acquireVisible(source, 2, false, completed)
+
     fun acquireVisible(
         source: PreviewSource,
+        retryAllowance: Int,
+        followUp: Boolean,
         completed: (PreviewLoadOutcome) -> Unit,
     ): PreviewWorkHandle {
         counters.renderRequested(source.identity.decodeSizeBucketPx)
-        return acquire(source, visible = true, completed = completed)
+        return acquire(source, visible = true, completed = completed, retryAllowance = retryAllowance, followUp = followUp)
     }
+
+    fun retry(source: PreviewSource) = recovery.clear(source, engine.volumeVersion(source))
+    fun retriesUsed(source: PreviewSource) = recovery.read(source, engine.volumeVersion(source))?.retries ?: 0
 
     fun cancelPrefetch() {
         val cancelledOwners = mutableListOf<Owner>()
@@ -76,6 +122,7 @@ internal class PreviewWorkCoordinator @Inject constructor(
         }
         cancelledHandles.forEach(PreviewWorkHandle::dispose)
         cancelledOwners.forEach { owner -> owner.completed(PreviewLoadOutcome.Cancelled) }
+        drain()
     }
 
     fun prefetchReceipt(): PreviewPrefetchReceipt = synchronized(lock) {
@@ -100,8 +147,22 @@ internal class PreviewWorkCoordinator @Inject constructor(
         visible: Boolean,
         prefetchReceipt: PreviewPrefetchReceipt? = null,
         completed: (PreviewLoadOutcome) -> Unit,
+        retryAllowance: Int = 0,
+        followUp: Boolean = false,
     ): PreviewWorkHandle {
         val identity = source.identity
+        if (!visible && synchronized(lock) { prefetchReceipt?.epoch != prefetchEpoch }) {
+            completed(PreviewLoadOutcome.Cancelled)
+            return PreviewWorkHandle {}
+        }
+        val version = engine.volumeVersion(source)
+        val remembered = recovery.read(source, version)
+        if (synchronized(lock) { identity !in active } && (remembered?.outcome == PreviewLoadOutcome.Unreadable ||
+            remembered?.outcome == PreviewLoadOutcome.Transient && remembered.retries >= retryAllowance
+        )) {
+            completed(remembered.outcome)
+            return PreviewWorkHandle {}
+        }
         var acquisition: Acquisition? = null
         synchronized(lock) {
             if (!visible && prefetchReceipt?.epoch != prefetchEpoch) {
@@ -114,46 +175,99 @@ internal class PreviewWorkCoordinator @Inject constructor(
                 counters.deduplicated()
                 existing
             } else {
-                val created = Work(source)
+                if (active.size >= PREVIEW_VIEWPORT_MAX_VISIBLE_SOURCES + PREVIEW_VIEWPORT_MAX_CANDIDATES) return@synchronized
+                val created = Work(source, version, remembered?.retries?.takeIf { remembered.outcome == PreviewLoadOutcome.Transient } ?: 0, followUp)
+                if (remembered?.outcome == PreviewLoadOutcome.Transient) {
+                    created.notBefore = remembered.retryAt
+                    created.retryPending = true
+                }
                 active[identity] = created
                 if (!visible) counters.prefetchRequested(identity.decodeSizeBucketPx)
                 created
             }
-            val owner = Owner(visible, completed)
+            val owner = Owner(visible, completed, retryAllowance.coerceIn(0, 2))
             work.owners[ownerId] = owner
-            acquisition = Acquisition(work, ownerId, owner, existing == null)
+            acquisition = Acquisition(work, ownerId, owner)
         }
         val acquired = acquisition
         if (acquired == null) {
             completed(PreviewLoadOutcome.Cancelled)
             return PreviewWorkHandle {}
         }
-        if (acquired.shouldEnqueue) enqueue(acquired.work)
+        drain()
         return PreviewWorkHandle {
             release(identity, acquired.work, acquired.ownerId, acquired.owner)
         }
+    }
+
+    private fun drain() {
+        var again = false
+        synchronized(lock) {
+            if (draining) return
+            draining = true
+            wakeup?.dispose()
+            wakeup = null
+        }
+        try {
+            while (true) {
+                val next = synchronized(lock) {
+                    val running = active.values.filter { it.running }
+                    if (running.size >= PREVIEW_FETCH_DECODE_PARALLELISM) null else {
+                        val speculativeRunning = running.any { work -> work.owners.values.none { it.visible } }
+                        active.values.filter { !it.running && it.notBefore <= recovery.now() &&
+                            (it.owners.values.any { owner -> owner.visible } || !speculativeRunning) }
+                            .minByOrNull { work -> when {
+                                work.owners.values.none { it.visible } -> 2
+                                work.followUp || work.retries > 0 -> 1
+                                else -> 0
+                            } }?.also {
+                                it.running = true
+                                if (it.retryPending) {
+                                    it.retries++
+                                    it.retryPending = false
+                                    recovery.record(it.source, it.version, PreviewLoadOutcome.Transient, it.retries)
+                                }
+                            }
+                    }
+                } ?: break
+                enqueue(next)
+            }
+        } finally {
+            synchronized(lock) {
+                draining = false
+                val now = recovery.now()
+                val running = active.values.filter { it.running }
+                again = running.size < PREVIEW_FETCH_DECODE_PARALLELISM && active.values.any { work ->
+                    !work.running && work.notBefore <= now && (work.owners.values.any { it.visible } ||
+                        running.none { current -> current.owners.values.none { it.visible } })
+                }
+                val next = active.values.filter { !it.running && it.notBefore > now }.minOfOrNull { it.notBefore }
+                if (!again && next != null) wakeup = recovery.wakeAfter(next - now, ::drain)
+            }
+        }
+        if (again) drain()
     }
 
     private data class Acquisition(
         val work: Work,
         val ownerId: Long,
         val owner: Owner,
-        val shouldEnqueue: Boolean,
     )
 
     private fun enqueue(work: Work) {
+        val attempt = synchronized(lock) { ++work.attempt }
         val handle = try {
-            engine.enqueue(work.source) { outcome -> complete(work, outcome) }
+            engine.enqueue(work.source) { outcome -> complete(work, outcome, attempt) }
         } catch (failure: Throwable) {
             try {
-                complete(work, PreviewLoadOutcome.Cancelled)
+                complete(work, PreviewLoadOutcome.Cancelled, attempt)
             } catch (cleanupFailure: Throwable) {
                 failure.addSuppressed(cleanupFailure)
             }
             throw failure
         }
         val disposeImmediately = synchronized(lock) {
-            if (active[work.source.identity] === work && work.owners.isNotEmpty()) {
+            if (active[work.source.identity] === work && work.running && work.attempt == attempt && work.owners.isNotEmpty()) {
                 work.engineHandle = handle
                 false
             } else {
@@ -178,13 +292,31 @@ internal class PreviewWorkCoordinator @Inject constructor(
             work.engineHandle
         }
         handle?.dispose()
+        drain()
     }
 
-    private fun complete(work: Work, outcome: PreviewLoadOutcome) {
+    private fun complete(work: Work, outcome: PreviewLoadOutcome, attempt: Long) {
         val owners = synchronized(lock) {
-            if (active[work.source.identity] !== work) return
-            active.remove(work.source.identity)
-            work.owners.values.toList().also { work.owners.clear() }
+            if (active[work.source.identity] !== work || work.attempt != attempt || !work.running) return
+            work.running = false
+            work.engineHandle = null
+            val retrying = if (outcome == PreviewLoadOutcome.Transient) work.owners.values.filter {
+                it.visible && work.retries < it.retryAllowance
+            }.toSet() else emptySet()
+            val finished = work.owners.values.filter { it !in retrying }
+            work.owners.entries.removeAll { it.value in finished }
+            if (retrying.isEmpty()) active.remove(work.source.identity) else {
+                work.retryPending = true
+                work.notBefore = recovery.now() + if (work.retries == 0) 500 else 2_000
+            }
+            if (outcome == PreviewLoadOutcome.Transient || outcome == PreviewLoadOutcome.Unreadable) {
+                recovery.record(work.source, work.version, outcome, work.retries, work.notBefore)
+            } else if (outcome is PreviewLoadOutcome.Success) {
+                recovery.record(work.source, work.version, outcome = PreviewLoadOutcome.Cancelled, retries = work.retries)
+            } else if (outcome != PreviewLoadOutcome.Cancelled) {
+                recovery.clear(work.source, work.version)
+            }
+            finished
         }
         if (outcome == PreviewLoadOutcome.Cancelled) counters.cancelled()
         var callbackFailure: Throwable? = null
@@ -194,7 +326,8 @@ internal class PreviewWorkCoordinator @Inject constructor(
                     if (owner.visible) {
                         when (outcome) {
                             is PreviewLoadOutcome.Success -> counters.currentSucceeded()
-                            PreviewLoadOutcome.Error, PreviewLoadOutcome.AuthorityLost -> counters.currentFailed()
+                            PreviewLoadOutcome.Error, PreviewLoadOutcome.AuthorityLost,
+                            PreviewLoadOutcome.Unreadable, PreviewLoadOutcome.Transient -> counters.currentFailed()
                             PreviewLoadOutcome.Cancelled -> Unit
                         }
                     }
@@ -205,10 +338,15 @@ internal class PreviewWorkCoordinator @Inject constructor(
                 }
             }
         }
+        drain()
         callbackFailure?.let { throw it }
     }
 
-    private class Work(val source: PreviewSource) {
+    private class Work(val source: PreviewSource, val version: String?, var retries: Int, val followUp: Boolean) {
+        var running = false
+        var attempt = 0L
+        var retryPending = false
+        var notBefore = 0L
         val owners = mutableMapOf<Long, Owner>()
         var engineHandle: PreviewWorkHandle? = null
     }
@@ -216,6 +354,7 @@ internal class PreviewWorkCoordinator @Inject constructor(
     private class Owner(
         val visible: Boolean,
         val completed: (PreviewLoadOutcome) -> Unit,
+        val retryAllowance: Int,
     ) {
         private val state = AtomicReference(OwnerState.ACTIVE)
 

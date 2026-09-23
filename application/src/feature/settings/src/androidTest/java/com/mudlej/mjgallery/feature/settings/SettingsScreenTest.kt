@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
@@ -37,7 +39,10 @@ import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.preferences.AppLocale
 import com.mudlej.mjgallery.preferences.AppPalette
 import com.mudlej.mjgallery.preferences.AppTheme
+import com.mudlej.mjgallery.preferences.MediaGridDensity
+import com.mudlej.mjgallery.preferences.MediaGridSurface
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -76,6 +81,50 @@ class SettingsScreenTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun albumAndFolderSettingsOfferIndependentNarrowAndWideChoices() {
+        val selected = CopyOnWriteArrayList<Triple<MediaGridSurface, TimelineGridProfile, MediaGridDensity>>()
+        compose.setContent {
+            MjGalleryTheme {
+                AppearanceScreen(
+                    state = appearanceState(null).copy(
+                        albumContentGridDensity = MediaGridDensity.THREE,
+                        expandedAlbumContentGridDensity = MediaGridDensity.SEVEN,
+                        folderMediaGridDensity = MediaGridDensity.FOUR,
+                        expandedFolderMediaGridDensity = MediaGridDensity.EIGHT,
+                    ),
+                    callbacks = appearanceCallbacks().copy(onSelectMediaGridDensity = { surface, profile, density ->
+                        selected += Triple(surface, profile, density)
+                    }),
+                )
+            }
+        }
+        for ((target, surface, titles) in listOf(
+            Triple(AppearanceTarget.ALBUM_CONTENT_GRID, MediaGridSurface.ALBUM_CONTENT,
+                R.string.settings_album_content_compact_grid to R.string.settings_album_content_expanded_grid),
+            Triple(AppearanceTarget.FOLDER_MEDIA_GRID, MediaGridSurface.FOLDER_MEDIA,
+                R.string.settings_folder_media_compact_grid to R.string.settings_folder_media_expanded_grid),
+        )) {
+            compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag(tag(target)))
+            compose.onNodeWithText(compose.activity.getString(titles.first)).performClick()
+            compose.onNodeWithText(compose.activity.resources.getQuantityString(R.plurals.settings_columns, 2, 2)).performClick()
+            compose.onNodeWithText(compose.activity.getString(titles.second)).performClick()
+            compose.onNode(
+                hasText(compose.activity.resources.getQuantityString(R.plurals.settings_columns, 4, 4))
+                    .and(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)),
+            ).performClick()
+            assertEquals(surface, selected[selected.size - 2].first)
+            assertEquals(surface, selected.last().first)
+        }
+        assertEquals(
+            listOf(
+                TimelineGridProfile.COMPACT, TimelineGridProfile.EXPANDED,
+                TimelineGridProfile.COMPACT, TimelineGridProfile.EXPANDED,
+            ),
+            selected.map { it.second },
+        )
     }
 
     @Test

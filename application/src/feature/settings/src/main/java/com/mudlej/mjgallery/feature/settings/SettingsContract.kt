@@ -42,7 +42,9 @@ data class AppearanceState(
     val compactTimelineGridColumns: TimelineGridColumnChoice,
     val expandedTimelineGridColumns: TimelineGridColumnChoice,
     val albumContentGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
+    val expandedAlbumContentGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val folderMediaGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
+    val expandedFolderMediaGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val loading: Boolean = false,
     val updateInProgress: Boolean = false,
     val failureMessage: String? = null,
@@ -56,7 +58,7 @@ data class AppearanceCallbacks(
     val onSelectPalette: (AppPalette) -> Unit,
     val onSelectTimelineGridColumns: (TimelineGridProfile, TimelineGridColumnChoice) -> Unit,
     val onSelectMediaGridDensity:
-        (MediaGridSurface, MediaGridDensity) -> Unit = { _, _ -> },
+        (MediaGridSurface, TimelineGridProfile, MediaGridDensity) -> Unit = { _, _, _ -> },
     val onRetry: () -> Unit = {},
 )
 @Immutable

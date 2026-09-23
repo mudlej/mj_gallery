@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -54,6 +55,7 @@ fun FoldersRoute(
     initialPreferences: AppPreferences,
     preferenceStore: PreferenceStore,
     previewRenderer: PreviewRenderer,
+    previewPrefetchLifecycle: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle,
     onOpenFolder: (FolderId) -> Unit,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -64,6 +66,8 @@ fun FoldersRoute(
     onViewerReturnPlaced: (ViewerReturnReceipt) -> Unit = {},
 ) {
     val model: FoldersViewModel = viewModel(factory = hiltViewModelFactory)
+    val covers: CollectionCoverViewModel = viewModel(factory = hiltViewModelFactory)
+    val coverPreview = rememberCollectionCoverPreview(covers, previewRenderer)
     LaunchedEffect(viewerReturn) {
         if (viewerReturn == null) model.viewerReturn.cancel()
         viewerReturn?.takeIf {
@@ -118,13 +122,16 @@ fun FoldersRoute(
     val writeMutex = remember { Mutex() }
     val scope = rememberCoroutineScope()
     val writeFailed = stringResource(R.string.browse_preference_update_failed)
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val profile = resolveTimelineGridProfile(maxWidth.value)
         FoldersScreen(
             folder = folder,
             state = presentation.state,
             items = paging.items,
             pagingIdentity = paging.identity,
             preview = preview,
+            coverPreview = coverPreview,
+            prefetch = previewPrefetchLifecycle,
             onOpenFolder = onOpenFolder,
             onBack = onBack,
             onOpenSettings = onOpenSettings,
@@ -132,10 +139,10 @@ fun FoldersRoute(
             onRetry = model::retry,
             onAnchorChanged = model::updateAnchor,
             layoutRegions = layoutRegions,
-            mediaGridConfiguration = MediaGridConfiguration(preferences.folderMediaGridDensity),
+            mediaGridConfiguration = preferences.collectionGridConfiguration(MediaGridSurface.FOLDER_MEDIA, maxWidth.value),
             onMediaGridDensityChanged = { density ->
                 writeMutex.withLock {
-                    when (preferenceStore.updateMediaGridDensity(MediaGridSurface.FOLDER_MEDIA, density)) {
+                    when (preferenceStore.updateMediaGridDensity(MediaGridSurface.FOLDER_MEDIA, profile, density)) {
                         is Either.Right -> TimelineGridPreferenceWriteResult.SAVED
                         is Either.Left -> {
                             scope.launch { snackbar.showSnackbar(writeFailed) }

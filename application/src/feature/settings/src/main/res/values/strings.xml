@@ -133,8 +133,12 @@
     <string name="settings_expanded_grid">Expanded grid size</string>
     <string name="settings_expanded_grid_summary">Used in wide, unfolded, and tablet windows.</string>
     <string name="settings_album_content_grid">Album media grid size</string>
+    <string name="settings_album_content_compact_grid">Album media grid · narrow</string>
+    <string name="settings_album_content_expanded_grid">Album media grid · wide</string>
     <string name="settings_folder_media_grid">Folder media grid size</string>
-    <string name="settings_media_grid_summary">Used at every window size; unsafe column counts are fitted to the available region.</string>
+    <string name="settings_folder_media_compact_grid">Folder media grid · narrow</string>
+    <string name="settings_folder_media_expanded_grid">Folder media grid · wide</string>
+    <string name="settings_media_grid_summary">Separate choices for narrow and wide windows; unsafe column counts fit the available region.</string>
     <string name="settings_automatic">Automatic</string>
     <string name="settings_keywords_language">language locale regional Arabic English system</string>
     <string name="settings_keywords_theme">theme light dark system appearance</string>

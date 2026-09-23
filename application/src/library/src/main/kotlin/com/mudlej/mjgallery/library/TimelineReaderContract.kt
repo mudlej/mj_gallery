@@ -3,11 +3,14 @@ package com.mudlej.mjgallery.library
 import androidx.paging.PagingData
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.TimelineQuery
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
+
+internal const val PREVIEW_NEIGHBOR_READ_LIMIT = 1_000
 
 interface TimelineReader {
     suspend fun open(
@@ -18,6 +21,13 @@ interface TimelineReader {
     suspend fun prepareNavigation(query: TimelineQuery): Either<TimelineReaderFailure, com.mudlej.mjgallery.domain.media.TimelineDayIndex>
 
     fun counters(): TimelineReaderCounters
+}
+
+enum class PreviewNeighborSide { NEXT, PREVIOUS }
+
+interface TimelineWarmupReader {
+    suspend fun neighbors(query: TimelineQuery, revision: Long, anchor: TimelinePosition,
+        side: PreviewNeighborSide, limit: Int): Either<TimelineReaderFailure, List<MediaTile>>
 }
 
 enum class TimelineReaderFailure {

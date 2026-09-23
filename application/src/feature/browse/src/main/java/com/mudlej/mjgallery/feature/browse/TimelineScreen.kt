@@ -73,6 +73,7 @@ fun TimelineScreen(
     modifier: Modifier = Modifier,
     layoutRegions: List<MjRootLayoutRegion> = emptyList(),
     renderIdentityMarkers: Boolean = false,
+    neighborLookup: PreviewNeighborLookup? = null,
 ) {
     val contentState = state as? TimelineScreenState.Content
     val pagingRefreshFailed = contentState != null &&
@@ -130,6 +131,7 @@ fun TimelineScreen(
                 renderIdentityMarkers,
                 bottomOverlayClearanceDp,
                 bodyModifier,
+                neighborLookup,
             )
         }
     }
@@ -147,6 +149,7 @@ private fun TimelineBody(
     renderIdentityMarkers: Boolean,
     bottomOverlayClearanceDp: Float,
     modifier: Modifier,
+    neighborLookup: PreviewNeighborLookup?,
 ) {
     when (state) {
         TimelineScreenState.Opening -> Box(modifier.fillMaxSize())
@@ -219,6 +222,7 @@ private fun TimelineBody(
                 renderIdentityMarkers,
                 bottomOverlayClearanceDp,
                 modifier,
+                neighborLookup,
             )
         }
     }

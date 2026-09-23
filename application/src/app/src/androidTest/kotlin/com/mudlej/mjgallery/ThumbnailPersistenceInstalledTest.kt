@@ -99,12 +99,16 @@ class ThumbnailPersistenceInstalledTest {
                 lateinit var counters: PreviewPerformanceCounters
                 scenario.onActivity { activity = it; counters = it.previewPerformanceCounters }
                 withTimeout(10_000) { activity.libraryCoordinator.state.first { it is LibraryState.Ready && !it.refreshing } }
+                val device = androidx.test.uiautomator.UiDevice.getInstance(instrumentation)
+                assertTrue(device.wait(androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.text("Timeline")), 10_000))
                 suspend fun disposeTiles() {
                     val disposed = kotlinx.coroutines.CompletableDeferred<Unit>()
                     scenario.onActivity { it.setContent { androidx.compose.runtime.SideEffect { disposed.complete(Unit) } } }
                     withTimeout(10_000) { disposed.await() }
                 }
                 disposeTiles()
+                scenario.onActivity { (it.application as MjGalleryApplication)
+                    .onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) }
                 val pass = mutableIntStateOf(0)
                 counters.setEnabled(true)
                 counters.reset()
@@ -137,7 +141,7 @@ class ThumbnailPersistenceInstalledTest {
                     assertEquals(2L, counters.snapshot().thumbnailDiskHits)
                 } else {
                     withTimeout(10_000) { while (counters.snapshot().thumbnailDiskWrites < 2L) delay(10) }
-                    assertEquals(2L, counters.snapshot().originalSourceDecodes)
+                    assertEquals(counters.snapshot().toString(), 2L, counters.snapshot().originalSourceDecodes)
                 }
                 disposeTiles()
                 val hiddenStarted = android.os.SystemClock.elapsedRealtimeNanos()

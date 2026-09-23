@@ -106,8 +106,11 @@ data class AppPreferences(
     val compactTimelineGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
     val expandedTimelineGridColumns: TimelineGridColumnChoice = TimelineGridColumnChoice.AUTOMATIC,
     val albumsGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
+    val expandedAlbumsGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val albumContentGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
+    val expandedAlbumContentGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val folderMediaGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
+    val expandedFolderMediaGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val albumsLayout: CollectionLayout = CollectionLayout.GRID,
     val foldersLayout: CollectionLayout = CollectionLayout.LIST,
     val secondaryRoutes: List<SecondaryRouteDescriptor> = emptyList(),
@@ -117,10 +120,10 @@ data class AppPreferences(
         TimelineGridProfile.EXPANDED -> expandedTimelineGridColumns
     }
 
-    fun mediaGridDensity(surface: MediaGridSurface): MediaGridDensity = when (surface) {
-        MediaGridSurface.ALBUMS -> albumsGridDensity
-        MediaGridSurface.ALBUM_CONTENT -> albumContentGridDensity
-        MediaGridSurface.FOLDER_MEDIA -> folderMediaGridDensity
+    fun mediaGridDensity(surface: MediaGridSurface, profile: TimelineGridProfile): MediaGridDensity = when (surface) {
+        MediaGridSurface.ALBUMS -> if (profile == TimelineGridProfile.COMPACT) albumsGridDensity else expandedAlbumsGridDensity
+        MediaGridSurface.ALBUM_CONTENT -> if (profile == TimelineGridProfile.COMPACT) albumContentGridDensity else expandedAlbumContentGridDensity
+        MediaGridSurface.FOLDER_MEDIA -> if (profile == TimelineGridProfile.COMPACT) folderMediaGridDensity else expandedFolderMediaGridDensity
     }
 }
 
@@ -167,6 +170,7 @@ interface PreferenceStore {
 
     suspend fun updateMediaGridDensity(
         surface: MediaGridSurface,
+        profile: TimelineGridProfile,
         density: MediaGridDensity,
     ): Either<PreferenceUpdateFailure, Unit>
 

@@ -54,7 +54,7 @@ internal fun previewDecodeSizeBucket(actualEdgePx: Int): Int {
 }
 
 internal fun previewMemoryCachePercent(isLowRamDevice: Boolean): Double =
-    if (isLowRamDevice) 0.10 else 0.20
+    if (isLowRamDevice) 0.10 else 0.30
 
 internal fun PreviewSource.imageRequest(
     context: Context,
@@ -70,8 +70,13 @@ internal fun PreviewSource.imageRequest(
         .diskCacheKey(cacheKey)
         .diskCachePolicy(CachePolicy.ENABLED)
         .listener(
-            onError = { _, result -> completed(if (result.throwable is PreviewAuthorityLost)
-                PreviewLoadOutcome.AuthorityLost else PreviewLoadOutcome.Error) },
+            onError = { _, result -> completed(when (val failure = result.throwable) {
+                is PreviewAuthorityLost, is SecurityException -> PreviewLoadOutcome.AuthorityLost
+                is PreviewUnreadable -> PreviewLoadOutcome.Unreadable
+                is java.io.IOException, is android.os.DeadObjectException -> PreviewLoadOutcome.Transient
+                is Error -> throw failure
+                else -> PreviewLoadOutcome.Error
+            }) },
             onSuccess = { _, result ->
                 val permit = (result.request.data as? AuthorizedPreview)?.permit
                 completed(if (permit == null) PreviewLoadOutcome.AuthorityLost else PreviewLoadOutcome.Success(result.image, permit))

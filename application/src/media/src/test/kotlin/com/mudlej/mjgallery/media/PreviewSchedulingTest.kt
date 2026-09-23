@@ -1,0 +1,81 @@
+package com.mudlej.mjgallery.media
+
+import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaKind
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+
+class PreviewSchedulingTest {
+    @Test fun `one global speculative slot and queued visible work takes precedence`() {
+        val f = Fixture()
+        f.work.acquirePrefetch(source(1), f.work.prefetchReceipt()) {}
+        f.work.acquirePrefetch(source(2), f.work.prefetchReceipt()) {}
+        assertEquals(listOf(1L), f.started)
+        (3L..6L).forEach { f.work.acquireVisible(source(it)) {} }
+        assertEquals(listOf(1L, 3L, 4L, 5L), f.started)
+        f.callbacks[0](PreviewLoadOutcome.Error)
+        assertEquals(listOf(1L, 3L, 4L, 5L, 6L), f.started)
+        f.callbacks[1](PreviewLoadOutcome.Error)
+        assertEquals(2L, f.started.last())
+    }
+
+    @Test fun `queued prefetch promotion shares its request and trim preserves visible owners`() {
+        val f = Fixture()
+        f.work.acquirePrefetch(source(1), f.work.prefetchReceipt()) {}
+        f.work.acquirePrefetch(source(2), f.work.prefetchReceipt()) {}
+        val results = mutableListOf<PreviewLoadOutcome>()
+        f.work.acquireVisible(source(2), results::add)
+        assertEquals(listOf(1L, 2L), f.started)
+        f.work.cancelPrefetch()
+        f.callbacks[1](PreviewLoadOutcome.Error)
+        assertEquals(listOf(PreviewLoadOutcome.Error), results)
+    }
+
+    @Test fun `retry deadlines budgets and late attempts are shared and bounded`() {
+        val f = Fixture()
+        val results = mutableListOf<PreviewLoadOutcome>()
+        var handle = f.work.acquireVisible(source(1), results::add)
+        f.callbacks[0](PreviewLoadOutcome.Transient)
+        handle.dispose()
+        handle = f.work.acquireVisible(source(1), results::add)
+        assertEquals(1, f.started.size)
+        f.clock.advance(500)
+        assertEquals(2, f.started.size)
+        f.callbacks[0](PreviewLoadOutcome.Error)
+        assertTrue(results.isEmpty())
+        f.callbacks[1](PreviewLoadOutcome.Transient)
+        f.clock.advance(1999)
+        assertEquals(2, f.started.size)
+        f.clock.advance(1)
+        f.callbacks[2](PreviewLoadOutcome.Transient)
+        assertEquals(listOf(PreviewLoadOutcome.Transient), results)
+        handle.dispose()
+        f.work.acquireVisible(source(1), results::add)
+        assertEquals(3, f.started.size)
+        f.work.retry(source(1))
+        f.work.acquireVisible(source(1)) {}
+        assertEquals(4, f.started.size)
+    }
+
+    private class Fixture {
+        val started = mutableListOf<Long>()
+        val callbacks = mutableListOf<(PreviewLoadOutcome) -> Unit>()
+        val clock = Clock()
+        val work = PreviewWorkCoordinator(PreviewWorkEngine { source, completed ->
+            started += source.key.mediaStoreId; callbacks += completed
+            PreviewWorkHandle {}
+        }, PreviewPerformanceCounters(), clock)
+    }
+    private class Clock : PreviewRecovery() {
+        private var time = 0L
+        private var action: (() -> Unit)? = null
+        private var deadline = 0L
+        override fun now() = time
+        override fun wakeAfter(milliseconds: Long, action: () -> Unit): PreviewWorkHandle {
+            this.action = action; deadline = time + milliseconds
+            return PreviewWorkHandle { this.action = null }
+        }
+        fun advance(delta: Long) { time += delta; if (time >= deadline) action?.also { action = null }?.invoke() }
+    }
+    private fun source(id: Long) = PreviewSource(MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull()!!, 1, 100, 112)
+}

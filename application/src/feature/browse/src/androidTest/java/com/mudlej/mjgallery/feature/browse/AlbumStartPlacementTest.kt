@@ -21,11 +21,15 @@ import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
+import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
+import com.mudlej.mjgallery.media.PreviewViewportDemand
+import com.mudlej.mjgallery.media.PreviewViewportDirection
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -71,6 +75,7 @@ class AlbumStartPlacementTest {
             )
         }
         val acknowledged = CopyOnWriteArrayList<AlbumMediaAnchor>()
+        val lookahead = CopyOnWriteArrayList<PreviewViewportDemand>()
         compose.setContent {
             val items = remember { flowOf(PagingData.from(values)) }.collectAsLazyPagingItems()
             MjGalleryTheme {
@@ -80,7 +85,7 @@ class AlbumStartPlacementTest {
                         AlbumDetailScreenState.Content(
                             album,
                             MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL),
-                            values.size,
+                            1_200,
                             identity,
                             AlbumMediaAnchor(values.first().item.position, 0, 0, identity),
                             AlbumDetailPlacement.START_GROUP_HEADER,
@@ -93,12 +98,28 @@ class AlbumStartPlacementTest {
                         {},
                         {},
                         acknowledged::add,
+                        prefetch = PreviewPrefetchLifecycle { demand, eligible ->
+                            if (eligible && demand != null) lookahead += demand
+                        },
+                        neighborLookup = { anchor, direction, limit ->
+                            assertEquals(PreviewViewportDirection.FORWARD, direction)
+                            ((anchor.key.mediaStoreId + 1)..(anchor.key.mediaStoreId + limit)).map { id ->
+                                values.first().item.media.copy(key = requireNotNull(
+                                    MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull()),
+                                    displayName = "$id.jpg")
+                            }
+                        },
                     )
                 }
             }
         }
 
         compose.waitUntil(5_000) { acknowledged.isNotEmpty() }
+        compose.waitUntil(5_000) { lookahead.any { it.candidates.size == com.mudlej.mjgallery.media.PREVIEW_VIEWPORT_MAX_CANDIDATES } }
+        assertTrue(lookahead.last().candidates.any { it.key.mediaStoreId > 60L })
+        val fullPage = lookahead.last().candidates.takeWhile { it.actualEdgePx > 128 }.size
+        assertTrue(fullPage > 6)
+        assertTrue(lookahead.last().candidates.drop(fullPage).all { it.actualEdgePx == 128 })
         compose.onNodeWithText("Today").assertIsDisplayed()
         compose.onNodeWithContentDescription("1.jpg", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("60.jpg", substring = true).assertDoesNotExist()

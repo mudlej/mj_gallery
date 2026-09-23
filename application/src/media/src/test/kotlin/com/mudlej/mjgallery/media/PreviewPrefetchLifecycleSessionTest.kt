@@ -10,16 +10,15 @@ import org.junit.jupiter.api.Test
 
 class PreviewPrefetchLifecycleSessionTest {
     @Test
-    fun `viewport vocabulary rejects unbounded candidates and mixed density buckets`() {
+    fun `viewport vocabulary rejects unbounded candidates but preserves mixed rendition sizes`() {
         assertThrows(IllegalArgumentException::class.java) {
             demand(visible = (1L..PREVIEW_VIEWPORT_MAX_VISIBLE_SOURCES + 1L).map(::source), candidates = emptyList())
         }
         assertThrows(IllegalArgumentException::class.java) {
             demand(candidates = (1L..PREVIEW_VIEWPORT_MAX_CANDIDATES + 1L).map(::source))
         }
-        assertThrows(IllegalArgumentException::class.java) {
-            demand(candidates = listOf(source(1), source(2, edgePx = 120)))
-        }
+        assertEquals(listOf(112, 120), demand(candidates = listOf(source(1), source(2, edgePx = 120)))
+            .candidates.map { it.identity.decodeSizeBucketPx })
     }
 
     @Test

@@ -28,6 +28,68 @@ class PreviewPresentationActivity : ComponentActivity()
 
 class PreviewPresentationInstalledTest {
     private var receipt: () -> String = { "" }
+    @Test fun positiveAuthorizationDoesNotRestartAnAlreadyAuthorizedRecoveryRequest() {
+        val permit = MediaReadPermit("v1", 1)
+        val access = MutableStateFlow<MediaReadPermit?>(null)
+        val authority = object : MediaReadAuthority {
+            override fun volumeVersion(volumeName: String) = "v1"
+            override suspend fun authorize(source: MediaReadIdentity) = permit.right()
+            override fun observe(source: MediaReadIdentity) = access
+        }
+        val calls = CopyOnWriteArrayList<(PreviewLoadOutcome) -> Unit>()
+        val finished = java.util.concurrent.atomic.AtomicReference<PreviewEvent?>()
+        val renderer = CoilMediaPreview(PreviewWorkCoordinator(PreviewWorkEngine { _, completed -> calls += completed; PreviewWorkHandle {} },
+            PreviewPerformanceCounters()), authority)
+        val source = PreviewSource(MediaKey.create("external_primary", MediaKind.IMAGE, 50).getOrNull()!!, 1, 100, 112)
+        val image = object : Image {
+            override val size = 4L
+            override val width = 1
+            override val height = 1
+            override val shareable = true
+            override fun draw(canvas: Canvas) = Unit
+        }
+        ActivityScenario.launch(PreviewPresentationActivity::class.java).use { scenario ->
+            scenario.onActivity { activity -> activity.setContentView(ComposeView(activity).apply { setContent {
+                MaterialTheme { renderer(PreviewRequest(source, "Photo", "Unavailable", onEvent = finished::set), Modifier.fillMaxSize()) }
+            } }) }
+            await("recovery request") { calls.size == 1 }
+            scenario.onActivity { access.value = permit }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { calls.first()(PreviewLoadOutcome.Success(image, permit)) }
+            await("authorized completion") { finished.get()?.status == PreviewStatus.SUCCESS }
+            assertEquals(1, calls.size)
+        }
+    }
+
+    @Test fun temporaryFailureRecoversInPlaceWithOneSharedDelayedRetry() {
+        val permit = MediaReadPermit("v1", 1)
+        val authority = PreviewTestAuthority().also { it.permit = permit }
+        val calls = AtomicInteger()
+        val finished = java.util.concurrent.atomic.AtomicReference<PreviewEvent?>()
+        val image = object : Image {
+            override val size = 4L
+            override val width = 1
+            override val height = 1
+            override val shareable = true
+            override fun draw(canvas: Canvas) { canvas.drawColor(android.graphics.Color.GREEN) }
+        }
+        val renderer = CoilMediaPreview(PreviewWorkCoordinator(PreviewWorkEngine { _, completed ->
+            completed(if (calls.incrementAndGet() == 1) PreviewLoadOutcome.Transient else PreviewLoadOutcome.Success(image, permit))
+            PreviewWorkHandle {}
+        }, PreviewPerformanceCounters()), authority)
+        val source = PreviewSource(MediaKey.create("external_primary", MediaKind.IMAGE, 99).getOrNull()!!, 1, 100, 112)
+        ActivityScenario.launch(PreviewPresentationActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContentView(ComposeView(activity).apply { setContent {
+                    MaterialTheme { renderer(PreviewRequest(source, "Photo", "Unavailable", onEvent = finished::set), Modifier.fillMaxSize()) }
+                } })
+            }
+            await("automatic recovery") { finished.get()?.status == PreviewStatus.SUCCESS }
+            assertEquals(2, calls.get())
+            assertEquals(1, finished.get()!!.retriesUsed)
+        }
+    }
+
     @Test fun slowSizeReplacementCancellationAndLateResultsNeverBlankValidPixels() {
         val permit = MediaReadPermit("v1", 1)
         val access = MutableStateFlow<MediaReadPermit?>(permit)

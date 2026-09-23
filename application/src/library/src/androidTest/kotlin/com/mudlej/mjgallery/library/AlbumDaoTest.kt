@@ -11,6 +11,8 @@ import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.TimelinePosition
+import com.mudlej.mjgallery.domain.media.TimelineDirection
+import com.mudlej.mjgallery.domain.media.TimelineQuery
 import com.mudlej.mjgallery.library.db.LibraryDatabase
 import com.mudlej.mjgallery.library.db.COLLECTION_PROJECTION_CALLBACK
 import com.mudlej.mjgallery.library.db.ReconcileStagingEntity
@@ -126,6 +128,45 @@ class AlbumDaoTest {
         assertEquals(listOf(0, 40), paged.mapIndexedNotNull { index, item ->
             index.takeIf { item.startsEpochDay }
         })
+
+        val warmup = RoomAlbumReader(database, dao, Dispatchers.IO)
+        assertEquals((1L..60L).toList(), warmup.firstPage(AlbumId("external_primary", "Pictures/Trips/"), revision)
+            .getOrNull()!!.map { it.key.mediaStoreId })
+        assertEquals(AlbumReaderFailure.STALE_GENERATION,
+            warmup.firstPage(AlbumId("external_primary", "Pictures/Trips/"), revision + 1).leftOrNull())
+        val anchor = first[50].position()
+        val album = AlbumId("external_primary", "Pictures/Trips/")
+        assertEquals((52L..75L).toList(), warmup.neighbors(album, revision, anchor, PreviewNeighborSide.NEXT, 180)
+            .getOrNull()!!.map { it.key.mediaStoreId })
+        assertEquals((50L downTo 1L).toList(), warmup.neighbors(album, revision, anchor, PreviewNeighborSide.PREVIOUS, 180)
+            .getOrNull()!!.map { it.key.mediaStoreId })
+        val timeline = RoomTimelineReader(database, database.timelineDao())
+        val query = TimelineQuery(TimelineDirection.NEWEST_FIRST, "UTC")
+        assertEquals((52L..75L).toList(), timeline.neighbors(query, revision, anchor, PreviewNeighborSide.NEXT, 180)
+            .getOrNull()!!.map { it.key.mediaStoreId })
+        assertEquals(TimelineReaderFailure.STALE_GENERATION,
+            timeline.neighbors(query, revision + 1, anchor, PreviewNeighborSide.NEXT, 180).leftOrNull())
+    }
+
+    @Test
+    fun indexedAlbumAndTimelineLookaheadReadOneThousandNeighborsWithoutAdvancingPaging() = runBlocking {
+        publish(*Array(1_205) { index ->
+            val id = index + 1L
+            row("external_primary", "Pictures/Large/", MediaKind.IMAGE, id, 2_000_000_000L - id, id)
+        })
+        val dao = database.albumDao()
+        val revision = requireNotNull(dao.presentationSnapshot()).presentationRevision
+        val anchor = dao.contentStart(revision, "external_primary", "Pictures/Large/", 1).single().position()
+        val album = RoomAlbumReader(database, dao, Dispatchers.IO)
+        val timeline = RoomTimelineReader(database, database.timelineDao())
+        val query = TimelineQuery(TimelineDirection.NEWEST_FIRST, "UTC")
+
+        assertEquals((2L..1_001L).toList(), album.neighbors(AlbumId("external_primary", "Pictures/Large/"),
+            revision, anchor, PreviewNeighborSide.NEXT, 1_000).getOrNull()!!.map { it.key.mediaStoreId })
+        assertEquals((2L..1_001L).toList(), timeline.neighbors(query,
+            revision, anchor, PreviewNeighborSide.NEXT, 1_000).getOrNull()!!.map { it.key.mediaStoreId })
+        assertEquals(TimelineReaderFailure.STALE_GENERATION,
+            timeline.neighbors(query, revision + 1, anchor, PreviewNeighborSide.NEXT, 1_000).leftOrNull())
     }
 
     @Test

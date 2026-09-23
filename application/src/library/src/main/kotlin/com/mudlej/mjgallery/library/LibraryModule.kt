@@ -35,6 +35,7 @@ annotation class LibraryDefault
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class LibraryAuthorityBindings {
+    @Binds abstract fun bindCoverReader(reader: RoomCoverReader): CoverReader
     @Binds abstract fun bindMediaReadAuthority(authority: LibraryMediaReadAuthority): com.mudlej.mjgallery.domain.media.MediaReadAuthority
     @Binds abstract fun bindPermissionGateway(gateway: AndroidMediaPermissionGateway): MediaPermissionGateway
     @Binds abstract fun bindMountedVolumeGateway(gateway: AndroidMountedVolumeGateway): MountedVolumeGateway
@@ -45,6 +46,8 @@ abstract class LibraryAuthorityBindings {
     ): LibraryInvalidationSource
     @Binds abstract fun bindTimelineReader(reader: RoomTimelineReader): TimelineReader
     @Binds abstract fun bindAlbumReader(reader: RoomAlbumReader): AlbumReader
+    @Binds abstract fun bindAlbumWarmupReader(reader: RoomAlbumReader): AlbumWarmupReader
+    @Binds abstract fun bindTimelineWarmupReader(reader: RoomTimelineReader): TimelineWarmupReader
     @Binds abstract fun bindFolderReader(reader: RoomFolderReader): FolderReader
     @Binds abstract fun bindViewerReader(reader: RoomViewerReader): ViewerReader
 }

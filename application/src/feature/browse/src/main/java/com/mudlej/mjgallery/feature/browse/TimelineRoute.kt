@@ -235,6 +235,10 @@ fun TimelineRoute(
             callbacks = callbacks,
             preview = preview,
             previewPrefetchLifecycle = previewPrefetchLifecycle,
+            neighborLookup = content?.let { displayed ->
+                { anchor, direction, limit -> model.warmupNeighbors(displayed.generationIdentity.query,
+                    displayed.presentationRevision, anchor, direction.neighborSide(), limit) }
+            },
             renderIdentityMarkers = renderIdentityMarkers,
             modifier = Modifier.fillMaxSize(),
             layoutRegions = layoutRegions,

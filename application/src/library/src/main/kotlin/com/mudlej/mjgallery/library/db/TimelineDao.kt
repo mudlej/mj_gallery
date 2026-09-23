@@ -9,6 +9,9 @@ import com.mudlej.mjgallery.domain.media.MediaKind
 
 @Dao
 abstract class TimelineDao {
+    @androidx.room.RawQuery
+    abstract suspend fun coverCandidate(query: androidx.sqlite.db.SupportSQLiteQuery): TimelinePageRow?
+
     @Query("""
         SELECT m.generationModified, m.size, a.accessEpoch, v.opaqueVersion AS volumeVersion
         FROM media_item AS m

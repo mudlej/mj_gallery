@@ -48,8 +48,9 @@ class AppPreferencesTest {
 
         assertEquals(TimelineGridColumnChoice.TWO, preferences.timelineGridColumns(TimelineGridProfile.COMPACT))
         assertEquals(TimelineGridColumnChoice.SIX, preferences.timelineGridColumns(TimelineGridProfile.EXPANDED))
-        assertEquals(MediaGridDensity.FOUR, preferences.mediaGridDensity(MediaGridSurface.ALBUM_CONTENT))
-        assertEquals(MediaGridDensity.EIGHT, preferences.mediaGridDensity(MediaGridSurface.FOLDER_MEDIA))
+        assertEquals(MediaGridDensity.FOUR, preferences.mediaGridDensity(MediaGridSurface.ALBUM_CONTENT, TimelineGridProfile.COMPACT))
+        assertEquals(MediaGridDensity.EIGHT, preferences.mediaGridDensity(MediaGridSurface.FOLDER_MEDIA, TimelineGridProfile.COMPACT))
+        assertEquals(MediaGridDensity.AUTOMATIC, preferences.mediaGridDensity(MediaGridSurface.ALBUM_CONTENT, TimelineGridProfile.EXPANDED))
         assertEquals(CollectionLayout.LIST, preferences.albumsLayout)
         assertEquals(CollectionLayout.GRID, preferences.foldersLayout)
     }

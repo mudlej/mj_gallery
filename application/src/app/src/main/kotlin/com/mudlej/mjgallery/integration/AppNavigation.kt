@@ -14,6 +14,7 @@ import com.mudlej.mjgallery.navigation.RootKey
 internal fun rememberRetainedAppNavEntries(
     backStack: List<AppNavKey>,
     entryProvider: (AppNavKey) -> NavEntry<AppNavKey>,
+    retainBrowseRoots: Boolean = false,
 ): List<NavEntry<AppNavKey>> {
     val saveableState = rememberSaveableStateHolderNavEntryDecorator<AppNavKey>()
     val viewModelStore = rememberViewModelStoreNavEntryDecorator<AppNavKey>()
@@ -23,6 +24,8 @@ internal fun rememberRetainedAppNavEntries(
     val secondaryKeys = backStack.drop(1)
     val entries = rememberDecoratedNavEntries(APP_ROOT_KEYS + secondaryKeys, decorators, entryProvider)
     val selectedRoot = backStack.first() as RootKey
+    if (retainBrowseRoots) return entries.take(APP_ROOT_KEYS.size).filterIndexed { index, _ -> index != RootDestination.entries.indexOf(selectedRoot.destination) } +
+        entries[RootDestination.entries.indexOf(selectedRoot.destination)] + entries.drop(APP_ROOT_KEYS.size)
     return listOf(entries[RootDestination.entries.indexOf(selectedRoot.destination)]) +
         entries.drop(APP_ROOT_KEYS.size)
 }

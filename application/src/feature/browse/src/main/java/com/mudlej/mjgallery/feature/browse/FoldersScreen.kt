@@ -88,6 +88,8 @@ internal fun FoldersScreen(
         suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult =
         { TimelineGridPreferenceWriteResult.SAVED },
     onPlacement: (FolderIdentity, com.mudlej.mjgallery.domain.media.MediaKey?) -> Unit = { _, _ -> },
+    coverPreview: CollectionCoverPreview? = null,
+    prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle? = null,
 ) {
     val content = state as? FoldersState.Content
     val pageRefreshFailed = content != null && !content.outdated && pagingIdentity == content.identity &&
@@ -134,7 +136,7 @@ internal fun FoldersScreen(
                 is FoldersState.Content -> key(state.identity.query) {
                     FolderGrid(state, items, pagingIdentity, preview, onOpenFolder, onAnchorChanged,
                         bottom, pageRefreshFailed, modifier, mediaGridConfiguration,
-                        onMediaGridDensityChanged, onPlacement)
+                        onMediaGridDensityChanged, onPlacement, coverPreview, prefetch)
                 }
             }
         }
@@ -164,6 +166,8 @@ private fun FolderGrid(
     mediaGridConfiguration: MediaGridConfiguration,
     onMediaGridDensityChanged: suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult,
     onPlacement: (FolderIdentity, com.mudlej.mjgallery.domain.media.MediaKey?) -> Unit,
+    coverPreview: CollectionCoverPreview?,
+    prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle?,
 ) {
     val usingSeed = pagingIdentity != content.identity || items.itemSnapshotList.items.isEmpty()
     val values = if (usingSeed) content.initialItems else items.itemSnapshotList.items
@@ -234,6 +238,17 @@ private fun FolderGrid(
         val mediaColumns = densityLayout.columns
         val edge = resolveTimelineTileEdgePx(constraints.maxWidth, mediaColumns, with(density) { 8.dp.roundToPx() },
             with(density) { 4.dp.roundToPx() })
+        CollectionViewportDemandEffect(grid, slots.map { slot ->
+            val entry = slot.value.item.entry
+            PreviewCell(slot.key, when {
+                slot.dayHeader -> null
+                entry is FolderEntry.Directory -> (coverPreview?.cachedSource(com.mudlej.mjgallery.library.CoverCollection.Folder(entry.id), entry.cover)
+                    ?: entry.cover).toPreviewSource(with(density) { 64.dp.roundToPx() })
+                entry is FolderEntry.Media -> entry.item.media.toPreviewSource(edge)
+                else -> null
+            }, slot.dayHeader || entry !is FolderEntry.Media)
+        }, content.identity.sequence, "folder:${content.identity.query.folder}", mediaColumns,
+            placed && !content.outdated && !densityLayout.interacting, prefetch)
         LazyVerticalGrid(columns = GridCells.Fixed(mediaColumns), state = grid,
             modifier = Modifier.fillMaxSize().then(densityLayout.inputModifier)
                 .testTag("folders-list"),
@@ -252,7 +267,11 @@ private fun FolderGrid(
                 if (value.identity == content.identity) when (val entry = value.item.entry) {
                     is FolderEntry.Volume -> Text(volumeLabel(entry.volumeName), style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.fillMaxWidth().padding(12.dp).semantics { heading() })
-                    is FolderEntry.Directory -> FolderRow(entry, preview, onOpenFolder)
+                    is FolderEntry.Directory -> FolderRow(entry, TimelinePreview { tile, label, failure, size, modifier ->
+                        if (coverPreview == null) preview(tile, label, failure, size, modifier)
+                        else coverPreview(com.mudlej.mjgallery.library.CoverCollection.Folder(entry.id), content.identity.revision, content.visibility,
+                            entry.itemCount, tile, label, failure, size, modifier)
+                    }, onOpenFolder)
                     is FolderEntry.Media -> if (slot.dayHeader) TimelineDayHeader(entry.item.epochDay, locale)
                         else TimelineTile(entry.item, entry.directItemCount, preview, edge, false)
                 }
@@ -302,7 +321,7 @@ internal fun CollectionRow(
         .semantics(mergeDescendants = true) { contentDescription = description }
         .heightIn(min = 80.dp).padding(8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Box(Modifier.size(64.dp).clip(MaterialTheme.shapes.small).clearAndSetSemantics {}) {
+        Box(Modifier.size(64.dp).clip(MaterialTheme.shapes.small)) {
             preview(cover, description, stringResource(R.string.browse_preview_unavailable), edge, Modifier.fillMaxSize())
             if (folderBadge) MjIcon(
                 glyph = MjIconGlyph.FOLDER,

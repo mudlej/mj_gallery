@@ -54,6 +54,8 @@ internal fun AlbumDetailScreen(
         suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult =
         { TimelineGridPreferenceWriteResult.SAVED },
     onPlacement: (AlbumContentIdentity, MediaKey) -> Unit = { _, _ -> },
+    prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle? = null,
+    neighborLookup: PreviewNeighborLookup? = null,
 ) {
     val content = state as? AlbumDetailScreenState.Content
     val title = album.isolatedDisplayName()
@@ -143,6 +145,8 @@ internal fun AlbumDetailScreen(
                         gridConfiguration,
                         onGridDensityChanged,
                         onPlacement,
+                        prefetch,
+                        neighborLookup,
                     )
                 }
             }
@@ -161,6 +165,8 @@ private fun AlbumMediaGrid(
     gridConfiguration: MediaGridConfiguration,
     onGridDensityChanged: suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult,
     onPlacement: (AlbumContentIdentity, MediaKey) -> Unit,
+    prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle?,
+    neighborLookup: PreviewNeighborLookup?,
 ) {
     val gridState = rememberLazyGridState()
     val usingSeed = pagingIdentity != content.identity || items.itemSnapshotList.items.isEmpty()
@@ -274,6 +280,11 @@ private fun AlbumMediaGrid(
             with(density) { TIMELINE_GRID_ITEM_GAP_DP.dp.roundToPx() },
         )
         val locale = LocalConfiguration.current.locales[0]
+        CollectionViewportDemandEffect(gridState, slots.map { slot ->
+            PreviewCell(slot.key, (slot as? MediaGridSlot.Media)?.fallback?.media?.toPreviewSource(edge), slot !is MediaGridSlot.Media,
+                (slot as? MediaGridSlot.Media)?.fallback?.position)
+        }, content.identity.generationId, "album:${content.album}", columns,
+            placementAcknowledged && !content.outdated && !densityLayout.interacting, prefetch, neighborLookup)
         SharedMediaGrid(
             slots = slots,
             columns = columns,

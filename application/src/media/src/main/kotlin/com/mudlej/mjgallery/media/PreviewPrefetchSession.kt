@@ -27,6 +27,7 @@ internal class CoilPreviewPrefetchLifecycle @Inject constructor(
         inputEligible: Boolean,
     ) {
         val lifecycle = LocalLifecycleOwner.current.lifecycle
+        val active = LocalPreviewDemandActive.current
         val session = remember(requests, lifecycle) { PreviewPrefetchSessionImpl(requests) }
         DisposableEffect(session, lifecycle) {
             val observer = LifecycleEventObserver { _, event ->
@@ -44,7 +45,7 @@ internal class CoilPreviewPrefetchLifecycle @Inject constructor(
             }
         }
         SideEffect {
-            session.updateInputs(demand, inputEligible)
+            session.updateInputs(demand, inputEligible && active)
         }
     }
 }
@@ -94,7 +95,7 @@ internal class PreviewPrefetchSessionImpl(
         val demand = latestDemand?.takeIf { isActive() }
         val sizeBucketPx = demand?.sizeBucketPx
         if (demand == null || sizeBucketPx == null) {
-            suspendWork()
+            if (lifecycleStarted && latestDemand != null && !inputEligible) clearWork() else suspendWork()
             return
         }
         val context = PrefetchWorkContext(
@@ -199,7 +200,7 @@ internal class PreviewPrefetchSessionImpl(
         activeSource = null
         activeHandle = null
         if (outcome is PreviewLoadOutcome.Success) rememberSuccessful(identity)
-        if (outcome == PreviewLoadOutcome.Cancelled) {
+        if (outcome == PreviewLoadOutcome.Cancelled || outcome == PreviewLoadOutcome.Transient || outcome == PreviewLoadOutcome.AuthorityLost) {
             queued.clear()
             return
         }

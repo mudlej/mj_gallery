@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -38,11 +39,14 @@ fun AlbumsRoute(
     initialPreferences: AppPreferences,
     preferenceStore: PreferenceStore,
     previewRenderer: PreviewRenderer,
+    previewPrefetchLifecycle: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle,
     onOpenAlbum: (AlbumId) -> Unit,
     onOpenSettings: () -> Unit,
     layoutRegions: List<MjRootLayoutRegion>,
 ) {
     val model: AlbumsViewModel = viewModel(factory = hiltViewModelFactory)
+    val covers: CollectionCoverViewModel = viewModel(factory = hiltViewModelFactory)
+    val coverPreview = rememberCollectionCoverPreview(covers, previewRenderer)
     val presentation by model.presentation.collectAsStateWithLifecycle()
     val state = presentation.state
     val paging = PagingCollection(
@@ -75,12 +79,16 @@ fun AlbumsRoute(
     val preferenceWriteMutex = remember { Mutex() }
     val scope = rememberCoroutineScope()
     val writeFailed = stringResource(R.string.browse_preference_update_failed)
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val profile = resolveTimelineGridProfile(maxWidth.value)
         AlbumsScreen(
             state = state,
             items = paging.items,
             pagingIdentity = paging.identity,
             preview = preview,
+            coverPreview = coverPreview,
+            prefetch = previewPrefetchLifecycle,
+            onWarmupAlbumPage = model::warmupPage,
             onOpenAlbum = onOpenAlbum,
             onOpenSettings = onOpenSettings,
             onRequestAccess = requestAccess,
@@ -88,10 +96,10 @@ fun AlbumsRoute(
             onAnchorChanged = model::updateAnchor,
             layoutRegions = layoutRegions,
             layout = preferences.albumsLayout,
-            gridConfiguration = MediaGridConfiguration(preferences.albumsGridDensity),
+            gridConfiguration = preferences.collectionGridConfiguration(MediaGridSurface.ALBUMS, maxWidth.value),
             onGridDensityChanged = { density ->
                 preferenceWriteMutex.withLock {
-                    when (preferenceStore.updateMediaGridDensity(MediaGridSurface.ALBUMS, density)) {
+                    when (preferenceStore.updateMediaGridDensity(MediaGridSurface.ALBUMS, profile, density)) {
                         is Either.Right -> TimelineGridPreferenceWriteResult.SAVED
                         is Either.Left -> {
                             scope.launch { snackbar.showSnackbar(writeFailed) }

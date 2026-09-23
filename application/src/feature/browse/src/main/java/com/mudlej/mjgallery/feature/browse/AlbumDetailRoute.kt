@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.clickable
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.MediaCollection
@@ -47,6 +48,7 @@ fun AlbumDetailRoute(
     initialPreferences: AppPreferences,
     preferenceStore: PreferenceStore,
     previewRenderer: PreviewRenderer,
+    previewPrefetchLifecycle: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle,
     onBack: () -> Unit,
     onOpenMedia: ((MediaViewingRequest) -> Unit)? = null,
     viewerReturn: ViewerReturnRequest? = null,
@@ -105,13 +107,19 @@ fun AlbumDetailRoute(
     val gridWriteMutex = remember { Mutex() }
     val scope = rememberCoroutineScope()
     val writeFailed = stringResource(R.string.browse_preference_update_failed)
-    Box(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+            val profile = resolveTimelineGridProfile(maxWidth.value)
             AlbumDetailScreen(
                 album = album,
                 state = state,
                 items = paging.items,
                 pagingIdentity = paging.identity,
                 preview = preview,
+                prefetch = previewPrefetchLifecycle,
+                neighborLookup = { anchor, direction, limit ->
+                    model.warmupNeighbors(album, (state as? AlbumDetailScreenState.Content)?.identity?.presentationRevision ?: 0L,
+                        anchor, direction.neighborSide(), limit)
+                },
                 onBack = onBack,
                 onRequestAccess = requestAccess,
                 onRetry = model::retry,
@@ -119,12 +127,13 @@ fun AlbumDetailRoute(
                 onPlacement = { identity, key ->
                     viewerReturn?.let { model.viewerReturn.placed(it.id, identity.generationId, key) }
                 },
-                gridConfiguration = MediaGridConfiguration(preferences.albumContentGridDensity),
+                gridConfiguration = preferences.collectionGridConfiguration(MediaGridSurface.ALBUM_CONTENT, maxWidth.value),
                 onGridDensityChanged = { density ->
                     gridWriteMutex.withLock {
                         when (
                             preferenceStore.updateMediaGridDensity(
                                 MediaGridSurface.ALBUM_CONTENT,
+                                profile,
                                 density,
                             )
                         ) {

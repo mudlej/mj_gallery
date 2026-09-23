@@ -94,7 +94,10 @@ class DataStorePreferenceStoreTest {
             "timeline_grid_compact_columns" to "SIX",
             "timeline_grid_expanded_columns" to "UNKNOWN",
             "album_content_grid_columns" to "UNKNOWN",
+            "album_content_grid_wide_columns" to "UNKNOWN",
+            "albums_grid_wide_columns" to "UNKNOWN",
             "folder_media_grid_columns" to "UNKNOWN",
+            "folder_media_grid_wide_columns" to "UNKNOWN",
             "albums_layout" to "UNKNOWN",
             "folders_layout" to "UNKNOWN",
         ).forEachIndexed { index, (key, value) ->
@@ -175,16 +178,44 @@ class DataStorePreferenceStoreTest {
     }
 
     @Test
+    fun `collection grid choices survive fold unfold and reopen independently for every surface`() = runBlocking {
+        val file = preferencesFile("collection-profiles")
+        val store = createStore(file)
+        for (surface in MediaGridSurface.entries) {
+            assertTrue(store.updateMediaGridDensity(surface, TimelineGridProfile.COMPACT, MediaGridDensity.THREE) is Either.Right)
+            assertTrue(store.updateMediaGridDensity(surface, TimelineGridProfile.EXPANDED, MediaGridDensity.SEVEN) is Either.Right)
+        }
+        for (profile in listOf(TimelineGridProfile.COMPACT, TimelineGridProfile.EXPANDED, TimelineGridProfile.COMPACT)) {
+            val expected = if (profile == TimelineGridProfile.COMPACT) MediaGridDensity.THREE else MediaGridDensity.SEVEN
+            for (surface in MediaGridSurface.entries) assertEquals(expected, ready(store).mediaGridDensity(surface, profile))
+        }
+        assertTrue(store.updateMediaGridDensity(
+            MediaGridSurface.ALBUM_CONTENT, TimelineGridProfile.EXPANDED, MediaGridDensity.EIGHT,
+        ) is Either.Right)
+        restartScope()
+        val reopened = ready(createStore(file))
+        for (surface in MediaGridSurface.entries) {
+            assertEquals(MediaGridDensity.THREE, reopened.mediaGridDensity(surface, TimelineGridProfile.COMPACT))
+            assertEquals(
+                if (surface == MediaGridSurface.ALBUM_CONTENT) MediaGridDensity.EIGHT else MediaGridDensity.SEVEN,
+                reopened.mediaGridDensity(surface, TimelineGridProfile.EXPANDED),
+            )
+        }
+    }
+
+    @Test
     fun `media densities and collection layouts persist independently across reopen`() = runBlocking {
         val file = preferencesFile("surface-preferences-reopen")
         val first = createStore(file)
-        assertTrue(first.updateMediaGridDensity(MediaGridSurface.ALBUMS, MediaGridDensity.THREE) is Either.Right)
+        assertTrue(first.updateMediaGridDensity(MediaGridSurface.ALBUMS, TimelineGridProfile.COMPACT, MediaGridDensity.THREE) is Either.Right)
         assertTrue(first.updateMediaGridDensity(
             MediaGridSurface.ALBUM_CONTENT,
+            TimelineGridProfile.COMPACT,
             MediaGridDensity.FOUR,
         ) is Either.Right)
         assertTrue(first.updateMediaGridDensity(
             MediaGridSurface.FOLDER_MEDIA,
+            TimelineGridProfile.COMPACT,
             MediaGridDensity.NINE,
         ) is Either.Right)
         assertTrue(first.updateAlbumsLayout(CollectionLayout.LIST) is Either.Right)
@@ -448,6 +479,7 @@ class DataStorePreferenceStoreTest {
         assertTrue(
             store.updateMediaGridDensity(
                 MediaGridSurface.ALBUM_CONTENT,
+                TimelineGridProfile.EXPANDED,
                 MediaGridDensity.EIGHT,
             ) is Either.Left,
         )

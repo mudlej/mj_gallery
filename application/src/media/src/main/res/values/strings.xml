@@ -4,4 +4,5 @@
     <string name="media_zoom_out">Zoom out</string>
     <string name="media_zoom_reset">Reset zoom</string>
     <string name="media_zoom_level">Zoom %1$.1fx</string>
+    <string name="media_retry_preview">Retry thumbnail</string>
 </resources>

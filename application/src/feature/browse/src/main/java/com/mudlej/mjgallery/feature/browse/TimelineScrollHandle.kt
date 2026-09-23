@@ -160,7 +160,7 @@ internal fun TimelineScrollHandle(
         gestureRequest,
         navigationRequest?.takeUnless { it.status == TimelineNavigationStatus.PLACED },
     ).maxByOrNull(TimelineNavigationRequest::requestId)
-    val exactDisplayedDay = requested?.position?.epochDay?.let(navigation::indexOf)
+    val exactDisplayedDay = requested?.position?.epochDay?.let(navigation::indexOf)?.takeIf { it >= 0 }
         ?: if (pinned) validPinnedDay else validRestoredDay
     val displayedFraction = requested?.let {
         it.contentFraction ?: navigation.viewportFraction(

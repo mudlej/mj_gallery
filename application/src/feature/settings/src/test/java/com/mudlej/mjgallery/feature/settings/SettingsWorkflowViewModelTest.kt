@@ -106,7 +106,7 @@ class SettingsWorkflowViewModelTest {
     }
 
     @Test
-    fun `appearance routes media density choices to their independent surface`() =
+    fun `appearance routes media density choices to their independent surface and width profile`() =
         runTest(main.dispatcher.scheduler) {
             val store = FakePreferenceStore()
             val model = AppearanceViewModel(store, FakeLocaleAdapter())
@@ -114,11 +114,20 @@ class SettingsWorkflowViewModelTest {
 
             model.selectMediaGrid(
                 MediaGridSurface.ALBUM_CONTENT,
+                TimelineGridProfile.EXPANDED,
                 MediaGridDensity.NINE,
             )
             runCurrent()
+            model.selectMediaGrid(MediaGridSurface.ALBUM_CONTENT, TimelineGridProfile.COMPACT, MediaGridDensity.THREE)
+            runCurrent()
+            model.selectMediaGrid(MediaGridSurface.FOLDER_MEDIA, TimelineGridProfile.EXPANDED, MediaGridDensity.SEVEN)
+            runCurrent()
 
-            assertEquals(listOf("media-grid:ALBUM_CONTENT:NINE"), store.calls)
+            assertEquals(listOf(
+                "media-grid:ALBUM_CONTENT:EXPANDED:NINE",
+                "media-grid:ALBUM_CONTENT:COMPACT:THREE",
+                "media-grid:FOLDER_MEDIA:EXPANDED:SEVEN",
+            ), store.calls)
         }
 
     @Test
@@ -259,9 +268,10 @@ class SettingsWorkflowViewModelTest {
 
         override suspend fun updateMediaGridDensity(
             surface: MediaGridSurface,
+            profile: TimelineGridProfile,
             density: MediaGridDensity,
         ): Either<PreferenceUpdateFailure, Unit> {
-            calls += "media-grid:$surface:$density"
+            calls += "media-grid:$surface:$profile:$density"
             return nextWrite.await()
         }
 

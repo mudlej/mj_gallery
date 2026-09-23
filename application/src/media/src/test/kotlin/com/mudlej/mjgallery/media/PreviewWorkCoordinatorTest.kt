@@ -55,7 +55,7 @@ class PreviewWorkCoordinatorTest {
     }
 
     @Test
-    fun `prefetch keeps at most twenty candidates and one active request`() {
+    fun `prefetch queues up to a thousand candidates with only one active request`() {
         val fixture = fixture()
         val session = fixture.session()
         session.update(
@@ -154,15 +154,14 @@ class PreviewWorkCoordinatorTest {
         val resumedDemand = demand(context(generation = 2), emptyList(), listOf(candidate))
         session.updateInputs(resumedDemand, inputEligible = false)
         session.updateInputs(resumedDemand, inputEligible = true)
-        assertEquals(3, fixture.engine.entries.size)
-        fixture.engine.complete(2, PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1)))
+        assertEquals(2, fixture.engine.entries.size)
 
         fixture.coordinator.cancelPrefetch()
         session.update(context(generation = 2), emptyList(), listOf(candidate))
-        assertEquals(3, fixture.engine.entries.size)
+        assertEquals(2, fixture.engine.entries.size)
         session.onStop()
         session.onStart()
-        assertEquals(4, fixture.engine.entries.size)
+        assertEquals(3, fixture.engine.entries.size)
     }
 
     @Test
@@ -174,7 +173,7 @@ class PreviewWorkCoordinatorTest {
         firstWindow.indices.forEach { index ->
             fixture.engine.complete(index, PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1)))
         }
-        session.update(context(), emptyList(), listOf(source(21)))
+        session.update(context(), emptyList(), listOf(source(PREVIEW_VIEWPORT_MAX_CANDIDATES.toLong() + 1)))
         fixture.engine.complete(PREVIEW_VIEWPORT_MAX_CANDIDATES, PreviewLoadOutcome.Success(TEST_IMAGE, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1)))
 
         session.update(context(), emptyList(), listOf(source(1)))

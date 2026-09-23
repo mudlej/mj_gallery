@@ -1,0 +1,84 @@
+package com.mudlej.mjgallery.integration
+
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.scene.Scene
+import androidx.navigation3.scene.SceneStrategy
+import com.mudlej.mjgallery.domain.navigation.RootDestination
+import com.mudlej.mjgallery.media.LocalPreviewDemandActive
+import com.mudlej.mjgallery.navigation.AlbumKey
+import com.mudlej.mjgallery.navigation.AppNavKey
+import com.mudlej.mjgallery.navigation.FolderKey
+import com.mudlej.mjgallery.navigation.RootKey
+
+@Composable
+internal fun rememberBrowseRetentionStrategy(current: AppNavKey?, contentKey: Any): SceneStrategy<AppNavKey> {
+    val context = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var release by remember { mutableIntStateOf(0) }
+    DisposableEffect(context, lifecycle) {
+        val callbacks = object : ComponentCallbacks2 {
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+            override fun onLowMemory() { release++ }
+            override fun onTrimMemory(level: Int) { if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) release++ }
+        }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) release++ }
+        context.registerComponentCallbacks(callbacks)
+        lifecycle.addObserver(observer)
+        onDispose { context.unregisterComponentCallbacks(callbacks); lifecycle.removeObserver(observer) }
+    }
+    val recent = remember(release) { ArrayDeque<Pair<AppNavKey, Any>>() }
+    val previous = remember(current, release) {
+        val previous = recent.lastOrNull()?.takeIf { it.first != current && it.first.isBrowse() }
+        if (current != null) { recent.clear(); recent.add(current to contentKey) }
+        previous?.second
+    }
+    return remember(current, previous) {
+        SceneStrategy { stack ->
+            val selected = stack.last()
+            val back = if (stack.size > RootDestination.entries.size) stack.dropLast(1) else emptyList()
+            val retained = previous?.takeIf {
+                current?.isBrowse() == true || current == RootKey(RootDestination.MEMORIES)
+            }?.let { key -> stack.find { it.contentKey == key } }
+            BrowseRetentionScene(listOfNotNull(retained, selected).distinctBy { it.contentKey }, back, selected.contentKey)
+        }
+    }
+}
+
+private fun AppNavKey.isBrowse() = this is AlbumKey || this is FolderKey ||
+    this is RootKey && destination in setOf(RootDestination.TIMELINE, RootDestination.ALBUMS, RootDestination.FOLDERS)
+
+private data class BrowseRetentionScene(
+    override val entries: List<NavEntry<AppNavKey>>,
+    override val previousEntries: List<NavEntry<AppNavKey>>,
+    val selected: Any,
+) : Scene<AppNavKey> {
+    override val key: Any = "browse-presentation"
+    override val content: @Composable () -> Unit = {
+        entries.forEach { entry -> key(entry.contentKey) {
+            val visible = entry.contentKey == selected
+            CompositionLocalProvider(LocalPreviewDemandActive provides visible) {
+                Layout(content = { entry.Content() }) { measurables, constraints ->
+                    val children = measurables.map { it.measure(constraints) }
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        if (visible) children.forEach { it.place(0, 0) }
+                    }
+                }
+            }
+        } }
+    }
+}

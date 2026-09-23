@@ -110,6 +110,7 @@ internal sealed interface AppearanceAction {
     ) : AppearanceAction
     data class MediaGrid(
         val surface: MediaGridSurface,
+        val profile: TimelineGridProfile,
         val value: MediaGridDensity,
     ) : AppearanceAction
 }
@@ -172,8 +173,9 @@ internal class AppearanceViewModel @Inject constructor(
 
     fun selectMediaGrid(
         surface: MediaGridSurface,
+        profile: TimelineGridProfile,
         value: MediaGridDensity,
-    ) = admit(AppearanceAction.MediaGrid(surface, value))
+    ) = admit(AppearanceAction.MediaGrid(surface, profile, value))
 
     fun retry() {
         if (mutableState.value.readFailure != null) {
@@ -198,7 +200,7 @@ internal class AppearanceViewModel @Inject constructor(
                 is AppearanceAction.Theme -> store.updateTheme(action.value)
                 is AppearanceAction.Palette -> store.updatePalette(action.value)
                 is AppearanceAction.TimelineGrid -> store.updateTimelineGridColumns(action.profile, action.value)
-                is AppearanceAction.MediaGrid -> store.updateMediaGridDensity(action.surface, action.value)
+                is AppearanceAction.MediaGrid -> store.updateMediaGridDensity(action.surface, action.profile, action.value)
             }
             mutableState.update {
                 it.copy(
@@ -258,7 +260,9 @@ fun AppearanceRoute(
             compactTimelineGridColumns = preferences.compactTimelineGridColumns,
             expandedTimelineGridColumns = preferences.expandedTimelineGridColumns,
             albumContentGridDensity = preferences.albumContentGridDensity,
+            expandedAlbumContentGridDensity = preferences.expandedAlbumContentGridDensity,
             folderMediaGridDensity = preferences.folderMediaGridDensity,
+            expandedFolderMediaGridDensity = preferences.expandedFolderMediaGridDensity,
             loading = workflow.loading,
             updateInProgress = workflow.updating,
             failureMessage = failureId?.let {

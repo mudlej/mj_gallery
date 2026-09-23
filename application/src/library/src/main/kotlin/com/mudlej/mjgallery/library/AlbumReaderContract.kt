@@ -21,6 +21,12 @@ interface AlbumReader {
     ): Either<AlbumReaderFailure, AlbumContentGeneration>
 }
 
+interface AlbumWarmupReader {
+    suspend fun firstPage(album: AlbumId, revision: Long): Either<AlbumReaderFailure, List<MediaTile>>
+    suspend fun neighbors(album: AlbumId, revision: Long, anchor: TimelinePosition,
+        side: PreviewNeighborSide, limit: Int): Either<AlbumReaderFailure, List<MediaTile>>
+}
+
 enum class AlbumReaderFailure {
     NOT_READY,
     METADATA_BACKFILL_REQUIRED,

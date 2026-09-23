@@ -294,7 +294,6 @@ data class TimelineCallbacks(
     val onScrollStarted: () -> Unit = {},
 )
 
-internal const val TIMELINE_PREVIEW_PREFETCH_ROWS = 2
 
 fun interface TimelinePreview {
     @Composable

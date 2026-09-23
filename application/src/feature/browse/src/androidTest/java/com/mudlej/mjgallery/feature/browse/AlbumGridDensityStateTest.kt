@@ -106,7 +106,7 @@ class AlbumGridDensityStateTest {
     }
 
     @Test
-    fun albumContentPinchPersistsOneDensityAndKeepsCentroidMediaOffset() {
+    fun albumContentPinchPersistsNarrowDensityAndKeepsCentroidMediaOffset() {
         val album = AlbumId("external_primary", "Pictures/Trips/")
         val identity = AlbumContentIdentity(12, 12, album, "UTC")
         val media = List(40) { pageItem(it, identity) }
@@ -151,7 +151,7 @@ class AlbumGridDensityStateTest {
     }
 
     @Test
-    fun mediaDensityIsOneChoiceWhileCollectionGridAdaptsToWindowWidth() {
+    fun fixedMediaDensityStillFitsTheAvailableWindowWidth() {
         assertEquals(4, resolveMediaGridColumnCount(360f, MediaGridConfiguration(MediaGridDensity.FOUR)))
         assertEquals(4, resolveMediaGridColumnCount(900f, MediaGridConfiguration(MediaGridDensity.FOUR)))
         assertEquals(2, resolveCollectionGridColumnCount(360f))

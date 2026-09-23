@@ -56,6 +56,7 @@ import kotlinx.coroutines.sync.withLock
 internal class TimelineViewModel private constructor(
     private val libraryStates: StateFlow<LibraryState>,
     private val timelineReader: TimelineReader,
+    internal val warmupReader: com.mudlej.mjgallery.library.TimelineWarmupReader?,
     private val savedStateHandle: SavedStateHandle,
     private val requestRefresh: (RefreshTrigger) -> Unit,
     private val retryLibrary: () -> Unit,
@@ -66,11 +67,13 @@ internal class TimelineViewModel private constructor(
     constructor(
         coordinator: LibraryCoordinator,
         timelineReader: TimelineReader,
+        warmupReader: com.mudlej.mjgallery.library.TimelineWarmupReader,
         savedStateHandle: SavedStateHandle,
         preferenceStore: PreferenceStore,
     ) : this(
         coordinator.state,
         timelineReader,
+        warmupReader,
         savedStateHandle,
         coordinator::requestRefresh,
         coordinator::retry,
@@ -78,7 +81,7 @@ internal class TimelineViewModel private constructor(
     )
 
     internal constructor(libraryStates: StateFlow<LibraryState>, timelineReader: TimelineReader, savedStateHandle: SavedStateHandle) :
-        this(libraryStates, timelineReader, savedStateHandle, {}, {}, { _, _ -> Unit.right() })
+        this(libraryStates, timelineReader, null, savedStateHandle, {}, {}, { _, _ -> Unit.right() })
 
     private var anchor = savedStateHandle.readTimelineAnchor()
     private val query = MutableStateFlow(anchor?.generationIdentity?.query ?: TimelineQuery(TimelineDirection.NEWEST_FIRST, ZoneId.systemDefault().id))

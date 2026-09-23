@@ -29,6 +29,7 @@ import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.TimelineQuery
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
+import com.mudlej.mjgallery.media.LocalPreviewDemandActive
 import com.mudlej.mjgallery.media.PreviewViewportDemand
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
@@ -52,6 +53,8 @@ internal class TimelineScreenFixture(
         previewPrefetchLifecycle: PreviewPrefetchLifecycle = EMPTY_PREFETCH,
         renderIdentityMarkers: Boolean = false,
         observableState: androidx.compose.runtime.State<TimelineScreenState>? = null,
+        neighborLookup: PreviewNeighborLookup? = null,
+        demandActive: Boolean = true,
     ) {
         compose.setContent {
             val currentState = observableState?.value ?: state
@@ -63,6 +66,7 @@ internal class TimelineScreenFixture(
             CompositionLocalProvider(
                 LocalDensity provides (density ?: LocalDensity.current),
                 LocalLayoutDirection provides (layoutDirection ?: LocalLayoutDirection.current),
+                LocalPreviewDemandActive provides demandActive,
             ) {
                 MjGalleryTheme {
                     TimelineScreen(
@@ -76,6 +80,7 @@ internal class TimelineScreenFixture(
                         modifier = modifier,
                         layoutRegions = layoutRegions,
                         renderIdentityMarkers = renderIdentityMarkers,
+                        neighborLookup = neighborLookup,
                     )
                 }
             }
