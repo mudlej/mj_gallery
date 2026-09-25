@@ -64,6 +64,7 @@ fun AlbumDetailRoute(
     val presentation by model.presentation.collectAsStateWithLifecycle()
     val state = presentation.state
     val returnState by model.viewerReturn.state.collectAsStateWithLifecycle()
+    val returnedKey = viewerReturnGlowKey(returnState)
     LaunchedEffect(returnState?.receipt) {
         returnState?.receipt?.let(onViewerReturnPlaced)
     }
@@ -127,6 +128,9 @@ fun AlbumDetailRoute(
                 onPlacement = { identity, key ->
                     viewerReturn?.let { model.viewerReturn.placed(it.id, identity.generationId, key) }
                 },
+                returning = viewerReturn != null && returnState?.generation ==
+                    (state as? AlbumDetailScreenState.Content)?.identity?.generationId,
+                returnedKey = returnedKey,
                 gridConfiguration = preferences.collectionGridConfiguration(MediaGridSurface.ALBUM_CONTENT, maxWidth.value),
                 onGridDensityChanged = { density ->
                     gridWriteMutex.withLock {

@@ -36,6 +36,7 @@ internal sealed interface FoldersState {
         val refreshing: Boolean = false,
         val outdated: Boolean = false,
         val refreshFailed: Boolean = false,
+        val previousViewport: FolderViewport? = null,
     ) : FoldersState
 }
 

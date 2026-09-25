@@ -57,6 +57,7 @@
     <string name="browse_timeline_preview_unavailable">Preview unavailable</string>
     <string name="browse_timeline_video_description">%1$s, video</string>
     <string name="browse_timeline_item_position">%1$s, item %2$d of %3$d</string>
+    <string name="browse_returned_item_description">Returned from viewer, %1$s</string>
     <string name="browse_timeline_today">Today</string>
     <string name="browse_timeline_yesterday">Yesterday</string>
     <string name="browse_timeline_scroll_handle">Timeline date scrubber</string>

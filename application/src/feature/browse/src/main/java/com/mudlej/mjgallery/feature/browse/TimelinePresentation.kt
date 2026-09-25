@@ -68,10 +68,14 @@ internal fun TimelineResolvedTarget.timelinePlacement(
     navigation: TimelineNavigationRequest?,
     pixelOffset: Int?,
     header: Boolean,
+    viewerReturn: Boolean = false,
+    previousViewport: TimelineViewportAnchor? = null,
 ) = TimelineSettledPlacement(
     placementId = placementId,
     position = TimelinePlacementTarget(position, globalOrdinal, snapshot.presentationRevision),
     pixelOffset = navigation?.position?.scrollOffset?.let { -it } ?: pixelOffset ?: 0,
     navigationRequestId = navigation?.requestId,
     header = navigation?.position?.header ?: header,
+    viewerReturn = viewerReturn,
+    previousViewport = previousViewport.takeIf { viewerReturn },
 )

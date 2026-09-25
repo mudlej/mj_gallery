@@ -52,6 +52,7 @@ import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
 import java.text.DateFormat
@@ -74,6 +75,7 @@ fun TimelineScreen(
     layoutRegions: List<MjRootLayoutRegion> = emptyList(),
     renderIdentityMarkers: Boolean = false,
     neighborLookup: PreviewNeighborLookup? = null,
+    returnedKey: MediaKey? = null,
 ) {
     val contentState = state as? TimelineScreenState.Content
     val pagingRefreshFailed = contentState != null &&
@@ -132,6 +134,7 @@ fun TimelineScreen(
                 bottomOverlayClearanceDp,
                 bodyModifier,
                 neighborLookup,
+                returnedKey,
             )
         }
     }
@@ -150,6 +153,7 @@ private fun TimelineBody(
     bottomOverlayClearanceDp: Float,
     modifier: Modifier,
     neighborLookup: PreviewNeighborLookup?,
+    returnedKey: MediaKey?,
 ) {
     when (state) {
         TimelineScreenState.Opening -> Box(modifier.fillMaxSize())
@@ -223,6 +227,7 @@ private fun TimelineBody(
                 bottomOverlayClearanceDp,
                 modifier,
                 neighborLookup,
+                returnedKey,
             )
         }
     }
@@ -291,6 +296,7 @@ internal fun TimelineTile(
     settledTileEdgePx: Int,
     renderIdentityMarker: Boolean,
     modifier: Modifier = Modifier,
+    glowing: Boolean = false,
 ) {
     val tile = item.media
     val isolatedName = BidiFormatter.getInstance().unicodeWrap(tile.displayName)
@@ -305,6 +311,8 @@ internal fun TimelineTile(
         item.globalOrdinal + 1,
         itemCount,
     )
+    val returnedDescription = if (glowing) stringResource(R.string.browse_returned_item_description, positionedDescription)
+        else positionedDescription
     val badge = when {
         tile.key.kind == MediaKind.VIDEO ->
             DateUtils.formatElapsedTime((tile.durationMillis / 1_000L).coerceAtLeast(0L))
@@ -318,7 +326,10 @@ internal fun TimelineTile(
             .clip(MaterialTheme.shapes.small)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .timelineInnerEdgeScrim(MaterialTheme.shapes.small, MaterialTheme.colorScheme.onSurface)
-            .semantics { contentDescription = positionedDescription },
+            .viewerReturnGlow(glowing, MaterialTheme.colorScheme.primary)
+            .semantics { contentDescription = if (glowing) {
+                returnedDescription
+            } else positionedDescription },
     ) {
         preview(
             tile,

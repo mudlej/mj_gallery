@@ -75,7 +75,12 @@ class ViewerBrowserReturnInstalledTest {
                 try {
                     System.out.println("Viewer return journey: $surface start")
                     when (surface) {
-                        "Timeline" -> clickText(context.getString(DesignR.string.design_nav_timeline))
+                        "Timeline" -> {
+                            repeat(3) {
+                                if (!device.hasObject(By.text(context.getString(DesignR.string.design_nav_timeline)))) device.pressBack()
+                            }
+                            clickText(context.getString(DesignR.string.design_nav_timeline))
+                        }
                         "Album" -> {
                             clickText(context.getString(DesignR.string.design_nav_albums))
                             clickText(token)
@@ -111,6 +116,10 @@ class ViewerBrowserReturnInstalledTest {
                     System.out.println("Viewer return journey: $surface exited $exitedName")
                     device.pressBack()
                     assertTrue("$surface must reveal browser after placement", device.wait(Until.gone(By.res("media-viewer")), 5000))
+                    val glowPrefix = context.getString(BrowseR.string.browse_returned_item_description, "X").substringBefore("X")
+                    val glowing = device.wait(Until.findObject(By.descStartsWith(glowPrefix)), 1000)
+                    assertTrue("$surface should briefly mark the exact returned image",
+                        glowing?.contentDescription?.contains(exitedName) == true)
                     val exit = checkNotNull(device.wait(Until.findObject(By.descContains(exitedName)), 5000)) {
                         device.dumpWindowHierarchy(System.out)
                         var outcome = "unknown"
@@ -124,17 +133,30 @@ class ViewerBrowserReturnInstalledTest {
                     }
                     val bounds = exit.visibleBounds
                     assertTrue("$surface must physically place exited item", bounds.width() > 0 && bounds.height() > 0)
+                    assertTrue("$surface should show the offscreen returned row near the middle, bounds=$bounds",
+                        kotlin.math.abs(bounds.centerY() - device.displayHeight / 2) < device.displayHeight / 4)
                     exit.click()
                     assertTrue(device.wait(Until.hasObject(By.res("media-viewer")), 5000))
                     device.pressBack()
                     assertTrue("$surface unchanged-key return must terminate", device.wait(Until.gone(By.res("media-viewer")), 5000))
-                    assertNotNull(device.wait(Until.findObject(By.descContains(exitedName)), 5000))
+                    val unchanged = checkNotNull(device.wait(Until.findObject(By.descContains(exitedName)), 5000))
+                    assertEquals("$surface already-visible return must not shift the viewport", bounds.top,
+                        unchanged.visibleBounds.top)
                     System.out.println("Viewer return journey: $surface unchanged-key placed")
                     scenario.recreate()
                     assertNotNull("$surface confirmed anchor survives recreation", device.wait(Until.findObject(By.descContains(exitedName)), 5000))
                     when (surface) {
                         "Album" -> checkNotNull(device.wait(Until.findObject(By.desc(context.getString(BrowseR.string.browse_back_to_albums))), 3000)).click()
-                        "Folder" -> repeat(2) { checkNotNull(device.wait(Until.findObject(By.desc(context.getString(BrowseR.string.browse_folder_back))), 3000)).click() }
+                        "Folder" -> repeat(2) {
+                            for (attempt in 0..2) {
+                                try {
+                                    checkNotNull(device.wait(Until.findObject(By.desc(context.getString(BrowseR.string.browse_folder_back))), 3000)).click()
+                                    break
+                                } catch (stale: androidx.test.uiautomator.StaleObjectException) {
+                                    if (attempt == 2) throw stale
+                                }
+                            }
+                        }
                     }
                     System.out.println("Viewer return journey: $surface complete")
                 } finally {

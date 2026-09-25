@@ -39,13 +39,14 @@ internal fun TimelineRows(
     contentPadding: PaddingValues,
     modifier: Modifier,
     renderIdentityMarkers: Boolean,
+    returnedKey: MediaKey? = null,
 ) {
     val density = LocalDensity.current
     val edge = with(density) { navigation.tileEdgePx.toDp() }
     val currentPreview by rememberUpdatedState(preview)
     val currentCount by rememberUpdatedState(itemCount)
     val currentMarkers by rememberUpdatedState(renderIdentityMarkers)
-    val tiles = remember { mutableMapOf<MediaKey, @Composable (TimelinePageItem, Int) -> Unit>() }
+    val tiles = remember { mutableMapOf<MediaKey, @Composable (TimelinePageItem, Int, Boolean) -> Unit>() }
     LazyColumn(
         state = state,
         contentPadding = contentPadding,
@@ -79,15 +80,15 @@ internal fun TimelineRows(
                             if (item != null) {
                                 val tile = remember(item.media.key) {
                                     tiles.getOrPut(item.media.key) {
-                                        movableContentOf { value: TimelinePageItem, size: Int ->
+                                        movableContentOf { value: TimelinePageItem, size: Int, glowing: Boolean ->
                                             DisposableEffect(value.media.key) {
                                                 onDispose { tiles.remove(value.media.key) }
                                             }
-                                            TimelineTile(value, currentCount, currentPreview, size, currentMarkers)
+                                            TimelineTile(value, currentCount, currentPreview, size, currentMarkers, glowing = glowing)
                                         }
                                     }
                                 }
-                                tile(item, navigation.tileEdgePx.toInt())
+                                tile(item, navigation.tileEdgePx.toInt(), item.media.key == returnedKey)
                             } else if (inDay) {
                                 Box(Modifier.fillMaxSize().aspectRatio(1f)
                                     .clip(MaterialTheme.shapes.small)

@@ -112,6 +112,7 @@ fun TimelineRoute(
     }
     val content = presentation.state as? TimelineScreenState.Content
     val returnState by model.viewerReturn.collectAsStateWithLifecycle()
+    val returnedKey = viewerReturnGlowKey(returnState)
     LaunchedEffect(viewerReturn, returnState?.receipt) {
         returnState?.receipt?.takeIf { it.requestId == viewerReturn?.id }?.let(onViewerReturnPlaced)
     }
@@ -189,6 +190,9 @@ fun TimelineRoute(
                 model.acknowledgePlacementFromRoute(it, placementId, measuredAnchor)
             }
         },
+        onViewerReturnViewportPlaced = { viewport ->
+            attachment?.attachmentId?.let { model.updateViewportAnchorFromRoute(it, viewport) }
+        },
         onPlacementRejected = { placementId ->
             attachment?.attachmentId?.let { model.rejectPlacementFromRoute(it, placementId) }
         },
@@ -240,6 +244,7 @@ fun TimelineRoute(
                     displayed.presentationRevision, anchor, direction.neighborSide(), limit) }
             },
             renderIdentityMarkers = renderIdentityMarkers,
+            returnedKey = returnedKey,
             modifier = Modifier.fillMaxSize(),
             layoutRegions = layoutRegions,
         )

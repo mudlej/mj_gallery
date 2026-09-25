@@ -85,6 +85,7 @@ fun FoldersRoute(
     }
     val presentation by model.presentation.collectAsStateWithLifecycle()
     val returnState by model.viewerReturn.state.collectAsStateWithLifecycle()
+    val returnedKey = viewerReturnGlowKey(returnState)
     LaunchedEffect(returnState?.receipt) {
         returnState?.receipt?.let(onViewerReturnPlaced)
     }
@@ -154,6 +155,9 @@ fun FoldersRoute(
             onPlacement = { identity, key ->
                 viewerReturn?.let { model.viewerReturn.placed(it.id, identity.sequence, key) }
             },
+            returning = viewerReturn != null && returnState?.generation ==
+                (presentation.state as? FoldersState.Content)?.identity?.sequence,
+            returnedKey = returnedKey,
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }

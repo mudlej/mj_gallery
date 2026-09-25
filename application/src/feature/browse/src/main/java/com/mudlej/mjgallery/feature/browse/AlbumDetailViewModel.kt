@@ -249,6 +249,10 @@ internal class AlbumDetailViewModel private constructor(
                 latest.refreshing,
                 latest.visibility,
                 initialItems = generation.initialItems.map { AlbumMediaPagingItem(identity, it) },
+                previousViewport = if (returning != null) restoredAnchor?.takeIf {
+                    it.identity.album == album && it.identity.timeZoneId == zone &&
+                        it.identity.presentationRevision == library.presentationRevision
+                } else null,
             ),
             generation.pages.map { page -> page.map { AlbumMediaPagingItem(identity, it) } }
                 .cachedIn(CoroutineScope(viewModelScope.coroutineContext + lifetime)),

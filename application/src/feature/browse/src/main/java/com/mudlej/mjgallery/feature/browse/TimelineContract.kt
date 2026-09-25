@@ -114,6 +114,8 @@ data class TimelineSettledPlacement(
     val pixelOffset: Int,
     val navigationRequestId: Long? = null,
     val header: Boolean = false,
+    val viewerReturn: Boolean = false,
+    val previousViewport: TimelineViewportAnchor? = null,
 ) {
     init {
         require(placementId > 0L)
@@ -292,6 +294,7 @@ data class TimelineCallbacks(
     val onLocalNavigationPlaced: (Long, TimelineViewportAnchor) -> Unit = { _, _ -> },
     val onViewportDemand: (Int, TimelineGenerationIdentity, Long) -> Unit = { _, _, _ -> },
     val onScrollStarted: () -> Unit = {},
+    val onViewerReturnViewportPlaced: (TimelineViewportAnchor) -> Unit = {},
 )
 
 

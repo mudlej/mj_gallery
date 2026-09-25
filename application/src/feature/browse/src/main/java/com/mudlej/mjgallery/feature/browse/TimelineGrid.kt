@@ -42,6 +42,7 @@ import androidx.paging.compose.LazyPagingItems
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
+import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +67,7 @@ internal fun TimelineGrid(
     bottomOverlayClearanceDp: Float,
     modifier: Modifier,
     neighborLookup: PreviewNeighborLookup? = null,
+    returnedKey: MediaKey? = null,
 ) {
     val localLayout = windowLayout.forGeneration(content.generationIdentity)
     val gridState = rememberLazyListState()
@@ -165,7 +167,29 @@ internal fun TimelineGrid(
                 else oldFirst?.let { previous.isHeader(it.index) } == true))
             val offset = requested?.pixelOffset ?: semanticAnchor?.anchor?.pixelOffset ?: oldFirst?.offset ?: 0
             val bounded = ordinal.coerceIn(navigation.firstOrdinal, navigation.ordinal(navigation.days.size) - 1)
-            if (previous !== navigation || requested != null || semanticAnchor != null) {
+            if (requested?.viewerReturn == true) {
+                val origin = requested.previousViewport?.takeIf {
+                    it.globalOrdinal != null && localLayout.mediaSlot(it.position.key) != null
+                }
+                if (previous == null && origin != null) {
+                    gridState.scrollToItem(navigation.lineAt(requireNotNull(origin.globalOrdinal)), -origin.pixelOffset)
+                    framePlacement.measurement?.forceRemeasure()
+                } else if (previous !== navigation && previous != null) {
+                    val prior = oldOrdinal.coerceIn(navigation.firstOrdinal, navigation.ordinal(navigation.days.size) - 1)
+                    gridState.scrollToItem(navigation.lineAt(prior), -(oldFirst?.offset ?: 0))
+                    framePlacement.measurement?.forceRemeasure()
+                }
+                val targetLine = navigation.lineAt(requested.position.globalOrdinal)
+                val info = gridState.layoutInfo
+                val row = info.visibleItemsInfo.firstOrNull { it.index == targetLine }
+                viewerReturnScrollOffset(row?.offset, row?.let { it.offset + it.size },
+                    info.viewportStartOffset, info.viewportEndOffset, edge)?.let { centered ->
+                    gridState.scrollToItem(targetLine, centered)
+                    framePlacement.measurement?.forceRemeasure()
+                }
+                appliedGeometry = navigation
+                reflowAnchor = null
+            } else if (previous !== navigation || requested != null || semanticAnchor != null) {
                 val completeHeader = isHeader && bounded == navigation.ordinal(navigation.dayAtOrdinal(bounded))
                 gridState.scrollToItem(navigation.lineAt(bounded, completeHeader), -offset)
                 framePlacement.measurement?.forceRemeasure()
@@ -194,7 +218,11 @@ internal fun TimelineGrid(
                 val mediaRow = info.visibleItemsInfo.firstOrNull { it.index == mediaLine }
                 mediaRow?.takeIf {
                     placementRow != null &&
-                        (placementRow.offset == requested.pixelOffset || !gridState.canScrollForward)
+                        (if (requested.viewerReturn) {
+                            viewerReturnScrollOffset(it.offset, it.offset + it.size,
+                                info.viewportStartOffset, info.viewportEndOffset, it.size) == null ||
+                                it.size > info.viewportEndOffset - info.viewportStartOffset
+                        } else placementRow.offset == requested.pixelOffset || !gridState.canScrollForward)
                 }
             }.filterNotNull().first()
             val anchor = TimelineViewportAnchor(
@@ -206,6 +234,8 @@ internal fun TimelineGrid(
             )
             placedPlacementId = requested.placementId
             callbacks.onPlacementAcknowledged(requested.placementId, anchor)
+            if (requested.viewerReturn) gridState.timelineAnchor(navigation, localLayout, content.generationIdentity)
+                ?.let(callbacks.onViewerReturnViewportPlaced)
         }
         LaunchedEffect(navigation, localLayout, content.generationIdentity) {
             snapshotFlow {
@@ -288,7 +318,7 @@ internal fun TimelineGrid(
                         },
                     )
                 } finally { prefetchEligibility.finish(TimelinePrefetchInput.GRID) }
-            }, renderIdentityMarkers)
+            }, renderIdentityMarkers, returnedKey)
 
         if (fullGeometry != null) {
             val activeFraction by remember(navigation) { derivedStateOf { gridState.timelineFraction(navigation) } }

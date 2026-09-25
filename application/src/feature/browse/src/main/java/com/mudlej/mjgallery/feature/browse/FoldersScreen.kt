@@ -60,6 +60,7 @@ import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.library.FolderEntry
 import com.mudlej.mjgallery.preferences.MediaGridDensity
 import java.text.NumberFormat
@@ -90,6 +91,8 @@ internal fun FoldersScreen(
     onPlacement: (FolderIdentity, com.mudlej.mjgallery.domain.media.MediaKey?) -> Unit = { _, _ -> },
     coverPreview: CollectionCoverPreview? = null,
     prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle? = null,
+    returning: Boolean = false,
+    returnedKey: MediaKey? = null,
 ) {
     val content = state as? FoldersState.Content
     val pageRefreshFailed = content != null && !content.outdated && pagingIdentity == content.identity &&
@@ -136,7 +139,7 @@ internal fun FoldersScreen(
                 is FoldersState.Content -> key(state.identity.query) {
                     FolderGrid(state, items, pagingIdentity, preview, onOpenFolder, onAnchorChanged,
                         bottom, pageRefreshFailed, modifier, mediaGridConfiguration,
-                        onMediaGridDensityChanged, onPlacement, coverPreview, prefetch)
+                        onMediaGridDensityChanged, onPlacement, coverPreview, prefetch, returning, returnedKey)
                 }
             }
         }
@@ -168,6 +171,8 @@ private fun FolderGrid(
     onPlacement: (FolderIdentity, com.mudlej.mjgallery.domain.media.MediaKey?) -> Unit,
     coverPreview: CollectionCoverPreview?,
     prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle?,
+    returning: Boolean,
+    returnedKey: MediaKey?,
 ) {
     val usingSeed = pagingIdentity != content.identity || items.itemSnapshotList.items.isEmpty()
     val values = if (usingSeed) content.initialItems else items.itemSnapshotList.items
@@ -185,8 +190,12 @@ private fun FolderGrid(
     val targetKey = if (headerPosition != null) folderDayKey(headerPosition.key.volumeName,
         Instant.ofEpochMilli(headerPosition.timelineInstant).atZone(ZoneId.of(content.identity.query.timeZoneId)).toLocalDate().toEpochDay())
         else content.anchor.target.stableKey
-    val initialIndex = slots.indexOfFirst { it.key == targetKey }.coerceAtLeast(0)
-    val grid = rememberLazyGridState(initialIndex, content.anchor.pixelOffset.folderScrollOffset())
+    val origin = content.previousViewport?.let { saved ->
+        slots.indexOfFirst { !it.dayHeader && it.key == saved.target.stableKey }
+            .takeIf { it >= 0 }?.let { it to saved.pixelOffset }
+    }
+    val initial = origin ?: (slots.indexOfFirst { it.key == targetKey }.coerceAtLeast(0) to content.anchor.pixelOffset)
+    val grid = rememberLazyGridState(initial.first, initial.second.folderScrollOffset())
     var placed by remember(content.identity) { mutableStateOf(false) }
     LaunchedEffect(content.identity, pagingIdentity, slots) {
         if (placed) return@LaunchedEffect
@@ -195,10 +204,31 @@ private fun FolderGrid(
         if (index < 0) return@LaunchedEffect
         val key = slots[index].key
         val beforePlacement = grid.layoutInfo
-        grid.requestScrollToItem(index, content.anchor.pixelOffset.folderScrollOffset())
-        snapshotFlow { grid.layoutInfo !== beforePlacement && grid.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
+        val layout = grid.layoutInfo
+        val row = layout.visibleItemsInfo.firstOrNull { it.key == key }
+        val centered = if (returning) viewerReturnScrollOffset(row?.offset?.y, row?.let { it.offset.y + it.size.height },
+            layout.viewportStartOffset, layout.viewportEndOffset, row?.size?.height ?: layout.visibleItemsInfo
+                .firstOrNull { slots.getOrNull(it.index)?.value?.item?.entry is FolderEntry.Media &&
+                    slots.getOrNull(it.index)?.dayHeader == false }?.size?.height ?: 0) else null
+        if (!returning || centered != null) {
+            grid.requestScrollToItem(index, centered ?: content.anchor.pixelOffset.folderScrollOffset())
+            snapshotFlow { grid.layoutInfo !== beforePlacement && grid.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
+        }
+        snapshotFlow {
+            val updated = grid.layoutInfo
+            updated.visibleItemsInfo.firstOrNull { it.key == key }?.let {
+                it.offset.y >= updated.viewportStartOffset &&
+                    (it.offset.y + it.size.height <= updated.viewportEndOffset ||
+                        it.size.height > updated.viewportEndOffset - updated.viewportStartOffset)
+            } == true
+        }.first { it }
         placed = true
         onPlacement(content.identity, content.anchor.target.mediaPosition?.key)
+        if (returning) grid.layoutInfo.visibleItemsInfo.firstOrNull()?.let { visible ->
+            slots.getOrNull(visible.index)?.let { slot ->
+                onAnchorChanged(content.identity, FolderViewport(slot.value.item.target(), visible.offset.y, slot.dayHeader))
+            }
+        }
     }
     LaunchedEffect(grid, content.identity, placed, slots) {
         snapshotFlow {
@@ -273,7 +303,8 @@ private fun FolderGrid(
                             entry.itemCount, tile, label, failure, size, modifier)
                     }, onOpenFolder)
                     is FolderEntry.Media -> if (slot.dayHeader) TimelineDayHeader(entry.item.epochDay, locale)
-                        else TimelineTile(entry.item, entry.directItemCount, preview, edge, false)
+                        else TimelineTile(entry.item, entry.directItemCount, preview, edge, false,
+                            glowing = entry.item.media.key == returnedKey)
                 }
             }
             if (pageRefreshFailed) {

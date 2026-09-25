@@ -350,6 +350,8 @@ internal class TimelineViewModel private constructor(
                     placement = if (viewportOnly) null else resolved.timelinePlacement(
                         ++placementSequence, navigation, pixelOffset,
                         header ?: (destination is TimelineTarget.Date || destination == TimelineTarget.Start),
+                        viewerReturn = returnPlacement.pending != null,
+                        previousViewport = capturedAnchor?.takeIf { it.presentationRevision == library.presentationRevision && it.generationIdentity.query == capturedQuery },
                     ),
                     libraryStates.value as? LibraryState.Ready, navigationIndex, preparationFailed,
                     navigation, latestAcceptedRequestId,

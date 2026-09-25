@@ -56,6 +56,8 @@ internal fun AlbumDetailScreen(
     onPlacement: (AlbumContentIdentity, MediaKey) -> Unit = { _, _ -> },
     prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle? = null,
     neighborLookup: PreviewNeighborLookup? = null,
+    returning: Boolean = false,
+    returnedKey: MediaKey? = null,
 ) {
     val content = state as? AlbumDetailScreenState.Content
     val title = album.isolatedDisplayName()
@@ -147,6 +149,8 @@ internal fun AlbumDetailScreen(
                         onPlacement,
                         prefetch,
                         neighborLookup,
+                        returning,
+                        returnedKey,
                     )
                 }
             }
@@ -167,8 +171,9 @@ private fun AlbumMediaGrid(
     onPlacement: (AlbumContentIdentity, MediaKey) -> Unit,
     prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle?,
     neighborLookup: PreviewNeighborLookup?,
+    returning: Boolean,
+    returnedKey: MediaKey?,
 ) {
-    val gridState = rememberLazyGridState()
     val usingSeed = pagingIdentity != content.identity || items.itemSnapshotList.items.isEmpty()
     val pageValues = if (usingSeed) content.initialItems else items.itemSnapshotList.items
     val slots = remember(pageValues, content.identity) {
@@ -186,6 +191,14 @@ private fun AlbumMediaGrid(
             }
         }
     }
+    val origin = content.previousViewport?.let { saved ->
+        slots.indexOfFirst { it is MediaGridSlot.Media && it.fallback.media.key == saved.position.key }
+            .takeIf { it >= 0 }?.let { it to saved.pixelOffset }
+    }
+    val initial = origin ?: (slots.indexOfFirst {
+        it is MediaGridSlot.Media && it.fallback.media.key == content.resolvedAnchor.position.key
+    }.coerceAtLeast(0) to content.resolvedAnchor.pixelOffset)
+    val gridState = rememberLazyGridState(initial.first, initial.second.toAlbumScrollOffset())
     var placementAcknowledged by remember(content.identity) { mutableStateOf(false) }
     LaunchedEffect(content.identity, pagingIdentity, slots) {
         if (placementAcknowledged || pagingIdentity != content.identity) return@LaunchedEffect
@@ -209,13 +222,25 @@ private fun AlbumMediaGrid(
             AlbumDetailPlacement.RESTORED_MEDIA -> content.resolvedAnchor.pixelOffset
         }
         val beforePlacement = gridState.layoutInfo
-        gridState.requestScrollToItem(
-            targetSlot,
-            targetOffset.toAlbumScrollOffset(),
-        )
+        val layout = gridState.layoutInfo
+        val row = layout.visibleItemsInfo.firstOrNull { it.key == targetKey }
+        val centered = if (returning) viewerReturnScrollOffset(row?.offset?.y, row?.let { it.offset.y + it.size.height },
+            layout.viewportStartOffset, layout.viewportEndOffset, row?.size?.height ?: gridState.layoutInfo.visibleItemsInfo
+                .firstOrNull { slots.getOrNull(it.index) is MediaGridSlot.Media }?.size?.height ?: 0) else null
+        if (!returning || centered != null) {
+            gridState.requestScrollToItem(targetSlot, centered ?: targetOffset.toAlbumScrollOffset())
+            snapshotFlow {
+                val updated = gridState.layoutInfo
+                updated !== beforePlacement && updated.visibleItemsInfo.any { it.key == targetKey }
+            }.first { it }
+        }
         snapshotFlow {
-            val layout = gridState.layoutInfo
-            layout !== beforePlacement && layout.visibleItemsInfo.any { it.key == targetKey }
+            val updated = gridState.layoutInfo
+            updated.visibleItemsInfo.firstOrNull { it.key == targetKey }?.let {
+                it.offset.y >= updated.viewportStartOffset &&
+                    (it.offset.y + it.size.height <= updated.viewportEndOffset ||
+                        it.size.height > updated.viewportEndOffset - updated.viewportStartOffset)
+            } == true
         }.first { it }
         val visible = gridState.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { info ->
             (slots.getOrNull(info.index) as? MediaGridSlot.Media)?.let { info to it }
@@ -305,6 +330,7 @@ private fun AlbumMediaGrid(
             onRetryAppend = items::retry,
             modifier = Modifier.fillMaxSize().then(densityLayout.inputModifier),
             testTag = "album-media-grid",
+            returnedKey = returnedKey,
         )
     }
 }

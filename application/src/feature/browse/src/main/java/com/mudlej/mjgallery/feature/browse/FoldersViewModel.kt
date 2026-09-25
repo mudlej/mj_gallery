@@ -56,6 +56,7 @@ internal class FoldersViewModel private constructor(
     private var anchor = savedState.folderViewport()
     private var pageLifetime: Job? = null
     val viewerReturn = ViewerReturnPlacement()
+    private var returnTarget: FolderViewport? = null
 
     init {
         viewModelScope.launch {
@@ -82,9 +83,8 @@ internal class FoldersViewModel private constructor(
         if (!viewerReturn.begin(request)) return
         val key = request.position.key
         val stableKey = "media:${key.volumeName.length}:${key.volumeName}:${key.kind}:${key.mediaStoreId}"
-        anchor = FolderViewport(com.mudlej.mjgallery.library.FolderTarget(stableKey, 0,
+        returnTarget = FolderViewport(com.mudlej.mjgallery.library.FolderTarget(stableKey, 0,
             request.position), 0)
-        savedState.writeFolderViewport(checkNotNull(anchor))
         val content = presentation.value.state as? FoldersState.Content
         if (content != null) mutablePresentation.value = presentation.value.copy(state = content.copy(outdated = true))
         retries.value++
@@ -114,10 +114,11 @@ internal class FoldersViewModel private constructor(
         var requested: FolderViewport?
         var result: Either<FolderReaderFailure, FolderGeneration>
         do {
-            requested = anchor
+            requested = if (viewerReturn.pending != null) returnTarget else anchor
             result = reader.open(attached.query, requested?.target)
             currentCoroutineContext().ensureActive()
-        } while (retaining && result.isRight() && requested?.target?.stableKey != anchor?.target?.stableKey)
+        } while (retaining && result.isRight() && requested?.target?.stableKey !=
+            (if (viewerReturn.pending != null) returnTarget else anchor)?.target?.stableKey)
         val latest = libraryStates.value as? LibraryState.Ready ?: return
         if (attachment.value != attached || !library.sameExceptRefreshActivity(latest)) return
         val opened = result.getOrNull()
@@ -154,15 +155,19 @@ internal class FoldersViewModel private constructor(
         }
         val identity = FolderIdentity(++sequence, attached.query, opened.presentationRevision)
         val resolved = requireNotNull(opened.resolvedTarget)
-        val resolvedAnchor = FolderViewport(resolved.target(), anchor?.pixelOffset ?: 0,
-            anchor?.dayHeader ?: ((resolved.entry as? com.mudlej.mjgallery.library.FolderEntry.Media)?.item?.startsEpochDay == true))
+        val returning = viewerReturn.pending != null
+        val resolvedAnchor = FolderViewport(resolved.target(), if (returning) 0 else anchor?.pixelOffset ?: 0,
+            if (returning) false else anchor?.dayHeader
+                ?: ((resolved.entry as? com.mudlej.mjgallery.library.FolderEntry.Media)?.item?.startsEpochDay == true))
         val lifetime = SupervisorJob(viewModelScope.coroutineContext[Job])
         pageLifetime = lifetime
         val pages = opened.pages.map { page -> page.map { FolderPagingItem(identity, it) } }
             .cachedIn(CoroutineScope(viewModelScope.coroutineContext + lifetime))
         mutablePresentation.value = FoldersPresentation(FoldersState.Content(identity, library.scope, library.visibility,
             opened.itemCount, resolvedAnchor, opened.initialItems.map { FolderPagingItem(identity, it) },
-            latest.refreshing, refreshFailed = latest.refreshFailed), pages)
+            latest.refreshing, refreshFailed = latest.refreshFailed,
+            previousViewport = anchor?.takeIf { returning && current?.identity?.revision == library.presentationRevision &&
+                current.identity.query == attached.query }), pages)
         viewerReturn.resolved(identity.sequence, resolvedAnchor.target.mediaPosition?.key)
     }
 

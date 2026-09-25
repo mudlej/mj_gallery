@@ -18,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
+import com.mudlej.mjgallery.domain.media.MediaKey
 import java.util.Locale
 
 internal sealed interface MediaGridSlot {
@@ -54,6 +55,7 @@ internal fun SharedMediaGrid(
     modifier: Modifier = Modifier,
     renderIdentityMarkers: Boolean = false,
     testTag: String = "media-grid",
+    returnedKey: MediaKey? = null,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(columns),
@@ -86,6 +88,7 @@ internal fun SharedMediaGrid(
                     settledTileEdgePx,
                     renderIdentityMarkers,
                     placement,
+                    glowing = slot.fallback.media.key == returnedKey,
                 )
             }
         }
