@@ -51,15 +51,31 @@ class CollectionCoverSelectionTest {
 
     @Test fun `nearby rows preserve mixed sizes and warm farther loaded items only at small size`() {
         val cells = (1..30).map { PreviewCell("$it", tile(it.toLong()).toPreviewSource(if (it == 2) 64 else 384), it == 2) }
-        val forward = nearbyPreviewSources(cells, 0..0, 3, true, nearUnits = 9)
+        val forward = selectViewportPrefetchSources(nearbyViewportCandidates(cells, 0..0, 3, true), nearUnits = 9)
         assertEquals((2L..30L).toList(), forward.map { it.key.mediaStoreId })
         assertEquals(listOf(64) + List(6) { 384 }, forward.take(7).map { it.actualEdgePx })
         assertTrue(forward.drop(7).all { it.actualEdgePx == FAR_PREVIEW_EDGE_PX })
-        val backward = nearbyPreviewSources(cells, 29..29, 3, false, nearUnits = 9)
+        val backward = selectViewportPrefetchSources(nearbyViewportCandidates(cells, 29..29, 3, false), nearUnits = 9)
         assertEquals((29L downTo 1L).toList(), backward.map { it.key.mediaStoreId })
         assertTrue(backward.take(9).all { it.actualEdgePx == 384 })
         assertTrue(backward.drop(9).all { it.actualEdgePx <= FAR_PREVIEW_EDGE_PX })
-        assertTrue(nearbyPreviewSources(cells, 29..29, 3, true, nearUnits = 9).isEmpty())
+        assertTrue(nearbyViewportCandidates(cells, 29..29, 3, true).isEmpty())
+    }
+
+    @Test fun `indexed neighbors use the remaining full-page space after collection headers`() {
+        val candidates = listOf(
+            ViewportPrefetchCandidate(null, units = 3),
+            ViewportPrefetchCandidate(tile(1).toPreviewSource(384)),
+            ViewportPrefetchCandidate(tile(2).toPreviewSource(384)),
+            ViewportPrefetchCandidate(null, units = 3),
+            ViewportPrefetchCandidate(tile(3).toPreviewSource(384)),
+            ViewportPrefetchCandidate(tile(4).toPreviewSource(384)),
+        )
+        val selected = selectViewportPrefetchSources(candidates, nearUnits = 7)
+        assertEquals(listOf(384, 384, FAR_PREVIEW_EDGE_PX, FAR_PREVIEW_EDGE_PX), selected.map { it.actualEdgePx })
+        assertEquals(PREVIEW_VIEWPORT_MAX_CANDIDATES, selectViewportPrefetchSources(
+            List(PREVIEW_VIEWPORT_MAX_CANDIDATES + 1) { ViewportPrefetchCandidate(tile((it + 1).toLong()).toPreviewSource(384)) },
+            nearUnits = 0).size)
     }
 
     private fun tile(id: Long) = MediaTile(MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull()!!,

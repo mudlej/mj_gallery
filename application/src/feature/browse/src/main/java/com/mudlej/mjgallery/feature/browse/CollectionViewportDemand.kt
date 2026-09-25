@@ -11,20 +11,17 @@ import kotlinx.coroutines.flow.collectLatest
 internal data class PreviewCell(val key: String, val source: PreviewSource?, val fullSpan: Boolean = false,
     val position: com.mudlej.mjgallery.domain.media.TimelinePosition? = null)
 
-internal fun nearbyPreviewSources(cells: List<PreviewCell>, visible: IntRange, columns: Int, forward: Boolean,
-    nearUnits: Int): List<PreviewSource> {
+internal fun nearbyViewportCandidates(cells: List<PreviewCell>, visible: IntRange, columns: Int,
+    forward: Boolean): List<ViewportPrefetchCandidate> {
     if (visible.isEmpty()) return emptyList()
     val indices = if (forward) (visible.last + 1 until cells.size) else (visible.first - 1 downTo 0)
-    var units = 0
+    var sources = 0
     return buildList {
         for (index in indices) {
             val cell = cells[index]
-            units += if (cell.fullSpan) columns else 1
-            if (size == PREVIEW_VIEWPORT_MAX_CANDIDATES) break
-            cell.source?.let { source ->
-                add(if (units <= nearUnits || source.actualEdgePx <= FAR_PREVIEW_EDGE_PX) source
-                    else source.copy(actualEdgePx = FAR_PREVIEW_EDGE_PX))
-            }
+            if (sources == PREVIEW_VIEWPORT_MAX_CANDIDATES) break
+            add(ViewportPrefetchCandidate(cell.source, if (cell.fullSpan) columns else 1))
+            if (cell.source != null) sources++
         }
     }
 }
@@ -66,7 +63,8 @@ internal fun CollectionViewportDemandEffect(
             val viewportHeight = (layout.viewportEndOffset - layout.viewportStartOffset).toFloat().coerceAtLeast(0f)
             val tileEdge = shown.firstOrNull()?.actualEdgePx?.toFloat() ?: FAR_PREVIEW_EDGE_PX.toFloat()
             val nearUnits = pagePrefetchUnits(viewportHeight, tileEdge, gapPx, columns)
-            val nearby = nearbyPreviewSources(cells, range, columns, forward, nearUnits)
+            val nearbyCandidates = nearbyViewportCandidates(cells, range, columns, forward)
+            val nearby = selectViewportPrefetchSources(nearbyCandidates, nearUnits)
             demand = PreviewViewportDemand(generation, query, direction, shown, nearby)
             if (currentLookup != null && (!scrolling || slow) && nearby.size < PREVIEW_VIEWPORT_MAX_CANDIDATES) {
                 val anchor = nearby.lastOrNull()?.let { source ->
@@ -76,10 +74,10 @@ internal fun CollectionViewportDemandEffect(
                 }
                 if (anchor != null) {
                     val farther = currentLookup?.invoke(anchor, direction, PREVIEW_VIEWPORT_MAX_CANDIDATES - nearby.size).orEmpty()
-                    val nearMissing = (nearUnits - nearby.count { it.actualEdgePx > FAR_PREVIEW_EDGE_PX }).coerceAtLeast(0)
                     demand = PreviewViewportDemand(generation, query, direction, shown,
-                        (nearby + viewportPrefetchRenditions(farther.map { it.toPreviewSource(shown.firstOrNull()?.actualEdgePx ?: FAR_PREVIEW_EDGE_PX) }, nearMissing))
-                            .take(PREVIEW_VIEWPORT_MAX_CANDIDATES))
+                        selectViewportPrefetchSources(nearbyCandidates + farther.map {
+                            ViewportPrefetchCandidate(it.toPreviewSource(shown.firstOrNull()?.actualEdgePx ?: FAR_PREVIEW_EDGE_PX))
+                        }, nearUnits))
                 }
             }
         }

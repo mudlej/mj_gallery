@@ -134,7 +134,7 @@ class TimelineLocalLayoutTest {
             PREVIEW_VIEWPORT_MAX_CANDIDATES)
             .map { it.media.toPreviewSource(480) }
         val pageSize = pagePrefetchUnits(1_440f, 480f, 12f, columns = 3)
-        val tiered = viewportPrefetchRenditions(selected, nearCount = pageSize)
+        val tiered = selectViewportPrefetchSources(selected.map(::ViewportPrefetchCandidate), nearUnits = pageSize)
 
         assertEquals(9, pageSize)
         assertEquals(selected.size, tiered.size)
@@ -144,7 +144,9 @@ class TimelineLocalLayoutTest {
             tiered.drop(pageSize).map { it.actualEdgePx })
         assertEquals(selected.map { it.key }, tiered.map { it.key })
         assertEquals(selected.map { it.generationModified }, tiered.map { it.generationModified })
-        assertEquals(64, viewportPrefetchRenditions(selected.take(2).map { it.copy(actualEdgePx = 64) }, 0).first().actualEdgePx)
+        assertEquals(64, selectViewportPrefetchSources(selected.take(2).map {
+            ViewportPrefetchCandidate(it.copy(actualEdgePx = 64))
+        }, 0).first().actualEdgePx)
     }
 
     @Test

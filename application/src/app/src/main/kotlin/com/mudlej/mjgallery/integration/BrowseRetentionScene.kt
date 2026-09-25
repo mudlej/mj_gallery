@@ -5,9 +5,11 @@ import android.content.res.Configuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.Layout
@@ -41,13 +43,11 @@ internal fun rememberBrowseRetentionStrategy(current: AppNavKey?, contentKey: An
         lifecycle.addObserver(observer)
         onDispose { context.unregisterComponentCallbacks(callbacks); lifecycle.removeObserver(observer) }
     }
-    val recent = remember(release) { ArrayDeque<Pair<AppNavKey, Any>>() }
-    val previous = remember(current, release) {
-        val previous = recent.lastOrNull()?.takeIf { it.first != current && it.first.isBrowse() }
-        if (current != null) { recent.clear(); recent.add(current to contentKey) }
-        previous?.second
-    }
-    return remember(current, previous) {
+    var retained by remember { mutableStateOf(RetainedBrowseSelection()) }
+    val selection = retained.next(current?.let { it to contentKey }, release)
+    SideEffect { retained = selection }
+    val previous = selection.previous?.second
+    return remember(current, contentKey, previous) {
         SceneStrategy { stack ->
             val selected = stack.last()
             val back = if (stack.size > RootDestination.entries.size) stack.dropLast(1) else emptyList()
@@ -56,6 +56,18 @@ internal fun rememberBrowseRetentionStrategy(current: AppNavKey?, contentKey: An
             }?.let { key -> stack.find { it.contentKey == key } }
             BrowseRetentionScene(listOfNotNull(retained, selected).distinctBy { it.contentKey }, back, selected.contentKey)
         }
+    }
+}
+
+internal data class RetainedBrowseSelection(
+    val release: Int = 0,
+    val current: Pair<AppNavKey, Any>? = null,
+    val previous: Pair<AppNavKey, Any>? = null,
+) {
+    fun next(selected: Pair<AppNavKey, Any>?, release: Int): RetainedBrowseSelection = when {
+        this.release != release -> RetainedBrowseSelection(release, selected)
+        selected == current -> this
+        else -> RetainedBrowseSelection(release, selected, current?.takeIf { it.first.isBrowse() })
     }
 }
 

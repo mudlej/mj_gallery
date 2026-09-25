@@ -1,0 +1,200 @@
+package com.mudlej.mjgallery.integration
+
+import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.ViewModelProvider
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.entryProvider
+import com.mudlej.mjgallery.BuildConfig
+import com.mudlej.mjgallery.R
+import com.mudlej.mjgallery.design.MjRootLayoutRegion
+import com.mudlej.mjgallery.domain.media.FolderId
+import com.mudlej.mjgallery.feature.browse.AlbumDetailRoute
+import com.mudlej.mjgallery.feature.browse.AlbumsRoute
+import com.mudlej.mjgallery.feature.browse.FoldersRoute
+import com.mudlej.mjgallery.feature.browse.TimelineRoute
+import com.mudlej.mjgallery.feature.settings.AboutCallbacks
+import com.mudlej.mjgallery.feature.settings.AboutScreen
+import com.mudlej.mjgallery.feature.settings.AboutState
+import com.mudlej.mjgallery.feature.settings.AppearanceRoute
+import com.mudlej.mjgallery.feature.settings.DiagnosticExportRoute
+import com.mudlej.mjgallery.feature.settings.DiagnosticsRoute
+import com.mudlej.mjgallery.feature.settings.LicenseDetailsRoute
+import com.mudlej.mjgallery.feature.settings.LicensesRoute
+import com.mudlej.mjgallery.feature.settings.SettingsBackNavigation
+import com.mudlej.mjgallery.feature.settings.SettingsHubDestination
+import com.mudlej.mjgallery.feature.settings.SettingsHubRoute
+import com.mudlej.mjgallery.feature.settings.SettingsNavigationResult
+import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
+import com.mudlej.mjgallery.media.PreviewRenderer
+import com.mudlej.mjgallery.navigation.AboutKey
+import com.mudlej.mjgallery.navigation.AlbumKey
+import com.mudlej.mjgallery.navigation.AppNavKey
+import com.mudlej.mjgallery.navigation.AppearanceKey
+import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
+import com.mudlej.mjgallery.navigation.DiagnosticsKey
+import com.mudlej.mjgallery.navigation.FolderKey
+import com.mudlej.mjgallery.navigation.LicenseDetailsKey
+import com.mudlej.mjgallery.navigation.LicensesKey
+import com.mudlej.mjgallery.navigation.RootKey
+import com.mudlej.mjgallery.navigation.SettingsKey
+import com.mudlej.mjgallery.preferences.AppPreferences
+import com.mudlej.mjgallery.preferences.PreferenceStore
+
+internal class AppRouteInputs(
+    val activity: AppCompatActivity,
+    val factory: ViewModelProvider.Factory,
+    val initialPreferences: AppPreferences,
+    val preferences: PreferenceStore,
+    val preview: PreviewRenderer,
+    val prefetch: PreviewPrefetchLifecycle,
+    val viewer: ViewerNavigation,
+    val rootRegions: List<MjRootLayoutRegion>,
+    val folderRegions: List<MjRootLayoutRegion>,
+    val deferredMediaAccessAvailable: Boolean,
+    val requestDeferredMediaAccess: () -> Unit,
+    val navigate: (AppNavKey) -> Unit,
+    val pop: (((Boolean) -> Unit)?) -> Unit,
+    val resolveFolder: (FolderId?, (Boolean) -> Unit) -> Unit,
+)
+
+@Composable
+internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs): List<NavEntry<AppNavKey>> {
+    val provider = entryProvider<AppNavKey> {
+        entry<RootKey> { root ->
+            RootFeatureRoute(
+                destination = root.destination,
+                deferredMediaAccessAvailable = inputs.deferredMediaAccessAvailable,
+                timelineContent = {
+                    TimelineRoute(
+                        hiltViewModelFactory = inputs.factory,
+                        legacyViewModelStoreOwner = inputs.activity,
+                        initialPreferences = inputs.initialPreferences,
+                        preferenceStore = inputs.preferences,
+                        previewRenderer = inputs.preview,
+                        previewPrefetchLifecycle = inputs.prefetch,
+                        onOpenSettings = { inputs.navigate(SettingsKey) },
+                        layoutRegions = inputs.rootRegions,
+                        renderIdentityMarkers = BuildConfig.BUILD_TYPE == "benchmark",
+                        onOpenMedia = inputs.viewer.open,
+                        viewerReturn = inputs.viewer.returned.value,
+                        onViewerReturnPlaced = inputs.viewer.returnPlaced,
+                    )
+                },
+                albumsContent = {
+                    AlbumsRoute(
+                        hiltViewModelFactory = inputs.factory,
+                        initialPreferences = inputs.initialPreferences,
+                        preferenceStore = inputs.preferences,
+                        previewRenderer = inputs.preview,
+                        previewPrefetchLifecycle = inputs.prefetch,
+                        onOpenAlbum = { inputs.navigate(AlbumKey(it)) },
+                        onOpenSettings = { inputs.navigate(SettingsKey) },
+                        layoutRegions = inputs.rootRegions,
+                    )
+                },
+                foldersContent = {
+                    FoldersRoute(
+                        folder = null,
+                        hiltViewModelFactory = inputs.factory,
+                        initialPreferences = inputs.initialPreferences,
+                        preferenceStore = inputs.preferences,
+                        previewRenderer = inputs.preview,
+                        previewPrefetchLifecycle = inputs.prefetch,
+                        onOpenFolder = { inputs.navigate(FolderKey(it)) },
+                        onBack = { inputs.pop(null) },
+                        onOpenSettings = { inputs.navigate(SettingsKey) },
+                        onResolveFolder = inputs.resolveFolder,
+                        layoutRegions = inputs.rootRegions,
+                        onOpenMedia = inputs.viewer.open,
+                        viewerReturn = inputs.viewer.returned.value,
+                        onViewerReturnPlaced = inputs.viewer.returnPlaced,
+                    )
+                },
+                onRequestDeferredMediaAccess = inputs.requestDeferredMediaAccess,
+                onOpenSettings = { inputs.navigate(SettingsKey) },
+                layoutRegions = inputs.rootRegions,
+            )
+        }
+        entry<AlbumKey> { key ->
+            AlbumDetailRoute(
+                album = key.album,
+                hiltViewModelFactory = inputs.factory,
+                initialPreferences = inputs.initialPreferences,
+                preferenceStore = inputs.preferences,
+                previewRenderer = inputs.preview,
+                previewPrefetchLifecycle = inputs.prefetch,
+                onBack = { inputs.pop(null) },
+                onOpenMedia = inputs.viewer.open,
+                viewerReturn = inputs.viewer.returned.value,
+                onViewerReturnPlaced = inputs.viewer.returnPlaced,
+            )
+        }
+        entry<FolderKey> { key ->
+            FoldersRoute(
+                folder = key.folder,
+                hiltViewModelFactory = inputs.factory,
+                initialPreferences = inputs.initialPreferences,
+                preferenceStore = inputs.preferences,
+                previewRenderer = inputs.preview,
+                previewPrefetchLifecycle = inputs.prefetch,
+                onOpenFolder = { inputs.navigate(FolderKey(it)) },
+                onBack = { inputs.pop(null) },
+                onOpenSettings = { inputs.navigate(SettingsKey) },
+                onResolveFolder = inputs.resolveFolder,
+                onOpenMedia = inputs.viewer.open,
+                viewerReturn = inputs.viewer.returned.value,
+                onViewerReturnPlaced = inputs.viewer.returnPlaced,
+                layoutRegions = inputs.folderRegions,
+            )
+        }
+        entry<SettingsKey> {
+            SettingsHubRoute(
+                hiltViewModelFactory = inputs.factory,
+                onBack = { inputs.pop(null) },
+                onOpenDestination = { destination ->
+                    when (destination) {
+                        is SettingsHubDestination.Appearance -> inputs.navigate(AppearanceKey(destination.target))
+                        SettingsHubDestination.About -> inputs.navigate(AboutKey)
+                        SettingsHubDestination.Diagnostics -> inputs.navigate(DiagnosticsKey)
+                    }
+                },
+            )
+        }
+        entry<AppearanceKey> { appearance ->
+            AppearanceRoute(inputs.factory, appearance.target, onBack = { inputs.pop(null) })
+        }
+        entry<AboutKey> {
+            AboutScreen(
+                AboutState(
+                    stringResource(R.string.mj_app_name),
+                    BuildConfig.VERSION_NAME,
+                    "${BuildConfig.BUILD_TYPE}:${BuildConfig.APPLICATION_ID}",
+                ),
+                AboutCallbacks({ inputs.pop(null) }, { inputs.navigate(LicensesKey) }, { inputs.navigate(DiagnosticsKey) }),
+            )
+        }
+        entry<LicensesKey> {
+            LicensesRoute(inputs.factory, onBack = { inputs.pop(null) }, onOpenLicense = { inputs.navigate(LicenseDetailsKey(it)) })
+        }
+        entry<LicenseDetailsKey> {
+            LicenseDetailsRoute(inputs.factory, stableId = it.stableId, onBack = { inputs.pop(null) })
+        }
+        entry<DiagnosticsKey> {
+            DiagnosticsRoute(inputs.factory, onBack = { inputs.pop(null) },
+                onReviewExport = { inputs.navigate(DiagnosticExportReviewKey) })
+        }
+        entry<DiagnosticExportReviewKey> {
+            DiagnosticExportRoute(
+                hiltViewModelFactory = inputs.factory,
+                backNavigation = SettingsBackNavigation { completed ->
+                    inputs.pop { succeeded ->
+                        completed(if (succeeded) SettingsNavigationResult.SUCCEEDED else SettingsNavigationResult.FAILED)
+                    }
+                },
+            )
+        }
+    }
+    return rememberRetainedAppNavEntries(backStack, provider, retainBrowseRoots = true)
+}

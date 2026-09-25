@@ -122,10 +122,10 @@ internal fun TimelineViewportDemandEffect(
             val shown = visible.map { it.media.toPreviewSource(settledTileEdgePx) }
             fun publish(ahead: List<com.mudlej.mjgallery.domain.media.MediaTile>) {
                 demand = PreviewViewportDemand(generationIdentity.generationId, queryToken, direction, shown,
-                    viewportPrefetchRenditions(ahead.take(PREVIEW_VIEWPORT_MAX_CANDIDATES).map {
-                        it.toPreviewSource(settledTileEdgePx)
+                    selectViewportPrefetchSources(ahead.take(PREVIEW_VIEWPORT_MAX_CANDIDATES).map {
+                        ViewportPrefetchCandidate(it.toPreviewSource(settledTileEdgePx))
                     },
-                        nearCount = pagePrefetchUnits(navigation.viewportHeightPx, navigation.tileEdgePx,
+                        nearUnits = pagePrefetchUnits(navigation.viewportHeightPx, navigation.tileEdgePx,
                             navigation.gapPx, columns),
                     ))
             }

@@ -30,19 +30,34 @@ internal class CoilPreviewWorkEngine @Inject constructor(
     private val imageLoader: ImageLoader,
     private val authority: com.mudlej.mjgallery.domain.media.MediaReadAuthority,
 ) : PreviewWorkEngine {
+    private val knownRenditions = CachedRenditionSizes()
+
     override fun volumeVersion(source: PreviewSource) = authority.volumeVersion(source.key.volumeName)
     override fun cached(source: PreviewSource, permit: MediaReadPermit): PreviewMemoryMatch? {
         if (authority.currentPermit(source.readIdentity) != permit) return null
         val cache = imageLoader.memoryCache ?: return null
         val suffix = previewVersionSuffix(permit.volumeVersion)
-        val exact = MemoryCache.Key(source.identity.canonicalKey + suffix)
-        cache[exact]?.let { return PreviewMemoryMatch(source.identity, PreviewLoadOutcome.Success(it.image, permit)) }
         val prefix = source.identity.canonicalKey.substringBeforeLast('|') + "|"
-        val candidates = cache.keys.asSequence().filter { it.key.startsWith(prefix) && it.key.endsWith(suffix) }
-            .mapNotNull { key ->
-                val size = key.key.removePrefix(prefix).removeSuffix(suffix).toIntOrNull() ?: return@mapNotNull null
-                cache[key]?.let { size to it.image }
-            }.toList()
+        val stem = prefix + suffix
+        val exact = MemoryCache.Key(source.identity.canonicalKey + suffix)
+        cache[exact]?.let {
+            knownRenditions.record(stem, source.identity.decodeSizeBucketPx)
+            return PreviewMemoryMatch(source.identity, PreviewLoadOutcome.Success(it.image, permit))
+        }
+        val known = knownRenditions.sizes(stem).mapNotNull { size ->
+            cache[MemoryCache.Key(prefix + size + suffix)]?.let { size to it.image }
+                ?: run { knownRenditions.forget(stem, size); null }
+        }
+        val candidates = known.ifEmpty {
+            cache.keys.asSequence().filter { it.key.startsWith(prefix) && it.key.endsWith(suffix) }
+                .mapNotNull { key ->
+                    val size = key.key.removePrefix(prefix).removeSuffix(suffix).toIntOrNull() ?: return@mapNotNull null
+                    cache[key]?.let {
+                        knownRenditions.record(stem, size)
+                        size to it.image
+                    }
+                }.toList()
+        }
         val sufficient = candidates.filter { it.first >= source.identity.decodeSizeBucketPx }.minByOrNull { it.first }
         val candidate = sufficient ?: candidates.maxByOrNull { it.first } ?: return null
         return PreviewMemoryMatch(if (sufficient != null) source.identity else source.identity.copy(decodeSizeBucketPx = candidate.first),
@@ -52,8 +67,33 @@ internal class CoilPreviewWorkEngine @Inject constructor(
         source: PreviewSource,
         completed: (PreviewLoadOutcome) -> Unit,
     ): PreviewWorkHandle {
-        val disposable = imageLoader.enqueue(source.imageRequest(context, completed))
+        val disposable = imageLoader.enqueue(source.imageRequest(context) { outcome ->
+            if (outcome is PreviewLoadOutcome.Success) {
+                knownRenditions.record(source.identity.canonicalKey.substringBeforeLast('|') + "|" +
+                    previewVersionSuffix(outcome.permit.volumeVersion), source.identity.decodeSizeBucketPx)
+            }
+            completed(outcome)
+        })
         return PreviewWorkHandle(disposable::dispose)
+    }
+}
+
+private class CachedRenditionSizes {
+    private val entries = object : LinkedHashMap<String, LinkedHashSet<Int>>(128, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LinkedHashSet<Int>>?) = size > 2_048
+    }
+
+    @Synchronized fun sizes(stem: String): List<Int> = entries[stem]?.toList().orEmpty()
+
+    @Synchronized fun record(stem: String, size: Int) {
+        val sizes = entries.getOrPut(stem) { linkedSetOf() }
+        if (size in sizes) return
+        if (sizes.size == 8) sizes.remove(sizes.first())
+        sizes.add(size)
+    }
+
+    @Synchronized fun forget(stem: String, size: Int) {
+        entries[stem]?.let { if (it.remove(size) && it.isEmpty()) entries.remove(stem) }
     }
 }
 

@@ -37,7 +37,6 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -45,13 +44,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.NavKey
-import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import arrow.core.Either
-import com.mudlej.mjgallery.BuildConfig
 import com.mudlej.mjgallery.R
 import com.mudlej.mjgallery.design.AdaptiveRootNavigation
 import com.mudlej.mjgallery.design.MjErrorState
@@ -68,11 +65,6 @@ import com.mudlej.mjgallery.design.resolveMjNavigationLayout
 import com.mudlej.mjgallery.diagnostics.PROCESS_SUMMARY_MINIMUM_ATTEMPT_INTERVAL_MILLIS
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryUpdate
-import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.feature.browse.TimelineRoute
-import com.mudlej.mjgallery.feature.browse.AlbumsRoute
-import com.mudlej.mjgallery.feature.browse.AlbumDetailRoute
-import com.mudlej.mjgallery.feature.browse.FoldersRoute
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.navigation.FolderKey
 import com.mudlej.mjgallery.library.LibraryCoordinator
@@ -88,28 +80,8 @@ import com.mudlej.mjgallery.preferences.AppTheme
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import com.mudlej.mjgallery.preferences.PreferenceUpdateFailure
-import com.mudlej.mjgallery.feature.settings.AboutCallbacks
-import com.mudlej.mjgallery.feature.settings.AboutScreen
-import com.mudlej.mjgallery.feature.settings.AboutState
-import com.mudlej.mjgallery.feature.settings.AppearanceRoute
-import com.mudlej.mjgallery.feature.settings.DiagnosticExportRoute
-import com.mudlej.mjgallery.feature.settings.DiagnosticsRoute
-import com.mudlej.mjgallery.feature.settings.LicenseDetailsRoute
-import com.mudlej.mjgallery.feature.settings.LicensesRoute
-import com.mudlej.mjgallery.feature.settings.SettingsBackNavigation
-import com.mudlej.mjgallery.feature.settings.SettingsHubDestination
-import com.mudlej.mjgallery.feature.settings.SettingsHubRoute
-import com.mudlej.mjgallery.feature.settings.SettingsNavigationResult
 import com.mudlej.mjgallery.navigation.AppNavKey
-import com.mudlej.mjgallery.navigation.AboutKey
-import com.mudlej.mjgallery.navigation.AlbumKey
-import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
-import com.mudlej.mjgallery.navigation.DiagnosticsKey
-import com.mudlej.mjgallery.navigation.LicenseDetailsKey
-import com.mudlej.mjgallery.navigation.LicensesKey
 import com.mudlej.mjgallery.navigation.RootKey
-import com.mudlej.mjgallery.navigation.AppearanceKey
-import com.mudlej.mjgallery.navigation.SettingsKey
 import com.mudlej.mjgallery.navigation.toAppNavKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -372,161 +344,24 @@ internal fun AppShell(
             val rootLayoutRegions = remember(decision) {
                 decision.contentRegions.map { it.relativeTo(decision.safeBounds) }
             }
-            val appEntryProvider = entryProvider<AppNavKey> {
-                    entry<RootKey> { root ->
-                        RootFeatureRoute(
-                            destination = root.destination,
-                            deferredMediaAccessAvailable = deferredMediaAccessAvailable,
-                            timelineContent = {
-                                TimelineRoute(
-                                    hiltViewModelFactory = hiltViewModelFactory,
-                                    legacyViewModelStoreOwner = activity,
-                                    initialPreferences = initialPreferences,
-                                    preferenceStore = preferenceStore,
-                                    previewRenderer = previewRenderer,
-                                    previewPrefetchLifecycle = previewPrefetchLifecycle,
-                                    onOpenSettings = { navigate(SettingsKey) },
-                                    layoutRegions = rootLayoutRegions,
-                                    renderIdentityMarkers = BuildConfig.BUILD_TYPE == "benchmark",
-                                    onOpenMedia = viewer.open,
-                                    viewerReturn = viewer.returned.value,
-                                    onViewerReturnPlaced = viewer.returnPlaced,
-                                )
-                            },
-                            albumsContent = {
-                                AlbumsRoute(
-                                    hiltViewModelFactory = hiltViewModelFactory,
-                                    initialPreferences = initialPreferences,
-                                    preferenceStore = preferenceStore,
-                                    previewRenderer = previewRenderer, previewPrefetchLifecycle = previewPrefetchLifecycle,
-                                    onOpenAlbum = { navigate(AlbumKey(it)) },
-                                    onOpenSettings = { navigate(SettingsKey) },
-                                    layoutRegions = rootLayoutRegions,
-                                )
-                            },
-                            foldersContent = {
-                                FoldersRoute(
-                                    folder = null, hiltViewModelFactory = hiltViewModelFactory,
-                                    initialPreferences = initialPreferences, preferenceStore = preferenceStore,
-                                    previewRenderer = previewRenderer, previewPrefetchLifecycle = previewPrefetchLifecycle,
-                                    onOpenFolder = { navigate(FolderKey(it)) },
-                                    onBack = { pop() },
-                                    onOpenSettings = { navigate(SettingsKey) },
-                                    onResolveFolder = ::resolveFolder,
-                                    layoutRegions = rootLayoutRegions,
-                                    onOpenMedia = viewer.open,
-                                    viewerReturn = viewer.returned.value,
-                                    onViewerReturnPlaced = viewer.returnPlaced,
-                                )
-                            },
-                            onRequestDeferredMediaAccess = requestDeferredMediaAccess,
-                            onOpenSettings = { navigate(SettingsKey) },
-                            layoutRegions = rootLayoutRegions,
-                        )
-                    }
-                    entry<AlbumKey> { key ->
-                        AlbumDetailRoute(
-                            album = key.album,
-                            hiltViewModelFactory = hiltViewModelFactory,
-                            initialPreferences = initialPreferences,
-                            preferenceStore = preferenceStore,
-                            previewRenderer = previewRenderer, previewPrefetchLifecycle = previewPrefetchLifecycle,
-                            onBack = { pop() },
-                            onOpenMedia = viewer.open,
-                            viewerReturn = viewer.returned.value,
-                            onViewerReturnPlaced = viewer.returnPlaced,
-                        )
-                    }
-                    entry<FolderKey> { key ->
-                        FoldersRoute(
-                            folder = key.folder,
-                            hiltViewModelFactory = hiltViewModelFactory,
-                            initialPreferences = initialPreferences, preferenceStore = preferenceStore,
-                            previewRenderer = previewRenderer, previewPrefetchLifecycle = previewPrefetchLifecycle,
-                            onOpenFolder = { navigate(FolderKey(it)) },
-                            onBack = { pop() },
-                            onOpenSettings = { navigate(SettingsKey) },
-                            onResolveFolder = ::resolveFolder,
-                            onOpenMedia = viewer.open,
-                            viewerReturn = viewer.returned.value,
-                            onViewerReturnPlaced = viewer.returnPlaced,
-                            layoutRegions = decision.contentRegions.map {
-                                it.copy(bottomOverlayClearanceDp = 0f).relativeTo(routeBounds)
-                            },
-                        )
-                    }
-                    entry<SettingsKey> {
-                        SettingsHubRoute(
-                            hiltViewModelFactory = hiltViewModelFactory,
-                            onBack = { pop() },
-                            onOpenDestination = { destination ->
-                                when (destination) {
-                                    is SettingsHubDestination.Appearance -> navigate(
-                                        AppearanceKey(destination.target),
-                                    )
-                                    SettingsHubDestination.About -> navigate(AboutKey)
-                                    SettingsHubDestination.Diagnostics -> navigate(DiagnosticsKey)
-                                }
-                            },
-                        )
-                    }
-                    entry<AppearanceKey> { appearance ->
-                        AppearanceRoute(
-                            hiltViewModelFactory = hiltViewModelFactory,
-                            target = appearance.target,
-                            onBack = { pop() },
-                        )
-                    }
-                    entry<AboutKey> {
-                        AboutScreen(
-                            AboutState(
-                                stringResource(R.string.mj_app_name),
-                                BuildConfig.VERSION_NAME,
-                                "${BuildConfig.BUILD_TYPE}:${BuildConfig.APPLICATION_ID}",
-                            ),
-                            AboutCallbacks({ pop() }, { navigate(LicensesKey) }, { navigate(DiagnosticsKey) }),
-                        )
-                    }
-                    entry<LicensesKey> {
-                        LicensesRoute(
-                            hiltViewModelFactory,
-                            onBack = { pop() },
-                            onOpenLicense = { navigate(LicenseDetailsKey(it)) },
-                        )
-                    }
-                    entry<LicenseDetailsKey> {
-                        LicenseDetailsRoute(
-                            hiltViewModelFactory,
-                            stableId = it.stableId,
-                            onBack = { pop() },
-                        )
-                    }
-                    entry<DiagnosticsKey> {
-                        DiagnosticsRoute(
-                            hiltViewModelFactory,
-                            onBack = { pop() },
-                            onReviewExport = { navigate(DiagnosticExportReviewKey) },
-                        )
-                    }
-                    entry<DiagnosticExportReviewKey> {
-                        DiagnosticExportRoute(
-                            hiltViewModelFactory = hiltViewModelFactory,
-                            backNavigation = SettingsBackNavigation { completed ->
-                                pop { succeeded ->
-                                    completed(
-                                        if (succeeded) SettingsNavigationResult.SUCCEEDED
-                                        else SettingsNavigationResult.FAILED,
-                                    )
-                                }
-                            },
-                        )
-                    }
-                }
-            val decoratedEntries = rememberRetainedAppNavEntries(
-                backStack = backStack.map { it as AppNavKey },
-                entryProvider = appEntryProvider,
-                retainBrowseRoots = true,
-            )
+            val decoratedEntries = appRouteEntries(backStack.map { it as AppNavKey }, AppRouteInputs(
+                activity = activity,
+                factory = hiltViewModelFactory,
+                initialPreferences = initialPreferences,
+                preferences = preferenceStore,
+                preview = previewRenderer,
+                prefetch = previewPrefetchLifecycle,
+                viewer = viewer,
+                rootRegions = rootLayoutRegions,
+                folderRegions = decision.contentRegions.map {
+                    it.copy(bottomOverlayClearanceDp = 0f).relativeTo(routeBounds)
+                },
+                deferredMediaAccessAvailable = deferredMediaAccessAvailable,
+                requestDeferredMediaAccess = requestDeferredMediaAccess,
+                navigate = navigate,
+                pop = ::pop,
+                resolveFolder = ::resolveFolder,
+            ))
             NavDisplay(
                 entries = decoratedEntries,
                 sceneStrategies = listOf(rememberBrowseRetentionStrategy(current, decoratedEntries.last().contentKey)),

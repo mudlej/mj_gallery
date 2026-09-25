@@ -66,6 +66,10 @@ class PreviewWarmReturnTest {
             val smaller = source.copy(actualEdgePx = 32)
             assertEquals("A larger cached rendition satisfies a smaller request without refinement",
                 smaller.identity, coil.cached(smaller, permit)?.identity)
+            loader.memoryCache!!.clear()
+            assertNull("Size metadata must never outlive Coil's evicted pixels", coil.cached(smaller, permit))
+            loader.memoryCache!![MemoryCache.Key(source.identity.canonicalKey + previewVersionSuffix(permit.volumeVersion))] =
+                MemoryCache.Value(bitmap.asImage())
             ActivityScenario.launch(PreviewPresentationActivity::class.java).use { scenario ->
                 scenario.onActivity { activity -> activity.setContentView(ComposeView(activity).apply { setContent {
                     MaterialTheme { if (mounted.value) {
