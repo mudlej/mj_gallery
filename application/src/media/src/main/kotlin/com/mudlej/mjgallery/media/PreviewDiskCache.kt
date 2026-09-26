@@ -19,6 +19,7 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
 import coil3.toCoilUri
+import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaReadAuthority
 import com.mudlej.mjgallery.domain.media.MediaReadIdentity
 import com.mudlej.mjgallery.domain.media.MediaReadPermit
@@ -49,6 +50,7 @@ internal val DurablePreviewWrite = coil3.Extras.Key(default = false)
 internal class PreviewDiskCache @Inject constructor(
     private val authority: MediaReadAuthority,
     private val counters: PreviewPerformanceCounters,
+    private val posters: VideoPosterFrames,
 ) : Interceptor, Fetcher.Factory<AuthorizedPreview> {
     internal val coverKeys = PreviewCoverKeys()
     private val reads = Semaphore(PREVIEW_FETCH_DECODE_PARALLELISM)
@@ -106,10 +108,27 @@ internal class PreviewDiskCache @Inject constructor(
             coroutineContext.ensureActive()
             data.sourceDecoded.set(true)
             counters.sourceDecode(data.source.identity.decodeSizeBucketPx)
+            val decoded = if (data.source.key.kind == MediaKind.VIDEO) video(data.source, cache) else image(options, imageLoader)
+            coroutineContext.ensureActive()
+            if (cache != null) {
+                val bitmap = decoded.image.toBitmap()
+                if (!options.getExtra(DurablePreviewWrite)) scheduleWrite(cache, key, data, bitmap, decoded.isSampled)
+                else if (writable(bitmap)) persist(key, PendingWrite(cache, data, java.lang.ref.WeakReference(bitmap), decoded.isSampled))
+            }
+            return decoded
+        }
+
+        private fun video(source: PreviewSource, cache: DiskCache?): ImageFetchResult {
+            val edge = source.identity.decodeSizeBucketPx
+            val poster = posters.frame(source.key, source.generationModified, source.sourceSize, source.key.contentUri(), cache, edge, edge, fill = true)
+            return ImageFetchResult(poster.bitmap.asImage(), poster.sampled, DataSource.DISK)
+        }
+
+        private suspend fun image(options: Options, imageLoader: ImageLoader): ImageFetchResult {
             val uri = data.source.key.contentUri().toCoilUri()
             val fetcher = checkNotNull(imageLoader.components.newFetcher(uri, options, imageLoader)).first
             val fetched = checkNotNull(fetcher.fetch())
-            val decoded = try {
+            return try {
                 when (fetched) {
                     is ImageFetchResult -> fetched
                     is SourceFetchResult -> {
@@ -121,21 +140,9 @@ internal class PreviewDiskCache @Inject constructor(
                             result = try { decoder.first.decode() } catch (failure: android.graphics.ImageDecoder.DecodeException) {
                                 if (failure.error == android.graphics.ImageDecoder.DecodeException.SOURCE_EXCEPTION) throw failure
                                 throw PreviewUnreadable(failure)
-                            } catch (failure: IllegalArgumentException) {
-                                if (decoder.first !is coil3.video.VideoFrameDecoder) throw failure
-                                throw PreviewUnreadable(failure)
-                            }
-                            catch (failure: IllegalStateException) {
-                                val nullBitmap = decoder.first is coil3.decode.BitmapFactoryDecoder &&
-                                    failure.message?.startsWith("BitmapFactory returned a null bitmap.") == true
-                                val nullFrame = decoder.first is coil3.video.VideoFrameDecoder &&
-                                    failure.message?.startsWith("Failed to decode frame at ") == true
-                                if (!nullBitmap && !nullFrame) throw failure
-                                throw PreviewUnreadable(failure)
-                            } catch (failure: RuntimeException) {
-                                if (decoder.first !is coil3.video.VideoFrameDecoder ||
-                                    failure.javaClass != RuntimeException::class.java ||
-                                    failure.message?.startsWith("setDataSource failed:") != true) throw failure
+                            } catch (failure: IllegalStateException) {
+                                if (decoder.first !is coil3.decode.BitmapFactoryDecoder ||
+                                    failure.message?.startsWith("BitmapFactory returned a null bitmap.") != true) throw failure
                                 throw PreviewUnreadable(failure)
                             }
                         }
@@ -145,13 +152,6 @@ internal class PreviewDiskCache @Inject constructor(
             } finally {
                 (fetched as? SourceFetchResult)?.source?.close()
             }
-            coroutineContext.ensureActive()
-            if (cache != null) {
-                val bitmap = decoded.image.toBitmap()
-                if (!options.getExtra(DurablePreviewWrite)) scheduleWrite(cache, key, data, bitmap, decoded.isSampled)
-                else if (writable(bitmap)) persist(key, PendingWrite(cache, data, java.lang.ref.WeakReference(bitmap), decoded.isSampled))
-            }
-            return decoded
         }
     }
 

@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.media
 import android.content.Context
 import coil3.ImageLoader
 import coil3.memory.MemoryCache
+import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaReadPermit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.atomic.AtomicReference
@@ -297,6 +298,7 @@ internal class PreviewWorkCoordinator @Inject constructor(
 
     private fun admissible(work: Work, running: List<Work>, now: Long): Boolean {
         if (work.running || work.notBefore > now) return false
+        if (work.source.key.kind == MediaKind.VIDEO && running.count { it.source.key.kind == MediaKind.VIDEO } >= PREVIEW_VIDEO_PARALLELISM) return false
         if (work.visible) return true
         val speculative = running.count { !it.visible }
         return if (work.essential) speculative < PREVIEW_ESSENTIAL_PREFETCH_PARALLELISM else speculative == 0

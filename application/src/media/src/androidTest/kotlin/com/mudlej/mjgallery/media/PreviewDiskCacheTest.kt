@@ -29,7 +29,7 @@ class PreviewDiskCacheTest {
     @Test fun prefetchedPixelsAreOnDiskWhenTheRequestCompletesThoughNothingHoldsThem() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val counters = PreviewPerformanceCounters().apply { setEnabled(true) }
-        val previews = PreviewDiskCache(PreviewTestAuthority(), counters)
+        val previews = PreviewDiskCache(PreviewTestAuthority(), counters, VideoPosterFrames(context))
         val cache = checkNotNull(createPreviewImageLoader(context, false, previews).diskCache)
         cache.clear()
         val loader = coil3.ImageLoader.Builder(context).diskCache(cache).memoryCache(null).components {
@@ -55,7 +55,7 @@ class PreviewDiskCacheTest {
     @Test fun scrollingBurstPersistsBeyondFourPendingWritesWithoutRetainingAnotherBitmapCache() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val counters = PreviewPerformanceCounters().apply { setEnabled(true) }
-        val previews = PreviewDiskCache(PreviewTestAuthority(), counters)
+        val previews = PreviewDiskCache(PreviewTestAuthority(), counters, VideoPosterFrames(context))
         val base = createPreviewImageLoader(context, false, previews)
         val cache = checkNotNull(base.diskCache)
         cache.clear()
@@ -114,7 +114,7 @@ class PreviewDiskCacheTest {
             }))
         val authority = PreviewTestAuthority()
         val counters = PreviewPerformanceCounters().apply { setEnabled(true) }
-        val previews = PreviewDiskCache(authority, counters)
+        val previews = PreviewDiskCache(authority, counters, VideoPosterFrames(context))
         var loader = createPreviewImageLoader(context, false, previews)
         try {
             val bitmap = Bitmap.createBitmap(192, 96, Bitmap.Config.ARGB_8888)
@@ -207,7 +207,7 @@ class PreviewDiskCacheTest {
             }))
         val authority = PreviewTestAuthority()
         val counters = PreviewPerformanceCounters().apply { setEnabled(true) }
-        val previews = PreviewDiskCache(authority, counters)
+        val previews = PreviewDiskCache(authority, counters, VideoPosterFrames(context))
         val loader = createPreviewImageLoader(context, false, previews)
         try {
             val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)

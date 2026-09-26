@@ -32,6 +32,7 @@ import com.mudlej.mjgallery.domain.media.MediaReadPermit
 import coil3.Image
 import coil3.compose.asPainter
 import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaKind
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -44,6 +45,7 @@ import javax.inject.Singleton
 internal const val PREVIEW_TRANSFORM_CENTER_CROP = "center-crop"
 internal const val PREVIEW_FETCH_DECODE_PARALLELISM = 4
 internal const val PREVIEW_ESSENTIAL_PREFETCH_PARALLELISM = PREVIEW_FETCH_DECODE_PARALLELISM - 1
+internal const val PREVIEW_VIDEO_PARALLELISM = 2
 const val PREVIEW_VIEWPORT_MAX_CANDIDATES = 1_000
 internal const val PREVIEW_VIEWPORT_MAX_VISIBLE_SOURCES = 420
 internal const val PREVIEW_DISK_CACHE_MAX_BYTES = 250L * 1024L * 1024L
@@ -91,7 +93,7 @@ data class PreviewSource(
         key = key,
         generationModified = generationModified,
         sourceSize = sourceSize,
-        transformClass = PREVIEW_TRANSFORM_CENTER_CROP,
+        transformClass = if (key.kind == MediaKind.VIDEO) PREVIEW_TRANSFORM_VIDEO_POSTER else PREVIEW_TRANSFORM_CENTER_CROP,
         decodeSizeBucketPx = previewDecodeSizeBucket(actualEdgePx),
     )
 }

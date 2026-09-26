@@ -70,6 +70,17 @@ class PreviewSchedulingTest {
         assertEquals(listOf(1L, 2L, 3L, 4L, 7L, 5L, 6L), f.started)
     }
 
+    @Test fun `videos never hold more than two slots so images can always start`() {
+        val f = Fixture()
+        (1L..4L).forEach { f.work.acquireVisible(video(it)) {} }
+        assertEquals(listOf(1L, 2L), f.started)
+        f.work.acquireVisible(source(10)) {}
+        (11L..12L).forEach { f.work.acquirePrefetch(source(it), f.work.prefetchReceipt(), essential = true) {} }
+        assertEquals(listOf(1L, 2L, 10L, 11L), f.started)
+        f.callbacks[0](PreviewLoadOutcome.Error)
+        assertEquals(3L, f.started.last())
+    }
+
     @Test fun `only work without a visible owner persists its thumbnail before completing`() {
         val recorded = mutableMapOf<Long, Boolean>()
         val work = PreviewWorkCoordinator(object : PreviewWorkEngine {
@@ -105,5 +116,6 @@ class PreviewSchedulingTest {
         }
         fun advance(delta: Long) { time += delta; if (time >= deadline) action?.also { action = null }?.invoke() }
     }
+    private fun video(id: Long) = PreviewSource(MediaKey.create("external_primary", MediaKind.VIDEO, id).getOrNull()!!, 1, 100, 112)
     private fun source(id: Long) = PreviewSource(MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull()!!, 1, 100, 112)
 }

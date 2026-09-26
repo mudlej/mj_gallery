@@ -25,11 +25,15 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
+import coil3.Extras
 import coil3.ImageLoader
+import coil3.asImage
 import coil3.compose.asPainter
 import coil3.memory.MemoryCache
 import coil3.request.CachePolicy
@@ -78,6 +82,7 @@ internal class ViewerImages @Inject constructor(
     @ApplicationContext private val context: Context,
     private val loader: ImageLoader,
     private val authority: com.mudlej.mjgallery.domain.media.MediaReadAuthority,
+    private val posters: VideoPosterFrames,
 ) : PreviewLoader, StillZoomRenderer {
     private var opening: Pair<String, ViewerFrame>? = null
 
@@ -99,9 +104,10 @@ internal class ViewerImages @Inject constructor(
     }
 
     override fun cached(source: MediaTile, width: Int, height: Int): ViewerFrame? {
-        val request = request(source, width, height)
+        val poster = if (source.key.kind == MediaKind.VIDEO) posters.known(source.key, source.generationModified, source.size) else null
+        val request = request(source, width, height, poster)
         val cache = loader.memoryCache ?: return null
-        val image = cache[MemoryCache.Key(fitKey(source, width, height))]?.image ?: run {
+        val image = cache[MemoryCache.Key(fitKey(source, width, height, poster))]?.image ?: run {
             val prefix = PreviewSource(source.key, source.generationModified, source.size, 1)
                 .identity.canonicalKey.substringBeforeLast('|') + "|"
             val suffix = authority.volumeVersion(source.key.volumeName)?.let(::previewVersionSuffix) ?: return null
@@ -114,20 +120,34 @@ internal class ViewerImages @Inject constructor(
     }
 
     override suspend fun prepare(source: MediaTile, width: Int, height: Int): Either<ViewerMediaFailure, ViewerFrame> {
-        val request = request(source, width, height)
+        if (source.key.kind == MediaKind.VIDEO) return try {
+            val poster = withContext(Dispatchers.IO) {
+                posters.frame(source.key, source.generationModified, source.size, source.viewerUri(), loader.diskCache, width, height, fill = false)
+            }
+            val request = request(source, width, height, poster.micros)
+            val image = poster.bitmap.asImage()
+            loader.memoryCache?.set(MemoryCache.Key(fitKey(source, width, height, poster.micros)), MemoryCache.Value(image))
+            CoilViewerFrame(source, image, request).right()
+        } catch (_: java.io.IOException) {
+            ViewerMediaFailure.UNAVAILABLE.left()
+        } catch (_: SecurityException) {
+            ViewerMediaFailure.UNAVAILABLE.left()
+        }
+        val request = request(source, width, height, null)
         val result = loader.execute(request)
         return if (result is SuccessResult) CoilViewerFrame(source, result.image, request).right()
         else ViewerMediaFailure.UNAVAILABLE.left()
     }
 
-    private fun request(source: MediaTile, width: Int, height: Int): ImageRequest {
+    private fun request(source: MediaTile, width: Int, height: Int, poster: Long?): ImageRequest {
         require(width > 0 && height > 0)
         return ImageRequest.Builder(context)
+            .apply { if (poster != null) extras.setAll(Extras.EMPTY.withVideoPoster(poster)) }
             .data(source.viewerUri())
             .size(width, height)
             .scale(Scale.FIT)
             .precision(Precision.EXACT)
-            .memoryCacheKey(fitKey(source, width, height))
+            .memoryCacheKey(fitKey(source, width, height, poster))
             .diskCacheKey("${source.key}|${source.generationModified}|${source.size}")
             .diskCachePolicy(if (source.key.kind == MediaKind.VIDEO) CachePolicy.DISABLED else CachePolicy.ENABLED)
             .crossfade(false)
@@ -190,8 +210,9 @@ internal fun MediaTile.viewerUri(): Uri = when (key.kind) {
     MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(key.volumeName, key.mediaStoreId)
 }
 
-internal fun fitKey(source: MediaTile, width: Int, height: Int): String =
-    "mj-viewer-fit-v1|${source.key}|${source.generationModified}|${source.size}|${width}x$height"
+internal fun fitKey(source: MediaTile, width: Int, height: Int, poster: Long? = null): String =
+    "mj-viewer-fit-v1|${source.key}|${source.generationModified}|${source.size}|${width}x$height" +
+        if (poster == null) "" else "|$PREVIEW_TRANSFORM_VIDEO_POSTER:$poster"
 
 internal fun fitReady(imageWidth: Int, imageHeight: Int, sourceWidth: Int, sourceHeight: Int,
     viewportWidth: Int, viewportHeight: Int): Boolean {
