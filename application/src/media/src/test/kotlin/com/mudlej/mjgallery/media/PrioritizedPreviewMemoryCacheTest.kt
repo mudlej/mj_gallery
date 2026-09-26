@@ -1,0 +1,67 @@
+package com.mudlej.mjgallery.media
+
+import coil3.Canvas
+import coil3.Image
+import coil3.memory.MemoryCache
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+class PrioritizedPreviewMemoryCacheTest {
+    private val coverKeys = PreviewCoverKeys()
+    private val cache = PrioritizedPreviewMemoryCache(
+        MemoryCache.Builder().maxSizeBytes(1_000).weakReferencesEnabled(false).build(), coverKeys)
+
+    @Test fun ordinaryImagesEvictBeforeCoversWithinTheSharedBudget() {
+        coverKeys.add("cover-a")
+        coverKeys.add("cover-b")
+        cache[key("cover-a")] = value(200)
+        cache[key("cover-b")] = value(200)
+        repeat(20) { cache[key("tile-$it")] = value(100) }
+        assertNotNull(cache[key("cover-a")])
+        assertNotNull(cache[key("cover-b")])
+        assertTrue(cache.size <= 1_000)
+        assertNotNull(cache[key("tile-19")])
+        assertNull(cache[key("tile-0")])
+    }
+
+    @Test fun coversAreBoundedToTheirShareAndUnusedShareServesOtherImages() {
+        repeat(10) { cache[key("tile-$it")] = value(100) }
+        assertEquals(1_000, cache.size)
+        repeat(6) {
+            coverKeys.add("cover-$it")
+            cache[key("cover-$it")] = value(100)
+        }
+        assertEquals(1_000, cache.size)
+        assertNotNull(cache[key("cover-5")])
+        assertEquals(6, (0 until 10).count { cache[key("tile-$it")] != null })
+        assertNull(cache[key("tile-3")])
+        assertNotNull(cache[key("tile-4")])
+    }
+
+    @Test fun backgroundShrinkAndTrimsReleaseOrdinaryImagesFirst() {
+        coverKeys.add("cover")
+        cache[key("cover")] = value(300)
+        repeat(7) { cache[key("tile-$it")] = value(100) }
+        cache.trimToSize(500)
+        assertNotNull(cache[key("cover")])
+        assertTrue(cache.size <= 500)
+        cache.maxSize = 400
+        assertNotNull(cache[key("cover")])
+        assertTrue(cache.size <= 400)
+        cache.trimToSize(0)
+        assertEquals(0, cache.size)
+    }
+
+    private fun key(name: String) = MemoryCache.Key(name)
+
+    private fun value(bytes: Long) = MemoryCache.Value(object : Image {
+        override val size = bytes
+        override val width = 1
+        override val height = 1
+        override val shareable = true
+        override fun draw(canvas: Canvas) = Unit
+    })
+}

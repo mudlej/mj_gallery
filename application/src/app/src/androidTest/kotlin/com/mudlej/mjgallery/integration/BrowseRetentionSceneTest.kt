@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.lifecycle.Lifecycle
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import com.mudlej.mjgallery.MainActivity
@@ -24,7 +25,7 @@ import org.junit.Test
 class BrowseRetentionSceneTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun oneHiddenViewportRetainsPresentationWithoutDemandAndPressureDisposesIt() {
+    @Test fun visitedRootsStayRetainedWithoutDemandUntilMemoryPressure() {
         val stack = mutableStateListOf<AppNavKey>(RootKey(RootDestination.TIMELINE))
         val mounts = mutableMapOf<RootDestination, Int>()
         val live = mutableSetOf<RootDestination>()
@@ -63,11 +64,36 @@ class BrowseRetentionSceneTest {
             stack[0] = RootKey(RootDestination.FOLDERS)
         }
         compose.onNodeWithText("FOLDERS").assertIsDisplayed()
+        val all = setOf(RootDestination.TIMELINE, RootDestination.ALBUMS, RootDestination.FOLDERS)
         compose.runOnIdle {
-            assertEquals(setOf(RootDestination.TIMELINE, RootDestination.FOLDERS), live)
+            assertEquals(all, live)
+            assertEquals(false, active[RootDestination.TIMELINE])
+            assertEquals(false, active[RootDestination.ALBUMS])
+            compose.activity.application.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+            @Suppress("DEPRECATION") compose.activity.application.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+        }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.runOnIdle {
+            assertEquals(all, live)
+            stack[0] = RootKey(RootDestination.TIMELINE)
+        }
+        compose.onNodeWithText("TIMELINE").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(1, mounts[RootDestination.TIMELINE])
+            assertEquals(1, mounts[RootDestination.ALBUMS])
             compose.activity.application.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
         }
-        compose.runOnIdle { assertEquals(setOf(RootDestination.FOLDERS), live) }
+        compose.runOnIdle {
+            assertEquals(setOf(RootDestination.TIMELINE), live)
+            stack[0] = RootKey(RootDestination.ALBUMS)
+        }
+        compose.onNodeWithText("ALBUMS").assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(setOf(RootDestination.TIMELINE, RootDestination.ALBUMS), live)
+            compose.activity.application.onLowMemory()
+        }
+        compose.runOnIdle { assertEquals(setOf(RootDestination.ALBUMS), live) }
     }
 
     @Test fun timelineToMemoriesAndBackKeepsTheDrawnViewport() {

@@ -57,6 +57,7 @@ internal class AppRouteInputs(
     val navigate: (AppNavKey) -> Unit,
     val pop: (((Boolean) -> Unit)?) -> Unit,
     val resolveFolder: (FolderId?, (Boolean) -> Unit) -> Unit,
+    val visible: (AppNavKey) -> Boolean = { true },
 )
 
 @Composable
@@ -78,7 +79,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                         layoutRegions = inputs.rootRegions,
                         renderIdentityMarkers = BuildConfig.BUILD_TYPE == "benchmark",
                         onOpenMedia = inputs.viewer.open,
-                        viewerReturn = inputs.viewer.returned.value,
+                        viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(root) },
                         onViewerReturnPlaced = inputs.viewer.returnPlaced,
                     )
                 },
@@ -108,7 +109,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                         onResolveFolder = inputs.resolveFolder,
                         layoutRegions = inputs.rootRegions,
                         onOpenMedia = inputs.viewer.open,
-                        viewerReturn = inputs.viewer.returned.value,
+                        viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(root) },
                         onViewerReturnPlaced = inputs.viewer.returnPlaced,
                     )
                 },
@@ -127,7 +128,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 previewPrefetchLifecycle = inputs.prefetch,
                 onBack = { inputs.pop(null) },
                 onOpenMedia = inputs.viewer.open,
-                viewerReturn = inputs.viewer.returned.value,
+                viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(key) },
                 onViewerReturnPlaced = inputs.viewer.returnPlaced,
             )
         }
@@ -144,7 +145,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onOpenSettings = { inputs.navigate(SettingsKey) },
                 onResolveFolder = inputs.resolveFolder,
                 onOpenMedia = inputs.viewer.open,
-                viewerReturn = inputs.viewer.returned.value,
+                viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(key) },
                 onViewerReturnPlaced = inputs.viewer.returnPlaced,
                 layoutRegions = inputs.folderRegions,
             )

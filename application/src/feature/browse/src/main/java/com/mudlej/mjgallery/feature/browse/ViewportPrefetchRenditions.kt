@@ -35,7 +35,7 @@ internal fun selectViewportPrefetchSources(
             usedUnits += candidate.units
             val source = candidate.source ?: continue
             if (size == PREVIEW_VIEWPORT_MAX_CANDIDATES) break
-            add(if (usedUnits <= nearUnits || source.actualEdgePx <= FAR_PREVIEW_EDGE_PX) source
+            add(if (usedUnits <= nearUnits || source.cover || source.actualEdgePx <= FAR_PREVIEW_EDGE_PX) source
                 else source.copy(actualEdgePx = FAR_PREVIEW_EDGE_PX))
         }
     }

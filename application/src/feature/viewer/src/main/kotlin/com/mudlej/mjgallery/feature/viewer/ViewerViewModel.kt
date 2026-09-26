@@ -152,6 +152,7 @@ class ViewerViewModel @Inject constructor(
     }
 
     fun setForeground(active: Boolean) {
+        if (closed && active) return
         playback.setForeground(active)
     }
 
@@ -165,9 +166,12 @@ class ViewerViewModel @Inject constructor(
         closed = true
         observationEpoch++
         observation?.cancel()
-        still.clear()
-        playback.close()
+        playback.pause()
     }
 
-    override fun onCleared() { close() }
+    override fun onCleared() {
+        close()
+        playback.close()
+        still.clear()
+    }
 }

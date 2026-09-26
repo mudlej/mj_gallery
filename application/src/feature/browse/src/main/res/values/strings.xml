@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="browse_retry_cover">Retry cover</string>
     <string name="browse_saved_refresh_failed">Showing saved content. Refresh failed.</string>
     <string name="browse_folder_back">Back to parent folder</string>
     <string name="browse_folder_open">Open folder</string>

@@ -12,8 +12,12 @@ internal class PreviewTestAuthority : MediaReadAuthority {
     var permit = MediaReadPermit("test-volume", 1)
     var allowed = true
     var beforeRead: suspend () -> Unit = {}
+    var recorded = false
+    val authorizations = java.util.concurrent.atomic.AtomicInteger()
     override fun volumeVersion(volumeName: String): String? = permit.volumeVersion.takeIf { allowed }
+    override fun currentPermit(source: MediaReadIdentity) = permit.takeIf { recorded && allowed }
     override suspend fun authorize(source: MediaReadIdentity): Either<MediaReadFailure, MediaReadPermit> {
+        authorizations.incrementAndGet()
         beforeRead()
         return if (allowed) permit.right() else MediaReadFailure.UNAVAILABLE.left()
     }

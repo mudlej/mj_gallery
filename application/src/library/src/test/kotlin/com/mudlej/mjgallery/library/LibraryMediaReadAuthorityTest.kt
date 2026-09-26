@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class LibraryMediaReadAuthorityTest {
-    @Test fun `only live observed authority permits synchronous reuse and shared observers avoid another provider query`() = runBlocking {
+    @Test fun `a verified permit outlives its observers and shared observers avoid another provider query`() = runBlocking {
         val fixture = Fixture()
         assertNull(fixture.authority.currentPermit(fixture.source))
         val first = Channel<MediaReadPermit?>(Channel.UNLIMITED)
@@ -26,24 +26,56 @@ class LibraryMediaReadAuthorityTest {
         val two = launch { fixture.authority.observe(fixture.source).collect { second.send(it) } }
         assertEquals(permit, withTimeout(2000) { second.receive() })
         assertEquals(1, fixture.reads)
-        fixture.row = fixture.row!!.copy(generationModified = 3)
-        assertTrue(fixture.authority.authorize(fixture.source).isLeft())
-        assertNull(fixture.authority.currentPermit(fixture.source))
-        fixture.row = fixture.row!!.copy(generationModified = 2)
         fixture.snapshot.value = fixture.snapshot.value!!.copy(generationModified = 3)
         withTimeout(2000) { while (first.receive() != null) Unit }
         withTimeout(2000) { while (second.receive() != null) Unit }
+        assertNull(fixture.authority.currentPermit(fixture.source))
         fixture.snapshot.value = fixture.snapshot.value!!.copy(generationModified = 2)
         assertEquals(permit, withTimeout(2000) { first.receive() })
         assertEquals(permit, withTimeout(2000) { second.receive() })
-        fixture.scope = MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED)
-        assertNull(fixture.authority.currentPermit(fixture.source))
-        fixture.scope = fixture.ready.scope
         one.cancel(); one.join()
-        assertEquals(permit, fixture.authority.currentPermit(fixture.source))
         two.cancel(); two.join()
-        assertNull(fixture.authority.currentPermit(fixture.source))
+        val reads = fixture.reads
+        assertEquals(permit, fixture.authority.currentPermit(fixture.source))
+        assertEquals(reads, fixture.reads)
         assertNull(fixture.authority.currentPermit(fixture.source.copy(generationModified = 3)))
+    }
+
+    @Test fun `verified permits end with access epoch volume scope item revocation or failed verification`() = runBlocking {
+        val selected = MediaAccessScope(MediaGrant.SELECTED, MediaGrant.SELECTED)
+        for (change in listOf<suspend (Fixture) -> Unit>(
+            { it.state.value = it.ready.copy(visibility = LibraryVisibility(2, mapOf("external_primary" to "volume-v1"))) },
+            { it.scope = selected; it.state.value = it.ready.copy(scope = selected) },
+            { it.state.value = it.ready.copy(visibility = LibraryVisibility(1, mapOf("external_primary" to "volume-v2"))) },
+            { it.state.value = it.ready.copy(visibility = LibraryVisibility(1, emptyMap())) },
+            { it.scope = MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED) },
+            { it.state.value = LibraryState.Bootstrapping },
+            { it.row = it.row!!.copy(generationModified = 3); it.authority.authorize(it.source); it.row = it.row!!.copy(generationModified = 2) },
+            { fixture ->
+                val events = Channel<MediaReadPermit?>(Channel.UNLIMITED)
+                val job = launch { fixture.authority.observe(fixture.source).collect { events.send(it) } }
+                assertNotNull(withTimeout(2000) { events.receive() })
+                fixture.snapshot.value = null
+                assertNull(withTimeout(2000) { events.receive() })
+                job.cancel(); job.join()
+            },
+        )) {
+            val fixture = Fixture()
+            assertTrue(fixture.authority.authorize(fixture.source).isRight())
+            assertNotNull(fixture.authority.currentPermit(fixture.source))
+            change(fixture)
+            assertNull(fixture.authority.currentPermit(fixture.source))
+        }
+    }
+
+    @Test fun `the verified record is bounded`() = runBlocking {
+        val fixture = Fixture()
+        val sources = (1L..VERIFIED_READ_LIMIT + 1L).map {
+            fixture.source.copy(key = MediaKey.create("external_primary", MediaKind.IMAGE, it).getOrNull()!!)
+        }
+        sources.forEach { assertTrue(fixture.authority.authorize(it).isRight()) }
+        assertNull(fixture.authority.currentPermit(sources.first()))
+        assertNotNull(fixture.authority.currentPermit(sources.last()))
     }
 
     @Test fun `an unrelated provider publication during validation does not revoke unchanged pixels`() = runBlocking {

@@ -273,7 +273,7 @@ private fun FolderGrid(
             PreviewCell(slot.key, when {
                 slot.dayHeader -> null
                 entry is FolderEntry.Directory -> (coverPreview?.cachedSource(com.mudlej.mjgallery.library.CoverCollection.Folder(entry.id), entry.cover)
-                    ?: entry.cover).toPreviewSource(with(density) { 64.dp.roundToPx() })
+                    ?: entry.cover).toPreviewSource(folderCoverEdgePx(density.density), cover = true)
                 entry is FolderEntry.Media -> entry.item.media.toPreviewSource(edge)
                 else -> null
             }, slot.dayHeader || entry !is FolderEntry.Media)
@@ -346,7 +346,7 @@ internal fun CollectionRow(
     path: String? = null,
     folderBadge: Boolean = false,
 ) {
-    val edge = with(LocalDensity.current) { 64.dp.roundToPx() }
+    val edge = folderCoverEdgePx(LocalDensity.current.density)
     Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
         .clickable(role = Role.Button, onClick = onOpen)
         .semantics(mergeDescendants = true) { contentDescription = description }

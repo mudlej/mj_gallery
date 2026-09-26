@@ -57,6 +57,34 @@ class PreviewSchedulingTest {
         assertEquals(4, f.started.size)
     }
 
+    @Test fun `essential prefetch shares all but one slot and outranks other speculation`() {
+        val f = Fixture()
+        f.work.acquirePrefetch(source(1), f.work.prefetchReceipt()) {}
+        (2L..6L).forEach { f.work.acquirePrefetch(source(it), f.work.prefetchReceipt(), essential = true) {} }
+        assertEquals(listOf(1L, 2L, 3L), f.started)
+        f.callbacks[0](PreviewLoadOutcome.Error)
+        assertEquals(listOf(1L, 2L, 3L, 4L), f.started)
+        f.work.acquireVisible(source(7)) {}
+        assertEquals(7L, f.started.last())
+        (1..3).forEach { f.callbacks[it](PreviewLoadOutcome.Error) }
+        assertEquals(listOf(1L, 2L, 3L, 4L, 7L, 5L, 6L), f.started)
+    }
+
+    @Test fun `only work without a visible owner persists its thumbnail before completing`() {
+        val recorded = mutableMapOf<Long, Boolean>()
+        val work = PreviewWorkCoordinator(object : PreviewWorkEngine {
+            override fun enqueue(source: PreviewSource, completed: (PreviewLoadOutcome) -> Unit) = error("durability must be explicit")
+            override fun enqueue(source: PreviewSource, durable: Boolean, completed: (PreviewLoadOutcome) -> Unit): PreviewWorkHandle {
+                recorded[source.key.mediaStoreId] = durable
+                return PreviewWorkHandle {}
+            }
+        }, PreviewPerformanceCounters(), Clock())
+        work.acquirePrefetch(source(1), work.prefetchReceipt(), essential = true) {}
+        work.acquirePrefetch(source(2), work.prefetchReceipt()) {}
+        work.acquireVisible(source(3)) {}
+        assertEquals(mapOf(1L to true, 3L to false), recorded)
+    }
+
     private class Fixture {
         val started = mutableListOf<Long>()
         val callbacks = mutableListOf<(PreviewLoadOutcome) -> Unit>()

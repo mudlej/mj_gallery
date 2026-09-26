@@ -18,7 +18,7 @@ class PreviewWorkCoordinatorTest {
         fixture.coordinator.acquirePrefetch(
             source(1),
             fixture.coordinator.prefetchReceipt(),
-            prefetchResults::add,
+            completed = prefetchResults::add,
         )
         fixture.coordinator.acquireVisible(source(1), renderResults::add)
 
@@ -188,7 +188,7 @@ class PreviewWorkCoordinatorTest {
         val results = mutableListOf<PreviewLoadOutcome>()
 
         CoilPreviewCacheController(fixture.coordinator).onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
-        fixture.coordinator.acquirePrefetch(source(1), receipt, results::add)
+        fixture.coordinator.acquirePrefetch(source(1), receipt, completed = results::add)
 
         assertTrue(fixture.engine.entries.isEmpty())
         assertEquals(listOf(PreviewLoadOutcome.Cancelled), results)

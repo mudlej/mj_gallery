@@ -1,37 +1,24 @@
 package com.mudlej.mjgallery.feature.browse
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.paging.PagingData
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import arrow.core.right
-import com.mudlej.mjgallery.domain.media.AlbumId
-import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
-import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.library.AlbumCatalogGeneration
-import com.mudlej.mjgallery.library.AlbumCatalogItem
-import com.mudlej.mjgallery.library.AlbumContentGeneration
-import com.mudlej.mjgallery.library.AlbumContentTarget
-import com.mudlej.mjgallery.library.AlbumReader
-import com.mudlej.mjgallery.library.AlbumReaderFailure
-import com.mudlej.mjgallery.library.AlbumSummary
-import com.mudlej.mjgallery.library.FolderEntry
-import com.mudlej.mjgallery.library.FolderGeneration
-import com.mudlej.mjgallery.library.FolderQuery
-import com.mudlej.mjgallery.library.FolderReader
-import com.mudlej.mjgallery.library.FolderReaderFailure
-import com.mudlej.mjgallery.library.FolderPageItem
+import com.mudlej.mjgallery.domain.media.TimelineDirection
+import com.mudlej.mjgallery.domain.media.TimelineQuery
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.LibraryVisibility
+import com.mudlej.mjgallery.library.StartupPreviewWarmupReader
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
 import com.mudlej.mjgallery.media.PreviewViewportDemand
+import com.mudlej.mjgallery.preferences.AppPreferences
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -43,42 +30,45 @@ class StartupBrowsePreviewWarmupTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun readyLibraryWarmsUnvisitedAlbumAndFolderCoversThenStopsOnNestedRoute() {
-        val state = mutableStateOf<LibraryState>(LibraryState.Ready(
-            MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL), 3, 7,
-            visibility = LibraryVisibility(1, mapOf("external_primary" to "v1"))))
-        val atRoot = mutableStateOf(true)
-        val album = AlbumId("external_primary", "Pictures/Trips/")
-        val catalog = AlbumCatalogItem(AlbumSummary(album, 1, 1_000, false, media(1)), 0, 7)
-        val child = FolderPageItem(FolderEntry.Directory(FolderId("external_primary", "Pictures/"), 1, media(2)), 0, 7)
+    fun readyLibraryWarmsEveryCoverAndTheTimelineStartAsOneEssentialDemandEvenWhileRefreshing() {
+        val scope = MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL)
+        val visibility = LibraryVisibility(1, mapOf("external_primary" to "v1"))
+        val state = mutableStateOf<LibraryState>(LibraryState.Ready(scope, 3, 7, refreshing = true, visibility = visibility))
         val requests = CopyOnWriteArrayList<PreviewViewportDemand>()
-        val albums = object : AlbumReader {
-            override suspend fun openCatalog(target: com.mudlej.mjgallery.library.AlbumCatalogTarget?) =
-                AlbumCatalogGeneration(7, 1, catalog, flowOf(PagingData.empty()), listOf(catalog)).right()
-            override suspend fun openAlbum(album: AlbumId, timeZoneId: String, target: AlbumContentTarget):
-                arrow.core.Either<AlbumReaderFailure, AlbumContentGeneration> = error("Not used")
+        val timelineLimits = CopyOnWriteArrayList<Int>()
+        val reader = object : StartupPreviewWarmupReader {
+            override suspend fun albumCovers(revision: Long, limit: Int) = (1L..150L).map(::media).right()
+            override suspend fun rootFolderCovers(revision: Long, localeTag: String, timeZoneId: String, limit: Int) =
+                (1_001L..1_040L).map(::media).right()
+            override suspend fun timelineStart(query: TimelineQuery, revision: Long, limit: Int) =
+                (2_001L until 2_001L + limit).map(::media).also {
+                    assertEquals(TimelineDirection.NEWEST_FIRST, query.direction)
+                    timelineLimits += limit
+                }.right()
         }
-        val folders = object : FolderReader {
-            override suspend fun open(query: FolderQuery, target: com.mudlej.mjgallery.library.FolderTarget?):
-                arrow.core.Either<FolderReaderFailure, FolderGeneration> =
-                FolderGeneration(query, 7, 1, child, listOf(child), flowOf(PagingData.empty())).right()
-        }
+        val preferences = AppPreferences()
+        var density = 0f
         compose.setContent {
-            StartupBrowsePreviewWarmup(state.value, RootDestination.TIMELINE, atRoot.value, albums, folders,
+            density = LocalDensity.current.density
+            StartupBrowsePreviewWarmup(state.value, preferences, 1_080, 2_000, reader,
                 PreviewPrefetchLifecycle { demand, eligible -> if (eligible && demand != null) requests += demand })
         }
-        compose.waitUntil(5_000) { requests.any { it.queryToken == "startup-albums" } &&
-            requests.any { it.queryToken.startsWith("startup-folders:") } }
-        assertTrue(requests.all { it.candidates.all { source -> source.actualEdgePx == 128 } })
+        compose.waitUntil(5_000) { requests.isNotEmpty() }
+        val demand = requests.last()
+        val timelineCount = timelineStartTileCount(1_080, 2_000, density, preferences)
+        assertTrue(demand.essential)
+        assertEquals(7L, demand.generationId)
+        assertEquals(listOf(timelineCount), timelineLimits)
+        assertEquals(150 + 40 + timelineCount, demand.candidates.size)
+        assertEquals((150L downTo 1L) + (1_040L downTo 1_001L) + (2_000L + timelineCount downTo 2_001L),
+            demand.candidates.map { it.key.mediaStoreId })
+        assertTrue(demand.candidates.take(150).all { it.cover && it.actualEdgePx == albumsCoverEdgePx(1_080, density, preferences) })
+        assertTrue(demand.candidates.drop(150).take(40).all { it.cover && it.actualEdgePx == folderCoverEdgePx(density) })
+        assertTrue(demand.candidates.drop(190).all { !it.cover && it.actualEdgePx == timelineTileEdgePx(1_080, density, preferences) })
 
-        compose.runOnIdle { atRoot.value = false }
-        compose.waitForIdle()
-        val count = requests.size
-        compose.runOnIdle { state.value = LibraryState.Ready(
-            MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL), 3, 8,
-            visibility = LibraryVisibility(1, mapOf("external_primary" to "v1"))) }
-        compose.waitForIdle()
-        assertEquals(count, requests.size)
+        compose.runOnIdle { state.value = LibraryState.Ready(scope, 3, 8, visibility = visibility) }
+        compose.waitUntil(5_000) { requests.last().generationId == 8L }
+        assertEquals(demand.candidates, requests.last().candidates)
     }
 
     private fun media(id: Long) = MediaTile(

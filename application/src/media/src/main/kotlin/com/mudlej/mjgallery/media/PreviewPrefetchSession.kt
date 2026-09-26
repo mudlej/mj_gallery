@@ -15,6 +15,7 @@ private data class PrefetchWorkContext(
     val queryToken: String,
     val sizeBucketPx: Int,
     val direction: PreviewViewportDirection,
+    val essential: Boolean,
 )
 
 @Singleton
@@ -53,14 +54,18 @@ internal class CoilPreviewPrefetchLifecycle @Inject constructor(
 internal class PreviewPrefetchSessionImpl(
     private val requests: PreviewWorkCoordinator,
 ) : AutoCloseable {
+    private class InFlight(val source: PreviewSource) {
+        var handle: PreviewWorkHandle? = null
+    }
+
     private var latestDemand: PreviewViewportDemand? = null
     private var activeContext: PrefetchWorkContext? = null
     private var inputEligible = false
     private var lifecycleStarted = false
     private var queued = ArrayDeque<PreviewSource>()
-    private var activeSource: PreviewSource? = null
-    private var activeHandle: PreviewWorkHandle? = null
-    private var activeToken = 0L
+    private val inFlight = LinkedHashMap<PreviewRequestIdentity, InFlight>()
+    private var generation = 0L
+    private var starting = false
     private var prefetchReceipt = requests.prefetchReceipt()
     private val successfulIdentities = LinkedHashSet<PreviewRequestIdentity>()
     private var closed = false
@@ -103,6 +108,7 @@ internal class PreviewPrefetchSessionImpl(
             queryToken = demand.queryToken,
             sizeBucketPx = sizeBucketPx,
             direction = demand.direction,
+            essential = demand.essential,
         )
         val visibleIdentities = demand.visible.asSequence().map { it.identity }.toHashSet()
         val unique = LinkedHashMap<PreviewRequestIdentity, PreviewSource>()
@@ -119,7 +125,7 @@ internal class PreviewPrefetchSessionImpl(
         val epochChanged = currentPrefetchReceipt != prefetchReceipt
         if (contextChanged || epochChanged) {
             clearWork()
-            successfulIdentities.clear()
+            if (!context.essential) successfulIdentities.clear()
         }
         activeContext = context
         prefetchReceipt = currentPrefetchReceipt
@@ -134,16 +140,12 @@ internal class PreviewPrefetchSessionImpl(
             .toList()
         requests.recordDeduplicated(deduplicated)
 
-        val current = activeSource
         val desiredIdentities = desired.mapTo(HashSet()) { it.identity }
-        if (current != null && current.identity in desiredIdentities) {
-            requests.recordDeduplicated(1)
-        } else if (current != null) {
-            clearWork()
-        }
-        queued = ArrayDeque(
-            desired.filterNot { candidate -> candidate.identity == activeSource?.identity },
-        )
+        val stale = inFlight.keys.filterNot { it in desiredIdentities }
+        if (inFlight.size > stale.size) requests.recordDeduplicated(inFlight.size - stale.size)
+        if (stale.isNotEmpty() && !demand.essential) clearWork()
+        else stale.forEach { identity -> inFlight.remove(identity)?.handle?.dispose() }
+        queued = ArrayDeque(desired.filterNot { candidate -> candidate.identity in inFlight })
         startNext()
     }
 
@@ -162,45 +164,51 @@ internal class PreviewPrefetchSessionImpl(
     private fun suspendWork() {
         activeContext = null
         clearWork()
-        successfulIdentities.clear()
+        if (latestDemand?.essential != true) successfulIdentities.clear()
     }
 
+    private fun parallelism() = if (activeContext?.essential == true) PREVIEW_ESSENTIAL_PREFETCH_PARALLELISM else 1
+
     private fun startNext() {
-        if (activeSource != null) return
-        val next = queued.removeFirstOrNull() ?: return
-        check(activeToken < Long.MAX_VALUE) { "Preview prefetch work identity exhausted" }
-        val token = ++activeToken
-        activeSource = next
-        val handle = try {
-            requests.acquirePrefetch(next, prefetchReceipt) { outcome ->
-                complete(token, next.identity, outcome)
+        if (starting) return
+        starting = true
+        try {
+            while (inFlight.size < parallelism()) {
+                val next = queued.removeFirstOrNull() ?: return
+                val work = generation
+                val entry = InFlight(next)
+                inFlight[next.identity] = entry
+                val handle = try {
+                    requests.acquirePrefetch(next, prefetchReceipt, activeContext?.essential == true) { outcome ->
+                        complete(work, entry, outcome)
+                    }
+                } catch (failure: Throwable) {
+                    if (generation == work) {
+                        inFlight.remove(next.identity)
+                        queued.clear()
+                    }
+                    throw failure
+                }
+                if (generation == work && inFlight[next.identity] === entry) entry.handle = handle else handle.dispose()
             }
-        } catch (failure: Throwable) {
-            if (activeToken == token) {
-                activeSource = null
-                activeHandle = null
-                queued.clear()
-            }
-            throw failure
-        }
-        if (activeToken == token && activeSource == next) {
-            activeHandle = handle
-        } else {
-            handle.dispose()
+        } finally {
+            starting = false
         }
     }
 
     @Synchronized
     private fun complete(
-        token: Long,
-        identity: PreviewRequestIdentity,
+        work: Long,
+        entry: InFlight,
         outcome: PreviewLoadOutcome,
     ) {
-        if (token != activeToken) return
-        activeSource = null
-        activeHandle = null
+        val identity = entry.source.identity
+        if (work != generation || inFlight[identity] !== entry) return
+        inFlight.remove(identity)
         if (outcome is PreviewLoadOutcome.Success) rememberSuccessful(identity)
-        if (outcome == PreviewLoadOutcome.Cancelled || outcome == PreviewLoadOutcome.Transient || outcome == PreviewLoadOutcome.AuthorityLost) {
+        val interrupted = outcome == PreviewLoadOutcome.Cancelled ||
+            activeContext?.essential != true && (outcome == PreviewLoadOutcome.Transient || outcome == PreviewLoadOutcome.AuthorityLost)
+        if (interrupted) {
             queued.clear()
             return
         }
@@ -208,13 +216,12 @@ internal class PreviewPrefetchSessionImpl(
     }
 
     private fun clearWork() {
-        check(activeToken < Long.MAX_VALUE) { "Preview prefetch work identity exhausted" }
-        activeToken += 1L
+        check(generation < Long.MAX_VALUE) { "Preview prefetch work identity exhausted" }
+        generation += 1L
         queued.clear()
-        activeSource = null
-        val handle = activeHandle
-        activeHandle = null
-        handle?.dispose()
+        val handles = inFlight.values.mapNotNull { it.handle }
+        inFlight.clear()
+        handles.forEach(PreviewWorkHandle::dispose)
     }
 
     private fun rememberSuccessful(identity: PreviewRequestIdentity) {

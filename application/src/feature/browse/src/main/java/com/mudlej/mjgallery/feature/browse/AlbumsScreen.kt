@@ -258,9 +258,7 @@ private fun AlbumsGrid(
     }
     BoxWithConstraints(modifier.fillMaxSize()) {
         val densityLayout = rememberMediaGridDensityLayout(
-            configuration = if (gridConfiguration.density == MediaGridDensity.AUTOMATIC) {
-                MediaGridConfiguration(requireNotNull(MediaGridDensity.fixed(resolveCollectionGridColumnCount(maxWidth.value))))
-            } else gridConfiguration,
+            configuration = albumsGridConfiguration(gridConfiguration, maxWidth.value),
             contentGeneration = content.identity,
             availableWidthDp = maxWidth.value,
             anchorAt = { centroid ->
@@ -286,20 +284,11 @@ private fun AlbumsGrid(
             1
         }
         val density = LocalDensity.current
-        val tileEdgePx = if (layout == CollectionLayout.GRID) {
-            resolveTimelineTileEdgePx(
-                constraints.maxWidth,
-                columns,
-                with(density) { 8.dp.roundToPx() },
-                with(density) { TIMELINE_GRID_ITEM_GAP_DP.dp.roundToPx() },
-            )
-        } else {
-            with(density) { 64.dp.roundToPx() }
-        }
+        val tileEdgePx = collectionTileEdgePx(constraints.maxWidth, columns, density.density, layout)
         CollectionViewportDemandEffect(gridState, pageValues.map { value ->
             val summary = value.item.summary
             val source = coverPreview?.cachedSource(com.mudlej.mjgallery.library.CoverCollection.Album(summary.id), summary.cover) ?: summary.cover
-            PreviewCell(summary.id.stableKey(), source.toPreviewSource(tileEdgePx))
+            PreviewCell(summary.id.stableKey(), source.toPreviewSource(tileEdgePx, cover = true))
         }, content.identity.generationId, "albums", columns,
             placementAcknowledged && !content.catalogOutdated && !densityLayout.interacting, prefetch)
         if (prefetch != null && onWarmupAlbumPage != null) {

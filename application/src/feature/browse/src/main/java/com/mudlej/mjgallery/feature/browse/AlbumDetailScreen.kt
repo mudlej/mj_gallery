@@ -195,9 +195,13 @@ private fun AlbumMediaGrid(
         slots.indexOfFirst { it is MediaGridSlot.Media && it.fallback.media.key == saved.position.key }
             .takeIf { it >= 0 }?.let { it to saved.pixelOffset }
     }
-    val initial = origin ?: (slots.indexOfFirst {
+    val initial = origin ?: slots.indexOfFirst {
         it is MediaGridSlot.Media && it.fallback.media.key == content.resolvedAnchor.position.key
-    }.coerceAtLeast(0) to content.resolvedAnchor.pixelOffset)
+    }.coerceAtLeast(0).let { media ->
+        if (content.placement == AlbumDetailPlacement.START_GROUP_HEADER && slots.getOrNull(media - 1) is MediaGridSlot.Header) {
+            media - 1 to 0
+        } else media to content.resolvedAnchor.pixelOffset
+    }
     val gridState = rememberLazyGridState(initial.first, initial.second.toAlbumScrollOffset())
     var placementAcknowledged by remember(content.identity) { mutableStateOf(false) }
     LaunchedEffect(content.identity, pagingIdentity, slots) {

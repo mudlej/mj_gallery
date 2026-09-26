@@ -34,25 +34,33 @@ class LibraryMediaReadAuthority internal constructor(
         this(coordinator.state, permissions, provider, { dao.observePreviewSource(it.key.volumeName, it.key.kind, it.key.mediaStoreId) })
 
     private val reads = Semaphore(4)
-    private val observed = java.util.concurrent.ConcurrentHashMap<Any, ObservedRead>()
+    private val verified = object : LinkedHashMap<MediaReadIdentity, VerifiedRead>(256, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<MediaReadIdentity, VerifiedRead>?) = size > VERIFIED_READ_LIMIT
+    }
 
-    private data class ObservedRead(val source: MediaReadIdentity, val permit: MediaReadPermit,
-        val scope: com.mudlej.mjgallery.domain.media.MediaAccessScope)
+    private data class VerifiedRead(val permit: MediaReadPermit, val scope: com.mudlej.mjgallery.domain.media.MediaAccessScope)
 
     override fun currentPermit(source: MediaReadIdentity): MediaReadPermit? {
         val ready = states.value as? LibraryState.Ready ?: return null
         if (permissions.currentScope() != ready.scope || !ready.scope.allows(source.key.kind)) return null
         val visibility = ready.visibility ?: return null
-        return observed.values.firstOrNull { it.source == source && it.scope == ready.scope &&
-            it.permit.accessEpoch == visibility.accessEpoch &&
-            it.permit.volumeVersion == visibility.volumeVersions[source.key.volumeName] }?.permit
+        val current = MediaReadPermit(visibility.volumeVersions[source.key.volumeName] ?: return null, visibility.accessEpoch)
+        val record = synchronized(verified) { verified[source] } ?: return null
+        return record.permit.takeIf { it == current && record.scope == ready.scope }
+    }
+
+    private fun remember(source: MediaReadIdentity, permit: MediaReadPermit, scope: com.mudlej.mjgallery.domain.media.MediaAccessScope) {
+        synchronized(verified) { verified[source] = VerifiedRead(permit, scope) }
+    }
+
+    private fun forget(source: MediaReadIdentity) {
+        synchronized(verified) { verified.remove(source) }
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observe(source: MediaReadIdentity): Flow<MediaReadPermit?> = flow {
-        val owner = Any()
         var previous: Pair<PreviewReadSnapshot, com.mudlej.mjgallery.domain.media.MediaAccessScope>? = null
-        try { emitAll(combine(
+        emitAll(combine(
             states.map { (it as? LibraryState.Ready)?.let { ready -> ready.scope to ready.visibility } }.distinctUntilChanged(),
             snapshots(source).distinctUntilChanged(),
         ) { state, row ->
@@ -61,7 +69,7 @@ class LibraryMediaReadAuthority internal constructor(
                 row.generationModified == source.generationModified && row.size == source.size }?.let { it to checkNotNull(state).first }
         }.distinctUntilChanged().transformLatest { current ->
             if (current == null || previous != null && previous != current) {
-                observed.entries.removeIf { it.value.source == source }
+                forget(source)
                 emit(null)
             }
             previous = current
@@ -69,11 +77,10 @@ class LibraryMediaReadAuthority internal constructor(
                 val permit = (currentPermit(source) ?: authorize(source).getOrNull())?.takeIf {
                     it == MediaReadPermit(current.first.volumeVersion, current.first.accessEpoch)
                 }
-                if (permit != null) observed[owner] = ObservedRead(source, permit, current.second)
-                else observed.remove(owner)
+                if (permit != null) remember(source, permit, current.second)
                 emit(permit)
             }
-        }) } finally { observed.remove(owner) }
+        })
     }.catch { failure ->
         if (failure is android.database.sqlite.SQLiteException && failure.toTimelineReaderFailure() != null) emit(null)
         else throw failure
@@ -86,9 +93,7 @@ class LibraryMediaReadAuthority internal constructor(
     }
 
     override suspend fun authorize(source: MediaReadIdentity): Either<MediaReadFailure, MediaReadPermit> = reads.withPermit {
-        authorizeCurrent(source).also { result ->
-            if (result.isLeft()) observed.entries.removeIf { it.value.source == source }
-        }
+        authorizeCurrent(source).also { result -> if (result.isLeft()) forget(source) }
     }
 
     private suspend fun authorizeCurrent(source: MediaReadIdentity): Either<MediaReadFailure, MediaReadPermit> {
@@ -116,11 +121,13 @@ class LibraryMediaReadAuthority internal constructor(
                 permissions.currentScope() != ready.scope || fence.opaqueVersion != version
             ) return MediaReadFailure.CHANGED.left()
             if (fence != before) return@repeat
-            return MediaReadPermit(version, visibility.accessEpoch).right()
+            return MediaReadPermit(version, visibility.accessEpoch).also { remember(source, it, ready.scope) }.right()
         }
         return MediaReadFailure.CHANGED.left()
     }
 }
+
+internal const val VERIFIED_READ_LIMIT = 8_192
 
 private fun MediaStoreFailure?.readFailure() = when (this) {
     is MediaStoreFailure.ProviderUnavailable, is MediaStoreFailure.QueryUnavailable -> MediaReadFailure.TEMPORARY

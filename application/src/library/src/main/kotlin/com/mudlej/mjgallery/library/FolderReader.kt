@@ -121,6 +121,13 @@ internal class FolderListing(
 
     suspend fun isCurrent(): Boolean = albums.presentationSnapshot().matchesAlbum(snapshot)
 
+    suspend fun directoryCovers(limit: Int): List<com.mudlej.mjgallery.domain.media.MediaTile> = buildList {
+        for (section in sections) {
+            if (size >= limit) break
+            if (section.childCount > 0) addAll(childrenStart(section, minOf(limit - size, section.childCount)).map { it.coverMedia() })
+        }
+    }
+
     suspend fun resolve(target: FolderTarget?): FolderPageItem? {
         if (count == 0) return null
         if (target == null) return first()

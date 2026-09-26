@@ -58,10 +58,12 @@ internal fun previewMemoryCachePercent(isLowRamDevice: Boolean): Double =
 
 internal fun PreviewSource.imageRequest(
     context: Context,
+    durable: Boolean = false,
     completed: (PreviewLoadOutcome) -> Unit,
 ): ImageRequest {
     val cacheKey = identity.canonicalKey
     return ImageRequest.Builder(context)
+        .apply { extras[DurablePreviewWrite] = durable }
         .data(this)
         .size(identity.decodeSizeBucketPx, identity.decodeSizeBucketPx)
         .scale(Scale.FILL)
@@ -111,9 +113,10 @@ internal fun createPreviewImageLoader(
     return ImageLoader.Builder(context)
         .memoryCacheMaxSizePercentWhileInBackground(0.5)
         .memoryCache {
-            MemoryCache.Builder()
+            val shared = MemoryCache.Builder()
                 .maxSizePercent(context, previewMemoryCachePercent(isLowRamDevice))
                 .build()
+            previews?.let { PrioritizedPreviewMemoryCache(shared, it.coverKeys) } ?: shared
         }
         .diskCache {
             DiskCache.Builder()

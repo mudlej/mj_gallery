@@ -15,6 +15,8 @@ internal fun interface PreviewWorkHandle {
 
 internal fun interface PreviewWorkEngine {
     fun enqueue(source: PreviewSource, completed: (PreviewLoadOutcome) -> Unit): PreviewWorkHandle
+    fun enqueue(source: PreviewSource, durable: Boolean, completed: (PreviewLoadOutcome) -> Unit): PreviewWorkHandle =
+        enqueue(source, completed)
     fun volumeVersion(source: PreviewSource): String? = null
     fun cached(source: PreviewSource, permit: MediaReadPermit): PreviewMemoryMatch? = null
 }
@@ -66,8 +68,14 @@ internal class CoilPreviewWorkEngine @Inject constructor(
     override fun enqueue(
         source: PreviewSource,
         completed: (PreviewLoadOutcome) -> Unit,
+    ): PreviewWorkHandle = enqueue(source, false, completed)
+
+    override fun enqueue(
+        source: PreviewSource,
+        durable: Boolean,
+        completed: (PreviewLoadOutcome) -> Unit,
     ): PreviewWorkHandle {
-        val disposable = imageLoader.enqueue(source.imageRequest(context) { outcome ->
+        val disposable = imageLoader.enqueue(source.imageRequest(context, durable) { outcome ->
             if (outcome is PreviewLoadOutcome.Success) {
                 knownRenditions.record(source.identity.canonicalKey.substringBeforeLast('|') + "|" +
                     previewVersionSuffix(outcome.permit.volumeVersion), source.identity.decodeSizeBucketPx)
@@ -172,12 +180,14 @@ internal class PreviewWorkCoordinator @Inject constructor(
     fun acquirePrefetch(
         source: PreviewSource,
         receipt: PreviewPrefetchReceipt,
+        essential: Boolean = false,
         completed: (PreviewLoadOutcome) -> Unit,
     ): PreviewWorkHandle = acquire(
         source,
         visible = false,
         prefetchReceipt = receipt,
         completed = completed,
+        essential = essential,
     )
 
     fun recordDeduplicated(count: Int) = counters.deduplicated(count)
@@ -189,6 +199,7 @@ internal class PreviewWorkCoordinator @Inject constructor(
         completed: (PreviewLoadOutcome) -> Unit,
         retryAllowance: Int = 0,
         followUp: Boolean = false,
+        essential: Boolean = false,
     ): PreviewWorkHandle {
         val identity = source.identity
         if (!visible && synchronized(lock) { prefetchReceipt?.epoch != prefetchEpoch }) {
@@ -225,7 +236,7 @@ internal class PreviewWorkCoordinator @Inject constructor(
                 if (!visible) counters.prefetchRequested(identity.decodeSizeBucketPx)
                 created
             }
-            val owner = Owner(visible, completed, retryAllowance.coerceIn(0, 2))
+            val owner = Owner(visible, completed, retryAllowance.coerceIn(0, 2), essential && !visible)
             work.owners[ownerId] = owner
             acquisition = Acquisition(work, ownerId, owner)
         }
@@ -253,13 +264,12 @@ internal class PreviewWorkCoordinator @Inject constructor(
                 val next = synchronized(lock) {
                     val running = active.values.filter { it.running }
                     if (running.size >= PREVIEW_FETCH_DECODE_PARALLELISM) null else {
-                        val speculativeRunning = running.any { work -> work.owners.values.none { it.visible } }
-                        active.values.filter { !it.running && it.notBefore <= recovery.now() &&
-                            (it.owners.values.any { owner -> owner.visible } || !speculativeRunning) }
+                        val now = recovery.now()
+                        active.values.filter { admissible(it, running, now) }
                             .minByOrNull { work -> when {
-                                work.owners.values.none { it.visible } -> 2
-                                work.followUp || work.retries > 0 -> 1
-                                else -> 0
+                                work.visible -> if (work.followUp || work.retries > 0) 1 else 0
+                                work.essential -> 2
+                                else -> 3
                             } }?.also {
                                 it.running = true
                                 if (it.retryPending) {
@@ -277,15 +287,19 @@ internal class PreviewWorkCoordinator @Inject constructor(
                 draining = false
                 val now = recovery.now()
                 val running = active.values.filter { it.running }
-                again = running.size < PREVIEW_FETCH_DECODE_PARALLELISM && active.values.any { work ->
-                    !work.running && work.notBefore <= now && (work.owners.values.any { it.visible } ||
-                        running.none { current -> current.owners.values.none { it.visible } })
-                }
+                again = running.size < PREVIEW_FETCH_DECODE_PARALLELISM && active.values.any { admissible(it, running, now) }
                 val next = active.values.filter { !it.running && it.notBefore > now }.minOfOrNull { it.notBefore }
                 if (!again && next != null) wakeup = recovery.wakeAfter(next - now, ::drain)
             }
         }
         if (again) drain()
+    }
+
+    private fun admissible(work: Work, running: List<Work>, now: Long): Boolean {
+        if (work.running || work.notBefore > now) return false
+        if (work.visible) return true
+        val speculative = running.count { !it.visible }
+        return if (work.essential) speculative < PREVIEW_ESSENTIAL_PREFETCH_PARALLELISM else speculative == 0
     }
 
     private data class Acquisition(
@@ -295,9 +309,9 @@ internal class PreviewWorkCoordinator @Inject constructor(
     )
 
     private fun enqueue(work: Work) {
-        val attempt = synchronized(lock) { ++work.attempt }
+        val (attempt, durable) = synchronized(lock) { ++work.attempt to !work.visible }
         val handle = try {
-            engine.enqueue(work.source) { outcome -> complete(work, outcome, attempt) }
+            engine.enqueue(work.source, durable) { outcome -> complete(work, outcome, attempt) }
         } catch (failure: Throwable) {
             try {
                 complete(work, PreviewLoadOutcome.Cancelled, attempt)
@@ -389,12 +403,15 @@ internal class PreviewWorkCoordinator @Inject constructor(
         var notBefore = 0L
         val owners = mutableMapOf<Long, Owner>()
         var engineHandle: PreviewWorkHandle? = null
+        val visible get() = owners.values.any { it.visible }
+        val essential get() = owners.values.any { it.essential }
     }
 
     private class Owner(
         val visible: Boolean,
         val completed: (PreviewLoadOutcome) -> Unit,
         val retryAllowance: Int,
+        val essential: Boolean = false,
     ) {
         private val state = AtomicReference(OwnerState.ACTIVE)
 

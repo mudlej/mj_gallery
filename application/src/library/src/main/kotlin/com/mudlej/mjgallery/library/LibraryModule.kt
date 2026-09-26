@@ -49,6 +49,7 @@ abstract class LibraryAuthorityBindings {
     @Binds abstract fun bindAlbumWarmupReader(reader: RoomAlbumReader): AlbumWarmupReader
     @Binds abstract fun bindTimelineWarmupReader(reader: RoomTimelineReader): TimelineWarmupReader
     @Binds abstract fun bindFolderReader(reader: RoomFolderReader): FolderReader
+    @Binds abstract fun bindStartupPreviewWarmupReader(reader: RoomStartupPreviewWarmupReader): StartupPreviewWarmupReader
     @Binds abstract fun bindViewerReader(reader: RoomViewerReader): ViewerReader
 }
 

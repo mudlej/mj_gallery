@@ -283,9 +283,11 @@ internal fun resolveTimelineGridProfile(widthDp: Float): TimelineGridProfile {
 
 internal fun com.mudlej.mjgallery.domain.media.MediaTile.toPreviewSource(
     settledTileEdgePx: Int,
+    cover: Boolean = false,
 ) = PreviewSource(
     key = key,
     generationModified = generationModified,
     sourceSize = size,
     actualEdgePx = settledTileEdgePx,
+    cover = cover,
 )

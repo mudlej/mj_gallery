@@ -14,9 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneStrategy
@@ -30,44 +27,51 @@ import com.mudlej.mjgallery.navigation.RootKey
 @Composable
 internal fun rememberBrowseRetentionStrategy(current: AppNavKey?, contentKey: Any): SceneStrategy<AppNavKey> {
     val context = LocalContext.current.applicationContext
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var release by remember { mutableIntStateOf(0) }
-    DisposableEffect(context, lifecycle) {
+    DisposableEffect(context) {
         val callbacks = object : ComponentCallbacks2 {
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
             override fun onLowMemory() { release++ }
-            override fun onTrimMemory(level: Int) { if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) release++ }
+            override fun onTrimMemory(level: Int) { if (releasesRetention(level)) release++ }
         }
-        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) release++ }
         context.registerComponentCallbacks(callbacks)
-        lifecycle.addObserver(observer)
-        onDispose { context.unregisterComponentCallbacks(callbacks); lifecycle.removeObserver(observer) }
+        onDispose { context.unregisterComponentCallbacks(callbacks) }
     }
     var retained by remember { mutableStateOf(RetainedBrowseSelection()) }
     val selection = retained.next(current?.let { it to contentKey }, release)
     SideEffect { retained = selection }
-    val previous = selection.previous?.second
-    return remember(current, contentKey, previous) {
+    val kept = selection.retainedKeys
+    return remember(current, contentKey, kept) {
         SceneStrategy { stack ->
             val selected = stack.last()
             val back = if (stack.size > RootDestination.entries.size) stack.dropLast(1) else emptyList()
-            val retained = previous?.takeIf {
-                current?.isBrowse() == true || current == RootKey(RootDestination.MEMORIES)
-            }?.let { key -> stack.find { it.contentKey == key } }
-            BrowseRetentionScene(listOfNotNull(retained, selected).distinctBy { it.contentKey }, back, selected.contentKey)
+            val hidden = if (current?.isBrowse() == true || current == RootKey(RootDestination.MEMORIES)) {
+                stack.filter { it.contentKey in kept && it.contentKey != selected.contentKey }
+            } else emptyList()
+            BrowseRetentionScene((hidden + selected).distinctBy { it.contentKey }, back, selected.contentKey)
         }
     }
 }
 
+@Suppress("DEPRECATION")
+internal fun releasesRetention(level: Int) = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+    level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL || level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
+
 internal data class RetainedBrowseSelection(
     val release: Int = 0,
     val current: Pair<AppNavKey, Any>? = null,
+    val roots: Map<AppNavKey, Any> = emptyMap(),
     val previous: Pair<AppNavKey, Any>? = null,
 ) {
-    fun next(selected: Pair<AppNavKey, Any>?, release: Int): RetainedBrowseSelection = when {
-        this.release != release -> RetainedBrowseSelection(release, selected)
-        selected == current -> this
-        else -> RetainedBrowseSelection(release, selected, current?.takeIf { it.first.isBrowse() })
+    val retainedKeys: Set<Any> get() = roots.values.toSet() + listOfNotNull(previous?.second)
+
+    fun next(selected: Pair<AppNavKey, Any>?, release: Int): RetainedBrowseSelection {
+        if (this.release != release) return RetainedBrowseSelection(release, selected)
+        if (selected == current) return this
+        val left = current?.takeIf { it.first.isBrowse() }
+        val visited = if (left != null && left.first is RootKey) roots + left else roots
+        return RetainedBrowseSelection(release, selected, selected?.let { visited - it.first } ?: visited,
+            left?.takeIf { it.first !is RootKey } ?: previous?.takeIf { it != selected })
     }
 }
 

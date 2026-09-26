@@ -26,6 +26,32 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PreviewDiskCacheTest {
+    @Test fun prefetchedPixelsAreOnDiskWhenTheRequestCompletesThoughNothingHoldsThem() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val counters = PreviewPerformanceCounters().apply { setEnabled(true) }
+        val previews = PreviewDiskCache(PreviewTestAuthority(), counters)
+        val cache = checkNotNull(createPreviewImageLoader(context, false, previews).diskCache)
+        cache.clear()
+        val loader = coil3.ImageLoader.Builder(context).diskCache(cache).memoryCache(null).components {
+            add(previews as coil3.intercept.Interceptor)
+            add(previews as coil3.fetch.Fetcher.Factory<AuthorizedPreview>)
+            add(coil3.fetch.Fetcher.Factory<coil3.Uri> { _, _, _ -> coil3.fetch.Fetcher {
+                coil3.fetch.ImageFetchResult(Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).asImage(),
+                    false, coil3.decode.DataSource.DISK)
+            } })
+        }.build()
+        try {
+            (1L..24L).forEach { id ->
+                val source = PreviewSource(MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull()!!, 1, 100, 64)
+                assertTrue(loader.execute(source.imageRequest(context, durable = true) {}) is SuccessResult)
+                assertEquals(id, counters.snapshot().thumbnailDiskWrites)
+            }
+        } finally {
+            loader.shutdown()
+            cache.clear()
+        }
+    }
+
     @Test fun scrollingBurstPersistsBeyondFourPendingWritesWithoutRetainingAnotherBitmapCache() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val counters = PreviewPerformanceCounters().apply { setEnabled(true) }
@@ -116,7 +142,7 @@ class PreviewDiskCacheTest {
             assertEquals(1L, counters.snapshot().memoryHits)
             loader.memoryCache!!.clear()
             val warm = loader.execute(source.imageRequest(context) {}) as SuccessResult
-            assertTrue(cold.image.toBitmap().sameAs(warm.image.toBitmap()))
+            assertTrue(closeTo(cold.image.toBitmap(), warm.image.toBitmap()))
             assertEquals(1L, counters.snapshot().originalSourceDecodes)
             assertEquals(1L, counters.snapshot().thumbnailDiskHits)
             loader.shutdown()
@@ -169,39 +195,82 @@ class PreviewDiskCacheTest {
         }
     }
 
-    @Test fun rasterRoundTripPreservesFloatColorAlphaAndGainmap() {
+    @Test fun recordedPermitServesCachedPreviewsWithoutProviderAuthorization() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val resolver = context.contentResolver
+        val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.getContentUri("external_primary"),
+            ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "mj-thumbnail-record-test.png")
+                put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/mj-thumbnail-record-test/")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }))
+        val authority = PreviewTestAuthority()
+        val counters = PreviewPerformanceCounters().apply { setEnabled(true) }
+        val previews = PreviewDiskCache(authority, counters)
+        val loader = createPreviewImageLoader(context, false, previews)
+        try {
+            val bitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.GREEN)
+            checkNotNull(resolver.openOutputStream(uri)).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            val source = checkNotNull(resolver.query(uri,
+                arrayOf(MediaStore.MediaColumns.GENERATION_MODIFIED, MediaStore.MediaColumns.SIZE), null, null, null)).use {
+                check(it.moveToFirst())
+                PreviewSource(checkNotNull(MediaKey.create("external_primary", MediaKind.IMAGE,
+                    ContentUris.parseId(uri)).getOrNull()), it.getLong(0), it.getLong(1), 64)
+            }
+            loader.diskCache!!.clear()
+            assertTrue(loader.execute(source.imageRequest(context) {}) is SuccessResult)
+            withTimeout(3_000) { while (counters.snapshot().thumbnailDiskWrites == 0L) delay(10) }
+            assertEquals("Unrecorded source, post-decode, and two write checks", 4, authority.authorizations.get())
+
+            authority.recorded = true
+            authority.authorizations.set(0)
+            loader.memoryCache!!.clear()
+            assertTrue(loader.execute(source.imageRequest(context) {}) is SuccessResult)
+            assertEquals(1L, counters.snapshot().thumbnailDiskHits)
+            assertTrue(loader.execute(source.imageRequest(context) {}) is SuccessResult)
+            assertEquals("Recorded disk and memory hits make no provider queries", 0, authority.authorizations.get())
+
+            assertTrue(loader.execute(source.copy(actualEdgePx = 80).imageRequest(context) {}) is SuccessResult)
+            withTimeout(3_000) { while (counters.snapshot().thumbnailDiskWrites < 2L) delay(10) }
+            assertEquals("A source decode is still verified afterwards; its write is not", 1, authority.authorizations.get())
+
+            authority.allowed = false
+            loader.memoryCache!!.clear()
+            assertTrue(loader.execute(source.imageRequest(context) {}) is ErrorResult)
+        } finally {
+            previews.close()
+            loader.shutdown()
+            loader.diskCache?.shutdown()
+            resolver.delete(uri, null, null)
+        }
+    }
+
+    @Test fun webpRoundTripKeepsColorProfileAndDropsGainmap() {
         val spaces = listOf(android.graphics.ColorSpace.Named.SRGB, android.graphics.ColorSpace.Named.DISPLAY_P3,
-            android.graphics.ColorSpace.Named.LINEAR_EXTENDED_SRGB)
-        for (space in spaces) {
-            val original = Bitmap.createBitmap(37, 21, Bitmap.Config.RGBA_F16, true, android.graphics.ColorSpace.get(space))
-            original.eraseColor(android.graphics.Color.valueOf(0.8f, 0.2f, 0.1f, 0.4f, original.colorSpace!!).pack())
+            android.graphics.ColorSpace.Named.ADOBE_RGB)
+        for (space in spaces) for (config in listOf(Bitmap.Config.ARGB_8888, Bitmap.Config.RGBA_F16)) {
+            val original = Bitmap.createBitmap(37, 21, config, false, android.graphics.ColorSpace.get(space))
+            original.eraseColor(android.graphics.Color.valueOf(0.8f, 0.2f, 0.1f, 1f, original.colorSpace!!).pack())
             if (android.os.Build.VERSION.SDK_INT >= 34) {
                 original.setGainmap(android.graphics.Gainmap(Bitmap.createBitmap(7, 5, Bitmap.Config.ARGB_8888)).apply {
                     setRatioMax(4f, 3f, 2f)
-                    setGamma(0.8f, 0.9f, 1.1f)
-                    setDisplayRatioForFullHdr(4f)
-                    if (android.os.Build.VERSION.SDK_INT >= 36) {
-                        setAlternativeImagePrimaries(android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.DISPLAY_P3))
-                        setGainmapDirection(android.graphics.Gainmap.GAINMAP_DIRECTION_HDR_TO_SDR)
-                    }
                 })
             }
             val encoded = java.io.ByteArrayOutputStream().also { PreviewPixels.write(original, it) }.toByteArray()
             val restored = PreviewPixels.read(encoded.inputStream())
             try {
-                assertTrue(original.sameAs(restored))
-                assertEquals(original.colorSpace, restored.colorSpace)
-                assertEquals(original.config, restored.config)
-                if (android.os.Build.VERSION.SDK_INT >= 34) {
-                    assertTrue(restored.hasGainmap())
-                    assertTrue(original.gainmap!!.gainmapContents.sameAs(restored.gainmap!!.gainmapContents))
-                    org.junit.Assert.assertArrayEquals(original.gainmap!!.ratioMax, restored.gainmap!!.ratioMax, 0f)
-                    org.junit.Assert.assertArrayEquals(original.gainmap!!.gamma, restored.gainmap!!.gamma, 0f)
-                    if (android.os.Build.VERSION.SDK_INT >= 36) {
-                        assertEquals(original.gainmap!!.alternativeImagePrimaries, restored.gainmap!!.alternativeImagePrimaries)
-                        assertEquals(original.gainmap!!.gainmapDirection, restored.gainmap!!.gainmapDirection)
-                    }
-                }
+                assertEquals("$space $config", android.graphics.ColorSpace.get(space), restored.colorSpace)
+                assertEquals(Bitmap.Config.ARGB_8888, restored.config)
+                assertEquals(original.width, restored.width)
+                assertEquals(original.height, restored.height)
+                val expected = original.getColor(18, 10).convert(restored.colorSpace!!)
+                val actual = restored.getColor(18, 10)
+                for (channel in 0..2) assertEquals("$space $config", expected.getComponent(channel), actual.getComponent(channel), 0.03f)
+                if (android.os.Build.VERSION.SDK_INT >= 34) assertTrue(!restored.hasGainmap())
             } finally { original.recycle(); restored.recycle() }
         }
     }
@@ -222,5 +291,15 @@ class PreviewDiskCacheTest {
         }
         org.junit.Assert.assertThrows(java.io.IOException::class.java) { PreviewPixels.read(bytes.toByteArray().inputStream()) }
         org.junit.Assert.assertThrows(java.io.IOException::class.java) { PreviewPixels.read(byteArrayOf(1, 2, 3).inputStream()) }
+    }
+
+    private fun closeTo(expected: Bitmap, actual: Bitmap): Boolean {
+        if (expected.width != actual.width || expected.height != actual.height) return false
+        for (y in 0 until expected.height step 7) for (x in 0 until expected.width step 7) {
+            val a = expected.getPixel(x, y)
+            val b = actual.getPixel(x, y)
+            for (shift in listOf(0, 8, 16, 24)) if (kotlin.math.abs((a shr shift and 0xff) - (b shr shift and 0xff)) > 8) return false
+        }
+        return true
     }
 }

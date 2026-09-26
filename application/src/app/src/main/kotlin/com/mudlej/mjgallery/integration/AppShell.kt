@@ -97,6 +97,7 @@ internal fun AppShell(
     libraryCoordinator: LibraryCoordinator,
     previewRenderer: PreviewRenderer,
     previewPrefetchLifecycle: PreviewPrefetchLifecycle,
+    startupWarmup: @Composable (preferences: AppPreferences, rootWidthPx: Int, rootHeightPx: Int) -> Unit = { _, _, _ -> },
 ) {
     val loaded by preferenceStore.state.collectAsStateWithLifecycle(PreferenceLoadState.Ready(initialPreferences))
     var preferences by remember { mutableStateOf(initialPreferences) }
@@ -344,6 +345,10 @@ internal fun AppShell(
             val rootLayoutRegions = remember(decision) {
                 decision.contentRegions.map { it.relativeTo(decision.safeBounds) }
             }
+            val rootBounds = rootLayoutRegions.firstOrNull()?.bounds
+            with(LocalDensity.current) {
+                startupWarmup(preferences, rootBounds?.widthDp?.dp?.roundToPx() ?: 0, rootBounds?.heightDp?.dp?.roundToPx() ?: 0)
+            }
             val decoratedEntries = appRouteEntries(backStack.map { it as AppNavKey }, AppRouteInputs(
                 activity = activity,
                 factory = hiltViewModelFactory,
@@ -361,6 +366,7 @@ internal fun AppShell(
                 navigate = navigate,
                 pop = ::pop,
                 resolveFolder = ::resolveFolder,
+                visible = { backStack.lastOrNull() == it },
             ))
             NavDisplay(
                 entries = decoratedEntries,

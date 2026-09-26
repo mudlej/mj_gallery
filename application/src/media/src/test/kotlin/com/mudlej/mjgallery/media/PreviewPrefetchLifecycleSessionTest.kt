@@ -156,6 +156,49 @@ class PreviewPrefetchLifecycleSessionTest {
         assertEquals(2, engine.attempts)
     }
 
+    @Test
+    fun `essential demand keeps several requests in flight and skips failed items`() {
+        val fixture = fixture()
+        val session = PreviewPrefetchSessionImpl(fixture.coordinator)
+        session.onStart()
+        session.updateInputs(demand(candidates = (1L..6L).map(::source), essential = true), inputEligible = true)
+        assertEquals(listOf(1L, 2L, 3L), fixture.engine.entries.map { it.source.key.mediaStoreId })
+
+        fixture.engine.complete(0, PreviewLoadOutcome.Transient)
+        fixture.engine.complete(1, PreviewLoadOutcome.AuthorityLost)
+        fixture.engine.complete(2, PreviewLoadOutcome.Unreadable)
+        assertEquals((1L..6L).toList(), fixture.engine.entries.map { it.source.key.mediaStoreId })
+        (3..5).forEach { fixture.engine.complete(it, success()) }
+        assertEquals(6, fixture.engine.entries.size)
+    }
+
+    @Test
+    fun `essential demand resumes unfinished items after a trim, a restart and a new revision`() {
+        val fixture = fixture()
+        val session = PreviewPrefetchSessionImpl(fixture.coordinator)
+        session.onStart()
+        session.updateInputs(demand(candidates = (1L..5L).map(::source), essential = true), inputEligible = true)
+        fixture.engine.complete(0, success())
+        fixture.coordinator.cancelPrefetch()
+        assertEquals(4, fixture.engine.entries.size)
+
+        session.onStop()
+        session.onStart()
+        assertEquals(listOf(2L, 3L, 4L), fixture.engine.entries.drop(4).map { it.source.key.mediaStoreId })
+        (4..6).forEach { fixture.engine.complete(it, success()) }
+        fixture.engine.complete(7, success())
+        session.updateInputs(demand(generation = 2, candidates = (1L..6L).map(::source), essential = true), inputEligible = true)
+        assertEquals(listOf(6L), fixture.engine.entries.drop(8).map { it.source.key.mediaStoreId })
+    }
+
+    private fun success() = PreviewLoadOutcome.Success(object : coil3.Image {
+        override val size = 4L
+        override val width = 1
+        override val height = 1
+        override val shareable = true
+        override fun draw(canvas: coil3.Canvas) = Unit
+    }, com.mudlej.mjgallery.domain.media.MediaReadPermit("v1", 1))
+
     private fun fixture(): Fixture {
         val engine = RecordingEngine()
         val counters = PreviewPerformanceCounters().apply { setEnabled(true) }
@@ -167,12 +210,14 @@ class PreviewPrefetchLifecycleSessionTest {
         direction: PreviewViewportDirection = PreviewViewportDirection.FORWARD,
         visible: List<PreviewSource> = emptyList(),
         candidates: List<PreviewSource>,
+        essential: Boolean = false,
     ) = PreviewViewportDemand(
         generationId = generation,
         queryToken = "NEWEST_FIRST|3:UTC",
         direction = direction,
         visible = visible,
         candidates = candidates,
+        essential = essential,
     )
 
     private fun source(

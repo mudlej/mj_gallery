@@ -43,6 +43,7 @@ import javax.inject.Singleton
 
 internal const val PREVIEW_TRANSFORM_CENTER_CROP = "center-crop"
 internal const val PREVIEW_FETCH_DECODE_PARALLELISM = 4
+internal const val PREVIEW_ESSENTIAL_PREFETCH_PARALLELISM = PREVIEW_FETCH_DECODE_PARALLELISM - 1
 const val PREVIEW_VIEWPORT_MAX_CANDIDATES = 1_000
 internal const val PREVIEW_VIEWPORT_MAX_VISIBLE_SOURCES = 420
 internal const val PREVIEW_DISK_CACHE_MAX_BYTES = 250L * 1024L * 1024L
@@ -78,6 +79,7 @@ data class PreviewSource(
     val generationModified: Long,
     val sourceSize: Long,
     val actualEdgePx: Int,
+    val cover: Boolean = false,
 ) {
     init {
         require(generationModified >= 0L)
@@ -103,6 +105,7 @@ data class PreviewRequest(
     val followUp: Boolean = false,
     val onEvent: ((PreviewEvent) -> Unit)? = null,
     val allowRetry: Boolean = true,
+    val showFailure: Boolean = true,
 )
 
 enum class PreviewStatus { SUCCESS, UNREADABLE, TEMPORARY, UNAVAILABLE }
@@ -123,6 +126,7 @@ data class PreviewViewportDemand(
     val direction: PreviewViewportDirection,
     val visible: List<PreviewSource>,
     val candidates: List<PreviewSource>,
+    val essential: Boolean = false,
 ) {
     val sizeBucketPx: Int? = (visible.firstOrNull() ?: candidates.firstOrNull())
         ?.identity
@@ -161,6 +165,7 @@ data class PreviewPerformanceSnapshot(
     val thumbnailDiskWriteDeferrals: Long = 0,
     val thumbnailDiskWriteSkips: Long = 0,
     val thumbnailDiskEncodedBytes: Long = 0,
+    val sourceDecodedSizeBuckets: Map<Int, Long> = emptyMap(),
 )
 
 @Singleton
@@ -176,6 +181,7 @@ class PreviewPerformanceCounters @Inject constructor() {
     private val memoryHits = AtomicLong()
     private val diskHits = AtomicLong()
     private val sourceDecodes = AtomicLong()
+    private val sourceDecodedSizeBuckets = ConcurrentHashMap<Int, AtomicLong>()
     private val diskWrites = AtomicLong()
     private val diskFailures = AtomicLong()
     private val renditionFallbacks = AtomicLong()
@@ -198,6 +204,7 @@ class PreviewPerformanceCounters @Inject constructor() {
         memoryHits.set(0)
         diskHits.set(0)
         sourceDecodes.set(0)
+        sourceDecodedSizeBuckets.clear()
         diskWrites.set(0)
         diskFailures.set(0)
         renditionFallbacks.set(0)
@@ -224,6 +231,8 @@ class PreviewPerformanceCounters @Inject constructor() {
         thumbnailDiskWriteDeferrals = diskDeferrals.get(),
         thumbnailDiskWriteSkips = diskSkips.get(),
         thumbnailDiskEncodedBytes = diskBytes.get(),
+        sourceDecodedSizeBuckets = sourceDecodedSizeBuckets.entries
+            .associateTo(sortedMapOf()) { (bucket, count) -> bucket to count.get() },
     )
 
     internal fun renderRequested(bucketPx: Int) = record(renderRequests, bucketPx)
@@ -246,7 +255,11 @@ class PreviewPerformanceCounters @Inject constructor() {
 
     internal fun memoryHit() { if (enabled) memoryHits.incrementAndGet() }
     internal fun diskHit() { if (enabled) diskHits.incrementAndGet() }
-    internal fun sourceDecode() { if (enabled) sourceDecodes.incrementAndGet() }
+    internal fun sourceDecode(sizeBucketPx: Int) {
+        if (!enabled) return
+        sourceDecodes.incrementAndGet()
+        sourceDecodedSizeBuckets.computeIfAbsent(sizeBucketPx) { AtomicLong() }.incrementAndGet()
+    }
     internal fun diskWrite(bytes: Long = 0) { if (enabled) { diskWrites.incrementAndGet(); diskBytes.addAndGet(bytes) } }
     internal fun diskWriteDeferred() { if (enabled) diskDeferrals.incrementAndGet() }
     internal fun diskWriteSkipped() { if (enabled) diskSkips.incrementAndGet() }
@@ -281,8 +294,8 @@ internal class CoilMediaPreview @Inject constructor(
         var permit by remember(request.source.readIdentity) { mutableStateOf(initialPermit) }
         var retry by remember(request.source.readIdentity) { mutableLongStateOf(0) }
         var appliedRetry by remember(request.source.readIdentity) { mutableStateOf(0L to 0L) }
-        var checked by remember(request.source.readIdentity) { mutableStateOf(false) }
-        var hadPermit by remember(request.source.readIdentity) { mutableStateOf(false) }
+        var checked by remember(request.source.readIdentity) { mutableStateOf(initialPermit != null) }
+        var hadPermit by remember(request.source.readIdentity) { mutableStateOf(initialPermit != null) }
         var validation by remember(request.source.readIdentity) { mutableLongStateOf(0) }
         val event by rememberUpdatedState(request.onEvent)
         val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -293,6 +306,11 @@ internal class CoilMediaPreview @Inject constructor(
                 hadPermit = false
             }
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                authority.currentPermit(request.source.readIdentity)?.let { recorded ->
+                    permit = recorded
+                    checked = true
+                    hadPermit = true
+                }
                 try {
                     authority.observe(request.source.readIdentity).collect { current ->
                         permit = current
@@ -373,7 +391,7 @@ internal class CoilMediaPreview @Inject constructor(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (image == null && presentation.outcome != null && presentation.outcome != PreviewLoadOutcome.Cancelled) {
+            if (request.showFailure && image == null && presentation.outcome != null && presentation.outcome != PreviewLoadOutcome.Cancelled) {
                 Icon(
                     imageVector = Icons.Outlined.BrokenImage,
                     contentDescription = request.failureDescription,

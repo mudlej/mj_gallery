@@ -18,7 +18,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CoverFallbackInstalledTest {
-    @Test fun albumsAndDescendantFoldersUseTheSampledReadableCoverAndRetainIt() = runBlocking {
+    @Test fun albumsAndDescendantFoldersUseTheSampledReadableCoverAcrossPublicationWithoutRetry() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
@@ -106,12 +106,13 @@ class CoverFallbackInstalledTest {
             }
             ActivityScenario.launch(MainActivity::class.java).use {
                 root("Albums")
+                seed("Pictures/$albumName-Late/", 1, color = android.graphics.Color.GREEN)
                 awaitCover(albumName)
                 awaitCover("$albumName-Video")
-                val retry = device.wait(Until.findObject(By.desc("Retry cover")), 5000)
-                assertNotNull("Unreadable-only collections expose a deliberate Retry", retry)
-                retry!!.click()
-                assertNotNull(device.wait(Until.findObject(By.desc("Retry cover")), 5000))
+                awaitCover("$albumName-Late")
+                assertNotNull(device.wait(Until.findObject(By.descContains("$albumName-Bad,")), 5000))
+                assertNull("Covers never expose a Retry control", device.wait(Until.findObject(By.desc("Retry cover")), 3000))
+                assertTrue(green(albumName))
                 root("Folders")
                 val pictures = device.wait(Until.findObject(By.descContains("Pictures,")), 5000)
                 assertNotNull(pictures)

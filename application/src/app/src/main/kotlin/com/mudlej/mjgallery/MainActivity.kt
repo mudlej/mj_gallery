@@ -14,8 +14,7 @@ import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
 import com.mudlej.mjgallery.integration.AppShell
 import com.mudlej.mjgallery.feature.browse.StartupBrowsePreviewWarmup
-import com.mudlej.mjgallery.library.AlbumReader
-import com.mudlej.mjgallery.library.FolderReader
+import com.mudlej.mjgallery.library.StartupPreviewWarmupReader
 import com.mudlej.mjgallery.library.LibraryCoordinator
 import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.media.PreviewPerformanceCounters
@@ -39,8 +38,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var previewPrefetchLifecycle: PreviewPrefetchLifecycle
     @Inject lateinit var previewPerformanceCounters: PreviewPerformanceCounters
     @Inject lateinit var libraryCoordinator: LibraryCoordinator
-    @Inject lateinit var albumReader: AlbumReader
-    @Inject lateinit var folderReader: FolderReader
+    @Inject lateinit var warmupReader: StartupPreviewWarmupReader
 
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -93,10 +91,6 @@ class MainActivity : AppCompatActivity() {
         }
         setContent {
             val library by libraryCoordinator.state.collectAsStateWithLifecycle()
-            val loadedPreferences by preferenceStore.state.collectAsStateWithLifecycle(PreferenceLoadState.Ready(initial))
-            val currentPreferences = (loadedPreferences as? PreferenceLoadState.Ready)?.preferences ?: initial
-            StartupBrowsePreviewWarmup(library, currentPreferences.selectedRoot,
-                currentPreferences.secondaryRoutes.isEmpty(), albumReader, folderReader, previewPrefetchLifecycle)
             AppShell(
                 activity = this,
                 hiltViewModelFactory = defaultViewModelProviderFactory,
@@ -106,6 +100,9 @@ class MainActivity : AppCompatActivity() {
                 libraryCoordinator = libraryCoordinator,
                 previewRenderer = previewRenderer,
                 previewPrefetchLifecycle = previewPrefetchLifecycle,
+                startupWarmup = { preferences, rootWidthPx, rootHeightPx ->
+                    StartupBrowsePreviewWarmup(library, preferences, rootWidthPx, rootHeightPx, warmupReader, previewPrefetchLifecycle)
+                },
             )
         }
     }

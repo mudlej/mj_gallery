@@ -90,6 +90,51 @@ class PreviewWarmReturnTest {
         } finally { handles.forEach { it.dispose() }; loader.shutdown(); loader.diskCache?.shutdown() }
     }
 
+    @Test fun recordedPermitDrawsWarmPixelsBeforeAnyObservationAndItsLossPreventsThem() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val permit = MediaReadPermit("warm-volume", 1)
+        var recorded: MediaReadPermit? = permit
+        val authority = object : MediaReadAuthority {
+            override fun currentPermit(source: MediaReadIdentity) = recorded
+            override fun volumeVersion(volumeName: String) = permit.volumeVersion
+            override fun observe(source: MediaReadIdentity) = kotlinx.coroutines.flow.flow<MediaReadPermit?> { kotlinx.coroutines.awaitCancellation() }
+            override suspend fun authorize(source: MediaReadIdentity) = MediaReadFailure.UNAVAILABLE.left()
+        }
+        val loader = createPreviewImageLoader(context, false)
+        val coil = CoilPreviewWorkEngine(context, loader, authority)
+        val engine = object : PreviewWorkEngine {
+            override fun enqueue(source: PreviewSource, completed: (PreviewLoadOutcome) -> Unit) = PreviewWorkHandle {}
+            override fun cached(source: PreviewSource, permit: MediaReadPermit) = coil.cached(source, permit)
+        }
+        val renderer = CoilMediaPreview(PreviewWorkCoordinator(engine, PreviewPerformanceCounters()), authority)
+        val source = PreviewSource(MediaKey.create("external_primary", MediaKind.IMAGE, 901).getOrNull()!!, 1, 100, 64)
+        val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
+        loader.memoryCache!![MemoryCache.Key(source.identity.canonicalKey + previewVersionSuffix(permit.volumeVersion))] =
+            MemoryCache.Value(bitmap.asImage())
+        val mounted = mutableStateOf(true)
+        try {
+            ActivityScenario.launch(PreviewPresentationActivity::class.java).use { scenario ->
+                scenario.onActivity { activity -> activity.setContentView(ComposeView(activity).apply { setContent {
+                    MaterialTheme { if (mounted.value) renderer(PreviewRequest(source, "Photo", "Unavailable"), Modifier.fillMaxSize()) }
+                } }) }
+                await("recorded permit pixels without observation") { centerGreen() }
+                scenario.onActivity { mounted.value = false }
+                await("unmounted") { !centerGreen() }
+                recorded = null
+                scenario.onActivity { mounted.value = true }
+                runBlocking { delay(750) }
+                assertFalse("Without a recorded or observed permit nothing is drawn", centerGreen())
+            }
+        } finally { loader.shutdown(); loader.diskCache?.shutdown() }
+    }
+
+    private fun centerGreen(): Boolean {
+        val screenshot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return false
+        return try { val c = screenshot.getPixel(screenshot.width / 2, screenshot.height / 2)
+            Color.green(c) > 200 && Color.red(c) < 30
+        } finally { screenshot.recycle() }
+    }
+
     private fun await(label: String, condition: () -> Boolean) = runBlocking {
         try { withTimeout(5_000) { while (!condition()) delay(10) } }
         catch (failure: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError(label, failure) }
