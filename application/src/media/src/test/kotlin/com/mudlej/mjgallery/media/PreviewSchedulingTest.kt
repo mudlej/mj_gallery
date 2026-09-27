@@ -57,6 +57,24 @@ class PreviewSchedulingTest {
         assertEquals(4, f.started.size)
     }
 
+    @Test fun `an unexpected failure is not decoded again until it expires or is retried`() {
+        val f = Fixture()
+        val results = mutableListOf<PreviewLoadOutcome>()
+        f.work.acquireVisible(source(1)) {}
+        f.callbacks[0](PreviewLoadOutcome.Error)
+        f.work.acquireVisible(source(1), results::add).dispose()
+        f.work.acquirePrefetch(source(1), f.work.prefetchReceipt()) {}
+        assertEquals(listOf(PreviewLoadOutcome.Error), results)
+        assertEquals(1, f.started.size)
+        f.work.retry(source(1))
+        f.work.acquireVisible(source(1)) {}
+        assertEquals(2, f.started.size)
+        f.callbacks[1](PreviewLoadOutcome.Error)
+        f.clock.advance(30_001)
+        f.work.acquireVisible(source(1)) {}
+        assertEquals(3, f.started.size)
+    }
+
     @Test fun `essential prefetch shares all but one slot and outranks other speculation`() {
         val f = Fixture()
         f.work.acquirePrefetch(source(1), f.work.prefetchReceipt()) {}

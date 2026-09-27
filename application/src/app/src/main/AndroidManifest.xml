@@ -10,6 +10,7 @@
     <application
         android:name=".MjGalleryApplication"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:dataExtractionRules="@xml/mj_data_extraction_rules"
         android:fullBackupContent="@xml/mj_backup_rules"
         android:icon="@mipmap/mj_launcher"

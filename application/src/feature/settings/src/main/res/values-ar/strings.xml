@@ -127,6 +127,9 @@
     <string name="settings_appearance_summary">اللغة والسمة ولوحة الألوان وأحجام الشبكات</string>
     <string name="settings_theme_summary">استخدم سمة النظام أو السمة الفاتحة أو الداكنة.</string>
     <string name="settings_palette_summary">اختر لوحة ألوان التطبيق.</string>
+    <string name="settings_navigation_animations">حركات التنقل</string>
+    <string name="settings_navigation_animations_summary">تنزلق الصفحات بسرعة النظام. أوقفها للتبديل بين الصفحات فورًا.</string>
+    <string name="settings_keywords_navigation_animations">حركة رسوم متحركة انتقال انزلاق سرعة صفحات</string>
     <string name="settings_diagnostics_summary">مراجعة معلومات التشخيص المحلية</string>
     <string name="settings_compact_grid">حجم الشبكة المدمجة</string>
     <string name="settings_compact_grid_summary">تُستخدم في النوافذ الضيقة وعند طي الجهاز.</string>

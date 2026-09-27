@@ -106,51 +106,6 @@ class AlbumGridDensityStateTest {
     }
 
     @Test
-    fun albumContentPinchPersistsNarrowDensityAndKeepsCentroidMediaOffset() {
-        val album = AlbumId("external_primary", "Pictures/Trips/")
-        val identity = AlbumContentIdentity(12, 12, album, "UTC")
-        val media = List(40) { pageItem(it, identity) }
-        val choice = mutableStateOf(MediaGridDensity.THREE)
-        compose.setContent {
-            val items = remember {
-                flowOf(PagingData.from(media.map { AlbumMediaPagingItem(identity, it) }))
-            }.collectAsLazyPagingItems()
-            MjGalleryTheme {
-                Box(Modifier.width(360.dp).height(640.dp)) {
-                    AlbumDetailScreen(
-                        album = album,
-                        state = AlbumDetailScreenState.Content(
-                            album, FULL, media.size, identity,
-                            AlbumMediaAnchor(media[18].position, 18, 80, identity),
-                            AlbumDetailPlacement.RESTORED_MEDIA, false,
-                        ),
-                        items = items,
-                        pagingIdentity = identity,
-                        preview = EMPTY_PREVIEW,
-                        onBack = {},
-                        onRequestAccess = {},
-                        onRetry = {},
-                        onAnchorChanged = {},
-                        gridConfiguration = MediaGridConfiguration(choice.value),
-                        onGridDensityChanged = { selected ->
-                            choice.value = selected
-                            TimelineGridPreferenceWriteResult.SAVED
-                        },
-                    )
-                }
-            }
-        }
-        val target = compose.onNodeWithContentDescription("19.jpg", substring = true).assertIsDisplayed()
-        val before = target.fetchSemanticsNode().boundsInRoot
-        pinchAtBounds(before, "album-media-grid")
-
-        compose.waitUntil(5_000) { choice.value == MediaGridDensity.TWO }
-        val after = compose.onNodeWithContentDescription("19.jpg", substring = true)
-            .fetchSemanticsNode().boundsInRoot
-        assertTrue(kotlin.math.abs(after.top - before.top) <= 5f)
-    }
-
-    @Test
     fun fixedMediaDensityStillFitsTheAvailableWindowWidth() {
         assertEquals(4, resolveMediaGridColumnCount(360f, MediaGridConfiguration(MediaGridDensity.FOUR)))
         assertEquals(4, resolveMediaGridColumnCount(900f, MediaGridConfiguration(MediaGridDensity.FOUR)))
@@ -188,14 +143,6 @@ class AlbumGridDensityStateTest {
                 ),
             )
         }
-
-    private fun pageItem(index: Int, identity: AlbumContentIdentity): TimelinePageItem {
-        val tile = tile(index + 1L)
-        return TimelinePageItem(
-            tile, TimelinePosition(tile.timelineInstant, tile.dateAdded, tile.key), index,
-            identity.presentationRevision, 0, index == 0,
-        )
-    }
 
     private fun tile(id: Long) = MediaTile(
         requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull()),

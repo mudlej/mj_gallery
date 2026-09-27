@@ -28,11 +28,9 @@ import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.ZoneId
 import javax.inject.Inject
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -62,26 +60,27 @@ internal class TimelineViewModel private constructor(
     private val retryLibrary: () -> Unit,
     private val writeGridColumns:
         suspend (TimelineGridProfile, TimelineGridColumnChoice) -> Either<PreferenceUpdateFailure, Unit>,
+    private val membership: MediaCollectionMembership = MediaCollectionMembership.Timeline,
 ) : ViewModel() {
     @Inject
     constructor(
         coordinator: LibraryCoordinator,
         timelineReader: TimelineReader,
         warmupReader: com.mudlej.mjgallery.library.TimelineWarmupReader,
+        albumReader: com.mudlej.mjgallery.library.AlbumReader,
+        albumWarmupReader: com.mudlej.mjgallery.library.AlbumWarmupReader,
         savedStateHandle: SavedStateHandle,
         preferenceStore: PreferenceStore,
-    ) : this(
-        coordinator.state,
-        timelineReader,
-        warmupReader,
-        savedStateHandle,
-        coordinator::requestRefresh,
-        coordinator::retry,
-        preferenceStore::updateTimelineGridColumns,
-    )
+    ) : this(TimelineSource.of(savedStateHandle, timelineReader, warmupReader, albumReader,
+        albumWarmupReader, preferenceStore), savedStateHandle, coordinator)
 
-    internal constructor(libraryStates: StateFlow<LibraryState>, timelineReader: TimelineReader, savedStateHandle: SavedStateHandle) :
-        this(libraryStates, timelineReader, null, savedStateHandle, {}, {}, { _, _ -> Unit.right() })
+    private constructor(source: TimelineSource, savedStateHandle: SavedStateHandle, coordinator: LibraryCoordinator) : this(
+        coordinator.state, source.reader, source.warmup, savedStateHandle, coordinator::requestRefresh,
+        coordinator::retry, source.writeGridColumns, source.membership)
+
+    internal constructor(libraryStates: StateFlow<LibraryState>, timelineReader: TimelineReader, savedStateHandle: SavedStateHandle,
+        membership: MediaCollectionMembership = MediaCollectionMembership.Timeline) :
+        this(libraryStates, timelineReader, null, savedStateHandle, {}, {}, { _, _ -> Unit.right() }, membership)
 
     private var anchor = savedStateHandle.readTimelineAnchor()
     private val query = MutableStateFlow(anchor?.generationIdentity?.query ?: TimelineQuery(TimelineDirection.NEWEST_FIRST, ZoneId.systemDefault().id))
@@ -97,7 +96,7 @@ internal class TimelineViewModel private constructor(
     private var latestAcceptedRequestId = 0L
     private var openJob: Job? = null
     private var pageLifetime: Job? = null
-    private var preparation: Deferred<TimelineDayIndex?>? = null
+    private var preparation: Job? = null
     private var navigationIndex: TimelineDayIndex? = null
     private var preparationFailed = false
     private var target: TimelineTarget = anchor?.toReaderTarget() ?: TimelineTarget.Start
@@ -153,7 +152,7 @@ internal class TimelineViewModel private constructor(
                         refreshing = true, contentOutdated = true, navigationIndex = null,
                         navigationRequest = null, settledPlacement = null, navigationUnavailable = false,
                     )) else EMPTY_TIMELINE_PRESENTATION.copy(state = TimelineScreenState.Opening)
-                    preparation = async {
+                    preparation = launch {
                         prepareNavigation(library, capturedQuery)
                     }
                     open(target, null, targetPixelOffset)
@@ -167,7 +166,7 @@ internal class TimelineViewModel private constructor(
 
     fun returnFromViewer(request: ViewerReturnRequest) {
         if (!returnPlacement.begin(request)) return
-        if (request.collection != MediaCollection(MediaCollectionMembership.Timeline, direction = query.value.direction)) {
+        if (request.collection != MediaCollection(membership, direction = query.value.direction)) {
             returnPlacement.fallback()
             return
         }
@@ -317,14 +316,17 @@ internal class TimelineViewModel private constructor(
                 anchor?.let { open(it.toReaderTarget(), null, it.pixelOffset) }
                 return@launch
             }
-            if (opened.leftOrNull() == TimelineReaderFailure.STALE_GENERATION && navigation == null &&
-                returnPlacement.pending == null && (retained == null || retained.contentOutdated)) return@launch
             val generation = opened.getOrNull()
             val resolved = generation?.resolvedTarget
-            if (generation == null || resolved == null || generation.query != capturedQuery ||
-                generation.presentationRevision != library.presentationRevision || generation.itemCount != library.itemCount ||
-                (navigation != null && (resolved.globalOrdinal != navigation.position.globalOrdinal ||
-                    java.time.Instant.ofEpochMilli(resolved.position.timelineInstant).atZone(capturedQuery.zoneId()).toLocalDate().toEpochDay() != navigation.position.epochDay))) {
+            if (generation?.matchesOpening(library, capturedQuery, membership, navigation) == true && generation.itemCount == 0) {
+                pageLifetime?.cancel()
+                pageLifetime = null
+                readerSnapshot = generation.snapshot
+                returnPlacement.fallback()
+                mutablePresentation.value = EMPTY_TIMELINE_PRESENTATION.copy(state = library.emptyTimelineState())
+                return@launch
+            }
+            if (generation == null || resolved == null || !generation.matchesOpening(library, capturedQuery, membership, navigation)) {
                 returnPlacement.fallback()
                 val current = presentation.value.state as? TimelineScreenState.Content
                 if (current != null && opened.leftOrNull() !in setOf(TimelineReaderFailure.NOT_READY, TimelineReaderFailure.DATABASE_UNAVAILABLE)) updateContent { it.copy(
@@ -543,11 +545,11 @@ internal class TimelineViewModel private constructor(
             readerSnapshot?.forContent(content)?.let { open(TimelineTarget.Ordinal(requireNotNull(demandedOrdinal), it), null, viewportOnly = true) }
             return
         }
-        if (navigationIndex == null && library != null) {
+        if ((navigationIndex == null || content?.navigationUnavailable == true) && library != null) {
             preparationFailed = false
             preparation?.cancel()
             val capturedQuery = query.value
-            preparation = viewModelScope.async { prepareNavigation(library, capturedQuery) }
+            preparation = viewModelScope.launch { prepareNavigation(library, capturedQuery) }
         }
         val requested = content?.navigationRequest?.takeIf {
             it.status != TimelineNavigationStatus.PLACED && it.presentationRevision == library?.presentationRevision &&
@@ -565,20 +567,18 @@ internal class TimelineViewModel private constructor(
         if (content == null || content.refreshFailed) retryLibrary()
     }
 
-    private suspend fun prepareNavigation(library: LibraryState.Ready, capturedQuery: TimelineQuery): TimelineDayIndex? {
+    private suspend fun prepareNavigation(library: LibraryState.Ready, capturedQuery: TimelineQuery) {
         val index = timelineReader.prepareNavigation(capturedQuery).getOrNull()?.takeIf {
-            it.presentationRevision == library.presentationRevision && it.timeZoneId == capturedQuery.timeZoneId && it.itemCount == library.itemCount
+            it.matchesOpening(library, capturedQuery, membership)
         }
         currentCoroutineContext().ensureActive()
-        if (capturedQuery != query.value || !library.sameOpenGeneration(libraryStates.value)) return null
+        if (capturedQuery != query.value || !library.sameOpenGeneration(libraryStates.value)) return
         navigationIndex = index
         preparationFailed = index == null
         updateContent {
-            if (it.presentationRevision == library.presentationRevision && it.itemCount == library.itemCount && it.generationIdentity.query == capturedQuery) {
-                it.copy(navigationIndex = index, navigationUnavailable = preparationFailed)
-            } else it
+            if (it.presentationRevision == library.presentationRevision && it.generationIdentity.query == capturedQuery)
+                it.withNavigationIndex(index) else it
         }
-        return index
     }
 
     private fun confirmAnchor(anchor: TimelineViewportAnchor) {
@@ -594,5 +594,4 @@ internal class TimelineViewModel private constructor(
         val content = current.state as? TimelineScreenState.Content ?: return
         mutablePresentation.value = current.copy(state = transform(content))
     }
-
 }

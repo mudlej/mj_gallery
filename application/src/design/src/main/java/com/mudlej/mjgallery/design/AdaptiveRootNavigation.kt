@@ -1,10 +1,10 @@
 package com.mudlej.mjgallery.design
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector4D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.TwoWayConverter
-import androidx.compose.animation.core.animateValueAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,6 +44,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
@@ -67,10 +69,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 enum class MjRootDestination(@StringRes val labelResource: Int) {
@@ -96,6 +101,16 @@ internal data class RootIndicatorBounds(
     val width: Float get() = right - left
     val height: Float get() = bottom - top
 }
+
+internal fun RootIndicatorBounds.isNear(other: RootIndicatorBounds) =
+    abs(left - other.left) < 2f && abs(top - other.top) < 2f && abs(right - other.right) < 2f && abs(bottom - other.bottom) < 2f
+
+internal fun RootIndicatorBounds.lerp(other: RootIndicatorBounds, fraction: Float) = RootIndicatorBounds(
+    left + (other.left - left) * fraction,
+    top + (other.top - top) * fraction,
+    right + (other.right - right) * fraction,
+    bottom + (other.bottom - bottom) * fraction,
+)
 
 internal val RootIndicatorBoundsVectorConverter = TwoWayConverter<RootIndicatorBounds, AnimationVector4D>(
     convertToVector = { bounds ->
@@ -152,6 +167,8 @@ fun AdaptiveRootNavigation(
     onSelect: (MjRootDestination) -> Unit,
     decision: MjNavigationDecision,
     modifier: Modifier = Modifier,
+    swipeProgress: () -> Float = { 0f },
+    animated: Boolean = true,
 ) {
     val navigationDescription = stringResource(R.string.design_navigation_region)
     val inputModeManager = LocalInputModeManager.current
@@ -186,9 +203,9 @@ fun AdaptiveRootNavigation(
     val bounds = decision.navigationBounds
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
-    val indicatorTarget = when (decision.layout) {
+    fun indicatorTargetFor(destination: MjRootDestination) = when (decision.layout) {
         MjNavigationLayout.BOTTOM_ROW -> resolveSingleRowIndicatorTarget(
-            selected = selected,
+            selected = destination,
             layoutDirection = layoutDirection,
             width = with(density) { bounds.widthDp.dp.toPx() },
             height = with(density) { bounds.heightDp.dp.toPx() },
@@ -196,7 +213,17 @@ fun AdaptiveRootNavigation(
             verticalPadding = with(density) { MjSizes.navigationIndicatorVerticalPadding.toPx() },
             itemGap = with(density) { MjSizes.navigationItemGap.toPx() },
         )
-        MjNavigationLayout.BOTTOM_REFLOW -> resolveRootIndicatorTarget(selected, indicatorItemBounds)
+        MjNavigationLayout.BOTTOM_REFLOW -> resolveRootIndicatorTarget(destination, indicatorItemBounds)
+    }
+    val indicatorTarget = indicatorTargetFor(selected)
+    val currentSelected by rememberUpdatedState(selected)
+    val currentSwipe by rememberUpdatedState(swipeProgress)
+    val highlighted by remember {
+        derivedStateOf {
+            val swipe = currentSwipe()
+            MjRootDestination.entries.getOrNull(currentSelected.ordinal + if (swipe > 0f) 1 else -1)
+                ?.takeIf { abs(swipe) >= 0.5f } ?: currentSelected
+        }
     }
 
     Box(modifier = modifier, contentAlignment = AbsoluteAlignment.TopLeft) {
@@ -230,15 +257,21 @@ fun AdaptiveRootNavigation(
                 contentAlignment = AbsoluteAlignment.TopLeft,
             ) {
                 if (indicatorTarget != null) {
-                    val animatedBounds by animateValueAsState(
-                        targetValue = indicatorTarget,
-                        typeConverter = RootIndicatorBoundsVectorConverter,
-                        animationSpec = tween(
-                            durationMillis = NavigationIndicatorDurationMillis,
-                            easing = NavigationIndicatorEasing,
-                        ),
-                        label = "root destination indicator",
-                    )
+                    val indicator = remember { Animatable(indicatorTarget, RootIndicatorBoundsVectorConverter) }
+                    val shown = remember { arrayOf(indicatorTarget) }
+                    val arrived = remember(indicatorTarget) { shown[0].isNear(indicatorTarget) }
+                    LaunchedEffect(indicatorTarget) {
+                        if (arrived || !animated) indicator.snapTo(indicatorTarget)
+                        else indicator.animateTo(indicatorTarget, tween(NavigationIndicatorDurationMillis, easing = NavigationIndicatorEasing))
+                    }
+                    val base = if (arrived || !animated) indicatorTarget else indicator.value
+                    val progress = swipeProgress()
+                    val neighbor = MjRootDestination.entries
+                        .getOrNull(selected.ordinal + if (progress > 0f) 1 else -1)
+                        ?.takeIf { progress != 0f }
+                        ?.let(::indicatorTargetFor)
+                    val animatedBounds = neighbor?.let { base.lerp(it, abs(progress).coerceAtMost(1f)) } ?: base
+                    shown[0] = animatedBounds
                     Box(
                         modifier = Modifier
                             .absoluteOffset {
@@ -266,6 +299,7 @@ fun AdaptiveRootNavigation(
                         NavigationRow(
                             destinations = MjRootDestination.entries.take(3),
                             selected = selected,
+                            highlighted = highlighted,
                             onSelect = onSelect,
                             minimumHeightDp = decision.navigationItemHeightDp,
                             focusRequesters = focusRequesters,
@@ -276,6 +310,7 @@ fun AdaptiveRootNavigation(
                         NavigationRow(
                             destinations = MjRootDestination.entries.drop(3),
                             selected = selected,
+                            highlighted = highlighted,
                             onSelect = onSelect,
                             minimumHeightDp = decision.navigationItemHeightDp,
                             focusRequesters = focusRequesters,
@@ -287,6 +322,7 @@ fun AdaptiveRootNavigation(
                     MjNavigationLayout.BOTTOM_ROW -> NavigationRow(
                         destinations = MjRootDestination.entries,
                         selected = selected,
+                        highlighted = highlighted,
                         onSelect = onSelect,
                         minimumHeightDp = decision.navigationItemHeightDp,
                         focusRequesters = focusRequesters,
@@ -307,6 +343,7 @@ fun AdaptiveRootNavigation(
 private fun NavigationRow(
     destinations: List<MjRootDestination>,
     selected: MjRootDestination,
+    highlighted: MjRootDestination,
     onSelect: (MjRootDestination) -> Unit,
     minimumHeightDp: Float,
     focusRequesters: Map<MjRootDestination, FocusRequester>,
@@ -315,7 +352,7 @@ private fun NavigationRow(
     weightItemsByLabel: Boolean = false,
     onPositioned: (MjRootDestination, LayoutCoordinates) -> Unit,
 ) {
-    val labelStyle = MaterialTheme.typography.labelMedium
+    val labelStyle = navigationLabelStyle()
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val minimumTouchTargetPixels = with(density) { MjSizes.minimumTouchTarget.toPx() }
@@ -345,6 +382,7 @@ private fun NavigationRow(
                 destination = destination,
                 label = label,
                 selected = selected,
+                highlighted = highlighted,
                 traversalIndex = destination.ordinal,
                 onSelect = onSelect,
                 minimumHeightDp = minimumHeightDp,
@@ -362,6 +400,7 @@ private fun RootNavigationItem(
     destination: MjRootDestination,
     label: String,
     selected: MjRootDestination,
+    highlighted: MjRootDestination,
     traversalIndex: Int,
     onSelect: (MjRootDestination) -> Unit,
     minimumHeightDp: Float,
@@ -378,7 +417,7 @@ private fun RootNavigationItem(
     } else {
         Modifier
     }
-    val contentColor = if (isSelected) {
+    val contentColor = if (destination == highlighted) {
         MaterialTheme.colorScheme.onSecondaryContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
@@ -410,18 +449,23 @@ private fun RootNavigationItem(
             imageVector = destination.icon,
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(MjSizes.icon),
+            modifier = Modifier.size(MjSizes.navigationIcon),
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = contentColor,
+            style = navigationLabelStyle(),
+            color = if (destination == highlighted) contentColor else MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier.wrapContentWidth(unbounded = true),
         )
     }
+}
+
+@Composable
+private fun navigationLabelStyle() = MaterialTheme.typography.labelMedium.let {
+    it.copy(fontSize = it.fontSize * 0.92f, lineHeight = it.lineHeight * 0.85f, letterSpacing = 0.2.sp, fontWeight = FontWeight.Bold)
 }
 
 private val MjRootDestination.icon: ImageVector

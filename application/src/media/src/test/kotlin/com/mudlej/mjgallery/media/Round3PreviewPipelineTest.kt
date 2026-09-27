@@ -248,7 +248,7 @@ class Round3PreviewPipelineTest {
             }
             val stopped = fixture.coordinator.acquireVisible(source(1), stoppedResults::add)
             val oldCompletion = executor.submit {
-                fixture.engine.complete(0, PreviewLoadOutcome.Error)
+                fixture.engine.complete(0, PreviewLoadOutcome.AuthorityLost)
             }
             assertTrue(callbackEntered.await(5, TimeUnit.SECONDS))
 
@@ -258,7 +258,7 @@ class Round3PreviewPipelineTest {
             allowCallback.countDown()
             oldCompletion.get(5, TimeUnit.SECONDS)
 
-            assertEquals(listOf(PreviewLoadOutcome.Error), prefetchResults)
+            assertEquals(listOf(PreviewLoadOutcome.AuthorityLost), prefetchResults)
             assertTrue(stoppedResults.isEmpty())
             assertTrue(restartedResults.isEmpty())
             fixture.engine.complete(1, PreviewLoadOutcome.Error)

@@ -5,11 +5,11 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import arrow.core.Either
-import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.TimelinePosition
+import com.mudlej.mjgallery.domain.media.timelinePositionComparator
 import com.mudlej.mjgallery.library.ViewerReader
 import com.mudlej.mjgallery.media.VideoSessionEngineFactory
 import com.mudlej.mjgallery.media.AnimatedMediaEngineFactory
@@ -63,7 +63,8 @@ class ViewerViewModel @Inject constructor(
         observe(request)
     }
 
-    fun detach() {
+    fun detach(changingConfigurations: Boolean = false) {
+        playback.hostStopped(changingConfigurations)
         observationEpoch++
         observation?.cancel()
         still.suspendAdmission()
@@ -92,18 +93,24 @@ class ViewerViewModel @Inject constructor(
         observe(request)
     }
 
-    fun select(key: MediaKey, presented: ViewerFrame? = null) {
+    fun select(settled: MediaTile, presented: ViewerFrame? = null) {
         if (closed) return
         val state = state.value
-        if (state.request?.item?.key == key) return
-        val page = state.pages.firstOrNull { it.media.key == key } ?: return
-        if (!page.available) return
+        if (state.request?.item?.key == settled.key) return
+        val page = state.pages.firstOrNull { it.media.key == settled.key }
+        val source = page?.media ?: settled
         unavailable = false
         saved["viewer.unavailable"] = false
-        val request = checkNotNull(state.request).copy(item = page.media)
+        val request = checkNotNull(state.request).copy(item = source)
         playback.select(null)
-        beginStill(page.media, presented, alreadyPresented = true)
-        mutableState.value = state.copy(request = request, confirmed = false)
+        beginStill(source, presented, alreadyPresented = page?.available == true)
+        val pages = if (page == null) {
+            val order = timelinePositionComparator(request.collection.direction)
+            (state.pages + ViewerPage(source, false)).sortedWith(compareBy(order) {
+                TimelinePosition(it.media.timelineInstant, it.media.dateAdded, it.media.key)
+            })
+        } else state.pages
+        mutableState.value = state.copy(request = request, pages = pages, failed = false, confirmed = false)
         observe(request)
     }
 
@@ -122,7 +129,7 @@ class ViewerViewModel @Inject constructor(
                     selected.generationModified != request.item.generationModified || selected.size != request.item.size) return@collect
                 when (result) {
                     is Either.Left -> {
-                        still.fail()
+                        still.invalidateAuthority()
                         playback.select(null)
                         mutableState.value = state.value.copy(failed = true,
                             pages = listOf(ViewerPage(request.item, false)), confirmed = false)

@@ -256,6 +256,7 @@ class TimelineHandleInputTest {
             root.performTouchInput { down(thumb.center) }
             val wheel = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
             root.performTouchInput { moveTo(wheel.center) }
+            compose.holdOnWheel()
 
             compose.onNodeWithTag("timeline-scroll-handle").assertDoesNotExist()
             root.performTouchInput { up() }
@@ -297,6 +298,7 @@ class TimelineHandleInputTest {
         val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
 
         root.performTouchInput { moveTo(day.center) }
+        compose.holdOnWheel()
 
         assertEquals(
             "Pin acquisition must freeze the panel where the live scrub placed it",
@@ -339,6 +341,8 @@ class TimelineHandleInputTest {
         root.performTouchInput { down(thumb.center) }
         val year = compose.onNodeWithTag("timeline-year-wheel").fetchSemanticsNode().boundsInRoot
         root.performTouchInput { moveTo(year.center) }
+        compose.holdOnWheel()
+        compose.holdOnWheel()
         val month = compose.onNodeWithTag("timeline-month-wheel").fetchSemanticsNode().boundsInRoot
         root.performTouchInput { moveTo(month.center) }
         val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
@@ -401,6 +405,7 @@ class TimelineHandleInputTest {
         root.performTouchInput { down(thumb.center) }
         val dayBounds = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
         root.performTouchInput { moveTo(dayBounds.center) }
+        compose.holdOnWheel()
         root.performTouchInput { up() }
 
         compose.onNodeWithTag("timeline-scroll-handle").assertDoesNotExist()
@@ -430,6 +435,7 @@ class TimelineHandleInputTest {
         root.performTouchInput { down(thumb.center) }
         val day = compose.onNodeWithTag("timeline-day-wheel")
         root.performTouchInput { moveTo(day.fetchSemanticsNode().boundsInRoot.center) }
+        compose.holdOnWheel()
         root.performTouchInput { up() }
         day.performSemanticsAction(SemanticsActions.RequestFocus)
 
@@ -528,6 +534,7 @@ class TimelineHandleInputTest {
         root.performTouchInput { down(thumb.center) }
         val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
         root.performTouchInput { moveTo(day.center) }
+        compose.holdOnWheel()
         root.performTouchInput { moveTo(day.center + Offset(0f, -24f)) }
         root.performTouchInput { up() }
         compose.onNodeWithTag("timeline-date-wheel-dismiss")
@@ -538,10 +545,8 @@ class TimelineHandleInputTest {
         when (admission) {
             NewAdmission.PHYSICAL -> {
                 val bounds = handle.fetchSemanticsNode().boundsInRoot
-                root.performTouchInput {
-                    down(Offset(bounds.right - 8f, bounds.bottom - 1f))
-                    up()
-                }
+                val grip = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot.center
+                root.performTouchInput { down(grip); moveTo(Offset(grip.x, bounds.bottom + 40f)); up() }
             }
             NewAdmission.KEYBOARD -> {
                 handle.performSemanticsAction(SemanticsActions.RequestFocus)
@@ -577,6 +582,7 @@ class TimelineHandleInputTest {
         root.performTouchInput { down(thumb.center) }
         val year = compose.onNodeWithTag("timeline-year-wheel").fetchSemanticsNode().boundsInRoot
         root.performTouchInput { moveTo(year.center) }
+        compose.holdOnWheel()
 
         assertEquals(
             "Year",

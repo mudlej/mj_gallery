@@ -20,6 +20,7 @@ import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.media.PreviewPerformanceCounters
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
 import com.mudlej.mjgallery.preferences.AppLocaleAdapter
+import com.mudlej.mjgallery.preferences.LastViewedMediaStore
 import com.mudlej.mjgallery.preferences.LocaleStartupResult
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
@@ -32,6 +33,7 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
     @Inject lateinit var preferenceStore: PreferenceStore
+    @Inject lateinit var lastViewed: LastViewedMediaStore
     @Inject lateinit var appLocaleAdapter: AppLocaleAdapter
     @Inject lateinit var processSummaryController: ProcessSummaryController
     @Inject lateinit var previewRenderer: PreviewRenderer
@@ -96,6 +98,7 @@ class MainActivity : AppCompatActivity() {
                 hiltViewModelFactory = defaultViewModelProviderFactory,
                 initialPreferences = initial,
                 preferenceStore = preferenceStore,
+                lastViewed = lastViewed,
                 processSummaryController = processSummaryController,
                 libraryCoordinator = libraryCoordinator,
                 previewRenderer = previewRenderer,

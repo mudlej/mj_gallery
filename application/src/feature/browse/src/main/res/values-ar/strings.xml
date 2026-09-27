@@ -57,6 +57,8 @@
     <string name="browse_timeline_video_description">%1$s، فيديو</string>
     <string name="browse_timeline_item_position">%1$s، العنصر %2$d من %3$d</string>
     <string name="browse_returned_item_description">العودة من العارض، %1$s</string>
+    <string name="browse_last_viewed">آخر ما شوهد</string>
+    <string name="browse_last_viewed_item_description">%1$s، آخر ما شوهد</string>
     <string name="browse_timeline_today">اليوم</string>
     <string name="browse_timeline_yesterday">أمس</string>
     <string name="browse_timeline_scroll_handle">شريط تمرير تواريخ المخطط الزمني</string>

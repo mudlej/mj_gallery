@@ -32,68 +32,23 @@ class BrowserViewerReturnTest {
                 f.folder.returnFromViewer(request("refresh-return", MediaCollectionSurface.FOLDER))
             }
             f.folderReads.receive().complete(f.folderGeneration().right())
+            assertEquals(FolderTarget.Media(POSITION, 0), f.latestTarget)
             assertNull(f.folder.viewerReturn.awaitResolved().receipt)
         } finally { f.close() }
     }
 
-    @Test fun bootstrapDoesNotConsumeRestoredAlbumOrFolderReturnBeforeAuthorityArrives() = returnTest {
+    @Test fun bootstrapDoesNotConsumeRestoredFolderReturnBeforeAuthorityArrives() = returnTest {
         val f = Fixture()
         try {
             onMain {
                 f.library.value = LibraryState.Bootstrapping
-                f.album.updateTimeZone("UTC")
-                f.album.attach(ALBUM)
                 f.folder.attach(QUERY)
-                f.album.returnFromViewer(request("album-restored", MediaCollectionSurface.ALBUM))
                 f.folder.returnFromViewer(request("folder-restored", MediaCollectionSurface.FOLDER))
             }
-            assertNull(f.album.viewerReturn.state.value?.receipt)
             assertNull(f.folder.viewerReturn.state.value?.receipt)
             onMain { f.library.value = LibraryState.Ready(FULL, 1, 1) }
-            f.albumReads.receive().complete(f.albumGeneration().right())
             f.folderReads.receive().complete(f.folderGeneration().right())
-            assertNull(f.album.viewerReturn.awaitResolved().receipt)
             assertNull(f.folder.viewerReturn.awaitResolved().receipt)
-        } finally { f.close() }
-    }
-
-    @Test fun albumReadAndPresentedGenerationWaitForPlacementAndSupersededReceiptsAreIgnored() = returnTest {
-        val f = Fixture()
-        try {
-            f.openAlbum()
-            val first = request("first", MediaCollectionSurface.ALBUM)
-            onMain { f.album.returnFromViewer(first) }
-            val read = f.albumReads.receive()
-            assertNull(f.album.viewerReturn.state.value?.receipt)
-            read.complete(f.albumGeneration().right())
-            val firstState = f.album.viewerReturn.awaitResolved()
-            assertNull(firstState.receipt)
-            val second = first.copy(id = "second")
-            onMain { f.album.returnFromViewer(second) }
-            val secondRead = f.albumReads.receive()
-            onMain { f.album.viewerReturn.placed(first.id, firstState.generation!!, KEY) }
-            assertNull(f.album.viewerReturn.state.value?.receipt)
-            secondRead.complete(f.albumGeneration().right())
-            val resolved = f.album.viewerReturn.awaitResolved()
-            onMain { f.album.viewerReturn.placed(second.id, resolved.generation!!, KEY) }
-            assertEquals(ViewerReturnOutcome.PLACED, f.album.viewerReturn.state.value?.receipt?.outcome)
-        } finally { f.close() }
-    }
-
-    @Test fun albumDeletedTargetPlacesNearestSurvivorAndFailureTerminates() = returnTest {
-        val f = Fixture()
-        try {
-            f.openAlbum()
-            onMain { f.album.returnFromViewer(request("deleted", MediaCollectionSurface.ALBUM)) }
-            f.albumReads.receive().complete(f.albumGeneration(SURVIVOR).right())
-            val state = f.album.viewerReturn.awaitResolved()
-            assertNull(state.receipt)
-            onMain { f.album.viewerReturn.placed("deleted", state.generation!!, SURVIVOR) }
-            assertEquals(ViewerReturnOutcome.TERMINAL_FALLBACK, f.album.viewerReturn.state.value?.receipt?.outcome)
-            onMain { f.album.returnFromViewer(request("failed", MediaCollectionSurface.ALBUM)) }
-            f.albumReads.receive().complete(AlbumReaderFailure.DATABASE_BUSY.left())
-            f.album.viewerReturn.awaitTerminal()
-            assertTrue(f.album.presentation.value.state is AlbumDetailScreenState.Unavailable)
         } finally { f.close() }
     }
 
@@ -170,37 +125,21 @@ class BrowserViewerReturnTest {
                 return if (value is LibraryState.Ready && activity != null) value.copy(refreshing = activity) else value
             }
         }
-        val albumReads = Channel<CompletableDeferred<Either<AlbumReaderFailure, AlbumContentGeneration>>>(Channel.UNLIMITED)
         val folderReads = Channel<CompletableDeferred<Either<FolderReaderFailure, FolderGeneration>>>(Channel.UNLIMITED)
+        var latestTarget: FolderTarget? = null
         val store = ViewModelStore()
-        lateinit var album: AlbumDetailViewModel
         lateinit var folder: FoldersViewModel
         init {
             onMain {
-                album = AlbumDetailViewModel(library, object : AlbumReader {
-                    override suspend fun openCatalog(target: AlbumCatalogTarget?): Either<AlbumReaderFailure, AlbumCatalogGeneration> = error("unused")
-                    override suspend fun openAlbum(album: AlbumId, timeZoneId: String, target: AlbumContentTarget): Either<AlbumReaderFailure, AlbumContentGeneration> {
-                        val result = CompletableDeferred<Either<AlbumReaderFailure, AlbumContentGeneration>>()
-                        albumReads.send(result)
-                        return result.await()
-                    }
-                }, SavedStateHandle())
                 folder = FoldersViewModel(librarySnapshots, object : FolderReader {
                     override suspend fun open(query: FolderQuery, target: FolderTarget?): Either<FolderReaderFailure, FolderGeneration> {
+                        latestTarget = target
                         val result = CompletableDeferred<Either<FolderReaderFailure, FolderGeneration>>()
                         folderReads.send(result)
                         return result.await()
                     }
                 }, saved)
-                store.put("album", album)
                 store.put("folder", folder)
-            }
-        }
-        suspend fun openAlbum() {
-            onMain { album.updateTimeZone("UTC"); album.attach(ALBUM) }
-            withTimeout(5000) {
-                albumReads.receive().complete(albumGeneration().right())
-                album.presentation.first { it.state is AlbumDetailScreenState.Content }
             }
         }
         suspend fun openFolder() {
@@ -210,8 +149,6 @@ class BrowserViewerReturnTest {
                 folder.presentation.first { it.state is FoldersState.Content }
             }
         }
-        fun albumGeneration(key: MediaKey = KEY) = AlbumContentGeneration(ALBUM, "UTC", 1, 1,
-            AlbumResolvedMedia(POSITION.copy(key = key), 0), flowOf(PagingData.empty()))
         fun folderGeneration(query: FolderQuery = QUERY): FolderGeneration {
             val tile = MediaTile(KEY, "one.jpg", "image/jpeg", 100, 100, 0, 1000, 1, 1, 100)
             val page = TimelinePageItem(tile, POSITION, 0, 1, 0, true)

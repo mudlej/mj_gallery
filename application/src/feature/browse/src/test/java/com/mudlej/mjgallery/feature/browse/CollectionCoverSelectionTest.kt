@@ -6,14 +6,48 @@ import arrow.core.right
 import com.mudlej.mjgallery.domain.media.*
 import com.mudlej.mjgallery.library.*
 import com.mudlej.mjgallery.media.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class CollectionCoverSelectionTest {
+    @Test fun `retired reader callback cannot replace a new primary after stop and resume`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val returned = CompletableDeferred<Unit>()
+        val delayed = object : CoverReader {
+            override suspend fun candidate(collection: CoverCollection, revision: Long, position: CoverPosition):
+                Either<CoverReadFailure, MediaTile?> {
+                started.complete(Unit)
+                try {
+                    release.await()
+                } catch (_: CancellationException) {
+                    withContext(NonCancellable) { release.await() }
+                }
+                returned.complete(Unit)
+                return tile(2).right()
+            }
+        }
+        val choice = CollectionCoverSelection(album, delayed, this)
+        choice.start(); choice.update(1, 10, tile(1))
+        choice.completed(tile(1), event(tile(1), PreviewStatus.UNREADABLE))
+        withTimeout(2000) { started.await() }
+        choice.stop()
+        choice.start(); choice.update(2, 10, tile(50), LibraryVisibility(2, emptyMap()))
+        release.complete(Unit)
+        withTimeout(2000) { returned.await() }
+        assertEquals(tile(50), choice.state.value.pending)
+        assertNull(choice.state.value.shown)
+        choice.stop()
+    }
+
     @Test fun `sampling tries five newest then exponential jumps and an indexed tail`() {
         assertEquals(listOf(1, 2, 3, 4, 5, 10, 20, 40, 80, 160, 320, 10000), coverProbeRanks(10000))
         assertEquals(listOf(1, 2, 3, 4, 5, 6), coverProbeRanks(6))

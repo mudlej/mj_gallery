@@ -165,6 +165,31 @@ class ViewerStillAdmissionTest {
         }
     }
 
+    @Test fun `ready fit loses admission when the same row belongs to a replacement volume`() = runTest {
+        val images = Previews()
+        val admission = ViewerStillAdmission(images, backgroundScope)
+        var originalVolume = true
+        val retained = object : ViewerFrame {
+            override val source = this@ViewerStillAdmissionTest.source
+            override fun fits(width: Int, height: Int) = true
+            override fun matches(source: MediaTile) = originalVolume && super.matches(source)
+        }
+        admission.begin(source, 1080, 2400, retained, alreadyPresented = true)
+        assertTrue(admission.state.value.ready)
+        originalVolume = false
+        admission.confirm(source, true)
+        runCurrent()
+        assertFalse(admission.state.value.ready, "Row identity alone cannot retain authority after a volume reset")
+        assertNull(admission.state.value.frame)
+        assertEquals(source, images.sources.single())
+        val replacement = frame(source)
+        images.calls.single().complete(replacement.right())
+        runCurrent()
+        assertSame(replacement, admission.state.value.frame)
+        assertTrue(admission.state.value.ready)
+        admission.clear()
+    }
+
     @Test fun `authoritative replacement or unavailability invalidates established presentation`() = runTest {
         val images = Previews()
         val admission = ViewerStillAdmission(images, backgroundScope)
@@ -180,6 +205,141 @@ class ViewerStillAdmissionTest {
         admission.confirm(replacement, false)
         assertFalse(admission.state.value.ready)
         assertTrue(admission.state.value.failed)
+        admission.clear()
+    }
+
+    @Test fun `transient authority loss hides retained pixels until the same source is reconfirmed`() = runTest {
+        val images = Previews()
+        val admission = ViewerStillAdmission(images, backgroundScope)
+        val retained = frame(source)
+        admission.begin(source, 1080, 2400, retained)
+        admission.confirm(source, true)
+        admission.invalidateAuthority()
+        runCurrent()
+        assertFalse(admission.state.value.ready)
+        assertTrue(admission.state.value.failed)
+        admission.confirm(source, true)
+        assertTrue(admission.state.value.ready)
+        assertFalse(admission.state.value.failed)
+        assertSame(retained, admission.state.value.frame)
+        assertTrue(images.calls.isEmpty())
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertTrue(admission.state.value.ready)
+        admission.clear()
+    }
+
+    @Test fun `authority loss after ready has a fresh bounded deadline which repeated failures cannot extend`() = runTest {
+        val admission = ViewerStillAdmission(Previews(), backgroundScope)
+        admission.begin(source, 1080, 2400, frame(source))
+        admission.confirm(source, true)
+        advanceTimeBy(20_000)
+        runCurrent()
+        assertTrue(admission.state.value.ready)
+        admission.invalidateAuthority()
+        runCurrent()
+        advanceTimeBy(6_000)
+        admission.invalidateAuthority()
+        advanceTimeBy(4_000)
+        runCurrent()
+        admission.confirm(source, true)
+        assertFalse(admission.state.value.ready)
+        assertTrue(admission.state.value.failed)
+        admission.clear()
+    }
+
+    @Test fun `transient authority loss cancels pending decode and ignores its late result on recovery`() = runTest {
+        for (failed in listOf(false, true)) {
+            val images = Previews()
+            val admission = ViewerStillAdmission(images, backgroundScope)
+            admission.begin(source, 1080, 2400)
+            admission.confirm(source, true)
+            runCurrent()
+            admission.invalidateAuthority()
+            admission.confirm(source, true)
+            runCurrent()
+            assertEquals(2, images.calls.size)
+            val recovered = frame(source)
+            images.calls[1].complete(recovered.right())
+            runCurrent()
+            images.calls[0].complete(if (failed) ViewerMediaFailure.UNAVAILABLE.left() else frame(source).right())
+            runCurrent()
+            assertTrue(admission.state.value.ready)
+            assertFalse(admission.state.value.failed)
+            assertSame(recovered, admission.state.value.frame)
+            admission.clear()
+        }
+    }
+
+    @Test fun `authority flapping cannot restart the original ten second admission deadline`() = runTest {
+        val images = Previews()
+        val admission = ViewerStillAdmission(images, backgroundScope)
+        admission.begin(source, 1080, 2400)
+        admission.confirm(source, true)
+        runCurrent()
+        advanceTimeBy(6_000)
+        admission.invalidateAuthority()
+        advanceTimeBy(3_000)
+        admission.confirm(source, true)
+        runCurrent()
+        assertFalse(admission.state.value.failed)
+        advanceTimeBy(1_000)
+        runCurrent()
+        assertTrue(admission.state.value.failed)
+        admission.invalidateAuthority()
+        admission.confirm(source, true)
+        images.calls.forEach { it.complete(frame(source).right()) }
+        runCurrent()
+        assertFalse(admission.state.value.ready)
+        assertTrue(admission.state.value.failed)
+        assertEquals(2, images.calls.size)
+        admission.clear()
+    }
+
+    @Test fun `authority reconfirmation cannot clear a terminal decode failure without retry`() = runTest {
+        val images = Previews()
+        val admission = ViewerStillAdmission(images, backgroundScope)
+        admission.begin(source, 1080, 2400)
+        admission.confirm(source, true)
+        runCurrent()
+        images.calls.single().complete(ViewerMediaFailure.UNAVAILABLE.left())
+        runCurrent()
+        admission.invalidateAuthority()
+        admission.confirm(source, true)
+        runCurrent()
+        assertTrue(admission.state.value.failed)
+        assertFalse(admission.state.value.ready)
+        assertEquals(1, images.calls.size)
+        admission.begin(source, 1080, 2400)
+        admission.confirm(source, true)
+        runCurrent()
+        images.calls.last().complete(frame(source).right())
+        runCurrent()
+        assertTrue(admission.state.value.ready)
+        assertFalse(admission.state.value.failed)
+        admission.clear()
+    }
+
+    @Test fun `reconfirmation after authority loss rejects stale pixels and detached admissions`() = runTest {
+        val images = Previews()
+        val admission = ViewerStillAdmission(images, backgroundScope)
+        admission.begin(source, 1080, 2400, frame(source))
+        admission.confirm(source, true)
+        admission.invalidateAuthority()
+        val replacement = source.copy(generationModified = 4)
+        admission.confirm(replacement, true)
+        runCurrent()
+        assertNull(admission.state.value.frame)
+        assertFalse(admission.state.value.ready)
+        assertEquals(replacement, images.sources.single())
+        admission.suspendAdmission()
+        admission.invalidateAuthority()
+        admission.confirm(replacement, true)
+        images.calls.single().complete(frame(replacement).right())
+        runCurrent()
+        assertFalse(admission.state.value.ready)
+        assertNull(admission.state.value.frame)
+        assertEquals(1, images.calls.size)
         admission.clear()
     }
 

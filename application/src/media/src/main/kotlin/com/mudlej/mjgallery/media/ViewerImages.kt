@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -25,9 +27,14 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
@@ -44,6 +51,9 @@ import coil3.size.Precision
 import coil3.size.Scale
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.MediaReadAuthority
+import com.mudlej.mjgallery.domain.media.MediaReadIdentity
+import com.mudlej.mjgallery.domain.media.MediaReadPermit
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -72,7 +82,11 @@ internal class CoilViewerFrame(
     override val source: MediaTile,
     val image: coil3.Image,
     val request: ImageRequest,
+    private val authority: MediaReadAuthority,
+    val permit: MediaReadPermit,
 ) : ViewerFrame {
+    val identity = source.readIdentity()
+    override fun matches(source: MediaTile): Boolean = super.matches(source) && authority.currentPermit(identity) == permit
     override fun fits(width: Int, height: Int): Boolean =
         fitReady(image.width, image.height, source.width, source.height, width, height)
 }
@@ -81,10 +95,11 @@ internal class CoilViewerFrame(
 internal class ViewerImages @Inject constructor(
     @ApplicationContext private val context: Context,
     private val loader: ImageLoader,
-    private val authority: com.mudlej.mjgallery.domain.media.MediaReadAuthority,
+    private val authority: MediaReadAuthority,
     private val posters: VideoPosterFrames,
 ) : PreviewLoader, StillZoomRenderer {
     private var opening: Pair<String, ViewerFrame>? = null
+    private val posterDecodes = Semaphore(1)
 
     @MainThread
     override fun offerOpening(frame: ViewerFrame): String = UUID.randomUUID().toString().also {
@@ -104,42 +119,49 @@ internal class ViewerImages @Inject constructor(
     }
 
     override fun cached(source: MediaTile, width: Int, height: Int): ViewerFrame? {
+        val permit = authority.currentPermit(source.readIdentity()) ?: return null
         val poster = if (source.key.kind == MediaKind.VIDEO) posters.known(source.key, source.generationModified, source.size) else null
-        val request = request(source, width, height, poster)
+        val request = request(source, width, height, permit.volumeVersion, poster)
         val cache = loader.memoryCache ?: return null
-        val image = cache[MemoryCache.Key(fitKey(source, width, height, poster))]?.image ?: run {
-            val prefix = PreviewSource(source.key, source.generationModified, source.size, 1)
-                .identity.canonicalKey.substringBeforeLast('|') + "|"
-            val suffix = authority.volumeVersion(source.key.volumeName)?.let(::previewVersionSuffix) ?: return null
-            cache.keys.asSequence().filter { it.key.startsWith(prefix) && it.key.endsWith(suffix) }
-                .mapNotNull { cache[it]?.image }
-                .filter { fitReady(it.width, it.height, source.width, source.height, width, height) }
-                .minByOrNull { it.width.toLong() * it.height } ?: return null
-        }
-        return CoilViewerFrame(source, image, request)
+        val image = cache[MemoryCache.Key(fitKey(source, width, height, permit.volumeVersion, poster))]?.image ?: return null
+        return CoilViewerFrame(source, image, request, authority, permit)
+            .takeIf { it.matches(source) && it.fits(width, height) }
     }
 
     override suspend fun prepare(source: MediaTile, width: Int, height: Int): Either<ViewerMediaFailure, ViewerFrame> {
-        if (source.key.kind == MediaKind.VIDEO) return try {
-            val poster = withContext(Dispatchers.IO) {
-                posters.frame(source.key, source.generationModified, source.size, source.viewerUri(), loader.diskCache, width, height, fill = false)
+        val identity = source.readIdentity()
+        val permit = authority.authorize(identity).getOrNull() ?: return ViewerMediaFailure.UNAVAILABLE.left()
+        val frame = if (source.key.kind == MediaKind.VIDEO) try {
+            val poster = posterDecodes.withPermit {
+                val job = currentCoroutineContext().job
+                withContext(Dispatchers.IO) {
+                    posters.frame(source.key, source.generationModified, source.size, source.viewerUri(), loader.diskCache,
+                        width, height, fill = false) { !job.isActive }
+                }
             }
-            val request = request(source, width, height, poster.micros)
+            val request = request(source, width, height, permit.volumeVersion, poster.micros)
             val image = poster.bitmap.asImage()
-            loader.memoryCache?.set(MemoryCache.Key(fitKey(source, width, height, poster.micros)), MemoryCache.Value(image))
-            CoilViewerFrame(source, image, request).right()
+            loader.memoryCache?.set(MemoryCache.Key(fitKey(source, width, height, permit.volumeVersion, poster.micros)), MemoryCache.Value(image))
+            CoilViewerFrame(source, image, request, authority, permit)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: java.io.IOException) {
-            ViewerMediaFailure.UNAVAILABLE.left()
-        } catch (_: SecurityException) {
-            ViewerMediaFailure.UNAVAILABLE.left()
+            return ViewerMediaFailure.UNAVAILABLE.left()
+        } catch (_: RuntimeException) {
+            return ViewerMediaFailure.UNAVAILABLE.left()
+        } else {
+            val request = request(source, width, height, permit.volumeVersion, null)
+            val result = loader.execute(request)
+            if (result !is SuccessResult) return ViewerMediaFailure.UNAVAILABLE.left()
+            CoilViewerFrame(source, result.image, request, authority, permit)
         }
-        val request = request(source, width, height, null)
-        val result = loader.execute(request)
-        return if (result is SuccessResult) CoilViewerFrame(source, result.image, request).right()
-        else ViewerMediaFailure.UNAVAILABLE.left()
+        if (authority.authorize(identity).getOrNull() != permit || !frame.matches(source)) {
+            return ViewerMediaFailure.UNAVAILABLE.left()
+        }
+        return frame.right()
     }
 
-    private fun request(source: MediaTile, width: Int, height: Int, poster: Long?): ImageRequest {
+    private fun request(source: MediaTile, width: Int, height: Int, volumeVersion: String, poster: Long?): ImageRequest {
         require(width > 0 && height > 0)
         return ImageRequest.Builder(context)
             .apply { if (poster != null) extras.setAll(Extras.EMPTY.withVideoPoster(poster)) }
@@ -147,8 +169,8 @@ internal class ViewerImages @Inject constructor(
             .size(width, height)
             .scale(Scale.FIT)
             .precision(Precision.EXACT)
-            .memoryCacheKey(fitKey(source, width, height, poster))
-            .diskCacheKey("${source.key}|${source.generationModified}|${source.size}")
+            .memoryCacheKey(fitKey(source, width, height, volumeVersion, poster))
+            .diskCacheKey("mj-viewer-source-v2|${source.key}|${source.generationModified}|${source.size}|${volumeVersion.length}:$volumeVersion")
             .diskCachePolicy(if (source.key.kind == MediaKind.VIDEO) CachePolicy.DISABLED else CachePolicy.ENABLED)
             .crossfade(false)
             .build()
@@ -157,6 +179,7 @@ internal class ViewerImages @Inject constructor(
     @Composable
     override fun Still(frame: ViewerFrame, modifier: Modifier, onClickLabel: String,
         description: String, onClick: () -> Unit) {
+        if (!authorized(frame as CoilViewerFrame)) return
         val zoom = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 8f))
         val imageState = rememberZoomableImageState(zoom)
         val scope = rememberCoroutineScope()
@@ -178,7 +201,7 @@ internal class ViewerImages @Inject constructor(
         Box(modifier.then(imageSemantics)) {
             CompositionLocalProvider(LocalHapticFeedback provides NoViewerZoomHaptics) {
                 ZoomableAsyncImage(
-                    model = (frame as CoilViewerFrame).request,
+                    model = frame.request,
                     imageLoader = loader,
                     contentDescription = null,
                     state = imageState,
@@ -192,15 +215,27 @@ internal class ViewerImages @Inject constructor(
                 )
             }
             if ((zoom.zoomFraction ?: 0f) <= 0.001f || !imageState.isImageDisplayed) {
-                Fit(frame, Modifier.fillMaxSize())
+                DrawFit(frame, Modifier.fillMaxSize())
             }
         }
     }
 
     @Composable
     override fun Fit(frame: ViewerFrame, modifier: Modifier) {
+        if (authorized(frame as CoilViewerFrame)) DrawFit(frame, modifier)
+    }
+
+    @Composable
+    private fun authorized(frame: CoilViewerFrame): Boolean {
+        val observed by remember(frame) { authority.observe(frame.identity) }
+            .collectAsStateWithLifecycle(initialValue = authority.currentPermit(frame.identity))
+        return observed == frame.permit && frame.matches(frame.source)
+    }
+
+    @Composable
+    private fun DrawFit(frame: CoilViewerFrame, modifier: Modifier) {
         val context = LocalContext.current
-        val painter = remember(frame, context) { (frame as CoilViewerFrame).image.asPainter(context) }
+        val painter = remember(frame, context) { frame.image.asPainter(context) }
         Image(painter, null, modifier, contentScale = ContentScale.Fit)
     }
 }
@@ -210,9 +245,11 @@ internal fun MediaTile.viewerUri(): Uri = when (key.kind) {
     MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(key.volumeName, key.mediaStoreId)
 }
 
-internal fun fitKey(source: MediaTile, width: Int, height: Int, poster: Long? = null): String =
-    "mj-viewer-fit-v1|${source.key}|${source.generationModified}|${source.size}|${width}x$height" +
+internal fun fitKey(source: MediaTile, width: Int, height: Int, volumeVersion: String, poster: Long? = null): String =
+    "mj-viewer-fit-v2|${source.key}|${source.generationModified}|${source.size}|${volumeVersion.length}:$volumeVersion|${width}x$height" +
         if (poster == null) "" else "|$PREVIEW_TRANSFORM_VIDEO_POSTER:$poster"
+
+private fun MediaTile.readIdentity() = MediaReadIdentity(key, generationModified, size)
 
 internal fun fitReady(imageWidth: Int, imageHeight: Int, sourceWidth: Int, sourceHeight: Int,
     viewportWidth: Int, viewportHeight: Int): Boolean {

@@ -192,7 +192,7 @@ fun ViewerScreen(
                         else previewState.frame ?: initial
                     LaunchedEffect(pager.isScrollInProgress, pager.settledPage, ready) {
                         if (!selected && !pager.isScrollInProgress && pager.settledPage == index) {
-                            model.select(page.media.key, ready)
+                            model.select(page.media, ready)
                         }
                     }
                     when {

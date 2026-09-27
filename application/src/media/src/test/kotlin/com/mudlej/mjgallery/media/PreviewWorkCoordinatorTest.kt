@@ -122,7 +122,7 @@ class PreviewWorkCoordinatorTest {
     }
 
     @Test
-    fun `failed warm retries only after an input transition`() {
+    fun `failed warm retries only after an input transition once its failure is forgotten`() {
         val fixture = fixture()
         val session = fixture.session()
         val candidate = source(1)
@@ -133,6 +133,11 @@ class PreviewWorkCoordinatorTest {
 
         assertEquals(1, fixture.engine.entries.size)
         val retryDemand = demand(context(), emptyList(), listOf(candidate))
+        session.updateInputs(retryDemand, inputEligible = false)
+        session.updateInputs(retryDemand, inputEligible = true)
+        assertEquals(1, fixture.engine.entries.size)
+
+        fixture.coordinator.retry(candidate)
         session.updateInputs(retryDemand, inputEligible = false)
         session.updateInputs(retryDemand, inputEligible = true)
 

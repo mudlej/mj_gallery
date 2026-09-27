@@ -6,6 +6,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.LaunchedEffect
+import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.preferences.MediaGridSurface
+import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
@@ -57,6 +60,7 @@ import kotlinx.coroutines.flow.flowOf
 internal const val LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY =
     "androidx.lifecycle.ViewModelProvider.DefaultKey:com.mudlej.mjgallery.integration.TimelineViewModel"
 internal const val TIMELINE_ROOT_VIEW_MODEL_KEY = "mj.timeline.root.TimelineViewModel"
+internal const val TIMELINE_ALBUM_VIEW_MODEL_KEY = "mj.timeline.album.TimelineViewModel"
 
 internal fun Long?.matchesTimelineRoute(currentAttachmentId: Long?): Boolean =
     this == null || currentAttachmentId == this
@@ -64,7 +68,7 @@ internal fun Long?.matchesTimelineRoute(currentAttachmentId: Long?): Boolean =
 @Composable
 fun TimelineRoute(
     hiltViewModelFactory: ViewModelProvider.Factory,
-    legacyViewModelStoreOwner: ViewModelStoreOwner,
+    legacyViewModelStoreOwner: ViewModelStoreOwner?,
     initialPreferences: AppPreferences,
     preferenceStore: PreferenceStore,
     previewRenderer: PreviewRenderer,
@@ -76,29 +80,30 @@ fun TimelineRoute(
     onOpenMedia: ((MediaViewingRequest) -> Unit)? = null,
     viewerReturn: ViewerReturnRequest? = null,
     onViewerReturnPlaced: (ViewerReturnReceipt) -> Unit = {},
+    album: AlbumId? = null,
+    onBack: (() -> Unit)? = null,
 ) {
-    val legacyState: LegacyTimelineSavedState = viewModel(
-        viewModelStoreOwner = legacyViewModelStoreOwner,
-        key = LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY,
-    ) {
-        LegacyTimelineSavedState(createSavedStateHandle())
+    val legacyState: LegacyTimelineSavedState? = legacyViewModelStoreOwner?.let { owner ->
+        viewModel(viewModelStoreOwner = owner, key = LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY) {
+            LegacyTimelineSavedState(createSavedStateHandle())
+        }
     }
     val rootOwner = checkNotNull(LocalViewModelStoreOwner.current) {
         "TimelineRoute requires a retained root ViewModelStoreOwner"
     }
     val extrasOwner = rootOwner as? HasDefaultViewModelProviderFactory
         ?: error("Timeline root owner must supply ViewModel CreationExtras")
-    val creationExtras = remember(extrasOwner, legacyState) {
+    val creationExtras = remember(extrasOwner, legacyState, album) {
         MutableCreationExtras(extrasOwner.defaultViewModelCreationExtras).apply {
-            legacyState.defaultArguments?.let { this[DEFAULT_ARGS_KEY] = it }
+            (album?.let(::timelineAlbumArguments) ?: legacyState?.defaultArguments)?.let { this[DEFAULT_ARGS_KEY] = it }
         }
     }
     val model: TimelineViewModel = viewModel(
-        key = TIMELINE_ROOT_VIEW_MODEL_KEY,
+        key = if (album == null) TIMELINE_ROOT_VIEW_MODEL_KEY else TIMELINE_ALBUM_VIEW_MODEL_KEY,
         factory = hiltViewModelFactory,
         extras = creationExtras,
     )
-    SideEffect { legacyState.clearAfterHandoff() }
+    SideEffect { legacyState?.clearAfterHandoff() }
     val presentation by model.presentation.collectAsStateWithLifecycle()
     val loadedPreferences by preferenceStore.state.collectAsStateWithLifecycle(
         PreferenceLoadState.Ready(initialPreferences),
@@ -111,6 +116,8 @@ fun TimelineRoute(
         onDispose { model.routeDetached(receipt.attachmentId) }
     }
     val content = presentation.state as? TimelineScreenState.Content
+    val emptied = album != null && presentation.state is TimelineScreenState.Empty
+    LaunchedEffect(emptied) { if (emptied) onBack?.invoke() }
     val returnState by model.viewerReturn.collectAsStateWithLifecycle()
     val returnedKey = viewerReturnGlowKey(returnState)
     LaunchedEffect(viewerReturn, returnState?.receipt) {
@@ -209,7 +216,7 @@ fun TimelineRoute(
         },
         onScrollStarted = { attachment?.attachmentId?.let(model::beginDirectScroll) },
     )
-    val preview = remember(previewRenderer, onOpenMedia, content?.generationIdentity?.query) {
+    val preview = remember(previewRenderer, onOpenMedia, content?.generationIdentity?.query, album) {
         TimelinePreview { tile, description, failure, settledTileEdgePx, previewModifier ->
             previewRenderer(
                 PreviewRequest(
@@ -219,8 +226,8 @@ fun TimelineRoute(
                 ),
                 (if (onOpenMedia == null) previewModifier else previewModifier.clickable {
                     val query = content?.generationIdentity?.query ?: return@clickable
-                    onOpenMedia(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline,
-                        direction = query.direction), tile))
+                    onOpenMedia(MediaViewingRequest(MediaCollection(album?.let(MediaCollectionMembership::Album)
+                        ?: MediaCollectionMembership.Timeline, direction = query.direction), tile))
                 }),
             )
         }
@@ -234,7 +241,8 @@ fun TimelineRoute(
             pagingGenerationIdentity = paging.identity?.generationIdentity,
             gridConfiguration = TimelineGridConfiguration(
                 profile,
-                preferences.timelineGridColumns(profile),
+                if (album == null) preferences.timelineGridColumns(profile)
+                else TimelineGridColumnChoice.valueOf(preferences.mediaGridDensity(MediaGridSurface.ALBUM_CONTENT, profile).name),
             ),
             callbacks = callbacks,
             preview = preview,
@@ -247,6 +255,11 @@ fun TimelineRoute(
             returnedKey = returnedKey,
             modifier = Modifier.fillMaxSize(),
             layoutRegions = layoutRegions,
+            chrome = album?.let {
+                val title = it.isolatedDisplayName()
+                TimelineChrome(title, stringResource(R.string.browse_album_title_description, title, it.displayContext()),
+                    onBack, stringResource(R.string.browse_back_to_albums))
+            } ?: TimelineChrome(),
         )
         Box(Modifier.fillMaxSize()) {
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))

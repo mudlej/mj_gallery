@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.library
 import androidx.paging.PagingData
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.FolderId
+import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
@@ -30,7 +31,7 @@ sealed interface FolderEntry {
     }
 
     data class Media(val item: TimelinePageItem, val directItemCount: Int) : FolderEntry {
-        override val stableKey get() = with(item.media.key) { "media:${volumeName.length}:$volumeName:$kind:$mediaStoreId" }
+        override val stableKey get() = item.media.key.folderMediaKey()
     }
 }
 
@@ -41,15 +42,27 @@ data class FolderPageItem(
     val folderSortKey: ByteArray? = null,
 )
 
-data class FolderTarget(
-    val stableKey: String,
-    val fallbackOrdinal: Int,
-    val mediaPosition: TimelinePosition? = null,
-    val folder: FolderId? = null,
-    val volumeName: String? = null,
-) {
-    init { require(fallbackOrdinal >= 0) }
+sealed interface FolderTarget {
+    val stableKey: String
+    val fallbackOrdinal: Int
+
+    data class Volume(val volumeName: String, override val fallbackOrdinal: Int) : FolderTarget {
+        init { require(volumeName.isNotBlank() && fallbackOrdinal >= 0) }
+        override val stableKey get() = "volume:$volumeName"
+    }
+
+    data class Directory(val folder: FolderId, override val fallbackOrdinal: Int) : FolderTarget {
+        init { require(fallbackOrdinal >= 0) }
+        override val stableKey get() = folder.stableKey
+    }
+
+    data class Media(val position: TimelinePosition, override val fallbackOrdinal: Int) : FolderTarget {
+        init { require(fallbackOrdinal >= 0) }
+        override val stableKey get() = position.key.folderMediaKey()
+    }
 }
+
+private fun MediaKey.folderMediaKey() = "media:${volumeName.length}:$volumeName:$kind:$mediaStoreId"
 
 class FolderGeneration(
     val query: FolderQuery,

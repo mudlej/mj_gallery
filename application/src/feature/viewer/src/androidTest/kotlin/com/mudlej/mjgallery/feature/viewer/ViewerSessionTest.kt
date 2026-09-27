@@ -143,7 +143,7 @@ class ViewerSessionTest {
             windows.value = windows.value + (first.key to ViewerWindow(listOf(inserted), first, listOf(next), 1, 3, 4))
             instrumentation.waitForIdleSync()
             assertFalse("An unavailable page stays pinned until paging away", model.state.value.pages.single { it.media.key == first.key }.available)
-            instrumentation.runOnMainSync { model.select(next.key) }
+            instrumentation.runOnMainSync { model.select(next) }
             instrumentation.waitForIdleSync()
             assertEquals(next.key, model.state.value.request!!.item.key)
             assertEquals(next.key, saved.get<android.os.Bundle>("viewer.request")!!.viewerRequest()!!.item.key)
@@ -274,6 +274,118 @@ class ViewerSessionTest {
             assertTrue(model.canExpose())
             assertSame(replacement, model.stillState.value.frame)
             model.close()
+        }
+    }
+
+    @Test fun transientReaderFailureRecoversOnSameSourceWithoutRetryOrNewDecode() =
+        exerciseReaderRecovery(terminalDecodeFailure = false)
+
+    @Test fun successfulReaderReconfirmationDoesNotEraseTerminalDecodeFailure() =
+        exerciseReaderRecovery(terminalDecodeFailure = true)
+
+    @Test fun settledIdentityMissingFromNeighborWindowAwaitsExactAuthorityAndKeepsOtherPagesReachable() {
+        val first = item(2)
+        val next = item(1)
+        val callbacks = mutableListOf<FlowCollector<Either<TimelineReaderFailure, ViewerWindow>>>()
+        val reader = object : ViewerReader {
+            override fun observe(collection: MediaCollection, anchor: TimelinePosition) =
+                object : Flow<Either<TimelineReaderFailure, ViewerWindow>> {
+                    override suspend fun collect(collector: FlowCollector<Either<TimelineReaderFailure, ViewerWindow>>) {
+                        callbacks += collector
+                        awaitCancellation()
+                    }
+                }
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val owner = ViewModelStore()
+            val saved = SavedStateHandle()
+            val model = ViewerViewModel(saved, reader,
+                VideoSessionEngineFactory { error("Still-only viewer") },
+                AnimatedMediaEngineFactory { error("Still-only viewer") }, previews)
+            owner.put("viewer", model)
+            try {
+                model.open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), first))
+                runBlocking {
+                    callbacks.last().emit(ViewerWindow(emptyList(), first, listOf(next), 0, 2, 1).right())
+                    callbacks.last().emit(ViewerWindow(emptyList(), first, emptyList(), 0, 2, 2).right())
+                }
+                model.select(next)
+                assertEquals(next, model.state.value.request?.item)
+                assertEquals(next, saved.get<android.os.Bundle>("viewer.request")!!.viewerRequest()!!.item)
+                assertFalse(model.state.value.confirmed)
+                assertEquals(listOf(ViewerPage(first), ViewerPage(next, false)), model.state.value.pages)
+                assertEquals(false, saved.get<Boolean>("viewer.unavailable"))
+                runBlocking {
+                    callbacks.last().emit(ViewerWindow(listOf(first), next, emptyList(), 1, 2, 2).right())
+                }
+                assertTrue(model.state.value.confirmed)
+                assertEquals(ViewerPage(next), model.state.value.pages.last())
+                model.close()
+                assertEquals(next, model.state.value.request?.item)
+            } finally { owner.clear() }
+        }
+    }
+
+    private fun exerciseReaderRecovery(terminalDecodeFailure: Boolean) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val source = item(1)
+        val frame = object : ViewerFrame {
+            override val source = source
+            override fun fits(width: Int, height: Int) = true
+        }
+        var failDecode = terminalDecodeFailure
+        var decodes = 0
+        val images = object : PreviewLoader by previews {
+            override suspend fun prepare(source: MediaTile, width: Int, height: Int):
+                Either<com.mudlej.mjgallery.media.ViewerMediaFailure, ViewerFrame> {
+                decodes++
+                return if (failDecode) com.mudlej.mjgallery.media.ViewerMediaFailure.UNAVAILABLE.left() else frame.right()
+            }
+        }
+        val callbacks = mutableListOf<FlowCollector<Either<TimelineReaderFailure, ViewerWindow>>>()
+        val reader = object : ViewerReader {
+            override fun observe(collection: MediaCollection, anchor: TimelinePosition) =
+                object : Flow<Either<TimelineReaderFailure, ViewerWindow>> {
+                    override suspend fun collect(collector: FlowCollector<Either<TimelineReaderFailure, ViewerWindow>>) {
+                        callbacks += collector
+                        awaitCancellation()
+                    }
+                }
+        }
+        instrumentation.runOnMainSync {
+            val owner = ViewModelStore()
+            val model = ViewerViewModel(SavedStateHandle(), reader,
+                VideoSessionEngineFactory { error("Still-only viewer") },
+                AnimatedMediaEngineFactory { error("Still-only viewer") }, images)
+            owner.put("viewer", model)
+            try {
+                model.open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), source))
+                model.attach(1080, 2400)
+                val window = ViewerWindow(emptyList(), source, emptyList(), 0, 1, 1).right()
+                runBlocking { callbacks.last().emit(window) }
+                assertEquals(!terminalDecodeFailure, model.stillState.value.ready)
+                assertEquals(1, decodes)
+                runBlocking { callbacks.last().emit(TimelineReaderFailure.STALE_GENERATION.left()) }
+                assertTrue(model.state.value.failed)
+                assertFalse(model.stillState.value.ready)
+                assertTrue(model.stillState.value.failed)
+                failDecode = false
+                runBlocking { callbacks.last().emit(window) }
+                assertFalse(model.state.value.failed)
+                assertTrue(model.state.value.confirmed)
+                assertTrue(model.state.value.pages.single().available)
+                assertEquals(terminalDecodeFailure, model.stillState.value.failed)
+                assertEquals(!terminalDecodeFailure, model.stillState.value.ready)
+                assertEquals("Reconfirmation does not retry terminal decodes or replace retained pixels", 1, decodes)
+                if (terminalDecodeFailure) {
+                    model.retry()
+                    runBlocking { callbacks.last().emit(window) }
+                    assertEquals(2, decodes)
+                }
+                assertTrue(model.stillState.value.ready)
+                assertFalse(model.stillState.value.failed)
+                assertSame(frame, model.stillState.value.frame)
+            } finally { owner.clear() }
         }
     }
 }

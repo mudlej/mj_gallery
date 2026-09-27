@@ -192,9 +192,17 @@ internal class AlbumsViewModel private constructor(
                 latest.refreshing,
                 generation.initialItems.map { AlbumCatalogPagingItem(identity, it) },
                 library.visibility,
+                nameCollisions = current?.nameCollisions.orEmpty(),
             ),
             pages,
         )
+        CoroutineScope(viewModelScope.coroutineContext + lifetime).launch {
+            val colliding = collidingAlbums(reader.catalogAlbumIds(generation.presentationRevision).getOrNull() ?: return@launch)
+            val shown = presentation.value.state as? AlbumsScreenState.Content ?: return@launch
+            if (shown.identity == identity && shown.nameCollisions != colliding) {
+                mutablePresentation.value = presentation.value.copy(state = shown.copy(nameCollisions = colliding))
+            }
+        }
     }
 
     fun updateAnchor(updated: AlbumLandingAnchor) {

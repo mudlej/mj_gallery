@@ -45,6 +45,7 @@ data class AppearanceState(
     val expandedAlbumContentGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val folderMediaGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val expandedFolderMediaGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
+    val navigationAnimations: Boolean = true,
     val loading: Boolean = false,
     val updateInProgress: Boolean = false,
     val failureMessage: String? = null,
@@ -59,6 +60,7 @@ data class AppearanceCallbacks(
     val onSelectTimelineGridColumns: (TimelineGridProfile, TimelineGridColumnChoice) -> Unit,
     val onSelectMediaGridDensity:
         (MediaGridSurface, TimelineGridProfile, MediaGridDensity) -> Unit = { _, _, _ -> },
+    val onSetNavigationAnimations: (Boolean) -> Unit = {},
     val onRetry: () -> Unit = {},
 )
 @Immutable

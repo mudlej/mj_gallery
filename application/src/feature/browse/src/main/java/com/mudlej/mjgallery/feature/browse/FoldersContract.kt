@@ -40,34 +40,47 @@ internal sealed interface FoldersState {
     ) : FoldersState
 }
 
-internal fun FolderPageItem.target() = FolderTarget(
-    stableKey = entry.stableKey,
-    fallbackOrdinal = globalOrdinal,
-    mediaPosition = (entry as? FolderEntry.Media)?.item?.position,
-    folder = (entry as? FolderEntry.Directory)?.id,
-    volumeName = (entry as? FolderEntry.Volume)?.volumeName,
-)
+internal fun FolderPageItem.target(): FolderTarget = when (val value = entry) {
+    is FolderEntry.Volume -> FolderTarget.Volume(value.volumeName, globalOrdinal)
+    is FolderEntry.Directory -> FolderTarget.Directory(value.id, globalOrdinal)
+    is FolderEntry.Media -> FolderTarget.Media(value.item.position, globalOrdinal)
+}
 
 internal fun SavedStateHandle.folderViewport(): FolderViewport? {
-    val key = get<String>("folders.key") ?: return null
-    val ordinal = get<Int>("folders.ordinal")?.takeIf { it >= 0 } ?: return null
-    val offset = get<Int>("folders.offset") ?: return null
-    val volume = get<String>("folders.media.volume")
-    val kind = get<String>("folders.media.kind")?.let { name -> MediaKind.entries.firstOrNull { it.name == name } }
-    val id = get<Long>("folders.media.id")
-    val instant = get<Long>("folders.media.instant")
-    val added = get<Long>("folders.media.added")
-    val position = if (volume != null && kind != null && id != null && instant != null && added != null && instant >= 0 && added >= 0) {
-        MediaKey.create(volume, kind, id).getOrNull()?.let { TimelinePosition(instant, added, it) }
-    } else null
-    val folderVolume = get<String>("folders.folder.volume")
-    val folderPath = get<String>("folders.folder.path")
-    val folder = if (folderVolume != null && folderPath != null) FolderId(folderVolume, folderPath) else null
-    return FolderViewport(
-        FolderTarget(key, ordinal, position, folder, get<String>("folders.volume")),
-        offset,
-        get<Boolean>("folders.header") ?: false,
-    )
+    val key = savedValue<String>("folders.key") ?: return null
+    val ordinal = savedValue<Int>("folders.ordinal")?.takeIf { it >= 0 } ?: return null
+    val offset = savedValue<Int>("folders.offset") ?: return null
+    val header = savedValue<Boolean>("folders.header") ?: if (get<Any?>("folders.header") == null) false else return null
+    val target = when {
+        key.startsWith("volume:") -> {
+            if (hasSavedValue(FOLDER_FIELDS + MEDIA_FIELDS)) return null
+            val volume = key.removePrefix("volume:").takeIf { it.isNotBlank() } ?: return null
+            val payload = get<Any?>("folders.volume")
+            if (payload != null && payload != volume) return null
+            FolderTarget.Volume(volume, ordinal)
+        }
+        key.startsWith("folder:") -> {
+            if (hasSavedValue(MEDIA_FIELDS) || get<Any?>("folders.volume") != null) return null
+            val folder = restoredFolderKey(key) ?: return null
+            if (hasSavedValue(FOLDER_FIELDS) &&
+                (savedValue<String>("folders.folder.volume") != folder.volumeName ||
+                    savedValue<String>("folders.folder.path") != folder.relativePath)) return null
+            FolderTarget.Directory(folder, ordinal)
+        }
+        key.startsWith("media:") -> {
+            if (hasSavedValue(FOLDER_FIELDS) || get<Any?>("folders.volume") != null) return null
+            val volume = savedValue<String>("folders.media.volume") ?: return null
+            val kindName = savedValue<String>("folders.media.kind") ?: return null
+            val kind = MediaKind.entries.firstOrNull { it.name == kindName } ?: return null
+            val id = savedValue<Long>("folders.media.id") ?: return null
+            val instant = savedValue<Long>("folders.media.instant")?.takeIf { it >= 0 } ?: return null
+            val added = savedValue<Long>("folders.media.added")?.takeIf { it >= 0 } ?: return null
+            val media = MediaKey.create(volume, kind, id).getOrNull() ?: return null
+            FolderTarget.Media(TimelinePosition(instant, added, media), ordinal).takeIf { it.stableKey == key } ?: return null
+        }
+        else -> return null
+    }
+    return FolderViewport(target, offset, header)
 }
 
 internal fun SavedStateHandle.writeFolderViewport(anchor: FolderViewport) {
@@ -75,13 +88,41 @@ internal fun SavedStateHandle.writeFolderViewport(anchor: FolderViewport) {
     this["folders.ordinal"] = anchor.target.fallbackOrdinal
     this["folders.offset"] = anchor.pixelOffset
     this["folders.header"] = anchor.dayHeader
-    val position = anchor.target.mediaPosition
-    this["folders.media.volume"] = position?.key?.volumeName
-    this["folders.media.kind"] = position?.key?.kind?.name
-    this["folders.media.id"] = position?.key?.mediaStoreId
-    this["folders.media.instant"] = position?.timelineInstant
-    this["folders.media.added"] = position?.dateAdded
-    this["folders.folder.volume"] = anchor.target.folder?.volumeName
-    this["folders.folder.path"] = anchor.target.folder?.relativePath
-    this["folders.volume"] = anchor.target.volumeName
+    (FOLDER_FIELDS + MEDIA_FIELDS + "folders.volume").forEach { this[it] = null }
+    when (val target = anchor.target) {
+        is FolderTarget.Volume -> this["folders.volume"] = target.volumeName
+        is FolderTarget.Directory -> {
+            this["folders.folder.volume"] = target.folder.volumeName
+            this["folders.folder.path"] = target.folder.relativePath
+        }
+        is FolderTarget.Media -> {
+            this["folders.media.volume"] = target.position.key.volumeName
+            this["folders.media.kind"] = target.position.key.kind.name
+            this["folders.media.id"] = target.position.key.mediaStoreId
+            this["folders.media.instant"] = target.position.timelineInstant
+            this["folders.media.added"] = target.position.dateAdded
+        }
+    }
+}
+
+private inline fun <reified T> SavedStateHandle.savedValue(key: String): T? = get<Any?>(key) as? T
+private fun SavedStateHandle.hasSavedValue(keys: List<String>) = keys.any { get<Any?>(it) != null }
+
+private val FOLDER_FIELDS = listOf("folders.folder.volume", "folders.folder.path")
+private val MEDIA_FIELDS = listOf("folders.media.volume", "folders.media.kind", "folders.media.id",
+    "folders.media.instant", "folders.media.added")
+
+private fun restoredFolderKey(value: String): FolderId? {
+    val lengthEnd = value.indexOf(':', 7).takeIf { it > 7 } ?: return null
+    val volumeLength = value.substring(7, lengthEnd).toIntOrNull()?.takeIf { it > 0 } ?: return null
+    val volumeStart = lengthEnd + 1
+    if (volumeLength >= value.length - volumeStart) return null
+    val volumeEnd = volumeStart + volumeLength
+    if (value[volumeEnd] != ':') return null
+    val volume = value.substring(volumeStart, volumeEnd).takeIf { it.isNotBlank() } ?: return null
+    val pathLengthEnd = value.indexOf(':', volumeEnd + 1).takeIf { it > volumeEnd + 1 } ?: return null
+    val pathLength = value.substring(volumeEnd + 1, pathLengthEnd).toIntOrNull()?.takeIf { it >= 0 } ?: return null
+    val path = value.substring(pathLengthEnd + 1)
+    if (path.length != pathLength) return null
+    return FolderId(volume, path)
 }

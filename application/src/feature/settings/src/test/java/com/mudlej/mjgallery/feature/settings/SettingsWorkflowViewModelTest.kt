@@ -282,6 +282,10 @@ class SettingsWorkflowViewModelTest {
         override suspend fun updateFoldersLayout(
             layout: CollectionLayout,
         ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
+
+        override suspend fun updateNavigationAnimations(
+            enabled: Boolean,
+        ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
     }
 
     private class FakeLocaleAdapter(

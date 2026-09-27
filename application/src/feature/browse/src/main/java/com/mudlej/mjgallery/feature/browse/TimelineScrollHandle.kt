@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.browse
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
@@ -49,10 +51,10 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -64,10 +66,11 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjSizes
+import com.mudlej.mjgallery.design.LocalHorizontalNavigationGesture
+import com.mudlej.mjgallery.design.excludeHorizontalNavigation
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import kotlin.math.roundToInt
 
@@ -82,6 +85,7 @@ internal fun resolveTimelineChronologicalStopDelta(
 }
 
 internal val TimelineWheelStepDistance = 24.dp
+internal const val TimelineWheelHoldMillis = 250L
 private val TimelineDateLevelsGap = 16.dp
 private val TimelineYearWheelWidth = 68.dp
 private val TimelineMonthWheelWidth = 84.dp
@@ -102,6 +106,7 @@ internal fun TimelineScrollHandle(
 ) {
     val direction = navigation.direction
     val density = LocalDensity.current
+    val navigationGesture = LocalHorizontalNavigationGesture.current
     val monthWidth = TimelineMonthWheelWidth + (16f * (density.fontScale - 1f).coerceAtLeast(0f)).dp
     val wheelGeometry = TimelineDateWheelGeometry(
         yearWidth = TimelineYearWheelWidth,
@@ -109,7 +114,7 @@ internal fun TimelineScrollHandle(
         dayWidth = TimelineDayWheelWidth,
     )
     val wheelHitTargets = remember { TimelineDateWheelHitTargets() }
-    val layoutDirection = LocalLayoutDirection.current
+    val thumbTarget = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val locale = LocalConfiguration.current.locales[0]
     val inputModeManager = LocalInputModeManager.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -133,6 +138,7 @@ internal fun TimelineScrollHandle(
     var pinnedEpochDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var pinnedModeOrdinal by rememberSaveable { mutableStateOf(TimelineScrollInteractionMode.HANDLE.ordinal) }
     var handleGestureActive by remember { mutableStateOf(false) }
+    var pressedThumbFraction by remember { mutableStateOf<Float?>(null) }
     var restoreHandleFocus by remember { mutableStateOf(false) }
     val validPinnedDay = pinnedEpochDay?.let(navigation::indexOf)?.takeIf { it >= 0 }
     val validRestoredDay = restoredEpochDay?.let(navigation::indexOf)?.takeIf { it >= 0 }
@@ -321,47 +327,42 @@ internal fun TimelineScrollHandle(
                 onInteractionStarted = { currentOnInteractionStarted.value() },
                 onInteractionFinished = { currentOnInteractionFinished.value() },
                 modifier = Modifier
+                    .excludeHorizontalNavigation(navigationGesture)
                     .align(Alignment.TopEnd)
                     .offset(x = -(MjSizes.minimumTouchTarget + levelsGap), y = wheelOffset),
             )
         }
 
-        if (!pinned) {
-            Surface(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .graphicsLayer {
-                        translationY = travelPx * (draggedFraction ?: currentViewportFraction())
-                    }
-                    .width(thumbWidth)
-                    .height(thumbHeight)
-                    .border(
-                        if (focused) 2.dp else 0.dp,
-                        MaterialTheme.colorScheme.onPrimaryContainer,
-                        RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp),
-                    )
-                    .testTag("timeline-scroll-thumb"),
-                shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                tonalElevation = 3.dp,
-                shadowElevation = 3.dp,
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .graphicsLayer {
+                    translationY = travelPx * (draggedFraction ?: currentViewportFraction())
+                }
+                .width(thumbWidth)
+                .height(thumbHeight)
+                .border(
+                    if (focused) 2.dp else 0.dp,
+                    MaterialTheme.colorScheme.onSecondaryContainer,
+                    RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp),
+                )
+                .testTag("timeline-scroll-thumb"),
+            shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp),
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            shadowElevation = 1.dp,
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    repeat(3) {
-                        Box(
-                            Modifier
-                                .width(10.dp)
-                                .height(2.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.55f),
-                                    CircleShape,
-                                ),
-                        )
-                    }
+                repeat(3) {
+                    Box(
+                        Modifier
+                            .width(10.dp)
+                            .height(2.dp)
+                            .background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.55f), CircleShape),
+                    )
                 }
             }
         }
@@ -385,24 +386,14 @@ internal fun TimelineScrollHandle(
                 )
             }
         }
-        if (!pinned || handleGestureActive) {
-            var handleModifier = Modifier
-                .align(Alignment.TopEnd)
-                .fillMaxHeight()
-                .width(MjSizes.minimumTouchTarget)
-                .onGloballyPositioned { wheelHitTargets.handleCoordinates = it }
-            if (!pinned) {
-                handleModifier = handleModifier
+        var handleModifier = Modifier
+            .align(Alignment.TopEnd)
+            .fillMaxHeight()
+            .width(MjSizes.minimumTouchTarget)
+            .onGloballyPositioned { wheelHitTargets.handleCoordinates = it }
+        if (!pinned) {
+            handleModifier = handleModifier
                     .testTag("timeline-scroll-handle")
-                    .systemGestureExclusion { coordinates ->
-                        val height = with(density) { MjSizes.minimumTouchTarget.toPx() }
-                        val top = ((coordinates.size.height - with(density) { thumbHeight.toPx() }) *
-                            displayedHandleFraction).coerceIn(
-                            0f,
-                            (coordinates.size.height - height).coerceAtLeast(0f),
-                        )
-                        androidx.compose.ui.geometry.Rect(0f, top, coordinates.size.width.toFloat(), top + height)
-                    }
                     .semantics {
                     contentDescription = handleDescription
                     stateDescription = formatTimelineDate(displayedDate, locale, "MMM d yyyy")
@@ -459,39 +450,50 @@ internal fun TimelineScrollHandle(
                     }
                     .focusRequester(handleFocusRequester)
                     .focusable(interactionSource = interactionSource)
-            }
-            Box(
-                modifier = handleModifier.pointerInput(layoutDirection, direction) {
+        }
+        Box(handleModifier)
+        val touchInsetPx = with(density) { ((MjSizes.minimumTouchTarget - thumbHeight) / 2).toPx() }
+        Box(
+            Modifier
+                .align(Alignment.TopEnd)
+                .offset {
+                    IntOffset(0, (travelPx * (pressedThumbFraction ?: draggedFraction ?: currentViewportFraction()) - touchInsetPx).roundToInt())
+                }
+                .size(MjSizes.minimumTouchTarget)
+                .onGloballyPositioned { thumbTarget[0] = it }
+                .systemGestureExclusion()
+                .testTag("timeline-scroll-thumb-target")
+                .excludeHorizontalNavigation(navigationGesture)
+                .pointerInput(direction) {
+                    fun inHandle(position: Offset): Offset {
+                        val target = thumbTarget[0]?.takeIf { it.isAttached } ?: return position
+                        return wheelHitTargets.handleCoordinates?.takeIf { it.isAttached }
+                            ?.localPositionOf(target, position) ?: position
+                    }
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
+                        dismissPinned(false)
                         handleGestureActive = true
-                        val thumbWidthPx = thumbWidth.toPx()
-                        val thumbHeightPx = thumbHeight.toPx()
                         val renderedTravelPx = currentRenderedTravel.coerceAtLeast(1f)
                         val startingFraction = currentViewportFraction()
-                        val thumbTopPx = renderedTravelPx * startingFraction
-                        val thumbStartPx = when (layoutDirection) {
-                            LayoutDirection.Ltr -> size.width - thumbWidthPx
-                            LayoutDirection.Rtl -> 0f
-                        }
-                        val grabbedThumb = down.position.x in thumbStartPx..(thumbStartPx + thumbWidthPx) &&
-                            down.position.y in thumbTopPx..(thumbTopPx + thumbHeightPx)
-                        val grabOffsetPx = if (grabbedThumb) down.position.y - thumbTopPx else thumbHeightPx / 2f
+                        pressedThumbFraction = startingFraction
+                        val start = inHandle(down.position)
+                        val grabOffsetPx = (start.y - renderedTravelPx * startingFraction).coerceIn(0f, thumbHeight.toPx())
                         val stepDistance = TimelineWheelStepDistance.toPx()
+                        val slop = viewConfiguration.touchSlop
                         var mode = TimelineScrollInteractionMode.HANDLE
                         var remainder = 0f
-                        var previousY = down.position.y
+                        var previousY = start.y
+                        var lastPosition = start
+                        var dwell: Pair<TimelineScrollInteractionMode, Offset>? = null
+                        var dwellDeadline = 0L
 
-                        fun selectHandle(pointerY: Float, force: Boolean = false) {
+                        fun selectHandle(pointerY: Float) {
                             val progress = ((pointerY - grabOffsetPx) / renderedTravelPx).coerceIn(0f, 1f)
-                            if (force || progress != draggedFraction) {
+                            if (progress != draggedFraction) {
                                 val model = currentNavigation
-                                val accepted = currentOnPositionSelected.value(
-                                    model.target(progress),
-                                    progress,
-                                    progress,
-                                )
+                                val accepted = currentOnPositionSelected.value(model.target(progress), progress, progress)
                                 if (retainAccepted(accepted)) {
                                     draggedMode = TimelineScrollInteractionMode.HANDLE
                                     draggedFraction = progress
@@ -499,36 +501,57 @@ internal fun TimelineScrollHandle(
                             }
                         }
 
+                        fun enterWheels(wheel: TimelineScrollInteractionMode) {
+                            pinnedWheelOffsetDp = with(density) { currentMovingWheelTopPx.toDp().value }
+                            pinnedSelection = listOfNotNull(gestureRequest, currentOwnerRequest)
+                                .filter { currentNavigation.indexOf(it.position.epochDay) >= 0 }
+                                .maxByOrNull(TimelineNavigationRequest::requestId)
+                            pinnedEpochDay = pinnedSelection?.position?.epochDay
+                                ?: currentNavigation.target(currentDisplayedFraction).epochDay
+                            pinned = true
+                            mode = wheel
+                            draggedMode = wheel
+                            pinnedModeOrdinal = wheel.ordinal
+                            remainder = 0f
+                        }
+
                         try {
                             currentOnInteractionStarted.value()
-                            if (grabbedThumb) {
-                                draggedFraction = startingFraction
-                                draggedMode = TimelineScrollInteractionMode.HANDLE
-                            } else {
-                                selectHandle(down.position.y)
-                            }
+                            draggedFraction = startingFraction
+                            draggedMode = TimelineScrollInteractionMode.HANDLE
                             while (true) {
-                                val event = awaitPointerEvent()
+                                val waiting = dwell?.takeIf { !pinned }
+                                val waitMillis = if (waiting == null) 16L else dwellDeadline - SystemClock.uptimeMillis()
+                                val event = if (pinned) awaitPointerEvent() else if (waitMillis <= 0L) null
+                                    else withTimeoutOrNull(waitMillis) { awaitPointerEvent() }
+                                if (event == null) {
+                                    val hit = wheelHitTargets.hit(lastPosition)
+                                    when {
+                                        hit == null -> dwell = null
+                                        waiting?.first == hit -> enterWheels(hit)
+                                        else -> {
+                                            dwell = hit to lastPosition
+                                            dwellDeadline = SystemClock.uptimeMillis() + TimelineWheelHoldMillis
+                                        }
+                                    }
+                                    continue
+                                }
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 if (!change.pressed) break
                                 change.consume()
-                                val deltaY = change.position.y - previousY
-                                previousY = change.position.y
-                                val wheelHit = wheelHitTargets.hit(change.position)
-                                if (!pinned && wheelHit != null) {
-                                    pinnedWheelOffsetDp = with(density) { currentMovingWheelTopPx.toDp().value }
-                                    pinnedSelection = listOfNotNull(gestureRequest, currentOwnerRequest)
-                                        .filter { currentNavigation.indexOf(it.position.epochDay) >= 0 }
-                                        .maxByOrNull(TimelineNavigationRequest::requestId)
-                                    pinnedEpochDay = pinnedSelection?.position?.epochDay
-                                        ?: currentNavigation.target(currentDisplayedFraction).epochDay
-                                    pinned = true
-                                    mode = wheelHit
-                                    draggedMode = wheelHit
-                                    pinnedModeOrdinal = wheelHit.ordinal
-                                    remainder = 0f
-                                } else if (!pinned) {
-                                    selectHandle(change.position.y)
+                                val position = inHandle(change.position)
+                                lastPosition = position
+                                val deltaY = position.y - previousY
+                                previousY = position.y
+                                val wheelHit = wheelHitTargets.hit(position)
+                                if (!pinned) {
+                                    val held = dwell
+                                    if (wheelHit == null) dwell = null
+                                    else if (held == null || held.first != wheelHit || (position - held.second).getDistance() > slop) {
+                                        dwell = wheelHit to position
+                                        dwellDeadline = SystemClock.uptimeMillis() + TimelineWheelHoldMillis
+                                    }
+                                    if (wheelHit == null) selectHandle(position.y)
                                 } else {
                                     if (wheelHit != null && wheelHit != mode) {
                                         mode = wheelHit
@@ -552,11 +575,11 @@ internal fun TimelineScrollHandle(
                             draggedFraction = null
                             draggedMode = null
                             handleGestureActive = false
+                            pressedThumbFraction = null
                             currentOnInteractionFinished.value()
                         }
                     }
                 },
-            )
-        }
+        )
     }
 }

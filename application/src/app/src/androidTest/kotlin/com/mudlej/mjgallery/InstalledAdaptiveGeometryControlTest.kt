@@ -124,15 +124,15 @@ class InstalledAdaptiveGeometryControlTest {
         adaptive.applyDisplayMatrixCell(DisplayMatrixCell("Telegram-sized phone strip",
             Configuration.ORIENTATION_PORTRAIT, 160, 392, 800))
         val phone = ui.navigationBounds()
-        assertTrue("Phone strip width was ${phone.width()}px instead of 352dp", kotlin.math.abs(phone.width() - 352) <= 2)
-        assertTrue("Phone strip height was ${phone.height()}px instead of 68dp", kotlin.math.abs(phone.height() - 68) <= 2)
+        assertTrue("Phone strip width was ${phone.width()}px instead of 312dp", kotlin.math.abs(phone.width() - 312) <= 2)
+        assertTrue("Phone strip height was ${phone.height()}px instead of 56dp", kotlin.math.abs(phone.height() - 56) <= 2)
         adaptive.applyDisplayMatrixCell(DisplayMatrixCell("capped expanded strip",
             Configuration.ORIENTATION_LANDSCAPE, 160, 1_000, 700))
         val expanded = ui.navigationBounds()
-        assertTrue("Expanded strip width was ${expanded.width()}px instead of the 480dp cap",
-            kotlin.math.abs(expanded.width() - 480) <= 2)
-        assertTrue("Expanded strip height was ${expanded.height()}px instead of 68dp",
-            kotlin.math.abs(expanded.height() - 68) <= 2)
+        assertTrue("Expanded strip width was ${expanded.width()}px instead of the 384dp cap",
+            kotlin.math.abs(expanded.width() - 384) <= 2)
+        assertTrue("Expanded strip height was ${expanded.height()}px instead of 56dp",
+            kotlin.math.abs(expanded.height() - 56) <= 2)
     }
 
     @Test

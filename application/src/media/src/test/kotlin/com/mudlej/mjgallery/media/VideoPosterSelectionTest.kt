@@ -16,6 +16,12 @@ class VideoPosterSelectionTest {
         assertEquals(null, choosePoster<String>(emptyList(), { null }, {}))
     }
 
+    @Test fun `a missing frame is temporary only when the file has a video track`() {
+        assertFalse(posterFrameMissing("yes") is PreviewUnreadable)
+        assertTrue(posterFrameMissing(null) is PreviewUnreadable)
+        assertTrue(posterFrameMissing("no") is PreviewUnreadable)
+    }
+
     @Test fun `dark flat and blurred frames are rejected while a detailed frame is accepted`() {
         assertFalse(score { _, _ -> 10 }.acceptable)
         assertFalse(score { _, _ -> 128 }.acceptable)
@@ -60,7 +66,8 @@ class VideoPosterSelectionTest {
         val image = PreviewSource(MediaKey.create("external_primary", MediaKind.IMAGE, 7).getOrNull()!!, 1, 10, 96)
         assertEquals(PREVIEW_TRANSFORM_VIDEO_POSTER, video.identity.transformClass)
         assertEquals(PREVIEW_TRANSFORM_CENTER_CROP, image.identity.transformClass)
-        assertNotEquals(fitKey(tile(video.key), 10, 10), fitKey(tile(video.key), 10, 10, 3_000_000L))
+        assertNotEquals(fitKey(tile(video.key), 10, 10, "volume"), fitKey(tile(video.key), 10, 10, "volume", 3_000_000L))
+        assertNotEquals(fitKey(tile(video.key), 10, 10, "volume"), fitKey(tile(video.key), 10, 10, "replacement"))
     }
 
     private fun tile(key: MediaKey) = com.mudlej.mjgallery.domain.media.MediaTile(key, "v.mp4", "video/mp4", 1, 1, 1, 0, 0, 1, 10)

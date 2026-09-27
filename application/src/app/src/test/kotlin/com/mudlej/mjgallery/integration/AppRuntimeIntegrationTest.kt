@@ -1,8 +1,5 @@
 package com.mudlej.mjgallery.integration
 
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.core.snap
 import com.mudlej.mjgallery.design.MjRootDestination
 import com.mudlej.mjgallery.diagnostics.ProcessRouteCategory
 import com.mudlej.mjgallery.domain.navigation.RootDestination
@@ -49,14 +46,6 @@ class AppRuntimeIntegrationTest {
         MjRootDestination.entries.forEach { selected ->
             assertEquals(RootDestination.valueOf(selected.name), selected.toRootDestination())
         }
-    }
-
-    @Test
-    fun `shell routes atomically replace content without scale or timed fade`() {
-        val transition = atomicShellRouteTransition()
-
-        assertEquals(fadeIn(animationSpec = snap()), transition.targetContentEnter)
-        assertEquals(fadeOut(animationSpec = snap()), transition.initialContentExit)
     }
 
 }

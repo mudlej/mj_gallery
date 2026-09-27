@@ -10,7 +10,6 @@ import com.mudlej.mjgallery.BuildConfig
 import com.mudlej.mjgallery.R
 import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.domain.media.FolderId
-import com.mudlej.mjgallery.feature.browse.AlbumDetailRoute
 import com.mudlej.mjgallery.feature.browse.AlbumsRoute
 import com.mudlej.mjgallery.feature.browse.FoldersRoute
 import com.mudlej.mjgallery.feature.browse.TimelineRoute
@@ -119,17 +118,20 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
             )
         }
         entry<AlbumKey> { key ->
-            AlbumDetailRoute(
-                album = key.album,
+            TimelineRoute(
                 hiltViewModelFactory = inputs.factory,
+                legacyViewModelStoreOwner = null,
                 initialPreferences = inputs.initialPreferences,
                 preferenceStore = inputs.preferences,
                 previewRenderer = inputs.preview,
                 previewPrefetchLifecycle = inputs.prefetch,
-                onBack = { inputs.pop(null) },
+                onOpenSettings = { inputs.navigate(SettingsKey) },
+                renderIdentityMarkers = BuildConfig.BUILD_TYPE == "benchmark",
                 onOpenMedia = inputs.viewer.open,
                 viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(key) },
                 onViewerReturnPlaced = inputs.viewer.returnPlaced,
+                album = key.album,
+                onBack = { inputs.pop(null) },
             )
         }
         entry<FolderKey> { key ->

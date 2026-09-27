@@ -113,6 +113,7 @@ internal sealed interface AppearanceAction {
         val profile: TimelineGridProfile,
         val value: MediaGridDensity,
     ) : AppearanceAction
+    data class NavigationAnimations(val enabled: Boolean) : AppearanceAction
 }
 
 internal data class AppearanceWorkflowState(
@@ -177,6 +178,8 @@ internal class AppearanceViewModel @Inject constructor(
         value: MediaGridDensity,
     ) = admit(AppearanceAction.MediaGrid(surface, profile, value))
 
+    fun setNavigationAnimations(enabled: Boolean) = admit(AppearanceAction.NavigationAnimations(enabled))
+
     fun retry() {
         if (mutableState.value.readFailure != null) {
             observePreferences()
@@ -201,6 +204,7 @@ internal class AppearanceViewModel @Inject constructor(
                 is AppearanceAction.Palette -> store.updatePalette(action.value)
                 is AppearanceAction.TimelineGrid -> store.updateTimelineGridColumns(action.profile, action.value)
                 is AppearanceAction.MediaGrid -> store.updateMediaGridDensity(action.surface, action.profile, action.value)
+                is AppearanceAction.NavigationAnimations -> store.updateNavigationAnimations(action.enabled)
             }
             mutableState.update {
                 it.copy(
@@ -263,6 +267,7 @@ fun AppearanceRoute(
             expandedAlbumContentGridDensity = preferences.expandedAlbumContentGridDensity,
             folderMediaGridDensity = preferences.folderMediaGridDensity,
             expandedFolderMediaGridDensity = preferences.expandedFolderMediaGridDensity,
+            navigationAnimations = preferences.navigationAnimations,
             loading = workflow.loading,
             updateInProgress = workflow.updating,
             failureMessage = failureId?.let {
@@ -279,6 +284,7 @@ fun AppearanceRoute(
             onSelectPalette = model::selectPalette,
             onSelectTimelineGridColumns = model::selectGrid,
             onSelectMediaGridDensity = model::selectMediaGrid,
+            onSetNavigationAnimations = model::setNavigationAnimations,
             onRetry = model::retry,
         ),
     )

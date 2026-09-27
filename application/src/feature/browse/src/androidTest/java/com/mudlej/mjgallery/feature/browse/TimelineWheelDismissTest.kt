@@ -65,7 +65,9 @@ class TimelineWheelDismissTest {
                 val thumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
                 root.performTouchInput { down(thumb.center) }
                 val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
-                root.performTouchInput { moveTo(day.center); up() }
+                root.performTouchInput { moveTo(day.center) }
+                compose.holdOnWheel()
+                root.performTouchInput { up() }
                 val close = compose.onNodeWithTag("timeline-date-wheel-dismiss")
                     .assertIsDisplayed().assertHasClickAction()
                 val bounds = close.fetchSemanticsNode().boundsInRoot

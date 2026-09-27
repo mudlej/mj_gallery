@@ -239,6 +239,7 @@ sealed interface TimelineScreenState {
         val initialItems: List<TimelinePagingItem> = emptyList(),
         val visibility: LibraryVisibility? = null,
         val contentOutdated: Boolean = false,
+        val libraryItemCount: Int = itemCount,
     ) : TimelineScreenState {
         init {
             require(itemCount > 0)

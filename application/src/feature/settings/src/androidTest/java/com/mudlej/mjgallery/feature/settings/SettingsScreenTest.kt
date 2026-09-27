@@ -23,6 +23,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -296,6 +297,7 @@ class SettingsScreenTest {
         }
 
         SettingsCatalog.appearanceItems.forEach { item ->
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag(item.target)))
             compose.onNodeWithTag(tag(item.target)).assertExists()
         }
         AppearanceTarget.entries.forEach { expected ->

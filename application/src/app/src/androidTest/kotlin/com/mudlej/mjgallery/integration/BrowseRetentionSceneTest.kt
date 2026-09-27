@@ -4,8 +4,10 @@ import android.content.ComponentCallbacks2
 import androidx.activity.compose.setContent
 import androidx.compose.material3.Text
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -45,7 +47,8 @@ class BrowseRetentionSceneTest {
             }
             val entries = rememberRetainedAppNavEntries(stack, provider, retainBrowseRoots = true)
             NavDisplay(entries = entries,
-                sceneStrategies = listOf(rememberBrowseRetentionStrategy(stack.last(), entries.last().contentKey)),
+                sceneStrategies = listOf(rememberBrowseRetentionStrategy(stack.last(), entries.last().contentKey,
+                    stack.toList(), testMotion(stack.toList()))),
                 onBack = {})
         }
         compose.onNodeWithText("TIMELINE").assertIsDisplayed()
@@ -118,7 +121,8 @@ class BrowseRetentionSceneTest {
             }
             val entries = rememberRetainedAppNavEntries(stack, provider, retainBrowseRoots = true)
             NavDisplay(entries = entries,
-                sceneStrategies = listOf(rememberBrowseRetentionStrategy(stack.last(), entries.last().contentKey)),
+                sceneStrategies = listOf(rememberBrowseRetentionStrategy(stack.last(), entries.last().contentKey,
+                    stack.toList(), testMotion(stack.toList()))),
                 onBack = {})
         }
         compose.onNodeWithText("TIMELINE").assertIsDisplayed()
@@ -144,5 +148,13 @@ class BrowseRetentionSceneTest {
         }
         compose.onNodeWithText("TIMELINE").assertIsDisplayed()
         compose.runOnIdle { assertEquals(2, mounts) }
+    }
+
+    @Composable private fun testMotion(stack: List<AppNavKey>): RouteMotionState {
+        val motion = remember { RouteMotionState(NavigationTransitionOwner(stack) { _, _ ->
+            error("This retention fixture publishes its stack directly")
+        }) }
+        SideEffect { motion.navigation.accept(stack) }
+        return motion
     }
 }

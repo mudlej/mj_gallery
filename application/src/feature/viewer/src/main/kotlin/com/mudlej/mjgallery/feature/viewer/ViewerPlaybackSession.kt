@@ -18,10 +18,16 @@ internal class ViewerPlaybackSession(
         private set
     private var foreground = false
     private var closed = false
+    private var playingBeforeBackground = false
+    private var resumeAfterRecreation = false
 
     fun select(source: MediaTile?) {
         if (closed) return
         val videoSource = source?.takeIf { it.key.kind == MediaKind.VIDEO }
+        if (videoSource == null) {
+            playingBeforeBackground = false
+            resumeAfterRecreation = false
+        }
         val animatedSource = source?.takeIf { it.isGif() }
         if (videoSource != null && video == null) {
             video = videoFactory.create().also { it.setForeground(foreground) }
@@ -35,13 +41,28 @@ internal class ViewerPlaybackSession(
 
     fun setForeground(active: Boolean) {
         if (closed) return
+        if (foreground && !active) playingBeforeBackground = video?.state?.value?.let { it.playing || it.playWhenReady } == true
         foreground = active
         video?.setForeground(active)
         animated?.setForeground(active)
+        if (active) {
+            val resume = resumeAfterRecreation
+            resumeAfterRecreation = false
+            playingBeforeBackground = false
+            if (resume && video?.state?.value?.let { !it.playing && !it.ended && !it.failed } == true) video?.togglePlayback()
+        }
+    }
+
+    fun hostStopped(changingConfigurations: Boolean) {
+        if (closed) return
+        resumeAfterRecreation = changingConfigurations && playingBeforeBackground
+        if (!changingConfigurations) playingBeforeBackground = false
     }
 
     fun pause() {
         if (closed) return
+        playingBeforeBackground = false
+        resumeAfterRecreation = false
         video?.pause()
         animated?.pause()
     }

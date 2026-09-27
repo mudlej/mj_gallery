@@ -65,7 +65,7 @@ data class PreviewRequestIdentity(
     }
 
     val canonicalKey: String = buildString {
-        append("mj-preview-v1|")
+        append(PREVIEW_KEY_PREFIX)
         append(key.volumeName.length).append(':').append(key.volumeName)
         append('|').append(key.kind.canonicalDiscriminator.toInt())
         append('|').append(key.mediaStoreId)

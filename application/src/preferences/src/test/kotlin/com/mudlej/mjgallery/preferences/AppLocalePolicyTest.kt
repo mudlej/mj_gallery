@@ -200,6 +200,10 @@ class AppLocalePolicyTest {
         override suspend fun updateFoldersLayout(
             layout: CollectionLayout,
         ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
+        override suspend fun updateNavigationAnimations(
+            enabled: Boolean,
+        ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
     }
 
     private companion object {

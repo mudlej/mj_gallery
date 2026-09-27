@@ -18,6 +18,9 @@ interface AlbumDao {
     @Query(AlbumSql.CATALOG_COUNT)
     suspend fun catalogCount(expectedRevision: Long): Int
 
+    @Query(AlbumSql.CATALOG_IDENTITIES)
+    suspend fun catalogIdentities(expectedRevision: Long): List<AlbumIdentityRow>
+
     @Query(AlbumSql.CATALOG_START)
     suspend fun catalogStart(expectedRevision: Long, limit: Int): List<AlbumSummaryRow>
 
@@ -113,6 +116,17 @@ interface AlbumDao {
         mediaStoreId: Long,
     ): TimelinePageRow?
 
+    @Query(AlbumSql.CONTENT_AT_OFFSET)
+    suspend fun contentAtOffset(expectedRevision: Long, volumeName: String, relativePath: String, offset: Int): TimelinePageRow?
+
+    @Query(AlbumSql.DAY_START)
+    suspend fun dayStart(expectedRevision: Long, volumeName: String, relativePath: String, limit: Int): List<AlbumDayRow>
+
+    @Query(AlbumSql.DAY_AFTER)
+    suspend fun dayAfter(expectedRevision: Long, volumeName: String, relativePath: String,
+        timelineSortInstant: Long, dateAddedSortValue: Long, kind: MediaKind, mediaStoreIdSortValue: Long,
+        limit: Int): List<AlbumDayRow>
+
     @Query(AlbumSql.CONTENT_COUNT_BEFORE)
     suspend fun contentCountBefore(
         expectedRevision: Long,
@@ -124,3 +138,6 @@ interface AlbumDao {
         mediaStoreIdSortValue: Long,
     ): Int
 }
+
+data class AlbumDayRow(val timelineInstant: Long, val timelineSortInstant: Long, val dateAddedSortValue: Long,
+    val kind: MediaKind, val mediaStoreIdSortValue: Long)

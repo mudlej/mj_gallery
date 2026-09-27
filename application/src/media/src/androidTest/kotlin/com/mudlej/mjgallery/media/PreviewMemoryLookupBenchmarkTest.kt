@@ -20,7 +20,7 @@ import org.junit.Test
 class PreviewMemoryLookupBenchmarkTest {
     @Test fun lookupCostWithOneThousandWarmSources() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val cache = MemoryCache.Builder().maxSizeBytes(96L * 1024 * 1024).build()
+        val cache = PrioritizedPreviewMemoryCache(MemoryCache.Builder().maxSizeBytes(96L * 1024 * 1024).build(), PreviewCoverKeys())
         val loader = ImageLoader.Builder(context).memoryCache { cache }.build()
         val permit = MediaReadPermit("benchmark-volume", 1)
         val authority = object : MediaReadAuthority {

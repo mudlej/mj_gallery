@@ -113,6 +113,7 @@ data class AppPreferences(
     val expandedFolderMediaGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val albumsLayout: CollectionLayout = CollectionLayout.GRID,
     val foldersLayout: CollectionLayout = CollectionLayout.LIST,
+    val navigationAnimations: Boolean = true,
     val secondaryRoutes: List<SecondaryRouteDescriptor> = emptyList(),
 ) {
     fun timelineGridColumns(profile: TimelineGridProfile): TimelineGridColumnChoice = when (profile) {
@@ -177,4 +178,6 @@ interface PreferenceStore {
     suspend fun updateAlbumsLayout(layout: CollectionLayout): Either<PreferenceUpdateFailure, Unit>
 
     suspend fun updateFoldersLayout(layout: CollectionLayout): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun updateNavigationAnimations(enabled: Boolean): Either<PreferenceUpdateFailure, Unit>
 }

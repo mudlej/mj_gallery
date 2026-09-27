@@ -116,7 +116,7 @@ internal fun createPreviewImageLoader(
             val shared = MemoryCache.Builder()
                 .maxSizePercent(context, previewMemoryCachePercent(isLowRamDevice))
                 .build()
-            previews?.let { PrioritizedPreviewMemoryCache(shared, it.coverKeys) } ?: shared
+            PrioritizedPreviewMemoryCache(shared, previews?.coverKeys ?: PreviewCoverKeys())
         }
         .diskCache {
             DiskCache.Builder()

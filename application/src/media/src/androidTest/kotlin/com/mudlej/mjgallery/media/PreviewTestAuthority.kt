@@ -19,7 +19,7 @@ internal class PreviewTestAuthority : MediaReadAuthority {
     override suspend fun authorize(source: MediaReadIdentity): Either<MediaReadFailure, MediaReadPermit> {
         authorizations.incrementAndGet()
         beforeRead()
-        return if (allowed) permit.right() else MediaReadFailure.UNAVAILABLE.left()
+        return if (allowed) permit.right().also { recorded = true } else MediaReadFailure.UNAVAILABLE.left().also { recorded = false }
     }
     override fun observe(source: MediaReadIdentity) = kotlinx.coroutines.flow.flow {
         emit(authorize(source).getOrNull())

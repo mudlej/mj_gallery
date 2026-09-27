@@ -23,21 +23,19 @@ internal class ViewerStillAdmission(private val images: PreviewLoader, private v
     private var work: Job? = null
     private var deadline: Job? = null
     private var attached = false
+    private var terminalFailure = false
 
     fun begin(source: MediaTile, width: Int, height: Int, handoff: ViewerFrame? = null, alreadyPresented: Boolean = false) {
         suspendAdmission()
         attached = true
+        terminalFailure = false
         this.source = source
         this.width = width
         this.height = height
         val retained = (state.value.frame?.takeIf { it.matches(source) }
             ?: handoff?.takeIf { it.matches(source) })
         mutableState.value = ViewerStillState(retained, ready = alreadyPresented && retained?.fits(width, height) == true)
-        val generation = epoch
-        deadline = scope.launch {
-            delay(10_000)
-            if (generation == epoch) fail()
-        }
+        startDeadline()
     }
 
     fun confirm(current: MediaTile, available: Boolean) {
@@ -47,8 +45,13 @@ internal class ViewerStillAdmission(private val images: PreviewLoader, private v
             begin(current, width, height)
         }
         if (!available) { fail(); return }
+        if (terminalFailure) return
+        val retained = state.value.frame?.takeIf { it.matches(current) }
+        mutableState.value = state.value.copy(frame = retained, ready = state.value.ready && retained?.fits(width, height) == true,
+            failed = false)
         if (state.value.ready) { deadline?.cancel(); return }
-        if (state.value.failed || work != null) return
+        if (work != null) return
+        if (deadline?.isActive != true) startDeadline()
         val frame = state.value.frame?.takeIf { it.matches(current) && it.fits(width, height) }
             ?: images.cached(current, width, height)?.takeIf { it.matches(current) && it.fits(width, height) }
         if (frame != null) {
@@ -69,9 +72,26 @@ internal class ViewerStillAdmission(private val images: PreviewLoader, private v
         }
     }
 
-    fun fail() {
+    fun invalidateAuthority() {
+        if (!attached) return
+        epoch++
+        work?.cancel()
+        work = null
+        mutableState.value = state.value.copy(ready = false, failed = true)
+        if (!terminalFailure && deadline?.isActive != true) startDeadline()
+    }
+
+    private fun startDeadline() {
+        deadline = scope.launch {
+            delay(10_000)
+            fail()
+        }
+    }
+
+    private fun fail() {
         suspendAdmission()
         attached = true
+        terminalFailure = true
         mutableState.value = state.value.copy(ready = false, failed = true)
     }
 

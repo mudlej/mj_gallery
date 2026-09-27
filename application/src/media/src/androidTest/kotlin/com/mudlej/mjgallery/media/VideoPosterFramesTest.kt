@@ -18,12 +18,26 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import java.io.File
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class VideoPosterFramesTest {
+    @Test fun exactPosterBitmapNeverRecyclesTheBitmapItReturns() {
+        for (config in listOf(Bitmap.Config.RGB_565, Bitmap.Config.ARGB_8888)) {
+            for ((width, height) in listOf(108 to 192, 54 to 96)) {
+                val source = Bitmap.createBitmap(108, 192, config)
+                val result = exactPosterBitmap(source, width, height)
+                assertFalse("$config ${width}x$height", result.isRecycled)
+                assertEquals(Bitmap.Config.ARGB_8888, result.config)
+                assertEquals(width to height, result.width to result.height)
+                if (result !== source) assertTrue(source.isRecycled)
+            }
+        }
+    }
+
     @Test fun gridTileAndViewerPosterShowTheSameChosenFrameInsteadOfTheBlackOpening() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val resolver = context.contentResolver

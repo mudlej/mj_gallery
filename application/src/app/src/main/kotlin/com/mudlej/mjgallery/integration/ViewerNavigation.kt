@@ -22,6 +22,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.createSavedStateHandle
 import com.mudlej.mjgallery.ViewerActivity
+import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
@@ -47,7 +48,11 @@ internal data class ViewerNavigation(
 )
 
 @Composable
-internal fun rememberViewerNavigation(activity: ComponentActivity, factory: ViewModelProvider.Factory): ViewerNavigation {
+internal fun rememberViewerNavigation(
+    activity: ComponentActivity,
+    factory: ViewModelProvider.Factory,
+    onViewed: (MediaKey) -> Unit = {},
+): ViewerNavigation {
     val opening: ViewerOpeningViewModel = viewModel(viewModelStoreOwner = activity, factory = factory)
     DisposableEffect(activity, opening) {
         val lifecycle = activity.lifecycle
@@ -79,6 +84,7 @@ internal fun rememberViewerNavigation(activity: ComponentActivity, factory: View
         if (it.resultCode == Activity.RESULT_OK) {
             it.data?.getBundleExtra(ViewerActivity.EXTRA_REQUEST)?.viewerRequest()?.let { result ->
                 returns.delivered(result)
+                onViewed(result.item.key)
                 drawGate.block()
             }
         }

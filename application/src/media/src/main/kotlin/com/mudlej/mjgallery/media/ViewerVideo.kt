@@ -32,6 +32,7 @@ data class ViewerVideoState(
     val durationMs: Long = 0,
     val failed: Boolean = false,
     val playbackRequested: Boolean = false,
+    val playWhenReady: Boolean = false,
 )
 
 @Singleton
@@ -131,6 +132,7 @@ internal class ViewerVideo(context: Context, private val positions: MutableMap<M
         if (closed) return
         mutableState.value = state.value.copy(
             playing = player.isPlaying,
+            playWhenReady = player.playWhenReady,
             ended = player.playbackState == Player.STATE_ENDED,
             positionMs = player.currentPosition.coerceAtLeast(0),
             durationMs = player.duration.takeIf { it >= 0 } ?: state.value.durationMs,

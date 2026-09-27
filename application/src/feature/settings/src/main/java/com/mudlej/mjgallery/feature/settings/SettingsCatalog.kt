@@ -62,6 +62,12 @@ internal object SettingsCatalog {
             keywordsResource = R.string.settings_keywords_palette,
         ),
         AppearanceCatalogItem(
+            target = AppearanceTarget.NAVIGATION_ANIMATIONS,
+            titleResource = R.string.settings_navigation_animations,
+            summaryResource = R.string.settings_navigation_animations_summary,
+            keywordsResource = R.string.settings_keywords_navigation_animations,
+        ),
+        AppearanceCatalogItem(
             target = AppearanceTarget.COMPACT_GRID,
             titleResource = R.string.settings_compact_grid,
             summaryResource = R.string.settings_compact_grid_summary,

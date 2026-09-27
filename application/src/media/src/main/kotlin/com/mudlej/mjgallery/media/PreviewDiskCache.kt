@@ -108,7 +108,8 @@ internal class PreviewDiskCache @Inject constructor(
             coroutineContext.ensureActive()
             data.sourceDecoded.set(true)
             counters.sourceDecode(data.source.identity.decodeSizeBucketPx)
-            val decoded = if (data.source.key.kind == MediaKind.VIDEO) video(data.source, cache) else image(options, imageLoader)
+            val job = coroutineContext.job
+            val decoded = if (data.source.key.kind == MediaKind.VIDEO) video(data.source, cache) { !job.isActive } else image(options, imageLoader)
             coroutineContext.ensureActive()
             if (cache != null) {
                 val bitmap = decoded.image.toBitmap()
@@ -118,9 +119,10 @@ internal class PreviewDiskCache @Inject constructor(
             return decoded
         }
 
-        private fun video(source: PreviewSource, cache: DiskCache?): ImageFetchResult {
+        private fun video(source: PreviewSource, cache: DiskCache?, cancelled: () -> Boolean): ImageFetchResult {
             val edge = source.identity.decodeSizeBucketPx
-            val poster = posters.frame(source.key, source.generationModified, source.sourceSize, source.key.contentUri(), cache, edge, edge, fill = true)
+            val poster = posters.frame(source.key, source.generationModified, source.sourceSize, source.key.contentUri(), cache,
+                edge, edge, fill = true, cancelled = cancelled)
             return ImageFetchResult(poster.bitmap.asImage(), poster.sampled, DataSource.DISK)
         }
 
@@ -262,4 +264,4 @@ internal class PreviewDiskCache @Inject constructor(
 
 internal val PreviewSource.readIdentity get() = MediaReadIdentity(key, generationModified, sourceSize)
 
-internal fun previewVersionSuffix(version: String) = "|webp-v1-api${Build.VERSION.SDK_INT}|${version.length}:$version"
+internal fun previewVersionSuffix(version: String) = "$PREVIEW_VERSION_MARKER${Build.VERSION.SDK_INT}|${version.length}:$version"

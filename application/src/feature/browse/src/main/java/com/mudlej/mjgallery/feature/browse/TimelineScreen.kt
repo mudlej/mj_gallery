@@ -76,6 +76,7 @@ fun TimelineScreen(
     renderIdentityMarkers: Boolean = false,
     neighborLookup: PreviewNeighborLookup? = null,
     returnedKey: MediaKey? = null,
+    chrome: TimelineChrome = TimelineChrome(),
 ) {
     val contentState = state as? TimelineScreenState.Content
     val pagingRefreshFailed = contentState != null &&
@@ -95,7 +96,11 @@ fun TimelineScreen(
         modifier = modifier,
         header = {
             MjTopAppBar(
-                title = stringResource(R.string.browse_title_timeline),
+                title = chrome.title ?: stringResource(R.string.browse_title_timeline),
+                titleContentDescription = chrome.titleDescription,
+                navigation = chrome.onBack?.let { back ->
+                    { MjTopAppBarIconButton(MjIconGlyph.BACK, chrome.backDescription.orEmpty(), back) }
+                },
                 actions = {
                     if (partialScope != null) {
                         MjTopAppBarIconButton(
@@ -112,7 +117,7 @@ fun TimelineScreen(
                             onClick = { items.retry(); callbacks.onRetry() },
                         )
                     }
-                    MjTopAppBarIconButton(
+                    if (chrome.onBack == null) MjTopAppBarIconButton(
                         glyph = MjIconGlyph.SETTINGS,
                         contentDescription = stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
                         onClick = callbacks.onOpenSettings,
@@ -297,6 +302,7 @@ internal fun TimelineTile(
     renderIdentityMarker: Boolean,
     modifier: Modifier = Modifier,
     glowing: Boolean = false,
+    lastViewed: Boolean = false,
 ) {
     val tile = item.media
     val isolatedName = BidiFormatter.getInstance().unicodeWrap(tile.displayName)
@@ -311,8 +317,10 @@ internal fun TimelineTile(
         item.globalOrdinal + 1,
         itemCount,
     )
-    val returnedDescription = if (glowing) stringResource(R.string.browse_returned_item_description, positionedDescription)
+    val viewedDescription = if (lastViewed) stringResource(R.string.browse_last_viewed_item_description, positionedDescription)
         else positionedDescription
+    val returnedDescription = if (glowing) stringResource(R.string.browse_returned_item_description, viewedDescription)
+        else viewedDescription
     val badge = when {
         tile.key.kind == MediaKind.VIDEO ->
             DateUtils.formatElapsedTime((tile.durationMillis / 1_000L).coerceAtLeast(0L))
@@ -329,7 +337,7 @@ internal fun TimelineTile(
             .viewerReturnGlow(glowing, MaterialTheme.colorScheme.primary)
             .semantics { contentDescription = if (glowing) {
                 returnedDescription
-            } else positionedDescription },
+            } else viewedDescription },
     ) {
         preview(
             tile,
@@ -338,6 +346,7 @@ internal fun TimelineTile(
             settledTileEdgePx,
             Modifier.fillMaxSize(),
         )
+        if (lastViewed) LastViewedLabel(Modifier.align(Alignment.TopStart))
         if (renderIdentityMarker) {
             Box(
                 Modifier
@@ -430,3 +439,10 @@ private fun Modifier.timelineInnerEdgeScrim(shape: Shape, edgeColor: Color): Mod
             drawPath(outlinePath, edgeColor, alpha = 0.06f, style = innerEdge)
         }
     }
+
+data class TimelineChrome(
+    val title: String? = null,
+    val titleDescription: String? = null,
+    val onBack: (() -> Unit)? = null,
+    val backDescription: String? = null,
+)

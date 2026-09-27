@@ -183,6 +183,16 @@ fun AppearanceScreen(
                                 modifier = targetModifier,
                             )
                         }
+                        AppearanceTarget.NAVIGATION_ANIMATIONS -> {
+                            SwitchSection(
+                                title = stringResource(item.titleResource),
+                                summary = stringResource(item.summaryResource),
+                                checked = state.navigationAnimations,
+                                enabled = !state.updateInProgress,
+                                onCheckedChange = callbacks.onSetNavigationAnimations,
+                                modifier = targetModifier,
+                            )
+                        }
                         AppearanceTarget.COMPACT_GRID -> {
                             GridChoiceSection(
                                 item, TimelineGridProfile.COMPACT,

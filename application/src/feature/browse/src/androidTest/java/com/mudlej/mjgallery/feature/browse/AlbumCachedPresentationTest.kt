@@ -101,6 +101,9 @@ class AlbumCachedPresentationTest {
             }
             override suspend fun openAlbum(album: AlbumId, timeZoneId: String, target: AlbumContentTarget) =
                 error("Catalog test does not open album media")
+            override suspend fun catalogAlbumIds(revision: Long) = listOf(item(revision).summary.id).right()
+            override suspend fun albumDays(album: AlbumId, timeZoneId: String) =
+                error("Catalog test does not prepare album media navigation")
         }
         val store = ViewModelStore()
         lateinit var model: AlbumsViewModel

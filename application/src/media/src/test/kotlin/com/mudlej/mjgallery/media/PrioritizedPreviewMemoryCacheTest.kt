@@ -14,6 +14,21 @@ class PrioritizedPreviewMemoryCacheTest {
     private val cache = PrioritizedPreviewMemoryCache(
         MemoryCache.Builder().maxSizeBytes(1_000).weakReferencesEnabled(false).build(), coverKeys)
 
+    @Test fun storedPreviewSizesAreFoundWithoutScanningAndEvictedSizesAreForgotten() {
+        val media = com.mudlej.mjgallery.domain.media.MediaKey.create("external_primary",
+            com.mudlej.mjgallery.domain.media.MediaKind.IMAGE, 7).getOrNull()!!
+        fun rendition(size: Int) = PreviewSource(media, 1, 100, size).identity.canonicalKey + previewVersionSuffix("v|1")
+        cache[key(rendition(112))] = value(100)
+        cache[key(rendition(224))] = value(100)
+        cache[key("mj-viewer-fit-v1|other")] = value(100)
+        val prefix = PreviewSource(media, 1, 100, 1).identity.canonicalKey.substringBeforeLast('|') + "|"
+        assertEquals(listOf(112, 224), cache.renditions(prefix, previewVersionSuffix("v|1")).map { it.first })
+        assertEquals(emptyList<Int>(), cache.renditions(prefix, previewVersionSuffix("v|2")).map { it.first })
+        cache.remove(key(rendition(112)))
+        assertEquals(listOf(224), cache.renditions(prefix, previewVersionSuffix("v|1")).map { it.first })
+        assertEquals(listOf(224), cache.renditions.sizes(prefix + previewVersionSuffix("v|1")))
+    }
+
     @Test fun ordinaryImagesEvictBeforeCoversWithinTheSharedBudget() {
         coverKeys.add("cover-a")
         coverKeys.add("cover-b")

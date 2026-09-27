@@ -9,7 +9,6 @@ import androidx.test.uiautomator.By
 import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -203,7 +202,7 @@ class InstalledAppearanceControlTest {
     }
 
     @Test
-    fun backingFromSettingsSubpageHasNoOverlappingFrame() {
+    fun backingFromSettingsSubpageSlidesAndIsAtomicAtZeroScale() {
         fixture.deviceState.setZeroAnimations()
         shell.normalizeEnglish()
         shell.openSettings()
@@ -214,21 +213,29 @@ class InstalledAppearanceControlTest {
             ANIMATION_KEYS.forEach { ui.putSetting("global", it, "5") }
             SystemClock.sleep(200)
             ui.shell("input keyevent 4")
-            SystemClock.sleep(100)
-            val firstFrame = probe.captureRootItemPixels(fullScreen)
-            val outgoingVisible = ui.device.findObjects(By.text("MJ Gallery (Debug)")).any { node ->
-                runCatching { !node.visibleBounds.isEmpty }.getOrDefault(false)
-            }
-            assertFalse("Outgoing About text remained in the first Settings frame", outgoingVisible)
+            SystemClock.sleep(150)
+            val movingFrame = probe.captureRootItemPixels(fullScreen)
             ui.waitForText("Settings")
-            SystemClock.sleep(100)
+            SystemClock.sleep(1_800)
             val settledFrame = probe.captureRootItemPixels(fullScreen)
-            val changedPixels = probe.changedPixelCount(firstFrame, settledFrame)
-            assertTrue("The first Settings frame differed from its settled frame by $changedPixels pixels, indicating overlap or timed transition",
-                changedPixels <= MAX_ATOMIC_ROUTE_CHANGED_PIXELS)
+            val changedPixels = probe.changedPixelCount(movingFrame, settledFrame)
+            assertTrue("Back showed no intermediate slide frame at animator scale 5 ($changedPixels changed pixels)",
+                changedPixels > MAX_ATOMIC_ROUTE_CHANGED_PIXELS)
         } finally {
             fixture.deviceState.setZeroAnimations()
         }
+        SystemClock.sleep(200)
+        ui.clickText("About")
+        ui.waitForText("MJ Gallery (Debug)")
+        ui.shell("input keyevent 4")
+        SystemClock.sleep(100)
+        val firstFrame = probe.captureRootItemPixels(fullScreen)
+        ui.waitForText("Settings")
+        SystemClock.sleep(200)
+        val settledFrame = probe.captureRootItemPixels(fullScreen)
+        val changedPixels = probe.changedPixelCount(firstFrame, settledFrame)
+        assertTrue("At zero animator scale the first Settings frame differed from its settled frame by $changedPixels pixels",
+            changedPixels <= MAX_ATOMIC_ROUTE_CHANGED_PIXELS)
     }
 
     @Test

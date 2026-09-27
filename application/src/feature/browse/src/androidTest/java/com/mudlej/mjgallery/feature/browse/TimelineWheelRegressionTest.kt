@@ -177,6 +177,7 @@ class TimelineWheelRegressionTest {
         try {
             val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot.center
             root.performTouchInput { moveTo(day) }
+            compose.holdOnWheel()
             root.performTouchInput { moveTo(day + Offset(0f, -24f)) }
 
             assertEquals(
@@ -233,6 +234,7 @@ class TimelineWheelRegressionTest {
         root.performTouchInput { down(thumb.center) }
         val initialDay = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
         root.performTouchInput { moveTo(initialDay.center) }
+        compose.holdOnWheel()
         val pinnedBounds = compose.onNodeWithTag("timeline-date-labels").fetchSemanticsNode().boundsInRoot
         assertEquals("Pin acquisition must not select or jump", emptyList<LocalDate>(), selectedDates)
         root.performTouchInput { up() }
@@ -311,6 +313,7 @@ class TimelineWheelRegressionTest {
         root.performTouchInput { down(thumb.center) }
         val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot.center
         root.performTouchInput { moveTo(day) }
+        compose.holdOnWheel()
         root.performTouchInput { moveTo(day + Offset(0f, -72f)) }
         root.performTouchInput { up() }
         assertEquals(listOf(LocalDate.of(2026, 8, 28)), selectedDates)

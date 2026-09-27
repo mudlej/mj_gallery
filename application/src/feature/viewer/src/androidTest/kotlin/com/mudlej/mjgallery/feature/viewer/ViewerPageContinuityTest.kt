@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.lifecycle.SavedStateHandle
 import arrow.core.Either
 import arrow.core.right
@@ -36,10 +38,8 @@ import com.mudlej.mjgallery.media.VideoSessionEngineFactory
 import com.mudlej.mjgallery.media.ViewerFrame
 import com.mudlej.mjgallery.media.ViewerMediaFailure
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.flow
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Rule
@@ -51,13 +51,12 @@ class ViewerPageContinuityTest {
     private val a = item(1)
     private val b = item(2)
     private val images = Previews()
+    private val aWindow = MutableStateFlow<Either<TimelineReaderFailure, ViewerWindow>>(
+        ViewerWindow(emptyList(), a, listOf(b), 0, 2, 1).right())
     private val bWindow = MutableStateFlow<Either<TimelineReaderFailure, ViewerWindow>?>(null)
     private val reader = object : ViewerReader {
         override fun observe(collection: MediaCollection, anchor: TimelinePosition) =
-            if (anchor.key == a.key) flow {
-                emit(ViewerWindow(emptyList(), a, listOf(b), 0, 2, 1).right())
-                awaitCancellation()
-            } else bWindow.filterNotNull()
+            if (anchor.key == a.key) aWindow else bWindow.filterNotNull()
     }
     private lateinit var model: ViewerViewModel
 
@@ -66,6 +65,67 @@ class ViewerPageContinuityTest {
     @Test fun presentedNeighborSurvivesSettlementWhileReaderIsHeldThenRejectsReplacement() = exercise(clearCache = false)
 
     @Test fun pageRetainedFitSurvivesCacheEvictionAndSettlementThenRejectsUnavailability() = exercise(clearCache = true)
+
+    @Test fun neighborRemovedDuringDragBecomesPinnedUnavailableAndBackReturnsItsIdentity() =
+        exerciseRemovalDuringDrag(pageAway = false)
+
+    @Test fun unavailableNeighborRemovedDuringDragDisappearsOnlyAfterPagingAway() =
+        exerciseRemovalDuringDrag(pageAway = true)
+
+    private fun exerciseRemovalDuringDrag(pageAway: Boolean) {
+        val saved = SavedStateHandle()
+        var closed: MediaViewingRequest? = null
+        compose.runOnIdle {
+            model = ViewerViewModel(saved, reader,
+                VideoSessionEngineFactory { error("Still-only viewer") },
+                AnimatedMediaEngineFactory { error("Still-only viewer") }, images)
+            model.open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), a))
+            model.attach(1080, 2400)
+        }
+        compose.setContent { MaterialTheme { ViewerScreen(model, images, images, {}, { closed = it }) } }
+        compose.waitUntil { images.prepared[b] == 1 }
+        val pager = compose.onNodeWithTag("media-viewer")
+        pager.performTouchInput {
+            down(Offset(width * .9f, height * .5f))
+            moveBy(Offset(-width * .15f, 0f), 100)
+            moveBy(Offset(-width * .55f, 0f), 300)
+        }
+        compose.runOnIdle {
+            assertEquals("The finger is still down; A remains selected", a, model.state.value.request?.item)
+            aWindow.value = ViewerWindow(emptyList(), a, emptyList(), 0, 1, 2).right()
+        }
+        compose.waitUntil { model.state.value.pages.none { it.media.key == b.key } }
+        compose.runOnIdle { assertEquals(a.key, model.state.value.request?.item?.key) }
+        pager.performTouchInput { advanceEventTime(200); up() }
+        compose.waitUntil { model.state.value.request?.item?.key == b.key }
+        compose.onNodeWithTag("fit-2-3", useUnmergedTree = true).assertDoesNotExist()
+        compose.runOnIdle {
+            assertFalse("The exact B reader is still held", model.state.value.confirmed)
+            assertEquals(b.key, saved.get<android.os.Bundle>("viewer.request")!!.viewerRequest()!!.item.key)
+            bWindow.value = ViewerWindow(listOf(a), null, emptyList(), 1, 1, 3).right()
+        }
+        compose.waitUntil { model.state.value.confirmed }
+        compose.onNodeWithText(compose.activity.getString(R.string.viewer_load_failed)).assertIsDisplayed()
+        compose.onNodeWithTag("fit-2-3", useUnmergedTree = true).assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(b.key, model.state.value.request?.item?.key)
+            assertFalse(model.state.value.pages.single { it.media.key == b.key }.available)
+            assertEquals(true, saved.get<Boolean>("viewer.unavailable"))
+            bWindow.value = ViewerWindow(listOf(a), b, emptyList(), 1, 2, 4).right()
+        }
+        compose.onNodeWithText(compose.activity.getString(R.string.viewer_load_failed)).assertIsDisplayed()
+        if (pageAway) {
+            pager.performTouchInput { swipeRight() }
+            compose.waitUntil { model.state.value.request?.item?.key == a.key && model.state.value.confirmed }
+            compose.runOnIdle {
+                assertTrue(model.state.value.pages.none { it.media.key == b.key })
+                assertEquals(false, saved.get<Boolean>("viewer.unavailable"))
+            }
+            compose.onNodeWithTag("fit-1-3", useUnmergedTree = true).assertIsDisplayed()
+        }
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.runOnIdle { assertEquals(if (pageAway) a else b, closed?.item) }
+    }
 
     private fun exercise(clearCache: Boolean) {
         compose.runOnIdle {
@@ -126,7 +186,7 @@ class ViewerPageContinuityTest {
 
     private fun window(current: MediaTile?) = ViewerWindow(listOf(a), current, emptyList(), 1, 2, 2)
     private fun item(id: Long) = MediaTile(MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull()!!,
-        "$id.jpg", "image/jpeg", 100, 200, 0, id, id, 3, 1024)
+        "$id.jpg", "image/jpeg", 100, 200, 0, 3 - id, 3 - id, 3, 1024)
 
     private class Frame(override val source: MediaTile) : ViewerFrame {
         override fun fits(width: Int, height: Int) = true

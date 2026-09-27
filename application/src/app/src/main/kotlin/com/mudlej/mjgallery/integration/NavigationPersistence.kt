@@ -61,7 +61,10 @@ internal class LatestNavigationCoordinator(
         return null
     }
 
-    suspend fun persist(first: NavigationSubmission): NavigationPersistenceResult {
+    suspend fun persist(
+        first: NavigationSubmission,
+        onAccepted: (NavigationRequest) -> Unit = {},
+    ): NavigationPersistenceResult {
         check(active === first) { "Only the active navigation persistence request may run" }
         var submission = first
         var lastPersisted: NavigationSubmission? = null
@@ -86,6 +89,7 @@ internal class LatestNavigationCoordinator(
                 }
                 active = null
                 val accepted = if (succeeded) submission else lastPersisted
+                accepted?.request?.let(onAccepted)
                 notifyCompletion(superseded, submission, accepted)
                 return NavigationPersistenceResult(
                     acceptedRequest = accepted?.request,

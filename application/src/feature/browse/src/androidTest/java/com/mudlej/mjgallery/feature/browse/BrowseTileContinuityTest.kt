@@ -63,23 +63,6 @@ class BrowseTileContinuityTest {
         compose.runOnIdle { assertEquals(1, mounts); assertEquals(0, disposals) }
     }
 
-    @Test fun albumSeedSurvivesGenerationHandoffWithPagingBlocked() {
-        val album = AlbumId("external_primary", "Pictures/Stable/")
-        var revision by mutableStateOf(1L)
-        val pages: Flow<PagingData<AlbumMediaPagingItem>> = flow { awaitCancellation() }
-        compose.setContent {
-            val identity = AlbumContentIdentity(revision, revision, album, "UTC")
-            val item = TimelinePageItem(tile, TimelinePosition(1000, 1, key), 0, revision, 0, true)
-            val content = AlbumDetailScreenState.Content(album, full, 1, identity, AlbumMediaAnchor(item.position, 0, 0, identity),
-                AlbumDetailPlacement.START_GROUP_HEADER, false, visibility = visibility,
-                initialItems = listOf(AlbumMediaPagingItem(identity, item)))
-            val paging = PagingCollection(identity, pages).collectAsPresentedPagingCollection()
-            MjGalleryTheme { AlbumDetailScreen(album, content, paging.items, identity, preview, {}, {}, {}, {}) }
-        }
-        compose.runOnIdle { assertEquals(1, mounts); revision++ }
-        compose.runOnIdle { assertEquals(1, mounts); assertEquals(0, disposals) }
-    }
-
     @Test fun folderGenerationKeepsVisibleMediaMounted() {
         val query = FolderQuery(FolderId("external_primary", "Pictures/"), "en", "UTC")
         var revision by mutableStateOf(1L)

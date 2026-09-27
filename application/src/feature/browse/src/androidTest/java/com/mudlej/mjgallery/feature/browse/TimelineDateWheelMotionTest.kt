@@ -83,6 +83,7 @@ class TimelineDateWheelMotionTest {
         root.performTouchInput { down(thumb.center) }
         val transientDay = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
         root.performTouchInput { moveTo(transientDay.center) }
+        compose.holdOnWheel()
         root.performTouchInput { up() }
         val dayCenter = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot.center
         root.performTouchInput { down(dayCenter) }
@@ -173,6 +174,7 @@ class TimelineDateWheelMotionTest {
         root.performTouchInput { down(thumb.center) }
         val transientDay = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
         root.performTouchInput { moveTo(transientDay.center) }
+        compose.holdOnWheel()
         root.performTouchInput { up() }
         val dayCenter = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot.center
         compose.mainClock.autoAdvance = false
@@ -234,6 +236,7 @@ class TimelineDateWheelMotionTest {
         root.performTouchInput { down(thumb.center) }
         val transientDay = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
         root.performTouchInput { moveTo(transientDay.center) }
+        compose.holdOnWheel()
         root.performTouchInput { up() }
         val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot.center
         root.performTouchInput { down(day) }

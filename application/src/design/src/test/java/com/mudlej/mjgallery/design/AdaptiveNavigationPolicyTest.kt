@@ -42,24 +42,24 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_ROW, decision.layout)
         assertEquals(MjLayoutBounds(0f, 0f, 392f, 800f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(20f, 720f, 372f, 788f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 0f, 392f, 708f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(40f, 732f, 352f, 788f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 392f, 720f), decision.contentBounds)
         assertEquals(
-            listOf(MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 392f, 800f), 92f)),
+            listOf(MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 392f, 800f), 80f)),
             decision.contentRegions,
         )
         assertNavigationInsidePane(decision)
     }
 
     @Test
-    fun `one-line label pressure reflows the compact floating strip`() {
-        val decision = decision(width = 391f)
+    fun `panes narrower than a phone reflow the compact floating strip`() {
+        val decision = decision(width = 359f)
 
         assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
-        assertEquals(MjLayoutBounds(20f, 660f, 371f, 788f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 0f, 391f, 648f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(20f, 680f, 339f, 788f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 359f, 668f), decision.contentBounds)
         assertEquals(
-            listOf(MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 391f, 800f), 152f)),
+            listOf(MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 359f, 800f), 132f)),
             decision.contentRegions,
         )
         assertNavigationInsidePane(decision)
@@ -69,11 +69,11 @@ class AdaptiveNavigationPolicyTest {
     fun `one-line label budget scales with the supported font scale`() {
         assertEquals(
             MjNavigationLayout.BOTTOM_REFLOW,
-            decision(width = 487f, fontScale = 1.3f).layout,
+            decision(width = 435f, fontScale = 1.3f).layout,
         )
         assertEquals(
             MjNavigationLayout.BOTTOM_ROW,
-            decision(width = 488f, fontScale = 1.3f).layout,
+            decision(width = 437f, fontScale = 1.3f).layout,
         )
     }
 
@@ -82,9 +82,9 @@ class AdaptiveNavigationPolicyTest {
         val decision = decision(width = 1200f, height = 900f, fontScale = 1.3f)
 
         assertEquals(MjNavigationLayout.BOTTOM_ROW, decision.layout)
-        assertEquals(56f, decision.navigationItemHeightDp, 0.001f)
-        assertBounds(MjLayoutBounds(360f, 820f, 840f, 888f), decision.navigationBounds)
-        assertBounds(MjLayoutBounds(0f, 0f, 1200f, 808f), decision.contentBounds)
+        assertEquals(48f, decision.navigationItemHeightDp, 0.001f)
+        assertBounds(MjLayoutBounds(402f, 832f, 798f, 888f), decision.navigationBounds)
+        assertBounds(MjLayoutBounds(0f, 0f, 1200f, 820f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
@@ -93,9 +93,9 @@ class AdaptiveNavigationPolicyTest {
         val decision = decision(width = 1000f, height = 900f, fontScale = 2f)
 
         assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
-        assertEquals(64f, decision.navigationItemHeightDp)
-        assertEquals(MjLayoutBounds(260f, 744f, 740f, 888f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 0f, 1000f, 732f), decision.contentBounds)
+        assertEquals(54f, decision.navigationItemHeightDp)
+        assertEquals(MjLayoutBounds(308f, 768f, 692f, 888f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 1000f, 756f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
@@ -105,8 +105,8 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_ROW, decision.layout)
         assertEquals(MjLayoutBounds(16f, 0f, 840f, 900f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(188f, 820f, 668f, 888f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(16f, 0f, 840f, 808f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(236f, 832f, 620f, 888f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(16f, 0f, 840f, 820f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
@@ -122,8 +122,8 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_ROW, decision.layout)
         assertEquals(MjLayoutBounds(8f, 0f, 980f, 900f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(254f, 820f, 734f, 888f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(8f, 0f, 980f, 808f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(302f, 832f, 686f, 888f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(8f, 0f, 980f, 820f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
@@ -136,11 +136,11 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
         assertEquals(MjLayoutBounds(0f, 0f, 340f, 800f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(20f, 660f, 320f, 788f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 0f, 340f, 648f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(20f, 680f, 320f, 788f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 340f, 668f), decision.contentBounds)
         assertEquals(
             listOf(
-                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 340f, 800f), 152f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 340f, 800f), 132f),
                 MjRootLayoutRegion(MjLayoutBounds(360f, 0f, 700f, 800f), 0f),
             ),
             decision.contentRegions,
@@ -158,10 +158,10 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
         assertEquals(MjLayoutBounds(360f, 0f, 700f, 800f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(380f, 660f, 680f, 788f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(380f, 680f, 680f, 788f), decision.navigationBounds)
         assertEquals(
             listOf(
-                MjRootLayoutRegion(MjLayoutBounds(360f, 0f, 700f, 800f), 152f),
+                MjRootLayoutRegion(MjLayoutBounds(360f, 0f, 700f, 800f), 132f),
                 MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 340f, 800f), 0f),
             ),
             decision.contentRegions,
@@ -179,8 +179,8 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_ROW, decision.layout)
         assertEquals(MjLayoutBounds(0f, 0f, 880f, 1000f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(200f, 920f, 680f, 988f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 0f, 880f, 908f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(248f, 932f, 632f, 988f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 880f, 920f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
@@ -195,12 +195,12 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_ROW, decision.layout)
         assertEquals(MjLayoutBounds(0f, 640f, 600f, 780f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(60f, 700f, 540f, 768f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 640f, 600f, 688f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(108f, 712f, 492f, 768f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 640f, 600f, 700f), decision.contentBounds)
         assertEquals(
             listOf(
                 MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 600f, 620f), 0f),
-                MjRootLayoutRegion(MjLayoutBounds(0f, 640f, 600f, 780f), 92f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 640f, 600f, 780f), 80f),
             ),
             decision.contentRegions,
         )
@@ -224,8 +224,8 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
         assertEquals(MjLayoutBounds(0f, 320f, 1000f, 976f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(260f, 820f, 740f, 964f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(0f, 320f, 1000f, 808f), decision.contentBounds)
+        assertEquals(MjLayoutBounds(308f, 844f, 692f, 964f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 320f, 1000f, 832f), decision.contentBounds)
         assertTrue(decision.navigationBounds.topDp >= 320f)
         assertNavigationInsidePane(decision)
     }
@@ -243,8 +243,8 @@ class AdaptiveNavigationPolicyTest {
         )
 
         assertEquals(MjLayoutBounds(20f, 24f, 484f, 768f), decision.paneBounds)
-        assertEquals(MjLayoutBounds(40f, 688f, 464f, 756f), decision.navigationBounds)
-        assertEquals(MjLayoutBounds(20f, 24f, 484f, 676f), decision.contentBounds)
+        assertBounds(MjLayoutBounds(82.4f, 700f, 421.6f, 756f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(20f, 24f, 484f, 688f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
@@ -266,7 +266,7 @@ class AdaptiveNavigationPolicyTest {
         assertEquals(
             listOf(
                 MjRootLayoutRegion(MjLayoutBounds(0f, 104f, 600f, 620f), 0f),
-                MjRootLayoutRegion(MjLayoutBounds(0f, 640f, 600f, 780f), 92f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 640f, 600f, 780f), 80f),
             ),
             bodies,
         )
@@ -288,7 +288,7 @@ class AdaptiveNavigationPolicyTest {
 
         assertEquals(
             listOf(
-                MjRootLayoutRegion(MjLayoutBounds(0f, 144f, 340f, 800f), 152f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 144f, 340f, 800f), 132f),
                 MjRootLayoutRegion(MjLayoutBounds(360f, 0f, 700f, 800f), 0f),
             ),
             bodies,

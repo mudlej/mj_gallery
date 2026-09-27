@@ -88,7 +88,7 @@ class ViewerActivity : AppCompatActivity() {
         handoff = null
     }
 
-    override fun onStop() { model.detach(); super.onStop() }
+    override fun onStop() { model.detach(isChangingConfigurations); super.onStop() }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

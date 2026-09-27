@@ -145,6 +145,50 @@ class ViewerPlaybackSessionTest {
         assertEquals(0, animatedCreations)
     }
 
+    @Test fun `configuration replacement restores active playback after lifecycle pause`() {
+        session.setForeground(true)
+        session.select(item(MediaKind.VIDEO, "video/mp4"))
+        video.state.value = ViewerVideoState(playing = true, playWhenReady = true)
+        session.setForeground(false)
+        video.state.value = video.state.value.copy(playing = false, playWhenReady = false)
+        session.setForeground(false)
+        session.hostStopped(changingConfigurations = true)
+        session.setForeground(false)
+        session.setForeground(true)
+        assertEquals(1, video.playToggles)
+        session.setForeground(true)
+        assertEquals(1, video.playToggles, "Continuation is consumed once")
+    }
+
+    @Test fun `ordinary background and an explicit user pause never resume playback`() {
+        session.setForeground(true)
+        session.select(item(MediaKind.VIDEO, "video/mp4"))
+        video.state.value = ViewerVideoState(playing = true, playWhenReady = true)
+        session.setForeground(false)
+        video.state.value = video.state.value.copy(playing = false, playWhenReady = false)
+        session.hostStopped(changingConfigurations = false)
+        session.setForeground(true)
+        assertEquals(0, video.playToggles)
+        session.setForeground(false)
+        session.hostStopped(changingConfigurations = true)
+        session.setForeground(true)
+        assertEquals(0, video.playToggles)
+    }
+
+    @Test fun `page change and explicit session pause cancel configuration continuation`() {
+        for (pageChanged in listOf(false, true)) {
+            session.setForeground(true)
+            session.select(item(MediaKind.VIDEO, "video/mp4"))
+            video.state.value = ViewerVideoState(playing = true, playWhenReady = true)
+            session.setForeground(false)
+            video.state.value = video.state.value.copy(playing = false, playWhenReady = false)
+            session.hostStopped(changingConfigurations = true)
+            if (pageChanged) session.select(null) else session.pause()
+            session.setForeground(true)
+            assertEquals(0, video.playToggles)
+        }
+    }
+
     @Test fun `poster failure cannot revoke an admitted video session or Play`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val images = object : PreviewLoader {

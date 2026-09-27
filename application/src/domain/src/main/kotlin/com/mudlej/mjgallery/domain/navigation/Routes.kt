@@ -18,6 +18,7 @@ enum class AppearanceTarget {
     APP_LANGUAGE,
     THEME,
     COLOR_PALETTE,
+    NAVIGATION_ANIMATIONS,
     COMPACT_GRID,
     EXPANDED_GRID,
     ALBUM_CONTENT_GRID,

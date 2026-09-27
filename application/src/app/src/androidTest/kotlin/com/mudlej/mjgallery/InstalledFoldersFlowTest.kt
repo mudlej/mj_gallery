@@ -65,6 +65,15 @@ class InstalledFoldersFlowTest {
             error("Folder UI did not reach $selector")
         }
         fun open(name: String) { waitFor(By.descStartsWith("Folder $name,")).click() }
+        fun settledBounds(selector: BySelector): android.graphics.Rect {
+            var last = waitFor(selector).visibleBounds
+            while (true) {
+                SystemClock.sleep(100)
+                val next = waitFor(selector).visibleBounds
+                if (next == last) return next
+                last = next
+            }
+        }
         try {
             publish(image(path, "leaf-$token.png"))
             publish(image("Pictures/$parent/", "direct-$token.png"))
@@ -74,9 +83,8 @@ class InstalledFoldersFlowTest {
                 open(parent)
                 waitFor(By.descContains("direct-$token.png"))
                 assertFalse(device.hasObject(By.descContains("leaf-$token.png")))
-                val child = waitFor(By.descStartsWith("Folder A,"))
-                val parentBounds = child.visibleBounds
-                child.click()
+                val parentBounds = settledBounds(By.descStartsWith("Folder A,"))
+                waitFor(By.descStartsWith("Folder A,")).click()
                 for (name in listOf("B", "C", "D", "E")) open(name)
                 waitFor(By.descContains("leaf-$token.png"))
                 assertFalse(device.hasObject(By.text(context.getString(DesignR.string.design_nav_timeline))))
@@ -95,7 +103,7 @@ class InstalledFoldersFlowTest {
                     val expected = listOf("D", "C", "B", "A", parent)[it]
                     waitFor(By.text(expected))
                 }
-                assertEquals(parentBounds, waitFor(By.descStartsWith("Folder A,")).visibleBounds)
+                assertEquals(parentBounds, settledBounds(By.descStartsWith("Folder A,")))
                 val newFolder = "New$token"
                 val newUri = image("Pictures/$parent/$newFolder/", "new-folder-$token.png")
                 val start = SystemClock.elapsedRealtimeNanos()

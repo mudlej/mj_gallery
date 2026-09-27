@@ -117,6 +117,10 @@ class FolderReaderTest {
             assertEquals(7, rootFolders.first { it.id.relativePath == "Pictures/" && it.id.volumeName == "external_primary" }.itemCount)
             assertEquals(2, root.initialItems.count { it.entry is FolderEntry.Volume })
             assertEquals(2, root.initialItems.count { it.entry is FolderEntry.Media })
+            val volume = reader.open(query(), FolderTarget.Volume("card", 0)).getOrNull()!!
+            assertEquals(FolderEntry.Volume("card"), volume.resolvedTarget!!.entry)
+            val missingVolume = reader.open(query(), FolderTarget.Volume("gone", 0)).getOrNull()!!
+            assertEquals(root.resolvedTarget!!.entry.stableKey, missingVolume.resolvedTarget!!.entry.stableKey)
             assertEquals(2, db.folderDao().node(
                 db.albumDao().presentationSnapshot()!!.presentationRevision,
                 "external_primary",
@@ -129,6 +133,9 @@ class FolderReaderTest {
                 60,
             ).mapTo(mutableSetOf()) { it.mediaStoreId })
             val pictures = reader.open(query("Pictures/")).getOrNull()!!
+            val trips = FolderId("external_primary", "Pictures/Trips/")
+            val directory = reader.open(query("Pictures/"), FolderTarget.Directory(trips, 0)).getOrNull()!!
+            assertEquals(trips, (directory.resolvedTarget!!.entry as FolderEntry.Directory).id)
             val dirs = pictures.initialItems.map { it.entry }.filterIsInstance<FolderEntry.Directory>()
             assertEquals(setOf("Trips", "A%_", "Axx", "TripsExtra"), dirs.map { it.id.name }.toSet())
             assertEquals(2, dirs.first { it.id.name == "Trips" }.itemCount)
@@ -145,7 +152,7 @@ class FolderReaderTest {
                     10,
                 ).getOrNull()!!,
             )
-            val restoredRoot = reader.open(query(), FolderTarget("missing-stable-key", 0, rootPosition))
+            val restoredRoot = reader.open(query(), FolderTarget.Media(rootPosition, 0))
                 .getOrNull()!!
             assertEquals(10L, (restoredRoot.resolvedTarget!!.entry as FolderEntry.Media)
                 .item.media.key.mediaStoreId)
@@ -233,7 +240,7 @@ class FolderReaderTest {
             assertEquals(names.sortedWith(java.text.Collator.getInstance(java.util.Locale.ENGLISH)), names)
             val target = all[210]
             val position = (target.entry as FolderEntry.Media).item.position
-            val restored = reader.open(query("Pictures/"), FolderTarget(target.entry.stableKey, 0, position)).getOrNull()!!
+            val restored = reader.open(query("Pictures/"), FolderTarget.Media(position, 0)).getOrNull()!!
             assertEquals(target.entry.stableKey, restored.resolvedTarget!!.entry.stableKey)
             assertEquals(210, restored.resolvedTarget!!.globalOrdinal)
             assertTrue(restored.initialItems.any { it.entry.stableKey == target.entry.stableKey })
@@ -258,7 +265,7 @@ class FolderReaderTest {
                 ).getOrNull()!!,
             )
             for (position in listOf(missing(1_500), missing(500))) {
-                val opened = reader.open(query(), FolderTarget("deleted", 0, position)).getOrNull()!!
+                val opened = reader.open(query(), FolderTarget.Media(position, 0)).getOrNull()!!
                 val resolved = requireNotNull(opened.resolvedTarget)
                 assertEquals(1L, (resolved.entry as FolderEntry.Media).item.media.key.mediaStoreId)
                 assertEquals(2, resolved.globalOrdinal)

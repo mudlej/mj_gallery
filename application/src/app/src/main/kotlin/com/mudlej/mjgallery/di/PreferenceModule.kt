@@ -3,9 +3,11 @@ package com.mudlej.mjgallery.di
 import android.content.Context
 import com.mudlej.mjgallery.diagnostics.DiagnosticIdGenerator
 import com.mudlej.mjgallery.preferences.AppLocaleAdapter
+import com.mudlej.mjgallery.preferences.LastViewedMediaStore
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import com.mudlej.mjgallery.preferences.createAppLocaleAdapter
-import com.mudlej.mjgallery.preferences.createPreferenceStore
+import com.mudlej.mjgallery.preferences.PreferenceStores
+import com.mudlej.mjgallery.preferences.createPreferenceStores
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -30,17 +32,25 @@ object PreferenceModule {
 
     @Provides
     @Singleton
-    fun preferenceStore(
+    fun preferenceStores(
         @ApplicationContext context: Context,
         @ApplicationScope applicationScope: CoroutineScope,
         @AppIo ioDispatcher: CoroutineDispatcher,
         diagnosticIdGenerator: DiagnosticIdGenerator,
-    ): PreferenceStore = createPreferenceStore(
+    ): PreferenceStores = createPreferenceStores(
         context = context,
         processScope = applicationScope,
         ioDispatcher = ioDispatcher,
         nextDiagnosticId = diagnosticIdGenerator::nextId,
     )
+
+    @Provides
+    @Singleton
+    fun preferenceStore(stores: PreferenceStores): PreferenceStore = stores.preferences
+
+    @Provides
+    @Singleton
+    fun lastViewedMediaStore(stores: PreferenceStores): LastViewedMediaStore = stores.lastViewed
 
     @Provides
     @Singleton

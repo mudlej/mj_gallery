@@ -2,6 +2,8 @@ package com.mudlej.mjgallery.feature.browse
 
 import androidx.paging.PagingData
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
+import com.mudlej.mjgallery.domain.media.TimelineQuery
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.MediaAccessKind
 import com.mudlej.mjgallery.library.TimelineGeneration
@@ -58,10 +60,31 @@ internal fun TimelineGeneration.timelineContent(
         it.presentationRevision == presentationRevision &&
             it.timeZoneId == identity.query.timeZoneId && it.itemCount == itemCount
     },
-    navigationUnavailable = preparationFailed,
+    navigationUnavailable = preparationFailed || index != null && index.itemCount != itemCount,
     navigationRequest = navigation,
     acceptedRequestCursor = acceptedRequestCursor,
+    libraryItemCount = library.itemCount,
 )
+
+internal fun TimelineGeneration.matchesOpening(library: LibraryState.Ready, query: TimelineQuery,
+    membership: MediaCollectionMembership, navigation: TimelineNavigationRequest?): Boolean =
+    this.query == query && presentationRevision == library.presentationRevision &&
+        (if (membership == MediaCollectionMembership.Timeline) itemCount == library.itemCount else itemCount <= library.itemCount) &&
+        (navigation == null || resolvedTarget?.let {
+            it.globalOrdinal == navigation.position.globalOrdinal &&
+                java.time.Instant.ofEpochMilli(it.position.timelineInstant).atZone(query.zoneId()).toLocalDate().toEpochDay() == navigation.position.epochDay
+        } == true)
+
+internal fun TimelineDayIndex.matchesOpening(library: LibraryState.Ready, query: TimelineQuery,
+    membership: MediaCollectionMembership): Boolean = presentationRevision == library.presentationRevision &&
+    timeZoneId == query.timeZoneId &&
+    (if (membership == MediaCollectionMembership.Timeline) itemCount == library.itemCount else itemCount <= library.itemCount)
+
+internal fun TimelineScreenState.Content.withNavigationIndex(index: TimelineDayIndex?): TimelineScreenState.Content {
+    val matching = index?.takeIf { it.presentationRevision == presentationRevision &&
+        it.timeZoneId == generationIdentity.query.timeZoneId && it.itemCount == itemCount }
+    return copy(navigationIndex = matching, navigationUnavailable = matching == null)
+}
 
 internal fun TimelineResolvedTarget.timelinePlacement(
     placementId: Long,

@@ -50,68 +50,6 @@ class AlbumViewModelRaceTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     @Test
-    fun refreshActivityDoesNotRestartPendingReadsOrReplaceCachedPages() = runBlocking {
-        val library = MutableStateFlow<LibraryState>(ready(1).copy(refreshing = true))
-        val reader = DelayedReader().apply { blockRevision = 1 }
-        val store = ViewModelStore()
-        lateinit var catalog: AlbumsViewModel
-        lateinit var detail: AlbumDetailViewModel
-        onMain {
-            catalog = AlbumsViewModel(library, reader, SavedStateHandle())
-            detail = AlbumDetailViewModel(library, reader, SavedStateHandle())
-            store.put("catalog-refresh", catalog)
-            store.put("detail-refresh", detail)
-            detail.attach(ALBUM)
-        }
-        try {
-            withTimeout(5_000) {
-                reader.catalogStarted.await()
-                reader.detailStarted.await()
-            }
-            onMain { library.value = ready(1) }
-            reader.releaseCatalog.complete(Unit)
-            reader.releaseDetail.complete(Unit)
-            val catalogBefore = awaitCatalog(catalog, 1)
-            val detailBefore = awaitDetail(detail, 1)
-            assertFalse((catalogBefore.state as AlbumsScreenState.Content).refreshing)
-            assertFalse((detailBefore.state as AlbumDetailScreenState.Content).refreshing)
-
-            library.value = ready(1).copy(refreshing = true)
-            withTimeout(5_000) {
-                catalog.presentation.first { (it.state as? AlbumsScreenState.Content)?.refreshing == true }
-                detail.presentation.first { (it.state as? AlbumDetailScreenState.Content)?.refreshing == true }
-            }
-            assertSame(catalogBefore.pages, catalog.presentation.value.pages)
-            assertSame(detailBefore.pages, detail.presentation.value.pages)
-
-            library.value = ready(1).copy(refreshFailed = true)
-            withTimeout(5_000) {
-                catalog.presentation.first {
-                    (it.state as? AlbumsScreenState.Content)?.let { it.refreshFailed && !it.refreshing } == true
-                }
-                detail.presentation.first {
-                    (it.state as? AlbumDetailScreenState.Content)?.let { it.refreshFailed && !it.refreshing } == true
-                }
-            }
-            assertEquals(1, reader.catalogCalls.get())
-            assertEquals(1, reader.albumTargets.size)
-            assertSame(catalogBefore.pages, catalog.presentation.value.pages)
-            assertSame(detailBefore.pages, detail.presentation.value.pages)
-
-            library.value = LibraryState.Denied(MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED))
-            withTimeout(5_000) {
-                catalog.presentation.first { it.state is AlbumsScreenState.PermissionRequired }
-                detail.presentation.first { it.state is AlbumDetailScreenState.PermissionRequired }
-            }
-            Unit
-        } finally {
-            reader.releaseCatalog.complete(Unit)
-            reader.releaseDetail.complete(Unit)
-            onMain { store.clear() }
-        }
-    }
-
-    @Test
     fun catalogRetiresChangedGenerationBeforeReadAndCancelledReadCannotReturn() = runBlocking {
         val library = MutableStateFlow<LibraryState>(ready(1))
         val reader = DelayedReader()
@@ -146,219 +84,6 @@ class AlbumViewModelRaceTest {
                 .identity.presentationRevision)
         } finally {
             observations.cancelAndJoin()
-            onMain { store.clear() }
-        }
-    }
-
-    @Test
-    fun detailRetainsSafeChangedGenerationUntilTheMatchingReplacementArrives() = runBlocking {
-        val library = MutableStateFlow<LibraryState>(ready(1).copy(visibility = VISIBILITY))
-        val reader = DelayedReader()
-        val store = ViewModelStore()
-        lateinit var model: AlbumDetailViewModel
-        onMain {
-            model = AlbumDetailViewModel(library, reader, SavedStateHandle())
-            store.put("album-detail", model)
-            model.attach(ALBUM)
-        }
-        val installed = CopyOnWriteArrayList<Long>()
-        val observations = launch {
-            model.presentation.collect { presentation ->
-                (presentation.state as? AlbumDetailScreenState.Content)
-                    ?.identity?.presentationRevision?.let(installed::add)
-            }
-        }
-        try {
-            val before = awaitDetail(model, 1)
-            reader.revision = 2
-            reader.blockRevision = 2
-            library.value = ready(2).copy(visibility = VISIBILITY)
-            reader.detailStarted.await()
-            val pending = model.presentation.value.state as AlbumDetailScreenState.Content
-            assertEquals(1L, pending.identity.presentationRevision)
-            assertTrue(pending.outdated)
-            assertTrue(pending.refreshing)
-            assertSame(before.pages, model.presentation.value.pages)
-
-            reader.revision = 3
-            library.value = ready(3).copy(visibility = VISIBILITY)
-            reader.releaseDetail.complete(Unit)
-            awaitDetail(model, 3)
-
-            assertTrue(2L !in installed)
-            assertEquals(3L, (model.presentation.value.state as AlbumDetailScreenState.Content)
-                .identity.presentationRevision)
-        } finally {
-            observations.cancelAndJoin()
-            onMain { store.clear() }
-        }
-    }
-
-    @Test
-    fun detailImmediatelyRetiresCachedContentWhenAnyAuthorityIdentityOrTimeZoneFenceChanges() = runBlocking {
-        val changedScope = MediaAccessScope(MediaGrant.SELECTED, MediaGrant.FULL)
-        val scenarios: List<(MutableStateFlow<LibraryState>, AlbumDetailViewModel, DelayedReader) -> Unit> = listOf(
-            { library, _, reader ->
-                reader.revision = 2
-                reader.blockRevision = 2
-                library.value = ready(2).copy(scope = changedScope, visibility = VISIBILITY)
-            },
-            { library, _, reader ->
-                reader.revision = 2
-                reader.blockRevision = 2
-                library.value = ready(2).copy(visibility = VISIBILITY.copy(accessEpoch = 2))
-            },
-            { library, _, reader ->
-                reader.revision = 2
-                reader.blockRevision = 2
-                library.value = ready(2).copy(visibility = VISIBILITY.copy(
-                    volumeVersions = mapOf("external_primary" to "v2"),
-                ))
-            },
-            { _, model, reader ->
-                reader.blockRevision = 1
-                model.attach(AlbumId("external_primary", "Pictures/Other/"))
-            },
-            { _, model, reader ->
-                reader.blockRevision = 1
-                model.updateTimeZone("Pacific/Auckland")
-            },
-        )
-        scenarios.forEachIndexed { index, change ->
-            val library = MutableStateFlow<LibraryState>(ready(1).copy(visibility = VISIBILITY))
-            val reader = DelayedReader()
-            val store = ViewModelStore()
-            lateinit var model: AlbumDetailViewModel
-            onMain {
-                model = AlbumDetailViewModel(library, reader, SavedStateHandle())
-                store.put("unsafe-detail-$index", model)
-                model.updateTimeZone("UTC")
-                model.attach(ALBUM)
-            }
-            try {
-                awaitDetail(model, 1)
-                onMain { change(library, model, reader) }
-                withTimeout(5_000) { reader.detailStarted.await() }
-                assertEquals(AlbumDetailScreenState.Bootstrapping, model.presentation.value.state)
-            } finally {
-                reader.releaseDetail.complete(Unit)
-                onMain { store.clear() }
-            }
-        }
-    }
-
-    @Test
-    fun recoverableDetailReplacementFailureKeepsAuthorizedContentMarkedOutdated() = runBlocking {
-        val library = MutableStateFlow<LibraryState>(ready(1).copy(visibility = VISIBILITY))
-        val reader = DelayedReader()
-        val store = ViewModelStore()
-        lateinit var model: AlbumDetailViewModel
-        onMain {
-            model = AlbumDetailViewModel(library, reader, SavedStateHandle())
-            store.put("failed-detail", model)
-            model.attach(ALBUM)
-        }
-        try {
-            val before = awaitDetail(model, 1)
-            reader.revision = 2
-            reader.blockRevision = 2
-            library.value = ready(2).copy(visibility = VISIBILITY)
-            withTimeout(5_000) { reader.detailStarted.await() }
-            reader.albumFailure = AlbumReaderFailure.DATABASE_IO
-            reader.releaseDetail.complete(Unit)
-            val failed = withTimeout(5_000) {
-                model.presentation.first {
-                    (it.state as? AlbumDetailScreenState.Content)?.refreshFailed == true
-                }
-            }.state as AlbumDetailScreenState.Content
-            assertEquals(1L, failed.identity.presentationRevision)
-            assertTrue(failed.outdated)
-            assertFalse(failed.refreshing)
-            assertSame(before.pages, model.presentation.value.pages)
-            reader.albumFailure = null
-            onMain { model.retry() }
-            val replaced = awaitDetail(model, 2).state as AlbumDetailScreenState.Content
-            assertFalse(replaced.outdated)
-            assertFalse(replaced.refreshFailed)
-        } finally {
-            reader.releaseDetail.complete(Unit)
-            onMain { store.clear() }
-        }
-    }
-
-    @Test
-    fun staleDetailReadsKeepAuthorizedContentUntilTheMatchingRevisionArrives() = runBlocking {
-        val library = MutableStateFlow<LibraryState>(ready(1).copy(visibility = VISIBILITY))
-        val reader = DelayedReader()
-        val store = ViewModelStore()
-        lateinit var model: AlbumDetailViewModel
-        onMain {
-            model = AlbumDetailViewModel(library, reader, SavedStateHandle())
-            store.put("stale-detail", model)
-            model.attach(ALBUM)
-        }
-        try {
-            val before = awaitDetail(model, 1)
-            reader.revision = 2
-            reader.blockRevision = 2
-            library.value = ready(2).copy(visibility = VISIBILITY)
-            withTimeout(5_000) { reader.detailStarted.await() }
-            reader.albumFailure = AlbumReaderFailure.STALE_GENERATION
-            reader.releaseDetail.complete(Unit)
-            withTimeout(5_000) { reader.albumReturns.first { it >= 2 } }
-            var retained = model.presentation.value.state as AlbumDetailScreenState.Content
-            assertEquals(1L, retained.identity.presentationRevision)
-            assertTrue(retained.outdated)
-            assertTrue(retained.refreshing)
-            assertFalse(retained.refreshFailed)
-            assertSame(before.pages, model.presentation.value.pages)
-
-            reader.albumFailure = null
-            reader.revision = 3
-            onMain { model.retry() }
-            withTimeout(5_000) { reader.albumReturns.first { it >= 3 } }
-            retained = model.presentation.value.state as AlbumDetailScreenState.Content
-            assertEquals(1L, retained.identity.presentationRevision)
-            assertTrue(retained.outdated)
-            assertSame(before.pages, model.presentation.value.pages)
-
-            library.value = ready(3).copy(visibility = VISIBILITY)
-            assertEquals(3L, (awaitDetail(model, 3).state as AlbumDetailScreenState.Content)
-                .identity.presentationRevision)
-        } finally {
-            reader.releaseDetail.complete(Unit)
-            onMain { store.clear() }
-        }
-    }
-
-    @Test
-    fun acknowledgedZeroOrdinalAndOffsetRemainAnExplicitRestoredMediaPlacement() = runBlocking {
-        val library = MutableStateFlow<LibraryState>(ready(1))
-        val reader = DelayedReader()
-        val store = ViewModelStore()
-        lateinit var model: AlbumDetailViewModel
-        onMain {
-            model = AlbumDetailViewModel(library, reader, SavedStateHandle())
-            store.put("zero-detail", model)
-            model.attach(ALBUM)
-        }
-        try {
-            val initial = awaitDetail(model, 1).state as AlbumDetailScreenState.Content
-            assertEquals(AlbumDetailPlacement.START_GROUP_HEADER, initial.placement)
-            onMain { model.updateAnchor(initial.resolvedAnchor.copy(pixelOffset = 0)) }
-            assertEquals(
-                AlbumDetailPlacement.RESTORED_MEDIA,
-                (model.presentation.value.state as AlbumDetailScreenState.Content).placement,
-            )
-
-            reader.revision = 2
-            library.value = ready(2)
-            val restored = awaitDetail(model, 2).state as AlbumDetailScreenState.Content
-            assertTrue(reader.albumTargets.last() is AlbumContentTarget.Media)
-            assertEquals(0, restored.resolvedAnchor.globalOrdinal)
-            assertEquals(0, restored.resolvedAnchor.pixelOffset)
-            assertEquals(AlbumDetailPlacement.RESTORED_MEDIA, restored.placement)
-        } finally {
             onMain { store.clear() }
         }
     }
@@ -468,12 +193,6 @@ class AlbumViewModelRaceTest {
         }
     }
 
-    private suspend fun awaitDetail(model: AlbumDetailViewModel, revision: Long) = withTimeout(5_000) {
-        model.presentation.first {
-            (it.state as? AlbumDetailScreenState.Content)?.identity?.presentationRevision == revision
-        }
-    }
-
     private fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
 
     private class DelayedReader : AlbumReader {
@@ -488,6 +207,16 @@ class AlbumViewModelRaceTest {
         val catalogCalls = AtomicInteger()
         @Volatile var catalogFailure: AlbumReaderFailure? = null
         @Volatile var albumFailure: AlbumReaderFailure? = null
+
+        override suspend fun catalogAlbumIds(revision: Long) =
+            if (revision == this.revision) listOf(ALBUM).right() else AlbumReaderFailure.STALE_GENERATION.left()
+
+        override suspend fun albumDays(album: AlbumId, timeZoneId: String) =
+            com.mudlej.mjgallery.domain.media.TimelineDayIndex.Builder(revision, timeZoneId).apply {
+                check(album == ALBUM)
+                append(java.time.Instant.ofEpochMilli(POSITION.timelineInstant).atZone(java.time.ZoneId.of(timeZoneId))
+                    .toLocalDate().toEpochDay(), 1)
+            }.build().right()
 
         override suspend fun openCatalog(target: AlbumCatalogTarget?) = run {
             catalogCalls.incrementAndGet()

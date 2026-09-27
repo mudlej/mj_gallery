@@ -30,6 +30,17 @@ import org.junit.jupiter.api.Test
 
 class NavigationCoordinatorTest {
     @Test
+    fun `durable stack is applied before dependent completion callback`() = runBlocking {
+        val events = mutableListOf<String>()
+        val coordinator = LatestNavigationCoordinator { true }
+        val first = coordinator.request(NavigationRequest(listOf(RootKey(RootDestination.ALBUMS)))) {
+            events += "completed:$it"
+        }!!
+        coordinator.persist(first) { events += "applied:${it.selectedRoot}" }
+        assertEquals(listOf("applied:ALBUMS", "completed:true"), events)
+    }
+
+    @Test
     fun `coordinator returns only the last durably accepted stack for application`() = runBlocking {
         val writes = mutableListOf<NavigationRequest>()
         val coordinator = LatestNavigationCoordinator { request ->

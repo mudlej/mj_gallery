@@ -93,6 +93,7 @@ internal object AlbumSql {
     """
 
     const val CATALOG_COUNT = "SELECT COUNT(*) " + ACTIVE_ALBUMS
+    const val CATALOG_IDENTITIES = "SELECT g.volumeName, g.relativePath " + ACTIVE_ALBUMS
     const val CATALOG_START = CATALOG_SELECT + CATALOG_FROM + CATALOG_ORDER + " LIMIT :limit"
     const val CATALOG_AFTER = CATALOG_SELECT + CATALOG_FROM + AFTER_CATALOG_POSITION +
         CATALOG_ORDER + " LIMIT :limit"
@@ -128,6 +129,14 @@ internal object AlbumSql {
     """ + OLDEST_ORDER + " LIMIT :limit"
     const val CONTENT_EXACT = SELECT_MEDIA + ALBUM_ROWS +
         " AND m.kind = :kind AND m.mediaStoreId = :mediaStoreId LIMIT 1"
+    const val CONTENT_AT_OFFSET = SELECT_MEDIA + ALBUM_ROWS + NEWEST_ORDER + " LIMIT 1 OFFSET :offset"
+    private const val DAY_SELECT = "SELECT m.timelineInstant, m.timelineSortInstant, m.dateAddedSortValue, m.kind, m.mediaStoreIdSortValue "
+    const val DAY_START = DAY_SELECT + ALBUM_ROWS + OLDEST_ORDER + " LIMIT :limit"
+    const val DAY_AFTER = DAY_SELECT + ALBUM_ROWS + """
+        AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,
+             m.mediaStoreIdSortValue) <
+            (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind, :mediaStoreIdSortValue)
+    """ + OLDEST_ORDER + " LIMIT :limit"
     const val CONTENT_COUNT_BEFORE = "SELECT COUNT(*) " + ALBUM_ROWS + """
         AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,
              m.mediaStoreIdSortValue) <

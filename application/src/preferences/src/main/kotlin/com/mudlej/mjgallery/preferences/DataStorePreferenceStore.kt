@@ -5,6 +5,7 @@ import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -25,6 +26,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -39,19 +41,26 @@ import kotlinx.serialization.json.JsonPrimitive
 
 internal const val PREFERENCE_STORE_FILE_NAME = "mj_gallery_preferences"
 
-fun createPreferenceStore(
+class PreferenceStores internal constructor(
+    val preferences: PreferenceStore,
+    val lastViewed: LastViewedMediaStore,
+)
+
+fun createPreferenceStores(
     context: Context,
     processScope: CoroutineScope,
     ioDispatcher: CoroutineDispatcher,
     nextDiagnosticId: () -> DiagnosticId,
-): PreferenceStore = DataStorePreferenceStore(
-    dataStore = createPreferenceDataStore(
+): PreferenceStores {
+    val dataStore = createPreferenceDataStore(
         scope = processScope,
         produceFile = { context.preferencesDataStoreFile(PREFERENCE_STORE_FILE_NAME) },
-    ),
-    ioDispatcher = ioDispatcher,
-    nextDiagnosticId = nextDiagnosticId,
-)
+    )
+    return PreferenceStores(
+        DataStorePreferenceStore(dataStore, ioDispatcher, nextDiagnosticId),
+        DataStoreLastViewedMediaStore(dataStore, ioDispatcher, nextDiagnosticId),
+    )
+}
 
 internal fun createPreferenceDataStore(
     scope: CoroutineScope,
@@ -248,6 +257,7 @@ internal class DataStorePreferenceStore(
 ) : PreferenceStore {
     override val state: Flow<PreferenceLoadState> = dataStore.data
         .map(::decodeLoadState)
+        .distinctUntilChanged()
         .catch { failure ->
             when (failure) {
                 is CancellationException -> throw failure
@@ -311,6 +321,10 @@ internal class DataStorePreferenceStore(
     override suspend fun updateFoldersLayout(
         layout: CollectionLayout,
     ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.foldersLayout] = layout.name }
+
+    override suspend fun updateNavigationAnimations(
+        enabled: Boolean,
+    ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.navigationAnimations] = enabled }
 
     private suspend fun update(
         mutate: (MutablePreferences) -> Unit,
@@ -380,6 +394,7 @@ internal class DataStorePreferenceStore(
             expandedFolderMediaGridDensity = expandedFolderMediaGridDensity,
             albumsLayout = albumsLayout,
             foldersLayout = foldersLayout,
+            navigationAnimations = stored[Keys.navigationAnimations] ?: true,
             secondaryRoutes = secondaryRoutes,
         )
     }
@@ -426,6 +441,7 @@ internal class DataStorePreferenceStore(
         val expandedFolderMediaGridDensity = stringPreferencesKey("folder_media_grid_wide_columns")
         val albumsLayout = stringPreferencesKey("albums_layout")
         val foldersLayout = stringPreferencesKey("folders_layout")
+        val navigationAnimations = booleanPreferencesKey("navigation_animations")
 
         fun timelineGridColumns(
             profile: TimelineGridProfile,

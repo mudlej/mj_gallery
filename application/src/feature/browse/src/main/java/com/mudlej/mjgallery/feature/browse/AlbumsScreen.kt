@@ -295,6 +295,7 @@ private fun AlbumsGrid(
             AlbumEntryWarmupEffect(gridState, pageValues, content.identity,
                 placementAcknowledged && !content.catalogOutdated, prefetch, onWarmupAlbumPage)
         }
+        val names = resolvedAlbumDisplayNames(content.nameCollisions)
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
@@ -317,7 +318,7 @@ private fun AlbumsGrid(
                 if (value != null && value.identity == content.identity) {
                     AlbumCard(
                         value.item,
-                        value.item.summary.id.isolatedDisplayName(),
+                        names[value.item.summary.id] ?: value.item.summary.id.isolatedDisplayName(),
                         tileEdgePx,
                         preview,
                         onOpenAlbum,

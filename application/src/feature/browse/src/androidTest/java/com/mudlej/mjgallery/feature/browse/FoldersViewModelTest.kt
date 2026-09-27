@@ -126,7 +126,7 @@ class FoldersViewModelTest {
         val next = Fixture(saved)
         try {
             assertEquals(-19, next.content().anchor.pixelOffset)
-            assertEquals("volume:external_primary", next.reader.target?.stableKey)
+            assertEquals(FolderTarget.Volume("external_primary", 0), next.reader.target)
             next.reader.resolveRoot = true
             instrumentation.runOnMainSync { next.model.attach(query.copy(folder = FolderId("external_primary", "Pictures/Gone/"))) }
             val redirect = withTimeout(5_000) { next.model.presentation.first { it.state is FoldersState.Redirect } }.state as FoldersState.Redirect

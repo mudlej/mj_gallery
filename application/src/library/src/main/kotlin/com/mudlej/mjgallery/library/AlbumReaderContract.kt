@@ -4,6 +4,7 @@ import androidx.paging.PagingData
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import java.time.ZoneId
@@ -19,6 +20,10 @@ interface AlbumReader {
         timeZoneId: String,
         target: AlbumContentTarget = AlbumContentTarget.Start,
     ): Either<AlbumReaderFailure, AlbumContentGeneration>
+
+    suspend fun catalogAlbumIds(revision: Long): Either<AlbumReaderFailure, List<AlbumId>>
+
+    suspend fun albumDays(album: AlbumId, timeZoneId: String): Either<AlbumReaderFailure, TimelineDayIndex>
 }
 
 interface AlbumWarmupReader {
@@ -89,6 +94,12 @@ class AlbumCatalogGeneration(
 
 sealed interface AlbumContentTarget {
     data object Start : AlbumContentTarget
+
+    data class Ordinal(val value: Int) : AlbumContentTarget
+
+    data class Fraction(val value: Double) : AlbumContentTarget {
+        init { require(value in 0.0..1.0) }
+    }
 
     data class Media(
         val position: TimelinePosition,

@@ -62,6 +62,7 @@ import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.library.FolderEntry
+import com.mudlej.mjgallery.library.FolderTarget
 import com.mudlej.mjgallery.preferences.MediaGridDensity
 import java.text.NumberFormat
 import java.time.Instant
@@ -174,6 +175,7 @@ private fun FolderGrid(
     returning: Boolean,
     returnedKey: MediaKey?,
 ) {
+    val lastViewed = LocalLastViewedMedia.current.value
     val usingSeed = pagingIdentity != content.identity || items.itemSnapshotList.items.isEmpty()
     val values = if (usingSeed) content.initialItems else items.itemSnapshotList.items
     val computedSlots = remember(values, content.identity) {
@@ -186,7 +188,8 @@ private fun FolderGrid(
         }
     }
     val slots = computedSlots
-    val headerPosition = content.anchor.target.mediaPosition?.takeIf { content.anchor.dayHeader }
+    val mediaTarget = content.anchor.target as? FolderTarget.Media
+    val headerPosition = mediaTarget?.position?.takeIf { content.anchor.dayHeader }
     val targetKey = if (headerPosition != null) folderDayKey(headerPosition.key.volumeName,
         Instant.ofEpochMilli(headerPosition.timelineInstant).atZone(ZoneId.of(content.identity.query.timeZoneId)).toLocalDate().toEpochDay())
         else content.anchor.target.stableKey
@@ -223,7 +226,7 @@ private fun FolderGrid(
             } == true
         }.first { it }
         placed = true
-        onPlacement(content.identity, content.anchor.target.mediaPosition?.key)
+        onPlacement(content.identity, mediaTarget?.position?.key)
         if (returning) grid.layoutInfo.visibleItemsInfo.firstOrNull()?.let { visible ->
             slots.getOrNull(visible.index)?.let { slot ->
                 onAnchorChanged(content.identity, FolderViewport(slot.value.item.target(), visible.offset.y, slot.dayHeader))
@@ -304,7 +307,7 @@ private fun FolderGrid(
                     }, onOpenFolder)
                     is FolderEntry.Media -> if (slot.dayHeader) TimelineDayHeader(entry.item.epochDay, locale)
                         else TimelineTile(entry.item, entry.directItemCount, preview, edge, false,
-                            glowing = entry.item.media.key == returnedKey)
+                            glowing = entry.item.media.key == returnedKey, lastViewed = entry.item.media.key == lastViewed)
                 }
             }
             if (pageRefreshFailed) {

@@ -370,6 +370,7 @@ class TimelineInteractionParityTest {
         root.performTouchInput { down(thumb) }
         val wheel = compose.onNodeWithTag(wheelTag).fetchSemanticsNode().boundsInRoot.center
         root.performTouchInput { moveTo(wheel) }
+        compose.holdOnWheel()
         val panel = panelBounds()
         root.performTouchInput { up() }
         panel

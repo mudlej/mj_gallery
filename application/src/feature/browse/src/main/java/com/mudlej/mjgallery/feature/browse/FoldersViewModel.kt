@@ -11,6 +11,7 @@ import com.mudlej.mjgallery.library.FolderGeneration
 import com.mudlej.mjgallery.library.FolderQuery
 import com.mudlej.mjgallery.library.FolderReader
 import com.mudlej.mjgallery.library.FolderReaderFailure
+import com.mudlej.mjgallery.library.FolderTarget
 import com.mudlej.mjgallery.library.LibraryCoordinator
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.RefreshTrigger
@@ -81,10 +82,7 @@ internal class FoldersViewModel private constructor(
 
     fun returnFromViewer(request: ViewerReturnRequest) {
         if (!viewerReturn.begin(request)) return
-        val key = request.position.key
-        val stableKey = "media:${key.volumeName.length}:${key.volumeName}:${key.kind}:${key.mediaStoreId}"
-        returnTarget = FolderViewport(com.mudlej.mjgallery.library.FolderTarget(stableKey, 0,
-            request.position), 0)
+        returnTarget = FolderViewport(FolderTarget.Media(request.position, 0), 0)
         val content = presentation.value.state as? FoldersState.Content
         if (content != null) mutablePresentation.value = presentation.value.copy(state = content.copy(outdated = true))
         retries.value++
@@ -168,7 +166,7 @@ internal class FoldersViewModel private constructor(
             latest.refreshing, refreshFailed = latest.refreshFailed,
             previousViewport = anchor?.takeIf { returning && current?.identity?.revision == library.presentationRevision &&
                 current.identity.query == attached.query }), pages)
-        viewerReturn.resolved(identity.sequence, resolvedAnchor.target.mediaPosition?.key)
+        viewerReturn.resolved(identity.sequence, (resolvedAnchor.target as? FolderTarget.Media)?.position?.key)
     }
 
     fun updateAnchor(identity: FolderIdentity, updated: FolderViewport) {

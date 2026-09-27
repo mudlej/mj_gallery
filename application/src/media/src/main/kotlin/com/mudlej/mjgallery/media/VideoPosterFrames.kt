@@ -19,6 +19,7 @@ import javax.inject.Singleton
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+import kotlinx.coroutines.CancellationException
 import okio.buffer
 
 internal const val PREVIEW_TRANSFORM_VIDEO_POSTER = "center-crop-poster-v2"
@@ -85,6 +86,20 @@ internal fun posterFrameScore(luma: DoubleArray, side: Int = POSTER_SAMPLE_PX): 
 
 internal class PosterFrame(val micros: Long, val bitmap: Bitmap, val sampled: Boolean)
 
+private fun argb() = MediaMetadataRetriever.BitmapParams().apply { setPreferredConfig(Bitmap.Config.ARGB_8888) }
+
+internal fun posterFrameMissing(hasVideo: String?): IOException =
+    if (hasVideo == "yes") IOException("Video frame temporarily unavailable") else PreviewUnreadable()
+
+internal fun exactPosterBitmap(bitmap: Bitmap, width: Int, height: Int): Bitmap {
+    if (bitmap.width == width && bitmap.height == height && bitmap.config == Bitmap.Config.ARGB_8888) return bitmap
+    val software = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, false)
+    val scaled = if (software.width == width && software.height == height) software
+        else Bitmap.createScaledBitmap(software, width, height, true)
+    for (intermediate in setOf(bitmap, software)) if (intermediate !== scaled) intermediate.recycle()
+    return scaled
+}
+
 @Singleton
 internal class VideoPosterFrames @Inject constructor(@ApplicationContext private val context: Context) {
     private val chosen = object : LinkedHashMap<String, Long>(64, .75f, true) {
@@ -94,7 +109,7 @@ internal class VideoPosterFrames @Inject constructor(@ApplicationContext private
     @Synchronized fun known(key: MediaKey, generationModified: Long, size: Long): Long? = chosen[recordKey(key, generationModified, size)]
 
     fun frame(key: MediaKey, generationModified: Long, size: Long, uri: Uri, cache: DiskCache?,
-        width: Int, height: Int, fill: Boolean): PosterFrame {
+        width: Int, height: Int, fill: Boolean, cancelled: () -> Boolean = { false }): PosterFrame {
         val record = recordKey(key, generationModified, size)
         val known = synchronized(this) { chosen[record] } ?: read(cache, record)
         val descriptor = try {
@@ -118,18 +133,22 @@ internal class VideoPosterFrames @Inject constructor(@ApplicationContext private
                 remember(cache, record, known, 0L)
                 return it
             }
-            fun at(micros: Long): Bitmap? = try {
-                val frame = if (sourceWidth > 0 && sourceHeight > 0) {
-                    retriever.getScaledFrameAtTime(micros, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetWidth, targetHeight)
-                } else retriever.getFrameAtTime(micros, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                frame?.let { exact(it, if (sourceWidth > 0) targetWidth else it.width, if (sourceHeight > 0) targetHeight else it.height) }
-            } catch (_: RuntimeException) {
-                null
+            fun at(micros: Long): Bitmap? {
+                if (cancelled()) throw CancellationException("Video poster no longer needed")
+                return try {
+                    val frame = if (sourceWidth > 0 && sourceHeight > 0) {
+                        retriever.getScaledFrameAtTime(micros, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, targetWidth, targetHeight, argb())
+                    } else retriever.getFrameAtTime(micros, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, argb())
+                    frame?.let { exactPosterBitmap(it, if (sourceWidth > 0) targetWidth else it.width, if (sourceHeight > 0) targetHeight else it.height) }
+                } catch (_: RuntimeException) {
+                    null
+                }
             }
-            if (known != null) return PosterFrame(known, at(known) ?: throw PreviewUnreadable(), sampled)
+            fun missing() = posterFrameMissing(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO))
+            if (known != null) return PosterFrame(known, at(known) ?: throw missing(), sampled)
             val durationUs = (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) * 1_000L
             val (micros, bitmap) = choosePoster(posterCandidateMicros(durationUs), { micros -> at(micros)?.let { it to score(it) } }, Bitmap::recycle)
-                ?: (0L to (at(0L) ?: throw PreviewUnreadable()))
+                ?: (0L to (at(0L) ?: throw missing()))
             remember(cache, record, null, micros)
             return PosterFrame(micros, bitmap, sampled)
         } finally {
@@ -166,18 +185,9 @@ internal class VideoPosterFrames @Inject constructor(@ApplicationContext private
         while (bounds.outWidth / (sample * 2) >= bounds.outWidth * multiplier &&
             bounds.outHeight / (sample * 2) >= bounds.outHeight * multiplier) sample *= 2
         val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-        val target = exact(bitmap, (bounds.outWidth * multiplier).roundToInt().coerceAtLeast(1),
+        val target = exactPosterBitmap(bitmap, (bounds.outWidth * multiplier).roundToInt().coerceAtLeast(1),
             (bounds.outHeight * multiplier).roundToInt().coerceAtLeast(1))
         return PosterFrame(0L, target, multiplier < 1.0)
-    }
-
-    private fun exact(bitmap: Bitmap, width: Int, height: Int): Bitmap {
-        if (bitmap.width == width && bitmap.height == height && bitmap.config == Bitmap.Config.ARGB_8888) return bitmap
-        val software = if (bitmap.config == Bitmap.Config.ARGB_8888) bitmap else bitmap.copy(Bitmap.Config.ARGB_8888, false)
-        val scaled = Bitmap.createScaledBitmap(software, width, height, true)
-        if (software !== bitmap) software.recycle()
-        if (scaled !== bitmap) bitmap.recycle()
-        return scaled
     }
 
     private fun score(bitmap: Bitmap): PosterFrameScore {

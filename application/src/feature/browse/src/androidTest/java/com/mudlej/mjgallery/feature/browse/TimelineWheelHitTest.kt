@@ -50,7 +50,9 @@ class TimelineWheelHitTest {
 
             root.performTouchInput { down(thumb.center) }
             val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
-            root.performTouchInput { moveTo(day.center); up() }
+            root.performTouchInput { moveTo(day.center) }
+            compose.holdOnWheel()
+            root.performTouchInput { up() }
             compose.onNodeWithTag("timeline-scroll-handle").assertDoesNotExist()
             compose.onNodeWithTag("timeline-date-wheel-dismiss").performClick()
         }
@@ -69,7 +71,9 @@ class TimelineWheelHitTest {
         compose.onNodeWithTag("timeline-scroll-handle").assertExists()
         val liveNeighbor = compose.onNodeWithTag("timeline-year-wheel-step-1", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
-        root.performTouchInput { moveTo(liveNeighbor.center); up() }
+        root.performTouchInput { moveTo(liveNeighbor.center) }
+        compose.holdOnWheel()
+        root.performTouchInput { up() }
         compose.onNodeWithTag("timeline-scroll-handle").assertDoesNotExist()
         compose.onNodeWithTag("timeline-date-wheel-dismiss").assertExists()
     }

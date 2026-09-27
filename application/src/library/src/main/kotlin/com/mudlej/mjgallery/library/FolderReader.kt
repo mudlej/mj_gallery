@@ -131,15 +131,13 @@ internal class FolderListing(
     suspend fun resolve(target: FolderTarget?): FolderPageItem? {
         if (count == 0) return null
         if (target == null) return first()
-        val volumeTarget = target.volumeName ?: target.stableKey.removePrefix("volume:")
-            .takeIf { target.stableKey.startsWith("volume:") }
-        sections.firstOrNull { it.header && it.volume == volumeTarget }?.let { section ->
-            return FolderPageItem(FolderEntry.Volume(section.volume), section.start, snapshot.presentationRevision)
-        }
-        val folderTarget = target.folder ?: parseFolderStableKey(target.stableKey)
-        if (folderTarget != null) resolveFolder(folderTarget)?.let { return it }
-        target.mediaPosition?.let { position -> resolveMedia(position)?.let { return it } }
-        return first()
+        return when (target) {
+            is FolderTarget.Volume -> sections.firstOrNull { it.header && it.volume == target.volumeName }?.let { section ->
+                FolderPageItem(FolderEntry.Volume(section.volume), section.start, snapshot.presentationRevision)
+            }
+            is FolderTarget.Directory -> resolveFolder(target.folder)
+            is FolderTarget.Media -> resolveMedia(target.position)
+        } ?: first()
     }
 
     suspend fun window(anchor: FolderPageItem, size: Int): List<FolderPageItem> {
@@ -543,17 +541,3 @@ private fun FolderChildPageRow.coverMedia() = com.mudlej.mjgallery.domain.media.
 
 private fun TimelinePosition.epochDay(zone: ZoneId) =
     Instant.ofEpochMilli(timelineInstant).atZone(zone).toLocalDate().toEpochDay()
-
-private fun parseFolderStableKey(value: String): FolderId? {
-    if (!value.startsWith("folder:")) return null
-    val lengthEnd = value.indexOf(':', 7).takeIf { it > 7 } ?: return null
-    val volumeLength = value.substring(7, lengthEnd).toIntOrNull() ?: return null
-    val volumeStart = lengthEnd + 1
-    val volumeEnd = volumeStart + volumeLength
-    if (volumeEnd >= value.length || value.getOrNull(volumeEnd) != ':') return null
-    val pathLengthEnd = value.indexOf(':', volumeEnd + 1).takeIf { it > volumeEnd + 1 } ?: return null
-    val pathLength = value.substring(volumeEnd + 1, pathLengthEnd).toIntOrNull() ?: return null
-    val path = value.substring(pathLengthEnd + 1)
-    if (path.length != pathLength) return null
-    return runCatching { FolderId(value.substring(volumeStart, volumeEnd), path) }.getOrNull()
-}

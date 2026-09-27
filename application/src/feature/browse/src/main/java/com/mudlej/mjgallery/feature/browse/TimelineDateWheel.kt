@@ -2,7 +2,7 @@ package com.mudlej.mjgallery.feature.browse
 
 import android.text.format.DateFormat as AndroidDateFormat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
@@ -318,7 +318,7 @@ private fun TimelineDateWheelColumn(
             key(column.column.identity) {
                 val animatedIndex by animateFloatAsState(
                     column.selectedIndex.toFloat(),
-                    tween(180),
+                    spring(dampingRatio = 1f, stiffness = 700f),
                     label = "$testTag-position",
                 )
             Surface(
