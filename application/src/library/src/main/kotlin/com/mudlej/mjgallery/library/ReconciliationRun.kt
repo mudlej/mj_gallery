@@ -125,5 +125,13 @@ private fun StagedMedia.toStaging(runId: String, epoch: Long) = ReconcileStaging
     size = size,
     isPending = isPending,
     isTrashed = isTrashed,
+    expiresAtSeconds = expiresAtSeconds,
+    generationAdded = generationAdded,
     candidateAccessEpoch = epoch,
 )
+
+internal fun StagedMedia.toTrashItem(epoch: Long, knownTrashedAtMillis: Long? = null) =
+    com.mudlej.mjgallery.library.db.TrashItemEntity(
+        volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height, durationMillis,
+        timelineInstant, dateAdded, generationModified, size, epoch, generationAdded, expiresAtSeconds, knownTrashedAtMillis,
+    )

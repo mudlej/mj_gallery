@@ -45,6 +45,66 @@ class ViewerSessionTest {
         override fun discardOpening(id: String?) = Unit
         @Composable override fun Fit(frame: ViewerFrame, modifier: Modifier) = Unit
     }
+    @Test fun trashDescriptorPreservesReadContextOrderAndUnknownDates() {
+        for (date in listOf<Long?>(null, 5000L)) {
+            val source = item(1).copy(readContext = com.mudlej.mjgallery.domain.media.MediaReadContext.TRASH,
+                trashPosition = com.mudlej.mjgallery.domain.media.TrashPosition(date, item(1).key))
+            val request = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Trash("صور")), source)
+            assertEquals(request, request.toViewerBundle().viewerRequest())
+            assertNull(request.toViewerBundle().apply { putInt("version", 2) }.viewerRequest())
+        }
+    }
+
+    @Test fun changedTrashDateRebindsRemovalAnchorWithoutChangingSourceVersion() {
+        val anchors = mutableListOf<com.mudlej.mjgallery.domain.media.TrashPosition>()
+        val callbacks = mutableListOf<FlowCollector<Either<TimelineReaderFailure, ViewerWindow>>>()
+        val reader = object : ViewerReader {
+            override fun observe(collection: MediaCollection, anchor: TimelinePosition):
+                Flow<Either<TimelineReaderFailure, ViewerWindow>> = error("Trash must use deletion order")
+            override fun observeTrash(collection: MediaCollection, anchor: com.mudlej.mjgallery.domain.media.TrashPosition) =
+                object : Flow<Either<TimelineReaderFailure, ViewerWindow>> {
+                    override suspend fun collect(collector: FlowCollector<Either<TimelineReaderFailure, ViewerWindow>>) {
+                        anchors += anchor
+                        callbacks += collector
+                        awaitCancellation()
+                    }
+                }
+        }
+        fun trashed(id: Long, date: Long?) = item(id).copy(
+            readContext = com.mudlej.mjgallery.domain.media.MediaReadContext.TRASH,
+            trashPosition = com.mudlej.mjgallery.domain.media.TrashPosition(date, item(id).key),
+        )
+        val unknown = trashed(2, null)
+        val known = unknown.copy(trashPosition = com.mudlej.mjgallery.domain.media.TrashPosition(5_000, unknown.key))
+        val newer = trashed(3, 6_000)
+        val older = trashed(1, 4_000)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val owner = ViewModelStore()
+            val saved = SavedStateHandle()
+            val model = ViewerViewModel(saved, reader,
+                VideoSessionEngineFactory { error("Still-only viewer") },
+                AnimatedMediaEngineFactory { error("Still-only viewer") }, previews)
+            owner.put("viewer", model)
+            try {
+                model.open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Trash()), unknown))
+                runBlocking {
+                    callbacks.single().emit(ViewerWindow(listOf(newer), known, listOf(older), 1, 3, 1).right())
+                }
+                assertEquals(listOf(unknown.trashPosition, known.trashPosition), anchors)
+                assertEquals(known, saved.get<android.os.Bundle>("viewer.request")!!.viewerRequest()!!.item)
+                runBlocking {
+                    callbacks.first().emit(ViewerWindow(listOf(older), null, emptyList(), 2, 2, 2).right())
+                }
+                assertTrue(model.state.value.pages.single { it.media.key == known.key }.available)
+                runBlocking {
+                    callbacks.last().emit(ViewerWindow(listOf(newer), null, listOf(older), 1, 2, 2).right())
+                }
+                assertEquals(listOf(ViewerPage(newer), ViewerPage(known, false), ViewerPage(older)), model.state.value.pages)
+                assertEquals(known.trashPosition, model.state.value.request!!.item.trashPosition)
+            } finally { owner.clear() }
+        }
+    }
+
     @Test fun requestMembershipParcelsAndVersionOneMigratesByRetainedSurface() {
         val requests = listOf(
             MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), item(1)),
@@ -73,6 +133,7 @@ class ViewerSessionTest {
                 remove("membership")
                 putString("surface", request.collection.surface.name)
                 when (val membership = request.collection.membership) {
+                    is MediaCollectionMembership.Trash -> error("Not a legacy descriptor")
                     MediaCollectionMembership.Timeline -> {
                         putString("directory.volume", null)
                         putString("directory.path", null)
@@ -162,6 +223,71 @@ class ViewerSessionTest {
 
     private fun item(id: Long) = MediaTile(MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull()!!,
         "$id.jpg", "image/jpeg", 20, 30, 0, id * 1000, id, 1, 100)
+
+    @Test fun verifiedViewerRemovalUsesFreshNeighboursAndExitsOnlyAfterSuccessfulRead() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        for (action in com.mudlej.mjgallery.library.MutationAction.entries) {
+            for (neighbours in listOf(listOf(item(3), item(1)), listOf(item(3)), emptyList())) {
+                val callbacks = mutableListOf<FlowCollector<Either<TimelineReaderFailure, ViewerWindow>>>()
+                val reader = object : ViewerReader {
+                    override fun observe(collection: MediaCollection, anchor: TimelinePosition) =
+                        object : Flow<Either<TimelineReaderFailure, ViewerWindow>> {
+                            override suspend fun collect(collector: FlowCollector<Either<TimelineReaderFailure, ViewerWindow>>) {
+                                callbacks += collector
+                                awaitCancellation()
+                            }
+                        }
+                    override fun observeTrash(collection: MediaCollection, anchor: com.mudlej.mjgallery.domain.media.TrashPosition) =
+                        observe(collection, TimelinePosition(0, 0, anchor.key))
+                }
+                val collection = MediaCollection(if (action == com.mudlej.mjgallery.library.MutationAction.TRASH)
+                    MediaCollectionMembership.Timeline else MediaCollectionMembership.Trash())
+                val selected = item(2)
+                val request = MediaViewingRequest(collection, selected)
+                val saved = SavedStateHandle()
+                val owner = ViewModelStore()
+                instrumentation.runOnMainSync {
+                    val model = ViewerViewModel(saved, reader, VideoSessionEngineFactory { error("Still") },
+                        AnimatedMediaEngineFactory { error("Still") }, previews)
+                    owner.put("viewer", model)
+                    try {
+                        model.open(request)
+                        runBlocking { callbacks.last().emit(ViewerWindow(listOf(item(3)), null, listOf(item(1)), 1, 2, 1).right()) }
+                        assertEquals(selected.key, model.state.value.request!!.item.key)
+                        assertFalse(model.state.value.exitRequested)
+                        val id = com.mudlej.mjgallery.domain.diagnostics.OperationId.create("viewer-removal").getOrNull()!!
+                        fun outcome(status: com.mudlej.mjgallery.library.MutationItemStatus) =
+                            com.mudlej.mjgallery.library.MutationOperation(id, action,
+                                com.mudlej.mjgallery.library.MutationPhase.COMPLETE, listOf(
+                                    com.mudlej.mjgallery.library.MutationItemResult(selected.key, selected.displayName,
+                                        status, com.mudlej.mjgallery.library.MutationReason.NONE)))
+                        model.mutationCompleted(outcome(com.mudlej.mjgallery.library.MutationItemStatus.UNCHANGED))
+                        assertEquals(1, callbacks.size)
+                        model.mutationCompleted(outcome(com.mudlej.mjgallery.library.MutationItemStatus.CHANGED))
+                        assertEquals(2, callbacks.size)
+                        assertTrue(model.state.value.resolvingRemoval)
+                        runBlocking { callbacks.last().emit(TimelineReaderFailure.NOT_READY.left()) }
+                        assertFalse("A failed read cannot prove an empty collection", model.state.value.exitRequested)
+                        assertTrue(model.state.value.failed)
+                        model.retry()
+                        val before = neighbours.filter { it.key.mediaStoreId > 2 }
+                        val after = neighbours.filter { it.key.mediaStoreId < 2 }
+                        runBlocking { callbacks.last().emit(ViewerWindow(before, null, after, before.size, neighbours.size, 2).right()) }
+                        if (neighbours.isEmpty()) assertTrue(model.state.value.exitRequested)
+                        else {
+                            val next = after.firstOrNull() ?: before.last()
+                            assertEquals(next.key, model.state.value.request!!.item.key)
+                            assertFalse(model.state.value.pages.any { it.media.key == selected.key })
+                            assertFalse(model.state.value.resolvingRemoval)
+                            assertEquals(next.key, saved.get<android.os.Bundle>("viewer.request")!!.viewerRequest()!!.item.key)
+                            model.mutationCompleted(outcome(com.mudlej.mjgallery.library.MutationItemStatus.CHANGED))
+                            assertEquals(next.key, model.state.value.request!!.item.key)
+                        }
+                    } finally { owner.clear() }
+                }
+            }
+        }
+    }
 
     @Test fun replacedReaderDropsOldSuccessFailureAndCallbacksAfterBack() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

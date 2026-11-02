@@ -3,11 +3,13 @@ package com.mudlej.mjgallery.preferences
 import android.content.Context
 import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
@@ -66,6 +68,7 @@ internal fun createPreferenceDataStore(
     scope: CoroutineScope,
     produceFile: () -> File,
 ): DataStore<Preferences> = PreferenceDataStoreFactory.create(
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
     migrations = PREFERENCE_MIGRATIONS,
     scope = scope,
     produceFile = produceFile,
@@ -149,10 +152,10 @@ internal object MediaSurfacePreferenceMigration : DataMigration<Preferences> {
                 this[albumContentDensity] = when {
                     compact != null -> compact.takeIf {
                         decodeTimelineGridColumnChoice(it, TimelineGridProfile.COMPACT) != null
-                    } ?: MALFORMED_MIGRATED_DENSITY
+                    } ?: MediaGridDensity.AUTOMATIC.name
                     expanded != null -> expanded.takeIf {
                         decodeTimelineGridColumnChoice(it, TimelineGridProfile.EXPANDED) != null
-                    } ?: MALFORMED_MIGRATED_DENSITY
+                    } ?: MediaGridDensity.AUTOMATIC.name
                     else -> MediaGridDensity.AUTOMATIC.name
                 }
             }
@@ -163,8 +166,6 @@ internal object MediaSurfacePreferenceMigration : DataMigration<Preferences> {
         }.toPreferences()
 
     override suspend fun cleanUp() = Unit
-
-    private const val MALFORMED_MIGRATED_DENSITY = "MALFORMED_LEGACY_DENSITY"
 }
 
 internal fun migrateMediaSurfaceSettingsTarget(encoded: String): String? {
@@ -329,56 +330,46 @@ internal class DataStorePreferenceStore(
     private suspend fun update(
         mutate: (MutablePreferences) -> Unit,
     ): Either<PreferenceUpdateFailure, Unit> = try {
-        dataStore.edit { stored ->
-            if (decode(stored) == null) throw MalformedStoredPreferences()
-            mutate(stored)
-        }
+        dataStore.edit(mutate)
         Unit.right()
     } catch (failure: CancellationException) {
         throw failure
-    } catch (_: MalformedStoredPreferences) {
-        PreferenceUpdateFailure(
-            code = PreferenceFailureCode.MALFORMED_STORED_VALUE,
-            diagnosticId = nextDiagnosticId(),
-        ).left()
     } catch (_: IOException) {
         writeFailure().left()
     } catch (_: SecurityException) {
         writeFailure().left()
     }
 
-    private fun decodeLoadState(stored: Preferences): PreferenceLoadState =
-        decode(stored)?.let(PreferenceLoadState::Ready)
-            ?: readFailure(PreferenceFailureCode.MALFORMED_STORED_VALUE)
+    private fun decodeLoadState(stored: Preferences): PreferenceLoadState = PreferenceLoadState.Ready(decode(stored))
 
-    private fun decode(stored: Preferences): AppPreferences? {
-        val root = stored.enumValue(Keys.selectedRoot, RootDestination.TIMELINE) ?: return null
-        val secondaryRoutes = stored.secondaryRoutes(root) ?: return null
-        val locale = stored.enumValue(Keys.locale, AppLocale.SYSTEM) ?: return null
-        val theme = stored.enumValue(Keys.theme, AppTheme.SYSTEM) ?: return null
-        val palette = stored.enumValue(Keys.palette, AppPalette.DYNAMIC) ?: return null
+    private fun decode(stored: Preferences): AppPreferences {
+        val root = stored.enumValue(Keys.selectedRoot, RootDestination.TIMELINE)
+        val secondaryRoutes = stored.secondaryRoutes(root) ?: emptyList()
+        val locale = stored.enumValue(Keys.locale, AppLocale.SYSTEM)
+        val theme = stored.enumValue(Keys.theme, AppTheme.SYSTEM)
+        val palette = stored.enumValue(Keys.palette, AppPalette.DYNAMIC)
         val compactTimelineGridColumns = decodeTimelineGridColumnChoice(
             storedValue = stored[Keys.compactTimelineGridColumns],
             profile = TimelineGridProfile.COMPACT,
-        ) ?: return null
+        ) ?: TimelineGridColumnChoice.AUTOMATIC
         val expandedTimelineGridColumns = decodeTimelineGridColumnChoice(
             storedValue = stored[Keys.expandedTimelineGridColumns],
             profile = TimelineGridProfile.EXPANDED,
-        ) ?: return null
+        ) ?: TimelineGridColumnChoice.AUTOMATIC
         val albumContentGridDensity = stored.enumValue(
             Keys.albumContentGridDensity,
             MediaGridDensity.AUTOMATIC,
-        ) ?: return null
-        val albumsGridDensity = stored.enumValue(Keys.albumsGridDensity, MediaGridDensity.AUTOMATIC) ?: return null
-        val expandedAlbumsGridDensity = stored.enumValue(Keys.expandedAlbumsGridDensity, MediaGridDensity.AUTOMATIC) ?: return null
-        val expandedAlbumContentGridDensity = stored.enumValue(Keys.expandedAlbumContentGridDensity, MediaGridDensity.AUTOMATIC) ?: return null
+        )
+        val albumsGridDensity = stored.enumValue(Keys.albumsGridDensity, MediaGridDensity.AUTOMATIC)
+        val expandedAlbumsGridDensity = stored.enumValue(Keys.expandedAlbumsGridDensity, MediaGridDensity.AUTOMATIC)
+        val expandedAlbumContentGridDensity = stored.enumValue(Keys.expandedAlbumContentGridDensity, MediaGridDensity.AUTOMATIC)
         val folderMediaGridDensity = stored.enumValue(
             Keys.folderMediaGridDensity,
             MediaGridDensity.AUTOMATIC,
-        ) ?: return null
-        val expandedFolderMediaGridDensity = stored.enumValue(Keys.expandedFolderMediaGridDensity, MediaGridDensity.AUTOMATIC) ?: return null
-        val albumsLayout = stored.enumValue(Keys.albumsLayout, CollectionLayout.GRID) ?: return null
-        val foldersLayout = stored.enumValue(Keys.foldersLayout, CollectionLayout.LIST) ?: return null
+        )
+        val expandedFolderMediaGridDensity = stored.enumValue(Keys.expandedFolderMediaGridDensity, MediaGridDensity.AUTOMATIC)
+        val albumsLayout = stored.enumValue(Keys.albumsLayout, CollectionLayout.GRID)
+        val foldersLayout = stored.enumValue(Keys.foldersLayout, CollectionLayout.LIST)
         return AppPreferences(
             selectedRoot = root,
             locale = locale,
@@ -412,9 +403,9 @@ internal class DataStorePreferenceStore(
     private inline fun <reified T : Enum<T>> Preferences.enumValue(
         key: Preferences.Key<String>,
         default: T,
-    ): T? {
+    ): T {
         val value = this[key] ?: return default
-        return enumValues<T>().firstOrNull { it.name == value }
+        return enumValues<T>().firstOrNull { it.name == value } ?: default
     }
 
     private fun readFailure(code: PreferenceFailureCode): PreferenceLoadState.Failed =
@@ -456,8 +447,6 @@ internal class DataStorePreferenceStore(
             MediaGridSurface.FOLDER_MEDIA -> if (profile == TimelineGridProfile.COMPACT) folderMediaGridDensity else expandedFolderMediaGridDensity
         }
     }
-
-    private class MalformedStoredPreferences : IOException()
 }
 
 internal fun decodeTimelineGridColumnChoice(

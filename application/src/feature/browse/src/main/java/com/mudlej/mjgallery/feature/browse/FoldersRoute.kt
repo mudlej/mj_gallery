@@ -3,7 +3,6 @@ package com.mudlej.mjgallery.feature.browse
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.foundation.clickable
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
@@ -64,6 +63,13 @@ fun FoldersRoute(
     onOpenMedia: ((MediaViewingRequest) -> Unit)? = null,
     viewerReturn: ViewerReturnRequest? = null,
     onViewerReturnPlaced: (ViewerReturnReceipt) -> Unit = {},
+    visible: Boolean = true,
+    onSelectionChanged: (Boolean) -> Unit = {},
+    onShare: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
+    onTrash: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
+    onTransfer: MediaTransferAction? = null,
+    additionalActions: @Composable () -> Unit = {},
+    retainEmpty: Boolean = false,
 ) {
     val model: FoldersViewModel = viewModel(factory = hiltViewModelFactory)
     val covers: CollectionCoverViewModel = viewModel(factory = hiltViewModelFactory)
@@ -78,7 +84,7 @@ fun FoldersRoute(
     }
     var zone by remember { mutableStateOf(ZoneId.systemDefault().id) }
     TimelineTimeZoneEffect(LocalContext.current, LocalLifecycleOwner.current.lifecycle, onTimeZoneChanged = { zone = it })
-    val query = FolderQuery(folder, LocalConfiguration.current.locales[0].toLanguageTag(), zone)
+    val query = FolderQuery(folder, LocalConfiguration.current.locales[0].toLanguageTag(), zone, retainEmpty)
     LifecycleStartEffect(query, model) {
         model.attach(query)
         onStopOrDispose { model.detach() }
@@ -106,15 +112,13 @@ fun FoldersRoute(
             setOf(MediaAccessKind.IMAGE, MediaAccessKind.VIDEO))
         if (permissions.isNotEmpty()) permission.launch(permissions)
     }
-    val preview = remember(previewRenderer, onOpenMedia, folder) {
-        TimelinePreview { tile, description, failure, edge, modifier ->
-            previewRenderer(PreviewRequest(tile.toPreviewSource(edge), description, failure),
-                (if (onOpenMedia == null) modifier else modifier.clickable {
-                    onOpenMedia(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Folder(
-                        FolderId(tile.key.volumeName, folder?.relativePath.orEmpty()))), tile))
-                }))
-        }
-    }
+    val selection = rememberMediaSelection(hiltViewModelFactory, visible, onSelectionChanged)
+    val selectionState by selection.state.collectAsStateWithLifecycle()
+    val preview = rememberSelectableMediaPreview(previewRenderer, selection,
+        com.mudlej.mjgallery.library.MediaSelectionScope.Folder(folder), onOpenMedia?.let { open ->
+            { tile -> open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Folder(
+                FolderId(tile.key.volumeName, folder?.relativePath.orEmpty()))), tile)) }
+        })
     val loadedPreferences by preferenceStore.state.collectAsStateWithLifecycle(
         PreferenceLoadState.Ready(initialPreferences),
     )
@@ -131,6 +135,8 @@ fun FoldersRoute(
             items = paging.items,
             pagingIdentity = paging.identity,
             preview = preview,
+            additionalActions = additionalActions,
+            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer) } } else null,
             coverPreview = coverPreview,
             prefetch = previewPrefetchLifecycle,
             onOpenFolder = onOpenFolder,

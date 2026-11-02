@@ -29,15 +29,25 @@ class RouteMotionTest {
         assertNull(routeMotionKind(listOf(timeline), listOf(timeline)))
     }
 
-    @Test fun `pages slide without overlap gaps and mirror in RTL`() {
-        assertEquals(1000 to 0, routeMotionOffsets(RouteMotionKind.PUSH, 0f, 1000, rtl = false))
-        assertEquals(0 to -250, routeMotionOffsets(RouteMotionKind.PUSH, 1f, 1000, rtl = false))
-        assertEquals(-250 to 0, routeMotionOffsets(RouteMotionKind.POP, 0f, 1000, rtl = false))
-        assertEquals(0 to 1000, routeMotionOffsets(RouteMotionKind.POP, 1f, 1000, rtl = false))
-        val (incoming, outgoing) = routeMotionOffsets(RouteMotionKind.FORWARD, 0.4f, 1000, rtl = false)
-        assertEquals(1000, incoming - outgoing)
-        assertEquals(-1000 to 0, routeMotionOffsets(RouteMotionKind.PUSH, 0f, 1000, rtl = true))
+    @Test fun `pages shift only slightly, Back reverses the opening, and RTL mirrors`() {
+        assertEquals(30 to 0, routeMotionOffsets(RouteMotionKind.PUSH, 0f, 1000, rtl = false))
+        assertEquals(0 to 0, routeMotionOffsets(RouteMotionKind.PUSH, 1f, 1000, rtl = false))
+        assertEquals(0 to 0, routeMotionOffsets(RouteMotionKind.POP, 0f, 1000, rtl = false))
+        assertEquals(0 to 30, routeMotionOffsets(RouteMotionKind.POP, 1f, 1000, rtl = false))
+        assertEquals(12 to 0, routeMotionOffsets(RouteMotionKind.FORWARD, 0.4f, 1000, rtl = false))
+        assertEquals(-12 to 0, routeMotionOffsets(RouteMotionKind.BACKWARD, 0.4f, 1000, rtl = false))
+        assertEquals(-30 to 0, routeMotionOffsets(RouteMotionKind.PUSH, 0f, 1000, rtl = true))
         assertTrue(RouteMotionKind.POP.outgoingOnTop())
+    }
+
+    @Test fun `the page on top fades over an opaque page beneath it`() {
+        assertEquals(RouteMotionLooks(RouteLayerLook(0f), RouteLayerLook()), routeMotionLooks(RouteMotionKind.PUSH, 0f))
+        assertEquals(RouteMotionLooks(RouteLayerLook(), RouteLayerLook()), routeMotionLooks(RouteMotionKind.PUSH, 1f))
+        assertEquals(RouteMotionLooks(RouteLayerLook(), RouteLayerLook()), routeMotionLooks(RouteMotionKind.POP, 0f))
+        assertEquals(0.7f, routeMotionLooks(RouteMotionKind.POP, 0.3f).outgoing.alpha, 1e-4f)
+        assertEquals(0f, routeMotionLooks(RouteMotionKind.POP, 1f).outgoing.alpha)
+        assertEquals(1f, routeMotionLooks(RouteMotionKind.FORWARD, 0.4f).outgoing.alpha)
+        assertEquals(1f, routeMotionLooks(RouteMotionKind.FORWARD, 1f).incoming.alpha)
     }
 
     @Test fun `a released swipe settles by distance or fling and never beyond the ends`() {
@@ -61,8 +71,7 @@ class RouteMotionTest {
         val pane = IntRect(0, 0, 1000, 1000)
         val bounds = mapOf(navContentKey(albums) to pane, navContentKey(album) to pane)
         navigation.accept(listOf(albums, album))
-        assertEquals(0 to IntRect(1000, 0, 2000, 1000), motion.rootChromeFrame(bounds, rtl = false))
-        assertEquals(0 to IntRect(-1000, 0, 0, 1000), motion.rootChromeFrame(bounds, rtl = true))
+        assertEquals(RootChromeFrame(), motion.rootChromeFrame(bounds))
     }
 
     @Test fun `each opening and return initializes its own position`() = runBlocking {
@@ -73,15 +82,15 @@ class RouteMotionTest {
         val bounds = mapOf(navContentKey(albums) to pane, navContentKey(album) to pane)
         repeat(3) {
             navigation.accept(listOf(albums, album))
-            assertEquals(0 to IntRect(1000, 0, 2000, 1000), motion.rootChromeFrame(bounds, false))
+            assertEquals(RootChromeFrame(), motion.rootChromeFrame(bounds))
             val push = requireNotNull(navigation.state.transition).id
             motion.prepare(push)
             motion.progress.snapTo(.4f)
-            assertEquals(-100 to IntRect(600, 0, 1600, 1000), motion.rootChromeFrame(bounds, false))
+            assertEquals(RootChromeFrame(pane, .4f), motion.rootChromeFrame(bounds))
             motion.progress.snapTo(1f)
             navigation.animationFinished(push)
             navigation.accept(listOf(albums))
-            assertEquals(-250 to pane, motion.rootChromeFrame(bounds, false))
+            assertEquals(RootChromeFrame(pane, 1f), motion.rootChromeFrame(bounds))
             val pop = requireNotNull(navigation.state.transition).id
             motion.prepare(pop)
             motion.progress.snapTo(1f)

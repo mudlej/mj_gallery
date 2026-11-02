@@ -101,7 +101,8 @@ internal class InstalledAppearanceProbe(
         val result = AtomicReference<AppearanceRoleColors>()
         activity.onActivity { running ->
             val scheme = if (dark) dynamicDarkColorScheme(running) else dynamicLightColorScheme(running)
-            result.set(AppearanceRoleColors(scheme.surfaceContainer.toArgb(), scheme.secondaryContainer.toArgb()))
+            result.set(navigationRoleColors(scheme.primary.toArgb(), scheme.surfaceContainerLowest.toArgb(),
+                scheme.surfaceContainerHigh.toArgb(), scheme.surface.toArgb(), dark))
         }
         return result.get()
     }
@@ -110,13 +111,12 @@ internal class InstalledAppearanceProbe(
         NAMED_APPEARANCE_ROLES.getValue("$palette/${if (dark) "Dark" else "Light"}")
 
     fun captureAndAssertAppearance(state: String, expected: AppearanceRoleColors): AppearancePixels {
-        val captured = captureAppearancePixels(state, expected.surfaceContainer, expected.surfaceContainer)
-        assertColorNear("$state status bar", expected.surfaceContainer, captured.statusBar, APP_BAR_COLOR_TOLERANCE)
-        assertColorNear("$state app bar", expected.surfaceContainer, captured.appBar, APP_BAR_COLOR_TOLERANCE)
-        assertColorNear("$state navigation", expected.surfaceContainer, captured.navigation, ROLE_COLOR_TOLERANCE)
+        val captured = captureAppearancePixels(state, expected.navigation, expected.surface)
+        assertColorNear("$state status bar", expected.surface, captured.statusBar, APP_BAR_COLOR_TOLERANCE)
+        assertColorNear("$state app bar", expected.surface, captured.appBar, APP_BAR_COLOR_TOLERANCE)
+        assertColorNear("$state navigation", expected.navigation, captured.navigation, ROLE_COLOR_TOLERANCE)
         assertColorNear("$state status/app bar match", captured.appBar, captured.statusBar, CHROME_MATCH_TOLERANCE)
-        assertColorNear("$state app/bottom bar match", captured.navigation, captured.appBar, CHROME_MATCH_TOLERANCE)
-        assertColorNear("$state selected indicator", expected.secondaryContainer, captured.selectedIndicator, ROLE_COLOR_TOLERANCE)
+        assertColorNear("$state selected indicator", expected.selectedIndicator, captured.selectedIndicator, ROLE_COLOR_TOLERANCE)
         return captured
     }
 
@@ -245,7 +245,8 @@ internal class InstalledAppearanceProbe(
             }
             last = captured
             val topSettled = maximumChannelDelta(captured.statusBar, expectedTopChromeColor) <= APP_BAR_COLOR_TOLERANCE &&
-                maximumChannelDelta(captured.appBar, expectedTopChromeColor) <= APP_BAR_COLOR_TOLERANCE
+                maximumChannelDelta(captured.appBar, expectedTopChromeColor) <= APP_BAR_COLOR_TOLERANCE &&
+                maximumChannelDelta(captured.statusBar, captured.appBar) <= CHROME_MATCH_TOLERANCE
             if (topSettled && maximumChannelDelta(captured.navigation, expectedNavigationColor) <= ROLE_COLOR_TOLERANCE) return captured
             SystemClock.sleep(APPEARANCE_CAPTURE_INTERVAL_MILLIS)
         }

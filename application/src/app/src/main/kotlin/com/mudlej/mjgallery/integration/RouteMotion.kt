@@ -3,7 +3,6 @@ package com.mudlej.mjgallery.integration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Stable
@@ -23,16 +22,15 @@ import kotlin.math.roundToInt
 
 internal enum class RouteMotionKind { PUSH, POP, FORWARD, BACKWARD }
 
-internal const val ROUTE_MOTION_MILLIS = 450
-internal const val ROUTE_MOTION_PARALLAX = 0.25f
-private val EmphasizedStart = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
-private val EmphasizedEnd = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
-internal val RouteMotionEasing = Easing { t ->
-    if (t < 1f / 6f) 0.4f * EmphasizedStart.transform(t * 6f)
-    else 0.4f + 0.6f * EmphasizedEnd.transform((t - 1f / 6f) * 1.2f)
-}
+internal const val ROUTE_MOTION_MILLIS = 250
+internal const val ROOT_SWITCH_MILLIS = 200
+internal const val SWIPE_SETTLE_MIN_MILLIS = 180
+internal const val SWIPE_SETTLE_MAX_MILLIS = 300
+internal val RouteMotionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 internal fun routeMotionSpec(animated: Boolean, millis: Int = ROUTE_MOTION_MILLIS): AnimationSpec<Float> =
     if (animated) tween(millis, easing = RouteMotionEasing) else snap()
+internal fun routeMotionMillis(kind: RouteMotionKind) =
+    if (kind == RouteMotionKind.FORWARD || kind == RouteMotionKind.BACKWARD) ROOT_SWITCH_MILLIS else ROUTE_MOTION_MILLIS
 
 internal fun navContentKey(key: AppNavKey): Any =
     if (key is RootKey) RootContentKeys.getValue(key.destination) else NavEntry(key) {}.contentKey
@@ -53,13 +51,25 @@ internal fun routeMotionKind(from: List<AppNavKey>, to: List<AppNavKey>): RouteM
 internal fun routeMotionOffsets(kind: RouteMotionKind, progress: Float, width: Int, rtl: Boolean): Pair<Int, Int> {
     val p = progress.coerceIn(0f, 1f)
     val (incoming, outgoing) = when (kind) {
-        RouteMotionKind.PUSH -> width * (1 - p) to -width * ROUTE_MOTION_PARALLAX * p
-        RouteMotionKind.POP -> -width * ROUTE_MOTION_PARALLAX * (1 - p) to width * p
-        RouteMotionKind.FORWARD -> width * (1 - p) to -width * p
-        RouteMotionKind.BACKWARD -> -width * (1 - p) to width * p
+        RouteMotionKind.PUSH -> 0.03f * (1 - p) to 0f
+        RouteMotionKind.POP -> 0f to 0.03f * p
+        RouteMotionKind.FORWARD -> 0.02f * (1 - p) to 0f
+        RouteMotionKind.BACKWARD -> -0.02f * (1 - p) to 0f
     }
     val sign = if (rtl) -1 else 1
-    return (incoming * sign).roundToInt() to (outgoing * sign).roundToInt()
+    return (incoming * width * sign).roundToInt() to (outgoing * width * sign).roundToInt()
+}
+
+internal data class RouteLayerLook(val alpha: Float = 1f)
+
+internal data class RouteMotionLooks(val incoming: RouteLayerLook, val outgoing: RouteLayerLook)
+
+internal fun routeMotionLooks(kind: RouteMotionKind, progress: Float): RouteMotionLooks {
+    val p = progress.coerceIn(0f, 1f)
+    return when (kind) {
+        RouteMotionKind.PUSH, RouteMotionKind.FORWARD, RouteMotionKind.BACKWARD -> RouteMotionLooks(RouteLayerLook(p), RouteLayerLook())
+        RouteMotionKind.POP -> RouteMotionLooks(RouteLayerLook(), RouteLayerLook(1f - p))
+    }
 }
 
 internal fun RouteMotionKind.outgoingOnTop() = this == RouteMotionKind.POP
@@ -141,16 +151,17 @@ internal fun routeMotionFrames(
     return RouteMotionFrames(to.translate(IntOffset(incomingX, 0)), from.translate(IntOffset(outgoingX, 0)))
 }
 
-internal fun RouteMotionState.rootChromeFrame(bounds: Map<Any, IntRect>, rtl: Boolean): Pair<Int, IntRect?> {
+internal data class RootChromeFrame(val cover: IntRect? = null, val coverAlpha: Float = 0f)
+
+internal fun RouteMotionState.rootChromeFrame(bounds: Map<Any, IntRect>): RootChromeFrame {
     val motion = kind
     val out = outgoing
-    if (out == null || motion == null || motion == RouteMotionKind.FORWARD || motion == RouteMotionKind.BACKWARD) return 0 to null
-    val from = bounds[out] ?: return 0 to null
-    val to = bounds[displayed] ?: return 0 to null
-    val frames = routeMotionFrames(motion, fraction, from, to, rtl)
-    return when {
-        isRootContent(out) -> (frames.outgoing.left - from.left) to frames.incoming
-        isRootContent(displayed) -> (frames.incoming.left - to.left) to frames.outgoing
-        else -> 0 to null
+    if (out == null || motion == null || motion == RouteMotionKind.FORWARD || motion == RouteMotionKind.BACKWARD) return RootChromeFrame()
+    val looks = routeMotionLooks(motion, fraction)
+    val (cover, alpha) = when {
+        isRootContent(out) -> bounds[displayed] to looks.incoming.alpha
+        isRootContent(displayed) -> bounds[out] to looks.outgoing.alpha
+        else -> null to 0f
     }
+    return if (cover == null || alpha <= 0f) RootChromeFrame() else RootChromeFrame(cover, alpha)
 }

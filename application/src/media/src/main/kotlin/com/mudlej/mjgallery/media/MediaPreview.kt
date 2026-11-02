@@ -56,6 +56,7 @@ data class PreviewRequestIdentity(
     val sourceSize: Long,
     val transformClass: String,
     val decodeSizeBucketPx: Int,
+    val readContext: com.mudlej.mjgallery.domain.media.MediaReadContext = com.mudlej.mjgallery.domain.media.MediaReadContext.ACTIVE,
 ) {
     init {
         require(generationModified >= 0L)
@@ -73,6 +74,7 @@ data class PreviewRequestIdentity(
         append('|').append(sourceSize)
         append('|').append(transformClass.length).append(':').append(transformClass)
         append('|').append(decodeSizeBucketPx)
+        if (readContext != com.mudlej.mjgallery.domain.media.MediaReadContext.ACTIVE) append('|').append(readContext.name)
     }
 }
 
@@ -82,6 +84,7 @@ data class PreviewSource(
     val sourceSize: Long,
     val actualEdgePx: Int,
     val cover: Boolean = false,
+    val readContext: com.mudlej.mjgallery.domain.media.MediaReadContext = com.mudlej.mjgallery.domain.media.MediaReadContext.ACTIVE,
 ) {
     init {
         require(generationModified >= 0L)
@@ -95,6 +98,7 @@ data class PreviewSource(
         sourceSize = sourceSize,
         transformClass = if (key.kind == MediaKind.VIDEO) PREVIEW_TRANSFORM_VIDEO_POSTER else PREVIEW_TRANSFORM_CENTER_CROP,
         decodeSizeBucketPx = previewDecodeSizeBucket(actualEdgePx),
+        readContext = readContext,
     )
 }
 

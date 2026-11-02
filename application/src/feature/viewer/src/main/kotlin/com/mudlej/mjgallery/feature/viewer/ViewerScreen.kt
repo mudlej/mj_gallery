@@ -23,6 +23,12 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.FileCopy
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.RestoreFromTrash
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -87,11 +93,19 @@ fun ViewerScreen(
     onClose: (MediaViewingRequest) -> Unit,
     initialFrame: ViewerFrame? = null,
     onPresented: (ViewerState, ViewerStillState) -> Unit = { _, _ -> },
+    onShare: (com.mudlej.mjgallery.domain.media.MediaTile) -> Unit = {},
+    onMutation: (com.mudlej.mjgallery.library.MutationAction, com.mudlej.mjgallery.domain.media.MediaTile) -> Unit = { _, _ -> },
+    onTransfer: ((com.mudlej.mjgallery.library.TransferKind, com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val stillState by model.stillState.collectAsStateWithLifecycle()
     val request = state.request ?: return
-    SideEffect { onPresented(state, stillState) }
+    val presentation = state to stillState
+    SideEffect { onPresented(presentation.first, presentation.second) }
+    if (state.exitRequested) {
+        LaunchedEffect(model) { model.close(); onClose(request) }
+        return
+    }
     var shown by remember { mutableStateOf(state) }
     var chrome by rememberSaveable { mutableStateOf(true) }
     var chromeItem by remember { mutableStateOf(request.item.key) }
@@ -191,14 +205,17 @@ fun ViewerScreen(
                     val ready = if (retainedStill) stillState.frame?.takeIf { (state.confirmed || stillState.ready) && it.matches(page.media) }
                         else previewState.frame ?: initial
                     LaunchedEffect(pager.isScrollInProgress, pager.settledPage, ready) {
-                        if (!selected && !pager.isScrollInProgress && pager.settledPage == index) {
+                        if (!selected && shown.request?.item?.key == request.item.key &&
+                            !pager.isScrollInProgress && pager.settledPage == index) {
                             model.select(page.media, ready)
                         }
                     }
                     when {
+                        selected && state.resolvingRemoval ->
+                            Text(stringResource(R.string.viewer_loading), Modifier.align(Alignment.Center))
                         !page.available -> ViewerFailure { retry++; model.retry() }
                         retainedStill && stillState.failed -> ViewerFailure { retry++; model.retry() }
-                        page.media.key.kind == MediaKind.IMAGE && ready == null && !previewState.failed ->
+                        page.media.key.kind == MediaKind.IMAGE && ready == null && (retainedStill || !previewState.failed) ->
                             Text(stringResource(R.string.viewer_loading), Modifier.align(Alignment.Center))
                         page.media.key.kind == MediaKind.IMAGE && ready == null -> ViewerFailure { retry++; model.retry() }
                         page.media.isGif() -> {
@@ -216,7 +233,9 @@ fun ViewerScreen(
                             if (selected && playback.animated == false) {
                                 stills.Still(checkNotNull(ready), Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
                             } else {
-                                images.Fit(checkNotNull(ready), Modifier.fillMaxSize())
+                                val animating = selected && state.confirmed && gif != null && playback.key == page.media.key &&
+                                    playback.frameReady && playback.failure == null
+                                if (!animating) images.Fit(checkNotNull(ready), Modifier.fillMaxSize())
                                 if (selected && state.confirmed && gif != null) {
                                     gif.Frame(page.media, width, height, toggleLabel, description,
                                         Modifier.fillMaxSize()) { chrome = !chrome }
@@ -282,6 +301,31 @@ fun ViewerScreen(
                     }
                     Text(BidiFormatter.getInstance().unicodeWrap(request.item.displayName),
                         Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val actionable = state.confirmed && !pager.isScrollInProgress &&
+                        state.pages.any { it.media.key == request.item.key && it.available }
+                    if (request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash) {
+                        IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.RESTORE, request.item) }, enabled = actionable) {
+                            Icon(Icons.Default.RestoreFromTrash, stringResource(R.string.viewer_restore))
+                        }
+                        IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.PERMANENT_DELETE, request.item) }, enabled = actionable) {
+                            Icon(Icons.Default.DeleteForever, stringResource(R.string.viewer_delete_forever))
+                        }
+                    } else {
+                        if (onTransfer != null) {
+                            IconButton(onClick = { onTransfer(com.mudlej.mjgallery.library.TransferKind.COPY, request.item) }, enabled = actionable) {
+                                Icon(Icons.Default.FileCopy, stringResource(R.string.viewer_copy))
+                            }
+                            IconButton(onClick = { onTransfer(com.mudlej.mjgallery.library.TransferKind.MOVE, request.item) }, enabled = actionable) {
+                                Icon(Icons.AutoMirrored.Default.DriveFileMove, stringResource(R.string.viewer_move))
+                            }
+                        }
+                        IconButton(onClick = { onShare(request.item) }, enabled = actionable) {
+                            Icon(Icons.Default.Share, stringResource(R.string.viewer_share))
+                        }
+                        IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, request.item) }, enabled = actionable) {
+                            Icon(Icons.Default.Delete, stringResource(R.string.viewer_trash))
+                        }
+                    }
                     Text(stringResource(R.string.viewer_position,
                         (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count), Modifier.padding(8.dp))
                 }

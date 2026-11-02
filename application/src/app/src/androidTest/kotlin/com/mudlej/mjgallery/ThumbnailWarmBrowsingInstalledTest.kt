@@ -22,6 +22,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ThumbnailWarmBrowsingInstalledTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test fun pageAlbumAndHundredImageReturnsReuseDisplayedOrCachedThumbnails() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

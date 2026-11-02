@@ -4,6 +4,7 @@ data class ViewerReturnRequest(
     val id: String,
     val collection: MediaCollection,
     val position: TimelinePosition,
+    val trashPosition: TrashPosition? = null,
 )
 
 enum class ViewerReturnOutcome { RESOLVING, PLACED, TERMINAL_FALLBACK, CANCELLED }

@@ -85,6 +85,60 @@ class NavigationTransitionInstalledTest {
         }
     }
 
+    @Test fun aFingerCatchesASettlingSwipeAndCarriesItBack() = withAnimatedSwipes { fixture, ui ->
+        fling(ui, from = .75f, to = .5f)
+        SystemClock.sleep(40)
+        fling(ui, from = .3f, to = .9f)
+        ui.device.waitForIdle()
+        fixture.shell.assertRootSurface("Timeline")
+        SystemClock.sleep(400)
+        fixture.shell.assertRootSurface("Timeline")
+        assertEquals(RootDestination.TIMELINE, fixture.activity.currentPreferences().selectedRoot)
+    }
+
+    @Test fun aCaughtSwipeCanBeFlungOnAndTheNextSwipeStartsWithoutWaiting() = withAnimatedSwipes { fixture, ui ->
+        fling(ui, from = .75f, to = .5f)
+        SystemClock.sleep(40)
+        fling(ui, from = .7f, to = .4f)
+        ui.waitUntilSelected("Albums")
+        fling(ui, from = .75f, to = .4f)
+        ui.device.waitForIdle()
+        fixture.shell.assertRootSurface("Folders")
+        assertEquals(RootDestination.FOLDERS, fixture.activity.currentPreferences().selectedRoot)
+    }
+
+    private fun withAnimatedSwipes(body: (InstalledShellScenarioFixture, InstalledUiFixture) -> Unit) {
+        InstalledShellScenarioFixture.launch().use { fixture ->
+            val ui = fixture.ui
+            val store = fixture.activity.preferenceStore()
+            val animated = fixture.activity.currentPreferences().navigationAnimations
+            val animatorScale = ui.setting("global", "animator_duration_scale")
+            try {
+                ui.putSetting("global", "animator_duration_scale", "1")
+                runBlocking { store.updateNavigationAnimations(true) }
+                ui.clickSelectableText("Timeline")
+                fixture.shell.assertRootSurface("Timeline")
+                ui.device.waitForIdle()
+                body(fixture, ui)
+            } finally {
+                runBlocking { store.updateNavigationAnimations(animated) }
+                ui.putSetting("global", "animator_duration_scale", animatorScale)
+            }
+        }
+    }
+
+    private fun fling(ui: InstalledUiFixture, from: Float, to: Float) {
+        val width = ui.device.displayWidth
+        val y = ui.device.displayHeight / 2f
+        val down = SystemClock.uptimeMillis()
+        inject(ui, down, MotionEvent.ACTION_DOWN, width * from, y)
+        repeat(4) { step ->
+            SystemClock.sleep(16)
+            inject(ui, down, MotionEvent.ACTION_MOVE, width * (from + (to - from) * (step + 1) / 4f), y)
+        }
+        inject(ui, down, MotionEvent.ACTION_UP, width * to, y)
+    }
+
     private fun inject(ui: InstalledUiFixture, downTime: Long, action: Int, x: Float, y: Float) {
         val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x, y, 0).apply {
             source = InputDevice.SOURCE_TOUCHSCREEN

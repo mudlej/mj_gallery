@@ -262,6 +262,6 @@ internal class PreviewDiskCache @Inject constructor(
         source.identity.canonicalKey + previewVersionSuffix(version)
 }
 
-internal val PreviewSource.readIdentity get() = MediaReadIdentity(key, generationModified, sourceSize)
+internal val PreviewSource.readIdentity get() = MediaReadIdentity(key, generationModified, sourceSize, readContext)
 
 internal fun previewVersionSuffix(version: String) = "$PREVIEW_VERSION_MARKER${Build.VERSION.SDK_INT}|${version.length}:$version"

@@ -24,6 +24,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ThumbnailContinuityInstalledTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test fun stationaryRefreshAndInsertionDoNotReloadUnchangedVisibleThumbnails() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

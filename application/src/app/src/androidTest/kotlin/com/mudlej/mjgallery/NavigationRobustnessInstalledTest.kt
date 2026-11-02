@@ -24,6 +24,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavigationRobustnessInstalledTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)

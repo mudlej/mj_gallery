@@ -59,6 +59,7 @@ private const val MAX_FRAMES = 10_000
 private const val MAX_FRAME_PIXELS = 16_000_000L
 private const val MAX_LOGICAL_DIMENSION = 16_384
 private const val MAX_CYCLE_MS = Int.MAX_VALUE.toLong()
+private const val DEFAULT_FRAME_MS = 100L
 
 private class GifParseFailure(val reason: GifFailure) : RuntimeException()
 
@@ -104,7 +105,6 @@ private class GifTimelineReader(private val input: InputStream) {
                     withinLimit(pixels <= MAX_FRAME_PIXELS)
                     maxFramePixels = maxOf(maxFramePixels, pixels)
                     val flags = byte()
-                    supported(flags and 0x18 == 0)
                     val localColors = paletteSize(flags)
                     val colors = if (localColors > 0) localColors else globalColors
                     supported(colors > 0 && (transparentIndex == null || transparentIndex < colors))
@@ -120,7 +120,7 @@ private class GifTimelineReader(private val input: InputStream) {
                 }
                 0x21 -> when (byte()) {
                     0xf9 -> {
-                        supported(!hasControl && byte() == 4)
+                        supported(byte() == 4)
                         val flags = byte()
                         supported(flags and 0xe2 == 0 && ((flags shr 2) and 7) <= 3)
                         delayMs = word().toLong() * 10
@@ -147,8 +147,8 @@ private class GifTimelineReader(private val input: InputStream) {
                     else -> skipSubBlocks()
                 }
                 0x3b -> {
-                    supported(durations.isNotEmpty() && !hasControl)
-                    supported(durations.size == 1 || cycleMs > 0)
+                    supported(durations.isNotEmpty())
+                    if (durations.size > 1 && cycleMs == 0L) durations.replaceAll { DEFAULT_FRAME_MS }
                     return GifTimeline(width, height, durations.toList(), totalPlays, maxFramePixels)
                 }
                 else -> unsupported()

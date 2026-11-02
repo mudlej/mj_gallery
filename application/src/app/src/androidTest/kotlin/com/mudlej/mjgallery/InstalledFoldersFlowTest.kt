@@ -24,6 +24,9 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class InstalledFoldersFlowTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test fun nestedFoldersRecreateRestoreParentsAndReceiveNewImages() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

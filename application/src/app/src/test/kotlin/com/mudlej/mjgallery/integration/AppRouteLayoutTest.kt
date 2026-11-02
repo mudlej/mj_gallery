@@ -87,11 +87,11 @@ class AppRouteLayoutTest {
         val root = IntRect(0, 0, 1000, 700)
         val rightPane = IntRect(520, 0, 1000, 700)
         val push = routeMotionFrames(RouteMotionKind.PUSH, .5f, root, rightPane, rtl = true)
-        assertEquals(IntRect(280, 0, 760, 700), push.incoming)
-        assertEquals(60, push.outgoing.left)
+        assertEquals(IntRect(513, 0, 993, 700), push.incoming)
+        assertEquals(root, push.outgoing)
         val pop = routeMotionFrames(RouteMotionKind.POP, .5f, rightPane, root, rtl = true)
-        assertEquals(push.incoming, pop.outgoing)
-        assertEquals(push.outgoing, pop.incoming)
+        assertTrue(pop.outgoing.left < rightPane.left && pop.outgoing.width == rightPane.width)
+        assertEquals(root, pop.incoming)
     }
 
     private fun decision(orientation: MjHingeOrientation, direction: LayoutDirection) = resolveMjNavigationLayout(

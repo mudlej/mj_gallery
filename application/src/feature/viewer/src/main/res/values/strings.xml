@@ -27,4 +27,10 @@
     <string name="viewer_playing">Playing</string>
     <string name="viewer_paused">Paused</string>
     <string name="viewer_finished">Finished</string>
+    <string name="viewer_share">Share</string>
+    <string name="viewer_trash">Move to Trash</string>
+    <string name="viewer_restore">Restore</string>
+    <string name="viewer_delete_forever">Delete permanently</string>
+    <string name="viewer_copy">Copy</string>
+    <string name="viewer_move">Move</string>
 </resources>

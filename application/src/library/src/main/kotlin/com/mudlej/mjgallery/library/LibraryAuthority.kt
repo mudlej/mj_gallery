@@ -119,6 +119,9 @@ data class StagedMedia(
     val size: Long,
     val isPending: Boolean = false,
     val isTrashed: Boolean = false,
+    val expiresAtSeconds: Long? = null,
+    val generationAdded: Long? = null,
+    val dateTakenMillis: Long? = null,
 )
 
 interface SnapshotRunSink {

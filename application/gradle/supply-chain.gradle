@@ -38,6 +38,27 @@ List<Map<String, String>> reviewedLicenses(File repositoryRoot) {
         .sort { left, right -> right.group.length() <=> left.group.length() ?: left.group <=> right.group }
 }
 
+List<Map<String, String>> bundledAssets(File repositoryRoot) {
+    File inventory = new File(repositoryRoot, 'supply-chain/bundled-assets.tsv')
+    if (!inventory.isFile()) throw new GradleException("Missing reviewed bundled asset inventory: ${inventory}")
+    return inventory.readLines('UTF-8')
+        .findAll { it && !it.startsWith('#') }
+        .collect { line ->
+            List<String> fields = line.split('\t', -1) as List<String>
+            if (fields.size() != 7 || fields.any { it.isBlank() }) throw new GradleException("Invalid bundled asset row: ${line}")
+            File asset = new File(repositoryRoot, fields[1])
+            if (!asset.isFile() || sha256(asset) != fields[2]) {
+                throw new GradleException("Bundled asset ${fields[1]} does not match its reviewed SHA-256")
+            }
+            if (!new File(repositoryRoot, fields[6]).isFile()) throw new GradleException("Missing license text ${fields[6]} for ${fields[1]}")
+            List<String> parts = fields[0].split(':') as List<String>
+            if (parts.size() != 3) throw new GradleException("Bundled asset coordinate must be group:name:revision: ${fields[0]}")
+            [group: parts[0], name: parts[1], version: parts[2], coordinate: fields[0], sha256: fields[2], license: fields[3],
+                copyright: fields[4], source: fields[5], licenseText: fields[6]]
+        }
+        .sort { left, right -> left.coordinate <=> right.coordinate }
+}
+
 Map<String, String> attributionFor(
     String group,
     List<Map<String, String>> policy,
@@ -118,6 +139,14 @@ List<Map<String, Object>> releaseDependencyEdges(Project owner, String appRef) {
     edges.sort { left, right -> left.ref <=> right.ref }
 }
 
+List<Map<String, Object>> withBundledAssetEdges(List<Map<String, Object>> edges, String appRef, List<Map<String, String>> assets) {
+    List<String> assetRefs = assets.collect { "asset:${it.coordinate}".toString() }
+    List<Map<String, Object>> merged = edges.collect { edge ->
+        edge.ref == appRef ? [ref: edge.ref, dependsOn: ((edge.dependsOn as List<String>) + assetRefs).unique().sort()] : edge
+    } + assetRefs.collect { [ref: it, dependsOn: []] as Map<String, Object> }
+    merged.sort { left, right -> left.ref <=> right.ref }
+}
+
 String prettyJson(Object value) {
     return JsonOutput.prettyPrint(JsonOutput.toJson(value)) + '\n'
 }
@@ -171,7 +200,8 @@ def appReleaseLicenseInventory = supplyAppProject.tasks.register('generateReleas
     doLast { executingTask ->
         reportDirectory.mkdirs()
         generatedLicenseAssetsDirectory.mkdirs()
-        List<Map<String, String>> components = releaseComponents(executingTask.project, repositoryRoot)
+        List<Map<String, String>> components = (releaseComponents(executingTask.project, repositoryRoot) + bundledAssets(repositoryRoot))
+            .sort { left, right -> left.coordinate <=> right.coordinate }
         String indexContent =
             'coordinate\tlicense\tcopyright\tsource\tlicenseText\n' +
                 components.collect { row ->
@@ -220,7 +250,18 @@ def appCycloneDxBom = supplyAppProject.tasks.register('generateCycloneDxBomData'
             ]
             if (row.sha256) component.hashes = [[alg: 'SHA-256', content: row.sha256]]
             component
-        }.sort { it['bom-ref'] }
+        } + bundledAssets(repositoryRoot).collect { row ->
+            [
+                type: 'file',
+                'bom-ref': "asset:${row.coordinate}",
+                group: row.group,
+                name: row.name,
+                version: row.version,
+                licenses: [[license: [id: row.license]]],
+                hashes: [[alg: 'SHA-256', content: row.sha256]],
+            ]
+        }
+        components = components.sort { it['bom-ref'] }
         String appRef = 'pkg:apk/com.mudlej.mjgallery@0.1.0'
         Map<String, Object> bom = [
             bomFormat: 'CycloneDX',
@@ -228,7 +269,7 @@ def appCycloneDxBom = supplyAppProject.tasks.register('generateCycloneDxBomData'
             version: 1,
             metadata: [component: [type: 'application', 'bom-ref': appRef, group: 'com.mudlej', name: 'mj-gallery', version: '0.1.0', licenses: [[license: [id: 'GPL-3.0-or-later']]]]],
             components: components,
-            dependencies: releaseDependencyEdges(executingTask.project, appRef),
+            dependencies: withBundledAssetEdges(releaseDependencyEdges(executingTask.project, appRef), appRef, bundledAssets(repositoryRoot)),
         ]
         new File(reportDirectory, 'mj-gallery.cdx.json').setText(prettyJson(bom), 'UTF-8')
     }

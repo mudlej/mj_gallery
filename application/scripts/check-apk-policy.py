@@ -377,9 +377,17 @@ def check_native_reconciliation(path: Path, rows: list[tuple[str, str, int, int]
         )
 
 
-def check_reconciliation(dependencies: Path, licenses: Path, sbom_path: Path) -> None:
+def bundled_asset_coordinates(path: Path = ROOT / "supply-chain/bundled-assets.tsv") -> set[str]:
+    return {line.split("\t", 1)[0] for line in path.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")}
+
+
+def check_reconciliation(dependencies: Path, licenses: Path, sbom_path: Path, assets: set[str] | None = None) -> None:
     dependency_coordinates = inventory_coordinates(dependencies)
+    assets = bundled_asset_coordinates() if assets is None else assets
     license_coordinates = inventory_coordinates(licenses)
+    if not assets.issubset(license_coordinates):
+        raise ApkPolicyError(f"bundled assets missing from license inventory: {sorted(assets - license_coordinates)}")
+    license_coordinates -= assets
     if dependency_coordinates != license_coordinates:
         raise ApkPolicyError(
             f"dependency/license inventory mismatch: missing licenses={sorted(dependency_coordinates - license_coordinates)}, extra={sorted(license_coordinates - dependency_coordinates)}"
@@ -399,6 +407,13 @@ def check_reconciliation(dependencies: Path, licenses: Path, sbom_path: Path) ->
         raise ApkPolicyError(
             f"dependency/SBOM mismatch: missing SBOM={sorted(dependency_coordinates - sbom_coordinates)}, extra={sorted(sbom_coordinates - dependency_coordinates)}"
         )
+    sbom_files = {
+        f"{component['group']}:{component['name']}:{component['version']}"
+        for component in bom.get("components", [])
+        if component.get("type") == "file"
+    }
+    if sbom_files != assets:
+        raise ApkPolicyError(f"bundled asset/SBOM mismatch: expected={sorted(assets)}, actual={sorted(sbom_files)}")
     refs = [component.get("bom-ref") for component in bom.get("components", [])]
     if refs != sorted(refs) or len(refs) != len(set(refs)):
         raise ApkPolicyError("SBOM components must be uniquely sorted")

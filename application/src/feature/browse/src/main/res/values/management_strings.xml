@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_management_title">Allow media management</string>
+    <string name="browse_management_message">Allow MJ Gallery to move photos and videos to Trash, restore them, and delete them without repeated Android confirmations. Enable media management in the next screen to continue.</string>
+    <string name="browse_management_allow">Open settings</string>
+    <string name="browse_management_unavailable">Couldn’t open media management settings. Please try again.</string>
+</resources>

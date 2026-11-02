@@ -281,7 +281,7 @@ class LibraryCoordinator @Inject internal constructor(
         val liveFence = fence?.let { SnapshotFence(it.volumes.filterKeys(stillMounted::contains)) }
         if (
             projection.scope != scope || liveFence == null ||
-            !projection.compatibleWith(liveFence, stillMounted)
+            !projection.compatibleWith(liveFence, stillMounted, allowSelected = true)
         ) {
             mutableState.value = LibraryState.Bootstrapping
             dao.beginScopeReplacement(scope)
@@ -464,6 +464,7 @@ class LibraryCoordinator @Inject internal constructor(
                     item = activeItem,
                     keyKind = key.kind,
                     keyId = key.mediaStoreId,
+                    trashItem = row?.takeIf { !it.isPending && it.isTrashed }?.toTrashItem(projection.accessEpoch),
                 )
             }
         }
@@ -521,6 +522,7 @@ class LibraryCoordinator @Inject internal constructor(
             }
             throw cancelled
         }
+        if (outcomes.all { it == ReconciliationOutcome.COMPLETE } && volumeNames.containsAll(mountedVolumeNames.get())) dao.markTrashInitialized()
         return RefreshResult(
             stale = outcomes.any { it != ReconciliationOutcome.COMPLETE && it != ReconciliationOutcome.FAILED },
             failed = ReconciliationOutcome.FAILED in outcomes,
@@ -586,10 +588,5 @@ class LibraryCoordinator @Inject internal constructor(
 
     private data class RefreshResult(val stale: Boolean = false, val failed: Boolean = false)
 
-    private fun com.mudlej.mjgallery.library.db.PublishedProjection.visibility() = LibraryVisibility(
-        accessEpoch,
-        checkpoints.filter { it.isTimelineReady(accessEpoch) }
-            .associate { it.volumeName to it.opaqueVersion },
-    )
 
 }

@@ -13,6 +13,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RootSwipeInstalledTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test fun horizontalSwipesMoveBetweenRootsOnlyAtTheTopLevel() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

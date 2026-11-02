@@ -50,6 +50,7 @@ internal class DecodedPhotoInteractionFixture(
     private val evidence: DecodedPhotoEvidenceFixture,
 ) : AutoCloseable {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val mediaManagementGrant = com.mudlej.mjgallery.MediaManagementTestGrant()
     private val automation = instrumentation.uiAutomation
     private val context = instrumentation.targetContext
     private val previousFlags = automation.serviceInfo.flags
@@ -401,6 +402,7 @@ internal class DecodedPhotoInteractionFixture(
             }
         }
         cleanup { automation.serviceInfo = automation.serviceInfo.apply { flags = previousFlags } }
+        cleanup { mediaManagementGrant.close() }
         if (failures.isNotEmpty()) throw AssertionError("Decoded interaction fixture cleanup failed").also { combined ->
             failures.forEach(combined::addSuppressed)
         }

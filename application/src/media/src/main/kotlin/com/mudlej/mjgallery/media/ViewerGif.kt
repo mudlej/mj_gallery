@@ -270,7 +270,7 @@ internal class ViewerGif(
         onClick: () -> Unit,
     ) {
         val frame by state.collectAsStateWithLifecycle()
-        frame.frameVersion
+        val version = frame.frameVersion
         LaunchedEffect(source.key, source.generationModified, source.size, frame.key, width, height) {
             setViewport(width, height)
         }
@@ -294,6 +294,7 @@ internal class ViewerGif(
         Box(modifier.then(semantics)) {
             CompositionLocalProvider(LocalHapticFeedback provides NoGifZoomHaptics) {
                 Canvas(Modifier.fillMaxSize()) {
+                    version
                     val transformation = zoom.contentTransformation
                     if (transformation.isSpecified) {
                         val pivot = androidx.compose.ui.geometry.Offset(

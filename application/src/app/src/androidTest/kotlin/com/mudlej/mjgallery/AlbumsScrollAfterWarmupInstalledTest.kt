@@ -25,6 +25,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AlbumsScrollAfterWarmupInstalledTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test fun everyAlbumCoverIsWarmedWithinFiveSecondsDespiteABrokenCover() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

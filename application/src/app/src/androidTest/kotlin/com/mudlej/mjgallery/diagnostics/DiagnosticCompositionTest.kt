@@ -11,6 +11,9 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class DiagnosticCompositionTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test
     fun activityRecreationKeepsTheSameEagerApplicationRecorderCapability() {
         val application = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext

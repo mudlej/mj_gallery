@@ -1,0 +1,74 @@
+package com.mudlej.mjgallery.feature.browse
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+@Composable
+fun MediaManagementGate(model: MediaManagementViewModel, content: @Composable () -> Unit) {
+    val state by model.state.collectAsStateWithLifecycle()
+    val retained = rememberSaveableStateHolder()
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        model.refresh()
+    }
+    LifecycleResumeEffect(model) {
+        model.refresh()
+        onPauseOrDispose { }
+    }
+    if (!state.required) {
+        retained.SaveableStateProvider("content", content)
+        return
+    }
+    Surface(Modifier.fillMaxSize().testTag("media-management-gate")) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center) {
+            Column(Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Text(stringResource(R.string.browse_management_title),
+                    style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+                Text(stringResource(R.string.browse_management_message), style = MaterialTheme.typography.bodyLarge)
+                if (state.settingsUnavailable) Text(stringResource(R.string.browse_management_unavailable),
+                    color = MaterialTheme.colorScheme.error)
+                Button(enabled = !state.openingSettings, onClick = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && model.beginRequest()) {
+                        try {
+                            launcher.launch(Intent(Settings.ACTION_REQUEST_MANAGE_MEDIA,
+                                Uri.fromParts("package", context.packageName, null)))
+                        } catch (_: ActivityNotFoundException) { model.launchFailed() }
+                        catch (_: SecurityException) { model.launchFailed() }
+                    }
+                }) { Text(stringResource(R.string.browse_management_allow)) }
+            }
+        }
+    }
+}

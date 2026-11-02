@@ -26,6 +26,37 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class FolderReaderTest {
+    @Test fun proposedEmptyFolderUsesNormalContentWithoutChangingListsAndStillResolvesEjection() = runBlocking {
+        val db = database()
+        try {
+            seed(db, listOf("Pictures/Trips/"))
+            val reader = RoomFolderReader(db, Dispatchers.IO)
+            val proposed = query("Pictures/New/").copy(retainEmpty = true)
+            val empty = reader.open(proposed).getOrNull()!!
+            assertEquals(proposed, empty.query)
+            assertEquals(0, empty.itemCount)
+            val ordinary = reader.open(query("Pictures/")).getOrNull()!!
+            assertEquals(listOf("Trips"), ordinary.initialItems.map { (it.entry as FolderEntry.Directory).id.name })
+            assertEquals(query("Pictures/"), reader.open(proposed.copy(retainEmpty = false)).getOrNull()!!.query)
+            db.libraryDao().gateMountedVolumes(emptySet())
+            assertNull(reader.open(proposed).getOrNull()!!.query.folder)
+        } finally { db.close() }
+    }
+
+    @Test fun invalidationBetweenCountAndFirstRowReturnsStaleInsteadOfThrowing() = runBlocking {
+        val db = database()
+        try {
+            seed(db, listOf("Pictures/Trips/"))
+            val snapshot = db.albumDao().presentationSnapshot()!!
+            val listing = FolderListing(db.folderDao(), db.albumDao(), snapshot, query("Pictures/Trips/"))
+            listing.prepare()
+            assertEquals(1, listing.count)
+            db.libraryDao().gateMountedVolumes(emptySet())
+            assertNull(listing.resolve(null))
+            assertTrue(listing.startWindow(60).isEmpty())
+            assertFalse(listing.isCurrent())
+        } finally { db.close() }
+    }
     @Test fun selectedScopeEjectionAndArabicOrderingStayExact() = runBlocking {
         val db = database()
         try {

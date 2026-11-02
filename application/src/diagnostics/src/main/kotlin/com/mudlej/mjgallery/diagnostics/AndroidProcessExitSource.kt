@@ -84,8 +84,8 @@ internal class AndroidProcessExitSource internal constructor(
         val timestamp = info.timestamp.coerceAtLeast(0)
         val status = info.status.coerceIn(-65535, 65535)
         val importance = importance(info.importance)
-        val pss = info.pss.takeIf { it >= 0 }?.coerceAtMost(MAX_EXIT_MEMORY_KB)
-        val rss = info.rss.takeIf { it >= 0 }?.coerceAtMost(MAX_EXIT_MEMORY_KB)
+        val pss = info.pss.takeIf { it > 0 }?.coerceAtMost(MAX_EXIT_MEMORY_KB)
+        val rss = info.rss.takeIf { it > 0 }?.coerceAtMost(MAX_EXIT_MEMORY_KB)
         val fingerprintBytes = fingerprint(
             pid = info.pid,
             realUid = info.realUid,
@@ -127,6 +127,9 @@ internal class AndroidProcessExitSource internal constructor(
         return try {
             readBounded(stream, MAX_TRACE_BYTES).toString(Charsets.UTF_8)
                 .lineSequence()
+                .dropWhile { !it.startsWith("\"main\"") }
+                .drop(1)
+                .takeWhile { !it.startsWith("\"") }
                 .mapNotNull(::parseFrame)
                 .take(SanitizedProcessExit.MAX_RECOGNIZED_FRAMES)
                 .toList()
@@ -277,8 +280,8 @@ internal class AndroidProcessExitSource internal constructor(
     private fun importance(value: Int): ProcessImportance = when {
         value <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND -> ProcessImportance.FOREGROUND
         value <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE -> ProcessImportance.FOREGROUND_SERVICE
-        value <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE -> ProcessImportance.VISIBLE
-        value <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_SERVICE -> ProcessImportance.SERVICE
+        value <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_PERCEPTIBLE -> ProcessImportance.VISIBLE
+        value < ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED -> ProcessImportance.SERVICE
         value < ActivityManager.RunningAppProcessInfo.IMPORTANCE_GONE -> ProcessImportance.CACHED
         else -> ProcessImportance.GONE
     }

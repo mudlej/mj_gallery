@@ -10,6 +10,8 @@ import com.mudlej.mjgallery.library.db.MIGRATION_1_2
 import com.mudlej.mjgallery.library.db.MIGRATION_2_3
 import com.mudlej.mjgallery.library.db.MIGRATION_3_4
 import com.mudlej.mjgallery.library.db.MIGRATION_4_5
+import com.mudlej.mjgallery.library.db.MIGRATION_6_7
+import com.mudlej.mjgallery.library.db.MIGRATION_7_8
 import com.mudlej.mjgallery.library.db.MIGRATION_5_6
 import com.mudlej.mjgallery.library.db.COLLECTION_PROJECTION_CALLBACK
 import com.mudlej.mjgallery.library.db.TimelineDao
@@ -35,6 +37,14 @@ annotation class LibraryDefault
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class LibraryAuthorityBindings {
+    @Binds internal abstract fun bindTransfers(coordinator: RoomMediaTransferCoordinator): MediaTransferCoordinator
+    @Binds internal abstract fun bindTransferStorage(storage: AndroidTransferStorage): TransferStorage
+    @Binds abstract fun bindMediaManagementGateway(gateway: AndroidMediaManagementGateway): MediaManagementGateway
+    @Binds abstract fun bindMutationCoordinator(coordinator: RoomMutationCoordinator): MutationCoordinator
+    @Binds abstract fun bindMutationConsentGateway(gateway: AndroidMutationConsentGateway): MutationConsentGateway
+    @Binds abstract fun bindTrashReader(reader: RoomTrashReader): TrashReader
+    @Binds abstract fun bindMediaShareValidator(validator: AndroidMediaShareValidator): MediaShareValidator
+    @Binds abstract fun bindMediaSelectionReader(reader: RoomMediaSelectionReader): MediaSelectionReader
     @Binds abstract fun bindCoverReader(reader: RoomCoverReader): CoverReader
     @Binds abstract fun bindMediaReadAuthority(authority: LibraryMediaReadAuthority): com.mudlej.mjgallery.domain.media.MediaReadAuthority
     @Binds abstract fun bindPermissionGateway(gateway: AndroidMediaPermissionGateway): MediaPermissionGateway
@@ -70,7 +80,7 @@ object LibraryModule {
         Room.databaseBuilder(context, LibraryDatabase::class.java, "mj-library.db")
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .addCallback(COLLECTION_PROJECTION_CALLBACK)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
             .build()
 
     @Provides

@@ -72,6 +72,36 @@ class ViewerPageContinuityTest {
     @Test fun unavailableNeighborRemovedDuringDragDisappearsOnlyAfterPagingAway() =
         exerciseRemovalDuringDrag(pageAway = true)
 
+    @Test fun lateFitDecodeUpdatesTheActivityPresentationAcknowledgment() {
+        val source = a.copy(generationModified = 4)
+        val frame = Frame(source)
+        var presented: Pair<ViewerState, ViewerStillState>? = null
+        compose.runOnIdle {
+            images.replacement = CompletableDeferred()
+            aWindow.value = ViewerWindow(emptyList(), source, emptyList(), 0, 1, 1).right()
+            model = ViewerViewModel(SavedStateHandle(), reader,
+                VideoSessionEngineFactory { error("Still-only viewer") },
+                AnimatedMediaEngineFactory { error("Still-only viewer") }, images)
+            model.open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), source))
+            model.attach(2160, 2400)
+        }
+        compose.setContent { MaterialTheme {
+            ViewerScreen(model, images, images, {}, {}, onPresented = { state, fit -> presented = state to fit })
+        } }
+        compose.waitUntil { presented?.first?.confirmed == true && images.prepared[source] == 1 }
+        compose.runOnIdle {
+            assertFalse(model.canExpose())
+            assertFalse(checkNotNull(presented).second.ready)
+            images.replacement!!.complete(frame)
+        }
+        compose.onNodeWithTag("fit-1-4", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(model.canExpose())
+            assertEquals("The host must acknowledge the frame already rendered by the pager",
+                model.state.value to model.stillState.value, presented)
+        }
+    }
+
     private fun exerciseRemovalDuringDrag(pageAway: Boolean) {
         val saved = SavedStateHandle()
         var closed: MediaViewingRequest? = null

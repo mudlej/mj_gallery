@@ -15,6 +15,20 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class LibraryMediaReadAuthorityTest {
+    @Test fun `trash permits are separate from active permits and cannot authorize restored content`() = runBlocking {
+        val fixture = Fixture()
+        val trash = fixture.source.copy(context = MediaReadContext.TRASH)
+        assertTrue(fixture.authority.authorize(trash).isLeft())
+        fixture.row = fixture.row!!.copy(isTrashed = true)
+        assertTrue(fixture.authority.authorize(trash).isRight())
+        assertNull(fixture.authority.currentPermit(fixture.source))
+        assertTrue(fixture.authority.authorize(fixture.source).isLeft())
+        fixture.row = fixture.row!!.copy(isTrashed = false)
+        assertTrue(fixture.authority.authorize(trash).isLeft())
+        assertNull(fixture.authority.currentPermit(trash))
+        assertTrue(fixture.authority.authorize(fixture.source).isRight())
+    }
+
     @Test fun `a verified permit outlives its observers and shared observers avoid another provider query`() = runBlocking {
         val fixture = Fixture()
         assertNull(fixture.authority.currentPermit(fixture.source))

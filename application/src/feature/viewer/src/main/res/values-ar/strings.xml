@@ -27,4 +27,10 @@
     <string name="viewer_playing">قيد التشغيل</string>
     <string name="viewer_paused">متوقف مؤقتًا</string>
     <string name="viewer_finished">انتهى التشغيل</string>
+    <string name="viewer_share">مشاركة</string>
+    <string name="viewer_trash">نقل إلى المهملات</string>
+    <string name="viewer_restore">استعادة</string>
+    <string name="viewer_delete_forever">حذف نهائي</string>
+    <string name="viewer_copy">نسخ</string>
+    <string name="viewer_move">نقل</string>
 </resources>

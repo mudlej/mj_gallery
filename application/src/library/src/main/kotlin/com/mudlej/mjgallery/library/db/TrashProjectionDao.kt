@@ -1,0 +1,121 @@
+package com.mudlej.mjgallery.library.db
+
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Upsert
+import com.mudlej.mjgallery.domain.media.MediaKind
+
+abstract class TrashProjectionDao {
+    @Query("SELECT * FROM trash_item WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id")
+    abstract suspend fun trashItem(volume: String, kind: MediaKind, id: Long): TrashItemEntity?
+    @Upsert abstract suspend fun upsertTrashItem(item: TrashItemEntity)
+    @Query("DELETE FROM trash_item WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id")
+    abstract suspend fun deleteTrashItem(volume: String, kind: MediaKind, id: Long)
+    @Query("SELECT initialized FROM trash_state WHERE singletonId = 1")
+    abstract suspend fun trashInitialized(): Boolean?
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun writeTrashState(state: TrashStateEntity)
+    @Query("INSERT INTO trash_state(singletonId,initialized,revision) VALUES(1,0,1) ON CONFLICT(singletonId) DO UPDATE SET revision=revision+1")
+    abstract suspend fun advanceTrashRevision()
+    @Query("INSERT INTO trash_state(singletonId,initialized,revision) VALUES(1,1,1) ON CONFLICT(singletonId) DO UPDATE SET initialized=1,revision=revision+1 WHERE initialized=0")
+    abstract suspend fun markTrashInitialized()
+    @Query("UPDATE trash_item SET trashedAtMillis=NULL,dateUnknown=1 WHERE volumeName=:volume AND NOT EXISTS (SELECT 1 FROM volume_checkpoint v WHERE v.volumeName=:volume AND v.opaqueVersion=:version)")
+    protected abstract suspend fun clearTrashDatesOnVersion(volume: String, version: String)
+    @Query("DELETE FROM trash_item WHERE :volume IS NULL OR volumeName = :volume")
+    protected abstract suspend fun clearTrash(volume: String?)
+    @Query("SELECT kind, mediaStoreId, timelineInstant FROM trash_item WHERE volumeName = :volume AND accessEpoch = :epoch")
+    protected abstract suspend fun trashIdentities(volume: String, epoch: Long): List<MediaIdentityRow>
+    @Query("DELETE FROM media_item WHERE (volumeName, kind, mediaStoreId) IN (SELECT volumeName, kind, mediaStoreId FROM reconcile_staging WHERE runId = :run AND (:volume IS NULL OR volumeName = :volume) AND (isPending = 1 OR isTrashed = 1))")
+    protected abstract suspend fun deleteStagedInactive(run: String, volume: String?)
+    @Query("DELETE FROM trash_item WHERE (volumeName, kind, mediaStoreId) IN (SELECT volumeName, kind, mediaStoreId FROM reconcile_staging WHERE runId = :run AND (:volume IS NULL OR volumeName = :volume) AND (isPending = 1 OR isTrashed = 0))")
+    protected abstract suspend fun deleteStagedNonTrash(run: String, volume: String?): Int
+    @Query("""
+        DELETE FROM trash_item WHERE (:volume IS NULL OR volumeName = :volume) AND NOT EXISTS
+        (SELECT 1 FROM reconcile_staging s WHERE s.runId = :run AND s.volumeName = trash_item.volumeName
+         AND s.kind = trash_item.kind AND s.mediaStoreId = trash_item.mediaStoreId AND s.isPending = 0 AND s.isTrashed = 1)
+    """)
+    protected abstract suspend fun deleteTrashOutsideRun(run: String, volume: String?): Int
+    @Query("""
+        INSERT INTO trash_item (volumeName,kind,mediaStoreId,relativePath,displayName,mimeType,width,height,
+          durationMillis,timelineInstant,dateAdded,generationModified,size,accessEpoch,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,dateUnknown)
+        SELECT volumeName,kind,mediaStoreId,relativePath,displayName,mimeType,width,height,durationMillis,
+          timelineInstant,dateAdded,generationModified,size,candidateAccessEpoch,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,CASE WHEN trashedAtMillis IS NULL THEN 1 ELSE 0 END
+        FROM reconcile_staging WHERE runId = :run AND (:volume IS NULL OR volumeName = :volume) AND isPending = 0 AND isTrashed = 1
+        ON CONFLICT(volumeName,kind,mediaStoreId) DO UPDATE SET
+          relativePath=excluded.relativePath,displayName=excluded.displayName,mimeType=excluded.mimeType,width=excluded.width,
+          height=excluded.height,durationMillis=excluded.durationMillis,timelineInstant=excluded.timelineInstant,
+          dateAdded=excluded.dateAdded,generationModified=excluded.generationModified,size=excluded.size,accessEpoch=excluded.accessEpoch,
+          trashedAtMillis=CASE WHEN trash_item.generationModified=excluded.generationModified AND trash_item.generationAdded IS excluded.generationAdded AND trash_item.expiresAtSeconds IS excluded.expiresAtSeconds
+            THEN COALESCE(excluded.trashedAtMillis,trash_item.trashedAtMillis) ELSE excluded.trashedAtMillis END,
+          dateUnknown=CASE WHEN trash_item.generationModified=excluded.generationModified AND trash_item.generationAdded IS excluded.generationAdded
+            AND trash_item.expiresAtSeconds IS excluded.expiresAtSeconds THEN CASE WHEN COALESCE(excluded.trashedAtMillis,trash_item.trashedAtMillis) IS NULL THEN 1 ELSE 0 END
+            ELSE excluded.dateUnknown END,
+          generationAdded=excluded.generationAdded,expiresAtSeconds=excluded.expiresAtSeconds,
+          displayNameSearch=excluded.displayNameSearch,displayNameTurkic=excluded.displayNameTurkic
+    """)
+    protected abstract suspend fun copyTrashRun(run: String, volume: String?)
+    @Query("SELECT EXISTS(SELECT 1 FROM reconcile_staging WHERE runId=:run AND (:volume IS NULL OR volumeName=:volume) AND isPending=0 AND isTrashed=1)")
+    protected abstract suspend fun hasStagedTrash(run: String, volume: String?): Boolean
+    protected suspend fun routeTrashRun(run: String, volume: String?, replacement: Boolean) {
+        deleteStagedInactive(run, volume)
+        val removed = deleteStagedNonTrash(run, volume) + if (replacement) deleteTrashOutsideRun(run, volume) else 0
+        val staged = hasStagedTrash(run, volume)
+        if (staged) copyTrashRun(run, volume)
+        if (removed > 0 || staged) advanceTrashRevision()
+    }
+    @Query("""
+        INSERT OR REPLACE INTO reconcile_staging (runId,volumeName,kind,mediaStoreId,relativePath,displayName,mimeType,
+          width,height,durationMillis,timelineInstant,dateAdded,generationModified,size,isPending,isTrashed,
+          candidateAccessEpoch,seenInFinalFence,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic)
+        SELECT :run,volumeName,kind,mediaStoreId,relativePath,displayName,mimeType,width,height,durationMillis,
+          timelineInstant,dateAdded,generationModified,size,0,1,accessEpoch,1,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic
+        FROM trash_item WHERE volumeName = :volume
+    """)
+    abstract suspend fun stageTrashBackup(run: String, volume: String)
+    @Query(
+        """
+        INSERT INTO media_item (
+            volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
+            durationMillis, timelineInstant, dateAdded, generationModified, size, accessEpoch,
+            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue
+        )
+        SELECT volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
+            durationMillis, timelineInstant, dateAdded, generationModified, size, candidateAccessEpoch,
+            9223372036854775807 - timelineInstant,
+            9223372036854775807 - dateAdded,
+            9223372036854775807 - mediaStoreId
+        FROM reconcile_staging
+        WHERE runId = :runId AND volumeName = :volumeName
+          AND isPending = 0 AND isTrashed = 0
+        ON CONFLICT(volumeName, kind, mediaStoreId) DO UPDATE SET
+            relativePath = excluded.relativePath, displayName = excluded.displayName,
+            mimeType = excluded.mimeType, width = excluded.width, height = excluded.height,
+            durationMillis = excluded.durationMillis, timelineInstant = excluded.timelineInstant,
+            dateAdded = excluded.dateAdded, generationModified = excluded.generationModified,
+            size = excluded.size, accessEpoch = excluded.accessEpoch,
+            timelineSortInstant = excluded.timelineSortInstant,
+            dateAddedSortValue = excluded.dateAddedSortValue,
+            mediaStoreIdSortValue = excluded.mediaStoreIdSortValue
+        """,
+    )
+    protected abstract suspend fun copyVolumeRun(runId: String, volumeName: String)
+    @Query(
+        """
+        INSERT OR REPLACE INTO reconcile_staging (
+            runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
+            height, durationMillis, timelineInstant, dateAdded, generationModified, size,
+            isPending, isTrashed, candidateAccessEpoch, seenInFinalFence
+        ) SELECT :runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
+            height, durationMillis, timelineInstant, dateAdded, generationModified, size,
+            0, 0, accessEpoch, 1 FROM media_item WHERE volumeName = :volumeName
+        """,
+    )
+    abstract suspend fun stageVolumeBackup(runId: String, volumeName: String)
+    @Query("""
+        SELECT m.timelineInstant FROM media_item m JOIN reconcile_staging s ON m.volumeName=s.volumeName
+        AND m.kind=s.kind AND m.mediaStoreId=s.mediaStoreId WHERE s.runId=:run AND s.volumeName=:volume
+        AND m.accessEpoch=:epoch AND (s.isPending=1 OR s.isTrashed=1)
+    """)
+    protected abstract suspend fun stagedRemovedInstants(run: String, volume: String, epoch: Long): List<Long>
+}

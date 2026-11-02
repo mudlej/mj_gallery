@@ -79,6 +79,51 @@ class AlbumDisplayNamesTest {
     }
 
     @Test
+    fun `names differing only by case or surrounding whitespace collide`() {
+        val dcim = album("external_primary", "DCIM/Camera/")
+        val pictures = album("external_primary", "Pictures/camera /")
+        val trips = album("external_primary", "Pictures/Trips/")
+
+        assertEquals(listOf(dcim, pictures), collidingAlbums(listOf(dcim, trips, pictures)))
+        val names = resolve(listOf(dcim, pictures))
+        assertEquals(listOf("DCIM", "Camera"), names.getValue(dcim).segments)
+        assertEquals(listOf("Pictures", "camera "), names.getValue(pictures).segments)
+    }
+
+    @Test
+    fun `parents differing only by case need further context`() {
+        val first = album("external_primary", "Phone/DCIM/Camera/")
+        val second = album("external_primary", "Backup/dcim/camera/")
+
+        val names = resolve(listOf(first, second))
+
+        assertEquals(listOf("Phone", "DCIM", "Camera"), names.getValue(first).segments)
+        assertEquals(listOf("Backup", "dcim", "camera"), names.getValue(second).segments)
+    }
+
+    @Test
+    fun `cross volume names differing only by case use the volume`() {
+        val internal = album("external_primary", "DCIM/Camera/")
+        val external = album("card-a", "Pictures/CAMERA/")
+
+        val names = resolve(listOf(internal, external))
+
+        assertEquals(listOf("Internal", "Camera"), names.getValue(internal).segments)
+        assertEquals(listOf("External", "CAMERA"), names.getValue(external).segments)
+    }
+
+    @Test
+    fun `same volume paths equal except case show the full path`() {
+        val first = album("external_primary", "Pictures/Camera/")
+        val second = album("external_primary", "pictures/camera/")
+
+        val names = resolve(listOf(first, second))
+
+        assertEquals(listOf("Pictures", "Camera"), names.getValue(first).segments)
+        assertEquals(listOf("pictures", "camera"), names.getValue(second).segments)
+    }
+
+    @Test
     fun `empty provider path uses the exact volume as its simple name`() {
         assertEquals("card-a", AlbumId("card-a", "").ordinaryDisplayName())
     }

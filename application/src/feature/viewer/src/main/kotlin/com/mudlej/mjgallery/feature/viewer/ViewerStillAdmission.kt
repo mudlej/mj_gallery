@@ -50,7 +50,7 @@ internal class ViewerStillAdmission(private val images: PreviewLoader, private v
         mutableState.value = state.value.copy(frame = retained, ready = state.value.ready && retained?.fits(width, height) == true,
             failed = false)
         if (state.value.ready) { deadline?.cancel(); return }
-        if (work != null) return
+        if (work?.isActive == true) return
         if (deadline?.isActive != true) startDeadline()
         val frame = state.value.frame?.takeIf { it.matches(current) && it.fits(width, height) }
             ?: images.cached(current, width, height)?.takeIf { it.matches(current) && it.fits(width, height) }

@@ -52,6 +52,9 @@ internal annotation class TimelineGridInstalledControl
 @TimelineGridInstalledControl
 @RunWith(AndroidJUnit4::class)
 class InstalledTimelineGridControlTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @get:Rule
     val compose = createEmptyComposeRule()
 

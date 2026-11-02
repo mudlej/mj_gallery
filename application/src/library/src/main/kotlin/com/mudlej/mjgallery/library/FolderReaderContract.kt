@@ -13,7 +13,7 @@ interface FolderReader {
     suspend fun open(query: FolderQuery, target: FolderTarget? = null): Either<FolderReaderFailure, FolderGeneration>
 }
 
-data class FolderQuery(val folder: FolderId?, val localeTag: String, val timeZoneId: String)
+data class FolderQuery(val folder: FolderId?, val localeTag: String, val timeZoneId: String, val retainEmpty: Boolean = false)
 
 enum class FolderReaderFailure {
     NOT_READY, STALE_GENERATION, DATABASE_BUSY, DATABASE_IO, DATABASE_FULL, DATABASE_UNAVAILABLE,

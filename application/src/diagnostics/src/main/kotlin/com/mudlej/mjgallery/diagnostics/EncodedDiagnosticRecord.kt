@@ -90,7 +90,6 @@ internal data class EncodedDiagnosticRecord private constructor(
             fields += "\"build\":\"${buildId.value}\""
             fields += "\"session\":\"${sessionId.value}\""
             fields += "\"wall_ms\":${exit.timestampMillis}"
-            fields += "\"mono_ms\":${monotonicTimeMillis.coerceAtLeast(0)}"
             fields += "\"exit_category\":\"${exit.category.name.lowercase(Locale.ROOT)}\""
             fields += "\"exit_fingerprint\":\"${exit.fingerprint.value}\""
             fields += "\"status\":${exit.status.coerceIn(-65535, 65535)}"

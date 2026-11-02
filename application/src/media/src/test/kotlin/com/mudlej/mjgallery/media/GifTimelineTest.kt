@@ -85,11 +85,11 @@ class GifTimelineTest {
     }
 
     @Test
-    fun `one frame may have zero or nonzero delay but a zero duration cycle is rejected`() {
+    fun `one frame may have zero or nonzero delay and a zero duration cycle plays like a browser`() {
         assertEquals(0L, timeline(GifFixture().frame(0).bytes()).durationMs)
         assertEquals(655350L, timeline(GifFixture().frame(65535).bytes()).durationMs)
-        unsupported(GifFixture().frame(0).frame(0).bytes())
-        unsupported(GifFixture().loop(0).frame().frame().bytes())
+        assertEquals(listOf(100L, 100L), timeline(GifFixture().frame(0).frame(0).bytes()).durationsMs)
+        assertEquals(listOf(100L, 100L), timeline(GifFixture().loop(0).frame().frame().bytes()).durationsMs)
     }
 
     @Test
@@ -202,20 +202,20 @@ class GifTimelineTest {
     }
 
     @Test
-    fun `user input reserved controls duplicate controls and dangling controls are unsupported`() {
+    fun `user input and reserved controls are unsupported but duplicate and dangling controls are tolerated`() {
         for (flags in listOf(2, 3, 0x10, 0x14, 0x18, 0x1c, 0x20, 0x80)) {
             unsupported(GifFixture().control(1, flags).frame().bytes())
         }
-        unsupported(GifFixture().control(1).control(2).frame().bytes())
-        unsupported(GifFixture().frame().control(1).bytes())
+        assertEquals(listOf(20L), timeline(GifFixture().control(1).control(2).frame().bytes()).durationsMs)
+        assertEquals(1, timeline(GifFixture().frame().control(1).bytes()).durationsMs.size)
         unsupported(GifFixture().raw(0x21, 0xf9, 3, 0, 1, 0, 0, 0).frame().bytes())
         unsupported(GifFixture().raw(0x21, 0xf9, 4, 0, 1, 0, 0, 1).frame().bytes())
         unsupported(GifFixture().extension(0x01, ByteArray(12)).frame().bytes())
     }
 
     @Test
-    fun `image reserved flags invalid code sizes and empty image data are rejected`() {
-        for (flags in listOf(0x08, 0x10, 0x18)) unsupported(GifFixture().frame(imageFlags = flags).bytes())
+    fun `invalid code sizes and empty image data are rejected but reserved image flags are ignored`() {
+        for (flags in listOf(0x08, 0x10, 0x18)) assertEquals(1, timeline(GifFixture().frame(imageFlags = flags).bytes()).durationsMs.size)
         for (codeSize in listOf(0, 1, 9, 255)) unsupported(GifFixture().frame(codeSize = codeSize).bytes())
         unsupported(GifFixture().frame(data = byteArrayOf()).bytes())
     }

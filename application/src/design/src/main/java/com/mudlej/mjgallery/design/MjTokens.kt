@@ -17,20 +17,21 @@ object MjSizes {
     val minimumTouchTarget = 48.dp
     val preferredTouchTarget = 56.dp
     val navigationOuterMargin = 12.dp
-    val navigationHorizontalMargin = 20.dp
-    val navigationMaximumWidth = 384.dp
+    val navigationHorizontalMargin = 16.dp
+    val navigationMaximumWidth = 420.dp
     val navigationLabelLineHeight = 13.dp
-    val navigationItemGap = 4.dp
-    val navigationVerticalPadding = 4.dp
-    val navigationIndicatorVerticalPadding = 8.dp
-    val navigationShadowElevation = 4.dp
-    val navigationContainerCornerRadius = 28.dp
-    val navigationIndicatorCornerRadius = 20.dp
+    val navigationItemGap = 2.dp
+    val navigationVerticalPadding = 6.dp
+    val navigationItemVerticalPadding = 6.dp
+    val navigationLabelGap = 2.dp
+    val navigationShadowRadius = 24.dp
+    val navigationShadowOffset = 8.dp
+    val navigationContainerCornerRadius = 32.dp
     val focusStroke = 3.dp
     val navigationLabelMinimumWidth = 56.dp
     val gridGap = 4.dp
     val icon = 24.dp
-    val navigationIcon = 20.dp
+    val navigationIcon = 22.dp
 }
 
 

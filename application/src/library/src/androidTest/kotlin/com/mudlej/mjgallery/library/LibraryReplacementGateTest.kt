@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
@@ -48,9 +49,9 @@ class LibraryReplacementGateTest {
             val independentVolume = if (volume == primary) card else primary
             awaitCondition { dao.checkpoint(independentVolume)?.committedAccessEpoch == epoch }
             assertNull(dao.readPublishedProjection())
-            store.fence = store.fence.withFence(volume, "v1", 2)
+            store.fence = store.fence.withFence(volume, "v2", 2)
             release.complete(Unit)
-            assertEquals(ReconciliationOutcome.STALE, replacement.await())
+            assertEquals(ReconciliationOutcome.RESET_REQUIRED, replacement.await())
             assertEquals(0, dao.timelineCount())
             assertEquals(original, original.map { requireNotNull(dao.checkpoint(it.volumeName)) })
             assertEquals(originalRows, dao.mediaRowsForTest())
@@ -106,12 +107,37 @@ class LibraryReplacementGateTest {
         val replacement = async { reconciliation().replace(FULL, fixture.volumes.names, epoch) }
         try {
             finalFence.await()
-            store.fence = store.fence.withFence(card, "v1", 2)
+            store.fence = store.fence.withFence(card, "v2", 2)
             release.complete(Unit)
-            assertEquals(ReconciliationOutcome.STALE, replacement.await())
+            assertEquals(ReconciliationOutcome.RESET_REQUIRED, replacement.await())
             assertEquals(original, original.map { requireNotNull(dao.checkpoint(it.volumeName)) })
             assertEquals(originalRows, dao.mediaRowsForTest())
             assertNull(dao.readPublishedProjection())
+        } finally {
+            release.complete(Unit)
+            replacement.cancelAndJoin()
+        }
+    }
+
+    @Test fun writesAfterTheCapturedFenceDoNotStarvePublication() = runTest {
+        seed()
+        val epoch = dao.beginScopeReplacement(FULL)
+        val finalFence = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        var wholeScopeReads = 0
+        store.beforeFence = { volumes ->
+            if (volumes == fixture.volumes.names && ++wholeScopeReads == 2) {
+                finalFence.complete(Unit)
+                release.await()
+            }
+        }
+        val replacement = async { reconciliation().replace(FULL, fixture.volumes.names, epoch) }
+        try {
+            finalFence.await()
+            store.fence = store.fence.withFence(card, "v1", 2)
+            release.complete(Unit)
+            assertEquals(ReconciliationOutcome.COMPLETE, replacement.await())
+            assertNotNull(dao.readPublishedProjection())
         } finally {
             release.complete(Unit)
             replacement.cancelAndJoin()

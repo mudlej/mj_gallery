@@ -5,6 +5,7 @@ import android.text.BidiFormatter
 import android.view.KeyEvent
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.appcompat.app.AppCompatActivity
@@ -14,6 +15,10 @@ import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
 import com.mudlej.mjgallery.integration.AppShell
 import com.mudlej.mjgallery.feature.browse.StartupBrowsePreviewWarmup
+import com.mudlej.mjgallery.feature.browse.MediaManagementGate
+import com.mudlej.mjgallery.feature.browse.MediaManagementViewModel
+import com.mudlej.mjgallery.integration.toMjThemeMode
+import com.mudlej.mjgallery.integration.toMjPalette
 import com.mudlej.mjgallery.library.StartupPreviewWarmupReader
 import com.mudlej.mjgallery.library.LibraryCoordinator
 import com.mudlej.mjgallery.media.PreviewRenderer
@@ -32,6 +37,7 @@ import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
+    private val mediaManagement: MediaManagementViewModel by viewModels()
     @Inject lateinit var preferenceStore: PreferenceStore
     @Inject lateinit var lastViewed: LastViewedMediaStore
     @Inject lateinit var appLocaleAdapter: AppLocaleAdapter
@@ -66,6 +72,11 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onStart() {
+        super.onStart()
+        mediaManagement.refresh()
+    }
+
     private fun launchLocaleGate() {
         lifecycleScope.launch {
             when (val loaded = preferenceStore.state.first { it !is PreferenceLoadState.Loading }) {
@@ -92,21 +103,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
         setContent {
-            val library by libraryCoordinator.state.collectAsStateWithLifecycle()
-            AppShell(
-                activity = this,
-                hiltViewModelFactory = defaultViewModelProviderFactory,
-                initialPreferences = initial,
-                preferenceStore = preferenceStore,
-                lastViewed = lastViewed,
-                processSummaryController = processSummaryController,
-                libraryCoordinator = libraryCoordinator,
-                previewRenderer = previewRenderer,
-                previewPrefetchLifecycle = previewPrefetchLifecycle,
-                startupWarmup = { preferences, rootWidthPx, rootHeightPx ->
-                    StartupBrowsePreviewWarmup(library, preferences, rootWidthPx, rootHeightPx, warmupReader, previewPrefetchLifecycle)
-                },
-            )
+            MjGalleryTheme(themeMode = initial.theme.toMjThemeMode(), palette = initial.palette.toMjPalette()) {
+                MediaManagementGate(mediaManagement) {
+                    val library by libraryCoordinator.state.collectAsStateWithLifecycle()
+                    AppShell(
+                        activity = this,
+                        hiltViewModelFactory = defaultViewModelProviderFactory,
+                        initialPreferences = initial,
+                        preferenceStore = preferenceStore,
+                        lastViewed = lastViewed,
+                        processSummaryController = processSummaryController,
+                        libraryCoordinator = libraryCoordinator,
+                        previewRenderer = previewRenderer,
+                        previewPrefetchLifecycle = previewPrefetchLifecycle,
+                        startupWarmup = { preferences, rootWidthPx, rootHeightPx ->
+                            StartupBrowsePreviewWarmup(library, preferences, rootWidthPx, rootHeightPx, warmupReader, previewPrefetchLifecycle)
+                        },
+                    )
+                }
+            }
         }
     }
 

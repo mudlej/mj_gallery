@@ -17,6 +17,7 @@ fun MediaViewingRequest.toViewerBundle(): Bundle = Bundle().apply {
     putString("membership", collection.membership.surface.name)
     when (val membership = collection.membership) {
         MediaCollectionMembership.Timeline -> Unit
+        is MediaCollectionMembership.Trash -> putString("trash.query", membership.query)
         is MediaCollectionMembership.Album -> {
             putString("identity.volume", membership.album.volumeName)
             putString("identity.path", membership.album.relativePath)
@@ -37,6 +38,8 @@ fun MediaViewingRequest.toViewerBundle(): Bundle = Bundle().apply {
     putLong("added", item.dateAdded)
     putLong("generation", item.generationModified)
     putLong("size", item.size)
+    putString("read.context", item.readContext.name)
+    item.trashPosition?.trashedAtMillis?.let { putLong("trash.at", it) }
 }
 
 fun Bundle.viewerRequest(): MediaViewingRequest? {
@@ -44,7 +47,7 @@ fun Bundle.viewerRequest(): MediaViewingRequest? {
     if (REQUIRED_LONG_FIELDS.any { !containsKey(it) || rawValue(it) !is Long }) return null
     val membership = when (getInt("version")) {
         1 -> legacyMembership() ?: return null
-        MEDIA_COLLECTION_DESCRIPTOR_VERSION -> membership() ?: return null
+        2, MEDIA_COLLECTION_DESCRIPTOR_VERSION -> membership() ?: return null
         else -> return null
     }
     val direction = TimelineDirection.entries.firstOrNull { it.name == getString("direction") } ?: return null
@@ -53,12 +56,21 @@ fun Bundle.viewerRequest(): MediaViewingRequest? {
     val mime = getString("mime") ?: return null
     if (getInt("width") < 0 || getInt("height") < 0) return null
     if (listOf("duration", "instant", "added", "generation", "size").any { getLong(it) < 0 }) return null
+    val trash = membership is MediaCollectionMembership.Trash
+    val trashDate = if (containsKey("trash.at")) {
+        if (rawValue("trash.at") !is Long || getLong("trash.at") < 0) return null
+        getLong("trash.at")
+    } else null
     return MediaViewingRequest(MediaCollection(membership, direction), MediaTile(key, name, mime,
         getInt("width"), getInt("height"), getLong("duration"), getLong("instant"),
-        getLong("added"), getLong("generation"), getLong("size")))
+        getLong("added"), getLong("generation"), getLong("size"),
+        if (trash) com.mudlej.mjgallery.domain.media.MediaReadContext.TRASH else com.mudlej.mjgallery.domain.media.MediaReadContext.ACTIVE,
+        if (trash) com.mudlej.mjgallery.domain.media.TrashPosition(trashDate, key) else null))
 }
 
 private fun Bundle.membership(): MediaCollectionMembership? = when (getString("membership")) {
+    MediaCollectionSurface.TRASH.name -> if (getInt("version") >= 3)
+        MediaCollectionMembership.Trash(getString("trash.query") ?: "") else null
     MediaCollectionSurface.TIMELINE.name -> if (getString("identity.volume") == null &&
         getString("identity.path") == null) MediaCollectionMembership.Timeline else null
     MediaCollectionSurface.ALBUM.name -> identity()?.let { (volume, path) ->
@@ -75,6 +87,7 @@ private fun Bundle.legacyMembership(): MediaCollectionMembership? {
     val volume = getString("directory.volume")
     val path = getString("directory.path")
     return when (surface) {
+        MediaCollectionSurface.TRASH -> null
         MediaCollectionSurface.TIMELINE -> if (volume == null && path == null) MediaCollectionMembership.Timeline else null
         MediaCollectionSurface.ALBUM -> legacyIdentity(volume, path)?.let { (validVolume, validPath) ->
             MediaCollectionMembership.Album(AlbumId(validVolume, validPath))

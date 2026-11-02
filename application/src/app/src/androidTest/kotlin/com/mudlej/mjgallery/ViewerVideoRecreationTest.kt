@@ -25,6 +25,9 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ViewerVideoRecreationTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test fun playingVideoSurvivesActivityRecreationWithMovingPicture() = exercise(resize = false)
 
     @Test fun playingVideoSurvivesWindowResizeWithMovingPicture() = exercise(resize = true)

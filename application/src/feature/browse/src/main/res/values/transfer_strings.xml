@@ -1,0 +1,30 @@
+<resources>
+    <string name="browse_transfer_copy">Copy</string>
+    <string name="browse_transfer_move">Move</string>
+    <string name="browse_transfer_copy_here">Copy here</string>
+    <string name="browse_transfer_move_here">Move here</string>
+    <plurals name="browse_transfer_copy_count"><item quantity="one">Copy %1$s item</item><item quantity="other">Copy %1$s items</item></plurals>
+    <plurals name="browse_transfer_move_count"><item quantity="one">Move %1$s item</item><item quantity="other">Move %1$s items</item></plurals>
+    <string name="browse_transfer_new_folder">New folder</string>
+    <string name="browse_transfer_folder_name">Folder name</string>
+    <string name="browse_transfer_create">Create</string>
+    <string name="browse_transfer_progress">Completed %1$s of %2$s</string>
+    <string name="browse_transfer_paused">Transfer paused. Continue when you’re ready.</string>
+    <string name="browse_transfer_attention">Completed %1$s of %2$s. Some items need attention.</string>
+    <plurals name="browse_transfer_copied"><item quantity="one">Copied %1$s item</item><item quantity="other">Copied %1$s items</item></plurals>
+    <plurals name="browse_transfer_moved"><item quantity="one">Moved %1$s item</item><item quantity="other">Moved %1$s items</item></plurals>
+    <string name="browse_transfer_cancelled">Transfer cancelled. Completed items were kept.</string>
+    <string name="browse_transfer_review">Review</string>
+    <string name="browse_transfer_resume">Continue transfer</string>
+    <string name="browse_transfer_continue_available">Continue with available items</string>
+    <string name="browse_transfer_available_counts">Available: %1$s. Unavailable: %2$s.</string>
+    <string name="browse_transfer_continue">Continue</string>
+    <string name="browse_transfer_original_title">Preserve original files</string>
+    <string name="browse_transfer_original_needed">Original-file access is needed for this transfer.</string>
+    <string name="browse_transfer_original_message">Allow access to original photo metadata so copies retain the complete file, including any saved location. Android also uses this permission for moves without repeated confirmations. This does not access your current location.</string>
+    <string name="browse_transfer_busy">Finish or cancel the current operation before starting another transfer.</string>
+    <string name="browse_transfer_destination_unavailable">This folder cannot receive these items. Choose another folder or check the storage.</string>
+    <string name="browse_transfer_io">The file could not be copied. Check available storage and access, then retry.</string>
+    <string name="browse_transfer_verify">The transferred file could not be verified. Check the source and destination before retrying.</string>
+    <string name="browse_transfer_copied_only">Copied, but the original could not be removed. Both files have been kept.</string>
+</resources>

@@ -363,7 +363,7 @@ internal class InstalledShellFixture(
 
     private fun waitForLanguagePickerToDisappear() {
         repeat(40) {
-            if (!ui.device.hasObject(By.text("Cancel")) && !ui.device.hasObject(By.text("إلغاء"))) return
+            if (!ui.device.hasObject(By.text("English")) || !ui.device.hasObject(By.text("العربية"))) return
             SystemClock.sleep(250)
         }
         throw AssertionError("Language picker did not close")

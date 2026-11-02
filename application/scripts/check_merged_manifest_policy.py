@@ -13,7 +13,6 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 FORBIDDEN_PERMISSIONS = {
     "android.permission.INTERNET",
     "android.permission.MANAGE_EXTERNAL_STORAGE",
-    "android.permission.MANAGE_MEDIA",
     "android.permission.WRITE_EXTERNAL_STORAGE",
     "android.permission.ACCESS_FINE_LOCATION",
     "android.permission.ACCESS_COARSE_LOCATION",

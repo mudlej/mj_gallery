@@ -44,6 +44,9 @@ annotation class BackupRestoreDeviceControl
 @RunWith(AndroidJUnit4::class)
 @BackupRestoreDeviceControl
 class BackupRestoreDeviceProofTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val deviceContext = context.createDeviceProtectedStorageContext()

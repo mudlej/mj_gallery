@@ -1,0 +1,2 @@
+# Reviewed non-Maven files packaged in the app. Fields: coordinate, repository path, SHA-256, SPDX license, copyright, source URL, repository license text.
+google-fonts:rubik:8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5	src/design/src/main/res/font/rubik.ttf	1b3a7437ba2af80e465e773ed60c5036d1ba6ace492d89046dbcf18fb31e4e88	OFL-1.1	Copyright 2015 The Rubik Project Authors (https://github.com/googlefonts/rubik)	https://github.com/google/fonts/tree/8b0a1d0f5983c89bc2b93f1b5fb55f9e252744b5/ofl/rubik	LICENSES/OFL-1.1.txt

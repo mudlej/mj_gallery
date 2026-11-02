@@ -33,13 +33,13 @@ class CollectionGridProfileTest {
     @Test
     fun `startup album cover edge matches the grid columns padding and layout`() {
         val phone = AppPreferences()
-        assertEquals(resolveTimelineTileEdgePx(1_080, 2, 21, 11), albumsCoverEdgePx(1_080, 2.625f, phone))
-        assertEquals(resolveTimelineTileEdgePx(1_080, 3, 21, 11),
+        assertEquals(resolveTimelineTileEdgePx(1_080, 2, 42, 32), albumsCoverEdgePx(1_080, 2.625f, phone))
+        assertEquals(resolveTimelineTileEdgePx(1_080, 3, 42, 32),
             albumsCoverEdgePx(1_080, 2.625f, AppPreferences(albumsGridDensity = MediaGridDensity.THREE)))
         assertEquals(168, albumsCoverEdgePx(1_080, 2.625f, AppPreferences(albumsLayout = CollectionLayout.LIST)))
         assertEquals(168, folderCoverEdgePx(2.625f))
-        assertEquals(resolveTimelineTileEdgePx(2_400, 5, 16, 8), albumsCoverEdgePx(2_400, 2f, phone))
-        assertEquals(resolveTimelineTileEdgePx(2_400, 7, 16, 8),
+        assertEquals(resolveTimelineTileEdgePx(2_400, 5, 32, 24), albumsCoverEdgePx(2_400, 2f, phone))
+        assertEquals(resolveTimelineTileEdgePx(2_400, 7, 32, 24),
             albumsCoverEdgePx(2_400, 2f, AppPreferences(expandedAlbumsGridDensity = MediaGridDensity.SEVEN)))
     }
 

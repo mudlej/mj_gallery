@@ -1,7 +1,7 @@
 package com.mudlej.mjgallery.design
 
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -10,8 +10,14 @@ import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FileCopy
+import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.RestoreFromTrash
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material.icons.outlined.Refresh
@@ -19,6 +25,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -29,10 +36,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 enum class MjIconGlyph {
+    COPY,
+    MOVE,
+    SHARE,
+    TRASH,
+    RESTORE,
+    DELETE_FOREVER,
     BACK,
     SEARCH,
     CLEAR,
@@ -60,6 +75,11 @@ fun MjTopAppBar(
         title = {
             Text(
                 text = title,
+                style = if (navigation == null) {
+                    MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
+                } else {
+                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
+                },
                 modifier = if (titleContentDescription == null) Modifier else Modifier.semantics {
                     contentDescription = titleContentDescription
                 },
@@ -71,8 +91,8 @@ fun MjTopAppBar(
         navigationIcon = { navigation?.invoke() },
         actions = actions,
         colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+            containerColor = MaterialTheme.colorScheme.surface,
+            scrolledContainerColor = MaterialTheme.colorScheme.surface,
         ),
         windowInsets = WindowInsets(0, 0, 0, 0),
     )
@@ -90,7 +110,11 @@ fun MjTopAppBarIconButton(
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
+        modifier = modifier.padding(horizontal = 2.dp),
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+        ),
     ) {
         Icon(
             imageVector = glyph.imageVector(selected),
@@ -115,6 +139,12 @@ fun MjIcon(
 }
 
 private fun MjIconGlyph.imageVector(selected: Boolean): ImageVector = when (this) {
+    MjIconGlyph.COPY -> Icons.Outlined.FileCopy
+    MjIconGlyph.MOVE -> Icons.AutoMirrored.Outlined.DriveFileMove
+    MjIconGlyph.TRASH -> Icons.Outlined.DeleteOutline
+    MjIconGlyph.RESTORE -> Icons.Outlined.RestoreFromTrash
+    MjIconGlyph.DELETE_FOREVER -> Icons.Outlined.DeleteForever
+    MjIconGlyph.SHARE -> Icons.Outlined.Share
     MjIconGlyph.BACK -> Icons.AutoMirrored.Outlined.ArrowBack
     MjIconGlyph.SEARCH -> Icons.Outlined.Search
     MjIconGlyph.CLEAR -> Icons.Outlined.Close

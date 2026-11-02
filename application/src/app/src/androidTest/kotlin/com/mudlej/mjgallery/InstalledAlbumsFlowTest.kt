@@ -23,6 +23,9 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class InstalledAlbumsFlowTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test
     fun physicalAlbumOpensRecreatesAndReturnsToAlbums() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()

@@ -300,6 +300,7 @@ data class TimelineCallbacks(
 
 
 fun interface TimelinePreview {
+    val ownsSemantics: Boolean get() = false
     @Composable
     operator fun invoke(
         tile: MediaTile,

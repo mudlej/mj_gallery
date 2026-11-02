@@ -19,6 +19,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CoverWarmupInstalledTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test fun unvisitedAlbumsAndFoldersOpenWithWarmedCoversAndNoNewDecodes() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
