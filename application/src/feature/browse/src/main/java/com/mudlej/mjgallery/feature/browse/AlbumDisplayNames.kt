@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import com.mudlej.mjgallery.domain.media.AlbumId
+import java.util.Locale
 
 internal data class AlbumDisplayName(val segments: List<String>) {
     init {
@@ -18,7 +19,7 @@ internal fun resolveAlbumDisplayNames(
     volumeLabel: (String) -> String,
     uniqueVolumeLabel: (String) -> String,
 ): Map<AlbumId, AlbumDisplayName> = buildMap {
-    albums.distinct().groupBy { it.pathSegments().last() }.values.forEach { collisions ->
+    albums.distinct().groupBy { it.pathSegments().last().comparable() }.values.forEach { collisions ->
         if (collisions.size == 1) {
             val album = collisions.single()
             put(album, AlbumDisplayName(listOf(album.pathSegments().last())))
@@ -33,21 +34,25 @@ internal fun resolveAlbumDisplayNames(
                 album.shortestUniqueSuffix(sameVolume)
             }
         }.toMutableMap()
-        candidates.values.groupBy { it }.filterValues { it.size > 1 }.keys.forEach { duplicate ->
-            val duplicateAlbums = candidates.filterValues { it == duplicate }.keys
+        candidates.duplicateGroups().forEach { duplicateAlbums ->
             duplicateAlbums.forEach { album ->
-                val suffix = album.shortestUniqueSuffixOrNull(duplicateAlbums.toList())
+                val suffix = album.shortestUniqueSuffixOrNull(duplicateAlbums)
                 candidates[album] = when {
                     byVolume.getValue(album.volumeName).size > 1 ->
-                        listOf(volumeLabel(album.volumeName)) + duplicate
+                        listOf(volumeLabel(album.volumeName)) + candidates.getValue(album)
                     suffix != null -> suffix
                     else -> listOf(uniqueVolumeLabel(album.volumeName), album.pathSegments().last())
                 }
             }
         }
-        candidates.values.groupBy { it }.filterValues { it.size > 1 }.keys.forEach { duplicate ->
-            candidates.filterValues { it == duplicate }.keys.forEach { album ->
-                candidates[album] = listOf(uniqueVolumeLabel(album.volumeName)) + album.pathSegments()
+        candidates.duplicateGroups().forEach { duplicateAlbums ->
+            val acrossVolumes = duplicateAlbums.map(AlbumId::volumeName).distinct().size > 1
+            duplicateAlbums.forEach { album ->
+                candidates[album] = if (acrossVolumes) {
+                    listOf(uniqueVolumeLabel(album.volumeName)) + album.pathSegments()
+                } else {
+                    album.pathSegments()
+                }
             }
         }
         candidates.forEach { (album, segments) -> put(album, AlbumDisplayName(segments)) }
@@ -55,7 +60,7 @@ internal fun resolveAlbumDisplayNames(
 }
 
 internal fun collidingAlbums(albums: List<AlbumId>): List<AlbumId> =
-    albums.groupBy { it.ordinaryDisplayName() }.values.filter { it.size > 1 }.flatten()
+    albums.groupBy { it.ordinaryDisplayName().comparable() }.values.filter { it.size > 1 }.flatten()
 
 internal fun AlbumId.ordinaryDisplayName(): String = pathSegments().last()
 
@@ -93,10 +98,17 @@ private fun AlbumId.shortestUniqueSuffixOrNull(collisions: List<AlbumId>): List<
     val own = pathSegments()
     return (2..own.size).firstNotNullOfOrNull { depth ->
         own.takeLast(depth).takeIf { candidate ->
-            collisions.none { it != this && it.pathSegments().takeLast(depth) == candidate }
+            collisions.none { it != this && it.pathSegments().takeLast(depth).comparable() == candidate.comparable() }
         }
     }
 }
+
+private fun Map<AlbumId, List<String>>.duplicateGroups(): List<List<AlbumId>> =
+    keys.groupBy { getValue(it).comparable() }.values.filter { it.size > 1 }
+
+private fun String.comparable(): String = trim().lowercase(Locale.ROOT)
+
+private fun List<String>.comparable(): List<String> = map { it.comparable() }
 
 private fun AlbumId.pathSegments(): List<String> = relativePath.split('/').filter(String::isNotEmpty)
     .ifEmpty { listOf(volumeName) }

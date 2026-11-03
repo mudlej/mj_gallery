@@ -8,11 +8,13 @@ import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
 import com.mudlej.mjgallery.domain.media.MediaKeyCodec
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,8 +24,35 @@ import org.junit.Test
 import java.io.File
 import java.io.IOException
 import java.util.Base64
+import kotlin.coroutines.ContinuationInterceptor
 
 class LocalDiagnosticRecorderClearTest {
+    @Test
+    fun clearDropsEventsRecordedBeforeStorageOpens() = runBlocking {
+        val target = InstrumentationRegistry.getInstrumentation().targetContext
+        for (clearBeforeWriter in listOf(false, true)) {
+            val root = File(target.cacheDir, "diagnostic-early-clear-${System.nanoTime()}").apply { mkdirs() }
+            val context = isolatedContext(target, root)
+            val scope = CoroutineScope(coroutineContext + SupervisorJob())
+            val recorder = recorder(context, scope,
+                ioDispatcher = coroutineContext[ContinuationInterceptor] as CoroutineDispatcher)
+            try {
+                recorder.record(postBarrierEvent())
+                if (clearBeforeWriter) assertTrue(recorder.clear() is Either.Right)
+                yield()
+                recorder.refresh()
+                assertEquals(if (clearBeforeWriter) 0L else 1L, recorder.summary.value.persisted.error)
+
+                recorder.record(postBarrierEvent())
+                recorder.refresh()
+                assertEquals(if (clearBeforeWriter) 1L else 2L, recorder.summary.value.persisted.error)
+            } finally {
+                scope.cancel()
+                root.deleteRecursively()
+            }
+        }
+    }
+
     @Test
     fun clearFailsClosedAndPreservesEpochWhenExitHistoryCannotBeRead() = runBlocking {
         val target = InstrumentationRegistry.getInstrumentation().targetContext
@@ -271,6 +300,7 @@ class LocalDiagnosticRecorderClearTest {
         exits: List<SanitizedProcessExit> = emptyList(),
         processExitSource: ProcessExitSource? = null,
         clearBoundaryObserver: DiagnosticClearBoundaryObserver = DiagnosticClearBoundaryObserver(),
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     ): LocalDiagnosticRecorder {
         val clock = object : DiagnosticClock {
             override fun wallTimeMillis() = 1_000L
@@ -284,7 +314,7 @@ class LocalDiagnosticRecorderClearTest {
         return LocalDiagnosticRecorder(
             context = context,
             processScope = scope,
-            ioDispatcher = Dispatchers.IO,
+            ioDispatcher = ioDispatcher,
             clock = clock,
             keyMaterialSource = object : DiagnosticKeyMaterialSource {
             override fun newHmacSha256Key(): DiagnosticKeyMaterial =

@@ -82,6 +82,8 @@ internal class LocalDiagnosticRecorder internal constructor(
     @Volatile
     private var activeMetadata: DiagnosticMetadata? = null
     private var exitImportComplete = false
+    private val early = DiagnosticEarlyBuffer()
+    private var lastFullOpenWall = -1L
 
     override val summary: StateFlow<DiagnosticSummary> = mutableSummary.asStateFlow()
 
@@ -99,6 +101,7 @@ internal class LocalDiagnosticRecorder internal constructor(
     }
 
     override fun record(event: DiagnosticEvent) {
+        if (activeMetadata == null && early.holdUntilOpen(event) { activeMetadata != null }) { wake.trySend(Unit); return }
         val severity = event.severity.encoded()
         val encoded = queue.offerOrDrop(severity) {
             val metadata = activeMetadata ?: return@offerOrDrop null
@@ -164,6 +167,7 @@ internal class LocalDiagnosticRecorder internal constructor(
         val metadata = ensureOpenUnderMutex() ?: return@withLock exportFailure(
             DiagnosticExportFailureCode.STORAGE_UNAVAILABLE,
         ).left()
+        early.release(::record)
         val importHealth = try {
             importProcessExitsUnderMutex(metadata)
         } catch (_: IOException) {
@@ -227,6 +231,7 @@ internal class LocalDiagnosticRecorder internal constructor(
     override suspend fun refresh() = withContext(ioDispatcher) {
         storeMutex.withLock {
             val metadata = ensureOpenUnderMutex() ?: return@withLock
+            early.release(::record)
             try {
                 val importHealth = importProcessExitsUnderMutex(metadata, force = true)
                 appendQueueUnderMutex(activeMetadata ?: metadata, importHealth)
@@ -239,6 +244,7 @@ internal class LocalDiagnosticRecorder internal constructor(
     private suspend fun flushWriter() = withContext(ioDispatcher) {
         storeMutex.withLock {
             val metadata = ensureOpenUnderMutex() ?: return@withLock
+            early.release(::record)
             try {
                 val importHealth = importProcessExitsUnderMutex(metadata)
                 appendQueueUnderMutex(metadata, importHealth)
@@ -250,6 +256,14 @@ internal class LocalDiagnosticRecorder internal constructor(
 
     private fun ensureOpenUnderMutex(): DiagnosticMetadata? {
         val now = clock.wallTimeMillis().coerceAtLeast(0)
+        val active = activeMetadata
+        if (active != null && lastFullOpenWall >= 0 && now >= lastFullOpenWall &&
+            now - lastFullOpenWall < FULL_OPEN_INTERVAL_MS && now / DAY_MS == lastFullOpenWall / DAY_MS
+        ) {
+            return (if (now > active.wallHighWaterMillis) active.copy(wallHighWaterMillis = now) else active)
+                .also { activeMetadata = it }
+        }
+        lastFullOpenWall = -1L
         val loaded = metadataStore.read()
         val metadata = try {
             when (loaded) {
@@ -287,6 +301,7 @@ internal class LocalDiagnosticRecorder internal constructor(
                 metadataStore.write(rebuilt)
             }
             activeMetadata = rebuilt
+            lastFullOpenWall = now
             exportWriter.cleanup(now)
             updateSummary(DiagnosticHealth.HEALTHY, snapshot)
             rebuilt
@@ -319,7 +334,10 @@ internal class LocalDiagnosticRecorder internal constructor(
     private fun publishDurableEpochUnderMutex(metadata: DiagnosticMetadata) {
         val active = activeMetadata
         if (active == null || !active.epochBytes.contentEquals(metadata.epochBytes)) {
-            queue.clearUnderStoreMutex { activeMetadata = metadata }
+            queue.clearUnderStoreMutex {
+                if (active != null) early.clear()
+                activeMetadata = metadata
+            }
         } else {
             activeMetadata = metadata
         }
@@ -381,10 +399,11 @@ internal class LocalDiagnosticRecorder internal constructor(
         }
         val result = try {
             shardStore.append(metadata, allRecords)
-        } catch (_: IOException) {
-            dropRecords.forEach { queue.restoreUnreportedDropsUnderStoreMutex(it.represented) }
+        } catch (failure: IOException) {
+            val committed = (failure as? DiagnosticShardStore.AppendRollbackException)?.committedRecords ?: 0
+            dropRecords.drop(minOf(committed, dropRecords.size)).forEach { queue.restoreUnreportedDropsUnderStoreMutex(it.represented) }
             var lostEvents = SeverityCounts()
-            drain.records.forEach { lostEvents = lostEvents.increment(it.severity) }
+            drain.records.drop((committed - dropRecords.size).coerceAtLeast(0)).forEach { lostEvents = lostEvents.increment(it.severity) }
             queue.notePersistenceLossUnderStoreMutex(lostEvents)
             mutableSummary.value = mutableSummary.value.copy(health = DiagnosticHealth.UNAVAILABLE)
             return false
@@ -539,6 +558,8 @@ internal class LocalDiagnosticRecorder internal constructor(
     }
 
     companion object {
+        private const val FULL_OPEN_INTERVAL_MS = 60_000L
+        private const val DAY_MS = 86_400_000L
         private const val MAX_EXIT_IMPORT = 16
         private val NON_IDENTIFIER = Regex("[^A-Za-z0-9_-]")
     }

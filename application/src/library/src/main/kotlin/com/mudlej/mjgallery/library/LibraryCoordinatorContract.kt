@@ -36,3 +36,9 @@ private val RefreshTrigger.priority: Int
         RefreshTrigger.RESUME -> 1
         RefreshTrigger.RETRY -> 0
     }
+
+internal fun com.mudlej.mjgallery.library.db.PublishedProjection.visibility() = LibraryVisibility(
+    accessEpoch,
+    checkpoints.filter { it.isTimelineReady(accessEpoch) }
+        .associate { it.volumeName to it.opaqueVersion },
+)

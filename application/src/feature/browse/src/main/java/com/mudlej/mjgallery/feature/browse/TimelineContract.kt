@@ -156,15 +156,17 @@ fun resolveTimelineColumnCount(
 fun resolveMediaGridColumnCount(
     availableWidthDp: Float,
     configuration: MediaGridConfiguration,
+    horizontalPaddingDp: Float = TIMELINE_GRID_HORIZONTAL_PADDING_DP,
+    itemGapDp: Float = TIMELINE_GRID_ITEM_GAP_DP,
 ): Int {
     require(availableWidthDp.isFinite() && availableWidthDp >= 0f)
     val requested = configuration.density.columns ?: maxOf(
         3,
-        fitTimelineColumns(availableWidthDp, TIMELINE_GRID_AUTOMATIC_TARGET_EDGE_DP),
+        fitTimelineColumns(availableWidthDp, TIMELINE_GRID_AUTOMATIC_TARGET_EDGE_DP, horizontalPaddingDp, itemGapDp),
     )
     return minOf(
         requested,
-        fitTimelineColumns(availableWidthDp, TIMELINE_GRID_SAFE_EDGE_DP),
+        fitTimelineColumns(availableWidthDp, TIMELINE_GRID_SAFE_EDGE_DP, horizontalPaddingDp, itemGapDp),
         MediaGridDensity.TEN.columns!!,
     )
 }
@@ -205,16 +207,19 @@ internal fun resolveTimelineMaximumColumnCount(
 private fun fitTimelineColumns(
     availableWidthDp: Float,
     targetEdgeDp: Float,
+    horizontalPaddingDp: Float = TIMELINE_GRID_HORIZONTAL_PADDING_DP,
+    itemGapDp: Float = TIMELINE_GRID_ITEM_GAP_DP,
 ): Int {
+    require(horizontalPaddingDp.isFinite() && horizontalPaddingDp >= 0f)
+    require(itemGapDp.isFinite() && itemGapDp >= 0f)
     val contentWidth = maxOf(
         0f,
-        availableWidthDp - 2f * TIMELINE_GRID_HORIZONTAL_PADDING_DP,
+        availableWidthDp - 2f * horizontalPaddingDp,
     )
     return maxOf(
         1,
         floor(
-            (contentWidth + TIMELINE_GRID_ITEM_GAP_DP) /
-                (targetEdgeDp + TIMELINE_GRID_ITEM_GAP_DP),
+            (contentWidth + itemGapDp) / (targetEdgeDp + itemGapDp),
         ).toInt(),
     )
 }
@@ -300,6 +305,7 @@ data class TimelineCallbacks(
 
 
 fun interface TimelinePreview {
+    val ownsSemantics: Boolean get() = false
     @Composable
     operator fun invoke(
         tile: MediaTile,

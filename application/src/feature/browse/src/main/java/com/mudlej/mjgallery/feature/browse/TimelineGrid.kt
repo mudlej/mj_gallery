@@ -152,11 +152,13 @@ internal fun TimelineGrid(
         val currentMaximum by rememberUpdatedState(maximumColumns)
         val currentConfiguration by rememberUpdatedState(gridConfiguration)
         val placement = content.settledPlacement
+        val firstBeforeGeometryChange = remember(navigation) { gridState.layoutInfo.visibleItemsInfo.firstOrNull() }
 
         LaunchedEffect(navigation, placement) {
             val previous = appliedGeometry
             val requested = placement?.takeUnless { it.placementId == placedPlacementId }
-            val oldFirst = gridState.layoutInfo.visibleItemsInfo.firstOrNull()
+            val oldFirst = if (previous !== navigation) firstBeforeGeometryChange
+                else gridState.layoutInfo.visibleItemsInfo.firstOrNull()
             val oldOrdinal = if (previous != null && oldFirst != null && oldFirst.index < previous.lineCount)
                 previous.ordinalAtLine(oldFirst.index) else
                 localLayout.slots.filterIsInstance<TimelineLocalSlot.Media>().firstOrNull()?.item?.globalOrdinal ?: navigation.firstOrdinal
@@ -312,6 +314,8 @@ internal fun TimelineGrid(
                                 if (densityGeneration != generation) return@launch
                                 if (result == TimelineGridPreferenceWriteResult.FAILED) {
                                     reflowAnchor = anchor
+                                    provisionalColumns = null
+                                } else if (currentConfiguration.choice.columns == count) {
                                     provisionalColumns = null
                                 }
                             }

@@ -23,6 +23,10 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.RestoreFromTrash
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -38,6 +42,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -65,6 +71,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.design.MjOverflowItem
+import com.mudlej.mjgallery.design.MjOverflowMenu
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.media.ViewerFrame
 import com.mudlej.mjgallery.media.PreviewLoader
@@ -73,6 +81,7 @@ import com.mudlej.mjgallery.media.ViewerGifState
 import com.mudlej.mjgallery.media.ViewerVideoState
 import com.mudlej.mjgallery.media.ViewerPreviewSession
 import com.mudlej.mjgallery.media.isGif
+import kotlin.math.abs
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
@@ -87,11 +96,19 @@ fun ViewerScreen(
     onClose: (MediaViewingRequest) -> Unit,
     initialFrame: ViewerFrame? = null,
     onPresented: (ViewerState, ViewerStillState) -> Unit = { _, _ -> },
+    onShare: (com.mudlej.mjgallery.domain.media.MediaTile) -> Unit = {},
+    onMutation: (com.mudlej.mjgallery.library.MutationAction, com.mudlej.mjgallery.domain.media.MediaTile) -> Unit = { _, _ -> },
+    onTransfer: ((com.mudlej.mjgallery.library.TransferKind, com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val stillState by model.stillState.collectAsStateWithLifecycle()
     val request = state.request ?: return
-    SideEffect { onPresented(state, stillState) }
+    val presentation = state to stillState
+    SideEffect { onPresented(presentation.first, presentation.second) }
+    if (state.exitRequested) {
+        LaunchedEffect(model) { model.close(); onClose(request) }
+        return
+    }
     var shown by remember { mutableStateOf(state) }
     var chrome by rememberSaveable { mutableStateOf(true) }
     var chromeItem by remember { mutableStateOf(request.item.key) }
@@ -113,9 +130,16 @@ fun ViewerScreen(
         onClose(checkNotNull(model.state.value.request))
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val onSelectedPage by remember {
+        derivedStateOf { shown.pages.getOrNull(pager.settledPage)?.media?.key.let { it == null || it == state.request?.item?.key } }
+    }
+    val leaving by remember {
+        derivedStateOf { pager.currentPage != pager.settledPage || abs(pager.currentPageOffsetFraction) > SWIPE_PAUSE_FRACTION }
+    }
+    val currentOnSelectedPage by rememberUpdatedState(onSelectedPage && !leaving)
     DisposableEffect(lifecycle, model) {
         val observer = LifecycleEventObserver { _, _ ->
-            model.setForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !pager.isScrollInProgress)
+            model.setForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && currentOnSelectedPage)
         }
         lifecycle.addObserver(observer)
         model.setForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -133,8 +157,8 @@ fun ViewerScreen(
             if (index >= 0 && pager.currentPage != index) pager.requestScrollToPage(index)
         }
     }
-    LaunchedEffect(pager.isScrollInProgress) {
-        model.setForeground(!pager.isScrollInProgress && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    LaunchedEffect(onSelectedPage, leaving) {
+        model.setForeground(onSelectedPage && !leaving && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED), swiping = leaving)
     }
     LaunchedEffect(chrome) { onChrome(chrome) }
     BackHandler { close() }
@@ -191,14 +215,17 @@ fun ViewerScreen(
                     val ready = if (retainedStill) stillState.frame?.takeIf { (state.confirmed || stillState.ready) && it.matches(page.media) }
                         else previewState.frame ?: initial
                     LaunchedEffect(pager.isScrollInProgress, pager.settledPage, ready) {
-                        if (!selected && !pager.isScrollInProgress && pager.settledPage == index) {
+                        if (!selected && shown.request?.item?.key == request.item.key &&
+                            !pager.isScrollInProgress && pager.settledPage == index) {
                             model.select(page.media, ready)
                         }
                     }
                     when {
+                        selected && state.resolvingRemoval ->
+                            Text(stringResource(R.string.viewer_loading), Modifier.align(Alignment.Center))
                         !page.available -> ViewerFailure { retry++; model.retry() }
                         retainedStill && stillState.failed -> ViewerFailure { retry++; model.retry() }
-                        page.media.key.kind == MediaKind.IMAGE && ready == null && !previewState.failed ->
+                        page.media.key.kind == MediaKind.IMAGE && ready == null && (retainedStill || !previewState.failed) ->
                             Text(stringResource(R.string.viewer_loading), Modifier.align(Alignment.Center))
                         page.media.key.kind == MediaKind.IMAGE && ready == null -> ViewerFailure { retry++; model.retry() }
                         page.media.isGif() -> {
@@ -216,7 +243,9 @@ fun ViewerScreen(
                             if (selected && playback.animated == false) {
                                 stills.Still(checkNotNull(ready), Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
                             } else {
-                                images.Fit(checkNotNull(ready), Modifier.fillMaxSize())
+                                val animating = selected && state.confirmed && gif != null && playback.key == page.media.key &&
+                                    playback.frameReady && playback.failure == null
+                                if (!animating) images.Fit(checkNotNull(ready), Modifier.fillMaxSize())
                                 if (selected && state.confirmed && gif != null) {
                                     gif.Frame(page.media, width, height, toggleLabel, description,
                                         Modifier.fillMaxSize()) { chrome = !chrome }
@@ -276,15 +305,44 @@ fun ViewerScreen(
         if (chrome) {
             Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.85f))
                 .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+                val inTrash = request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash
+                val position = stringResource(R.string.viewer_position,
+                    (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = close) {
                         Icon(Icons.AutoMirrored.Default.ArrowBack, stringResource(R.string.viewer_close))
                     }
                     Text(BidiFormatter.getInstance().unicodeWrap(request.item.displayName),
                         Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(R.string.viewer_position,
-                        (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count), Modifier.padding(8.dp))
+                    val actionable = state.confirmed && !pager.isScrollInProgress &&
+                        state.pages.any { it.media.key == request.item.key && it.available }
+                    if (inTrash) {
+                        IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.RESTORE, request.item) }, enabled = actionable) {
+                            Icon(Icons.Default.RestoreFromTrash, stringResource(R.string.viewer_restore))
+                        }
+                        IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.PERMANENT_DELETE, request.item) }, enabled = actionable) {
+                            Icon(Icons.Default.DeleteForever, stringResource(R.string.viewer_delete_forever))
+                        }
+                    } else {
+                        IconButton(onClick = { onShare(request.item) }, enabled = actionable) {
+                            Icon(Icons.Default.Share, stringResource(R.string.viewer_share))
+                        }
+                        IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, request.item) }, enabled = actionable) {
+                            Icon(Icons.Default.Delete, stringResource(R.string.viewer_trash))
+                        }
+                        if (onTransfer != null) MjOverflowMenu(listOf(
+                            MjOverflowItem(stringResource(R.string.viewer_copy), actionable) {
+                                onTransfer(com.mudlej.mjgallery.library.TransferKind.COPY, request.item)
+                            },
+                            MjOverflowItem(stringResource(R.string.viewer_move), actionable) {
+                                onTransfer(com.mudlej.mjgallery.library.TransferKind.MOVE, request.item)
+                            },
+                        ))
+                    }
+                    if (inTrash) Text(position, Modifier.padding(8.dp))
                 }
+                if (!inTrash) Text(position, Modifier.fillMaxWidth().padding(start = 48.dp, end = 8.dp, bottom = 8.dp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -298,3 +356,5 @@ private fun ViewerFailure(onRetry: () -> Unit) {
         Button(onClick = onRetry) { Text(stringResource(R.string.viewer_retry)) }
     }
 }
+
+private const val SWIPE_PAUSE_FRACTION = 0.15f

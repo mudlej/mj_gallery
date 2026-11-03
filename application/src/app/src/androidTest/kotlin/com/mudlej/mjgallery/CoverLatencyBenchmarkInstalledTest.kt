@@ -16,6 +16,9 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class CoverLatencyBenchmarkInstalledTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test fun albumCoversAfterColdStart() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.viewer
 
+import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.media.AnimatedMediaEngine
@@ -20,10 +21,14 @@ internal class ViewerPlaybackSession(
     private var closed = false
     private var playingBeforeBackground = false
     private var resumeAfterRecreation = false
+    private var resumeAfterSwipe = false
+    private var selectedVideo: MediaKey? = null
 
     fun select(source: MediaTile?) {
         if (closed) return
         val videoSource = source?.takeIf { it.key.kind == MediaKind.VIDEO }
+        if (videoSource?.key != selectedVideo) resumeAfterSwipe = false
+        selectedVideo = videoSource?.key
         if (videoSource == null) {
             playingBeforeBackground = false
             resumeAfterRecreation = false
@@ -39,15 +44,19 @@ internal class ViewerPlaybackSession(
         animated?.select(animatedSource)
     }
 
-    fun setForeground(active: Boolean) {
+    fun setForeground(active: Boolean, swiping: Boolean = false) {
         if (closed) return
-        if (foreground && !active) playingBeforeBackground = video?.state?.value?.let { it.playing || it.playWhenReady } == true
+        if (foreground && !active) {
+            playingBeforeBackground = video?.state?.value?.let { it.playing || it.playWhenReady } == true
+            resumeAfterSwipe = swiping && playingBeforeBackground
+        }
         foreground = active
         video?.setForeground(active)
         animated?.setForeground(active)
         if (active) {
-            val resume = resumeAfterRecreation
+            val resume = resumeAfterRecreation || resumeAfterSwipe
             resumeAfterRecreation = false
+            resumeAfterSwipe = false
             playingBeforeBackground = false
             if (resume && video?.state?.value?.let { !it.playing && !it.ended && !it.failed } == true) video?.togglePlayback()
         }
@@ -63,6 +72,7 @@ internal class ViewerPlaybackSession(
         if (closed) return
         playingBeforeBackground = false
         resumeAfterRecreation = false
+        resumeAfterSwipe = false
         video?.pause()
         animated?.pause()
     }

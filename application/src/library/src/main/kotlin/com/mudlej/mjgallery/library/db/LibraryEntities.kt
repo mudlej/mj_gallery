@@ -239,6 +239,11 @@ data class ReconcileStagingEntity(
     val isPending: Boolean = false,
     @ColumnInfo(defaultValue = "0")
     val isTrashed: Boolean = false,
+    val expiresAtSeconds: Long? = null,
+    val generationAdded: Long? = null,
+    val trashedAtMillis: Long? = null,
+    @ColumnInfo(defaultValue = "''") val displayNameSearch: String = trashSearchName(displayName),
+    @ColumnInfo(defaultValue = "''") val displayNameTurkic: String = trashSearchName(displayName, true),
     val candidateAccessEpoch: Long,
     val seenInFinalFence: Boolean = false,
 )
@@ -250,6 +255,7 @@ data class PublishedProjection(
     val checkpoints: List<VolumeCheckpointEntity>,
     val itemCount: Int,
     val albumMetadataReady: Boolean,
+    val trashInitialized: Boolean = true,
 )
 
 data class TimelinePresentationSnapshot(

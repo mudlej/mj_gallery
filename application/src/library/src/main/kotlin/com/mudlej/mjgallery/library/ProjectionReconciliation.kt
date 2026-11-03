@@ -63,6 +63,7 @@ internal class ProjectionReconciliation(
                                 if (checked != ReconciliationOutcome.COMPLETE) return@withVolume checked
                                 val previous = dao.checkpoint(volume)
                                 dao.stageVolumeBackup(backupRunId, volume)
+                                dao.stageTrashBackup(backupRunId, volume)
                                 committed[volume] = EvaluatingCommit(checkpoint, previous)
                                 if (!dao.commitEvaluatingVolume(run.id, scope, checkpoint)) {
                                     return@withVolume ReconciliationOutcome.STALE
@@ -131,7 +132,7 @@ internal class ProjectionReconciliation(
                 volumeName = volume,
                 scope = projection.scope,
                 opaqueVersion = checkpoint.opaqueVersion,
-                durableGeneration = checkpoint.durableGeneration,
+                durableGeneration = if (projection.trashInitialized) checkpoint.durableGeneration else 0L,
                 runSink = run,
             )
             if (candidate is Either.Left) {
@@ -187,10 +188,11 @@ internal class ProjectionReconciliation(
             return ReconciliationOutcome.STALE
         }
         if (current is Either.Left) return current.value.outcome()
+        val live = (current as Either.Right).value.volumes
         return if (
             candidate.volumes.keys == volumes &&
             candidate.volumes.values.all { it.opaqueVersion.isNotEmpty() && it.generation >= 0 } &&
-            (current as Either.Right).value == candidate
+            candidate.volumes.all { (volume, fence) -> live[volume]?.opaqueVersion == fence.opaqueVersion }
         ) {
             ReconciliationOutcome.COMPLETE
         } else {

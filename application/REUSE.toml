@@ -20,3 +20,9 @@ path = ["archived/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "NOASSERTION"
 SPDX-License-Identifier = "NOASSERTION"
+
+[[annotations]]
+path = ["src/design/src/main/res/font/rubik.ttf"]
+precedence = "override"
+SPDX-FileCopyrightText = "2015 The Rubik Project Authors"
+SPDX-License-Identifier = "OFL-1.1"

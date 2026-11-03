@@ -8,6 +8,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [
+        TransferOperationEntity::class,
+        TransferItemEntity::class,
+        TrashItemEntity::class,
+        TrashStateEntity::class,
+        MutationOperationEntity::class,
+        MutationItemEntity::class,
+        MutationBatchEntity::class,
+        MutationKeyClaimEntity::class,
+        ExactTombstoneEntity::class,
         AccessStateEntity::class,
         VolumeCheckpointEntity::class,
         MediaItemEntity::class,
@@ -22,11 +31,14 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FolderSortKeyEntity::class,
         CollectionProjectionControlEntity::class,
     ],
-    version = 6,
+    version = 9,
     exportSchema = true,
 )
 @TypeConverters(LibraryTypeConverters::class)
 abstract class LibraryDatabase : RoomDatabase() {
+    abstract fun transferDao(): TransferJournalDao
+    abstract fun trashDao(): TrashDao
+    abstract fun mutationDao(): MutationJournalDao
     abstract fun libraryDao(): LibraryProjectionDao
     abstract fun timelineDao(): TimelineDao
     abstract fun albumDao(): AlbumDao

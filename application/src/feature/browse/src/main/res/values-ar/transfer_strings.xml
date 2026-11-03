@@ -1,0 +1,70 @@
+<resources>
+    <string name="browse_transfer_copy">نسخ</string>
+    <string name="browse_transfer_move">نقل</string>
+    <string name="browse_transfer_copy_here">نسخ هنا</string>
+    <string name="browse_transfer_move_here">نقل هنا</string>
+    <plurals name="browse_transfer_copy_count">
+        <item quantity="zero">لا توجد عناصر</item>
+        <item quantity="one">نسخ عنصر واحد</item>
+        <item quantity="two">نسخ عنصرين</item>
+        <item quantity="few">نسخ %1$s عناصر</item>
+        <item quantity="many">نسخ %1$s عنصرًا</item>
+        <item quantity="other">نسخ %1$s عنصر</item>
+    </plurals>
+    <plurals name="browse_transfer_move_count">
+        <item quantity="zero">لا توجد عناصر</item>
+        <item quantity="one">نقل عنصر واحد</item>
+        <item quantity="two">نقل عنصرين</item>
+        <item quantity="few">نقل %1$s عناصر</item>
+        <item quantity="many">نقل %1$s عنصرًا</item>
+        <item quantity="other">نقل %1$s عنصر</item>
+    </plurals>
+    <string name="browse_transfer_new_folder">مجلد جديد</string>
+    <plurals name="browse_transfer_to_move">
+        <item quantity="zero">لا عناصر للنقل</item>
+        <item quantity="one">عنصر واحد للنقل</item>
+        <item quantity="two">عنصران للنقل</item>
+        <item quantity="few">%1$s عناصر للنقل</item>
+        <item quantity="many">%1$s عنصرًا للنقل</item>
+        <item quantity="other">%1$s عنصر للنقل</item>
+    </plurals>
+    <plurals name="browse_transfer_already_here">
+        <item quantity="zero">لا عناصر موجودة هنا</item>
+        <item quantity="one">عنصر واحد موجود هنا</item>
+        <item quantity="two">عنصران موجودان هنا</item>
+        <item quantity="few">%1$s عناصر موجودة هنا</item>
+        <item quantity="many">%1$s عنصرًا موجودًا هنا</item>
+        <item quantity="other">%1$s عنصر موجود هنا</item>
+    </plurals>
+    <string name="browse_transfer_move_counts">%1$s، %2$s</string>
+    <string name="browse_transfer_folder_name">اسم المجلد</string>
+    <string name="browse_transfer_create">إنشاء</string>
+    <string name="browse_transfer_progress">اكتمل %1$s من %2$s</string>
+    <string name="browse_transfer_paused">توقّف النقل مؤقتًا. تابع عندما تكون مستعدًا.</string>
+    <string name="browse_transfer_attention">اكتمل %1$s من %2$s. تحتاج بعض العناصر إلى مراجعة.</string>
+    <plurals name="browse_transfer_copied">
+        <item quantity="zero">لم تتغيّر أي عناصر</item><item quantity="one">تم نسخ عنصر واحد</item>
+        <item quantity="two">تم نسخ عنصرين</item><item quantity="few">تم نسخ %1$s عناصر</item>
+        <item quantity="many">تم نسخ %1$s عنصرًا</item><item quantity="other">تم نسخ %1$s عنصر</item>
+    </plurals>
+    <plurals name="browse_transfer_moved">
+        <item quantity="zero">لم تتغيّر أي عناصر</item><item quantity="one">تم نقل عنصر واحد</item>
+        <item quantity="two">تم نقل عنصرين</item><item quantity="few">تم نقل %1$s عناصر</item>
+        <item quantity="many">تم نقل %1$s عنصرًا</item><item quantity="other">تم نقل %1$s عنصر</item>
+    </plurals>
+    <string name="browse_transfer_cancelled">تم إلغاء النقل. احتُفظ بالعناصر المكتملة.</string>
+    <string name="browse_transfer_review">مراجعة</string>
+    <string name="browse_transfer_dismiss">إغلاق</string>
+    <string name="browse_transfer_resume">متابعة النقل</string>
+    <string name="browse_transfer_continue_available">المتابعة بالعناصر المتاحة</string>
+    <string name="browse_transfer_available_counts">المتاح: %1$s. غير المتاح: %2$s.</string>
+    <string name="browse_transfer_continue">متابعة</string>
+    <string name="browse_transfer_original_title">الحفاظ على الملفات الأصلية</string>
+    <string name="browse_transfer_original_needed">يلزم الوصول إلى الملفات الأصلية لإتمام هذا النقل.</string>
+    <string name="browse_transfer_original_message">اسمح بالوصول إلى بيانات الصور الأصلية لتحتفظ النسخ بالملف كاملًا، بما في ذلك الموقع المحفوظ إن وُجد. يستخدم Android هذا الإذن أيضًا للنقل دون تأكيدات متكررة. لا يتيح ذلك الوصول إلى موقعك الحالي.</string>
+    <string name="browse_transfer_busy">أكمل العملية الحالية أو ألغِها قبل بدء نقل آخر.</string>
+    <string name="browse_transfer_destination_unavailable">لا يمكن لهذا المجلد استقبال هذه العناصر. اختر مجلدًا آخر أو تحقّق من التخزين.</string>
+    <string name="browse_transfer_io">تعذّر نسخ الملف. تحقّق من المساحة المتاحة وإمكانية الوصول، ثم أعد المحاولة.</string>
+    <string name="browse_transfer_verify">تعذّر التحقّق من الملف المنقول. تحقّق من المصدر والوجهة قبل إعادة المحاولة.</string>
+    <string name="browse_transfer_copied_only">تم النسخ، لكن تعذّرت إزالة الملف الأصلي. تم الاحتفاظ بالملفين.</string>
+</resources>

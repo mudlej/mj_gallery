@@ -2,7 +2,9 @@ package com.mudlej.mjgallery.integration
 
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.navigation.AboutKey
+import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.navigation.AppNavKey
+import com.mudlej.mjgallery.navigation.FolderKey
 import com.mudlej.mjgallery.navigation.RootKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 import org.junit.jupiter.api.Assertions.*
@@ -67,6 +69,21 @@ class NavigationTransitionOwnerTest {
         assertNull(fixture.owner.state.transition)
     }
 
+    @Test fun `a finger catches a settling swipe and can carry it the other way`() {
+        val fixture = Fixture(listOf(RootKey(RootDestination.ALBUMS)))
+        val id = fixture.owner.beginSwipe()!!
+        fixture.owner.releaseSwipe(id, RootDestination.FOLDERS)
+        assertFalse(fixture.owner.regrabSwipe(id + 1))
+        assertTrue(fixture.owner.regrabSwipe(id))
+        assertEquals(NavigationPhase.DRAGGING, fixture.owner.state.transition!!.phase)
+        assertEquals(fixture.owner.state.transition!!.from, fixture.owner.state.transition!!.to)
+        assertFalse(fixture.owner.regrabSwipe(id))
+        assertTrue(fixture.owner.releaseSwipe(id, RootDestination.TIMELINE))
+        fixture.owner.animationFinished(id)
+        assertEquals(RootDestination.TIMELINE, fixture.requests.single().first.selectedRoot)
+        assertFalse(fixture.owner.regrabSwipe(id))
+    }
+
     @Test fun `pop write failure restores the committed route and rejects its dependent push`() {
         val fixture = Fixture(settings)
         val completed = mutableListOf<Boolean>()
@@ -112,6 +129,54 @@ class NavigationTransitionOwnerTest {
         fixture.owner.push(SettingsKey)
         fixture.owner.animationFinished(id)
         assertEquals(settings, fixture.requests.single().first.stack)
+    }
+
+    @Test fun `a created folder is not pushed onto a stack the user already left`() {
+        val folders = RootKey(RootDestination.FOLDERS)
+        val dcim = FolderKey(FolderId("external_primary", "DCIM/"))
+        val fixture = Fixture(listOf(folders, dcim))
+        fixture.owner.popTo(0)
+        fixture.owner.animationFinished(fixture.owner.state.transition!!.id)
+        fixture.complete(true)
+        fixture.owner.compositionApplied(listOf(folders))
+        fixture.owner.push(FolderKey(FolderId("external_primary", "DCIM/New/")))
+        assertEquals(1, fixture.requests.size)
+        assertEquals(listOf(folders), fixture.owner.state.shown)
+    }
+
+    @Test fun `Back while a push is persisting is not overridden by that push`() {
+        val fixture = Fixture(settings)
+        val completed = mutableListOf<Boolean>()
+        fixture.owner.push(AboutKey)
+        fixture.owner.popTo(0, completed::add)
+        val pop = fixture.owner.state.transition!!.id
+        fixture.complete(true)
+        assertEquals(listOf(timeline), fixture.owner.state.shown)
+        fixture.owner.animationFinished(pop)
+        assertEquals(listOf(timeline), fixture.requests.last().first.stack)
+        fixture.complete(true)
+        assertEquals(listOf(true), completed)
+        assertEquals(listOf(timeline), fixture.owner.state.committed)
+    }
+
+    @Test fun `a root tap during a pop back to a root is honoured`() {
+        val fixture = Fixture(settings)
+        fixture.owner.popTo(0)
+        fixture.owner.selectRoot(RootDestination.ALBUMS)
+        assertEquals(RootDestination.ALBUMS, fixture.requests.single().first.selectedRoot)
+    }
+
+    @Test fun `a push right after a swipe settles waits for the new root instead of flashing the old one`() {
+        val albums = RootKey(RootDestination.ALBUMS)
+        val fixture = Fixture(listOf(timeline))
+        val id = fixture.owner.beginSwipe()!!
+        fixture.owner.releaseSwipe(id, RootDestination.ALBUMS)
+        fixture.owner.animationFinished(id)
+        fixture.owner.push(SettingsKey)
+        assertEquals(listOf(albums), fixture.owner.state.shown)
+        fixture.complete(true)
+        fixture.owner.compositionApplied(listOf(albums))
+        assertEquals(listOf(albums, SettingsKey), fixture.requests.last().first.stack)
     }
 
     private class Fixture(initial: List<AppNavKey>) {

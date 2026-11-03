@@ -45,11 +45,9 @@ internal class DataStoreLastViewedMediaStore(
     private val readAttempt = MutableStateFlow(0L)
 
     override val state: Flow<LastViewedMediaState> = readAttempt.flatMapLatest {
-        store.data.map { stored ->
+        store.data.map<Preferences, LastViewedMediaState> { stored ->
             val encoded = stored[LAST_VIEWED_MEDIA_KEY]
-            val key = encoded?.let(::decodeLastViewedMedia)
-            if (encoded != null && key == null) readFailure(PreferenceFailureCode.MALFORMED_STORED_VALUE)
-            else LastViewedMediaState.Ready(key)
+            LastViewedMediaState.Ready(encoded?.let(::decodeLastViewedMedia))
         }.catch { failure ->
             when (failure) {
                 is IOException, is SecurityException -> emit(readFailure(PreferenceFailureCode.STORAGE_UNAVAILABLE))

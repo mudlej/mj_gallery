@@ -190,6 +190,32 @@ class ViewerStillAdmissionTest {
         admission.clear()
     }
 
+    @Test fun `a decoded fit dropped by a later permit change is decoded again instead of loading forever`() = runTest {
+        val images = Previews()
+        val admission = ViewerStillAdmission(images, backgroundScope)
+        var originalVolume = true
+        val decoded = object : ViewerFrame {
+            override val source = this@ViewerStillAdmissionTest.source
+            override fun fits(width: Int, height: Int) = true
+            override fun matches(source: MediaTile) = originalVolume && super.matches(source)
+        }
+        admission.begin(source, 1080, 2400)
+        admission.confirm(source, true)
+        runCurrent()
+        images.calls.single().complete(decoded.right())
+        runCurrent()
+        assertTrue(admission.state.value.ready)
+        originalVolume = false
+        admission.confirm(source, true)
+        runCurrent()
+        assertFalse(admission.state.value.ready)
+        assertEquals(2, images.calls.size)
+        images.calls.last().complete(frame(source).right())
+        runCurrent()
+        assertTrue(admission.state.value.ready)
+        admission.clear()
+    }
+
     @Test fun `authoritative replacement or unavailability invalidates established presentation`() = runTest {
         val images = Previews()
         val admission = ViewerStillAdmission(images, backgroundScope)

@@ -21,7 +21,8 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import com.mudlej.mjgallery.library.db.PreviewReadSnapshot
-import com.mudlej.mjgallery.library.db.TimelineDao
+import com.mudlej.mjgallery.library.db.LibraryDatabase
+import com.mudlej.mjgallery.domain.media.MediaReadContext
 
 @Singleton
 class LibraryMediaReadAuthority internal constructor(
@@ -30,8 +31,11 @@ class LibraryMediaReadAuthority internal constructor(
     private val provider: MediaStoreGateway,
     private val snapshots: (MediaReadIdentity) -> Flow<PreviewReadSnapshot?>,
 ) : MediaReadAuthority {
-    @Inject constructor(coordinator: LibraryCoordinator, permissions: MediaPermissionGateway, provider: MediaStoreGateway, dao: TimelineDao) :
-        this(coordinator.state, permissions, provider, { dao.observePreviewSource(it.key.volumeName, it.key.kind, it.key.mediaStoreId) })
+    @Inject constructor(coordinator: LibraryCoordinator, permissions: MediaPermissionGateway, provider: MediaStoreGateway, database: LibraryDatabase) :
+        this(coordinator.state, permissions, provider, {
+            if (it.context == MediaReadContext.TRASH) database.trashDao().observePreviewSource(it.key.volumeName, it.key.kind, it.key.mediaStoreId)
+            else database.timelineDao().observePreviewSource(it.key.volumeName, it.key.kind, it.key.mediaStoreId)
+        })
 
     private val reads = Semaphore(4)
     private val verified = object : LinkedHashMap<MediaReadIdentity, VerifiedRead>(256, .75f, true) {
@@ -109,7 +113,7 @@ class LibraryMediaReadAuthority internal constructor(
                 ?: return beforeRead.leftOrNull().readFailure().left()
             val exact = provider.queryExact(source.key)
             val row = exact.getOrNull() ?: return exact.leftOrNull().readFailure().left()
-            if (row.isPending || row.isTrashed) return MediaReadFailure.UNAVAILABLE.left()
+            if (row.isPending || row.isTrashed != (source.context == MediaReadContext.TRASH)) return MediaReadFailure.UNAVAILABLE.left()
             if (row.generationModified != source.generationModified || row.size != source.size) {
                 return MediaReadFailure.CHANGED.left()
             }

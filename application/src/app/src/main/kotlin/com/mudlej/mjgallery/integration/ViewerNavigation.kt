@@ -83,9 +83,9 @@ internal fun rememberViewerNavigation(
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == Activity.RESULT_OK) {
             it.data?.getBundleExtra(ViewerActivity.EXTRA_REQUEST)?.viewerRequest()?.let { result ->
-                returns.delivered(result)
                 onViewed(result.item.key)
-                drawGate.block()
+                returns.delivered(result)
+                drawGate.block(fresh = true)
             }
         }
         opening.cancel()
@@ -109,14 +109,23 @@ internal fun rememberViewerNavigation(
 
 internal class ViewerReturnDrawGate(private val view: View) : ViewTreeObserver.OnPreDrawListener, RemeasurementModifier {
     private var blocked = false
+    private var expired = false
     private var measurement: Remeasurement? = null
+    private val limit = Runnable { open(); expired = true }
     override fun onRemeasurementAvailable(remeasurement: Remeasurement) { measurement = remeasurement }
-    fun block() {
-        if (blocked) return
+    fun block(fresh: Boolean = false) {
+        if (fresh) expired = false
+        if (blocked || expired) return
         blocked = true
         view.viewTreeObserver.addOnPreDrawListener(this)
+        view.postDelayed(limit, DRAW_GATE_LIMIT_MS)
     }
     fun release() {
+        expired = false
+        open()
+    }
+    private fun open() {
+        view.removeCallbacks(limit)
         if (!blocked) return
         blocked = false
         view.viewTreeObserver.removeOnPreDrawListener(this)
@@ -129,6 +138,7 @@ internal class ViewerReturnDrawGate(private val view: View) : ViewTreeObserver.O
 }
 
 internal fun ViewerReturnRequest.matches(route: AppNavKey?): Boolean = when (val membership = collection.membership) {
+    is MediaCollectionMembership.Trash -> route == RootKey(RootDestination.TRASH)
     MediaCollectionMembership.Timeline -> route == RootKey(RootDestination.TIMELINE)
     is MediaCollectionMembership.Album -> route is AlbumKey && route.album == membership.album
     is MediaCollectionMembership.Folder -> when (route) {
@@ -137,3 +147,5 @@ internal fun ViewerReturnRequest.matches(route: AppNavKey?): Boolean = when (val
         else -> false
     }
 }
+
+internal const val DRAW_GATE_LIMIT_MS = 1_000L

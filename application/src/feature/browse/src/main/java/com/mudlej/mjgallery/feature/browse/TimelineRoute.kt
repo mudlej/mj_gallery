@@ -4,7 +4,6 @@ import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.clickable
 import androidx.compose.runtime.LaunchedEffect
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.preferences.MediaGridSurface
@@ -80,6 +79,11 @@ fun TimelineRoute(
     onOpenMedia: ((MediaViewingRequest) -> Unit)? = null,
     viewerReturn: ViewerReturnRequest? = null,
     onViewerReturnPlaced: (ViewerReturnReceipt) -> Unit = {},
+    visible: Boolean = true,
+    onSelectionChanged: (Boolean) -> Unit = {},
+    onShare: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
+    onTrash: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
+    onTransfer: MediaTransferAction? = null,
     album: AlbumId? = null,
     onBack: (() -> Unit)? = null,
 ) {
@@ -216,22 +220,18 @@ fun TimelineRoute(
         },
         onScrollStarted = { attachment?.attachmentId?.let(model::beginDirectScroll) },
     )
-    val preview = remember(previewRenderer, onOpenMedia, content?.generationIdentity?.query, album) {
-        TimelinePreview { tile, description, failure, settledTileEdgePx, previewModifier ->
-            previewRenderer(
-                PreviewRequest(
-                    source = tile.toPreviewSource(settledTileEdgePx),
-                    contentDescription = description,
-                    failureDescription = failure,
-                ),
-                (if (onOpenMedia == null) previewModifier else previewModifier.clickable {
-                    val query = content?.generationIdentity?.query ?: return@clickable
-                    onOpenMedia(MediaViewingRequest(MediaCollection(album?.let(MediaCollectionMembership::Album)
-                        ?: MediaCollectionMembership.Timeline, direction = query.direction), tile))
-                }),
-            )
+    val selection = rememberMediaSelection(hiltViewModelFactory, visible, onSelectionChanged)
+    val selectionState by selection.state.collectAsStateWithLifecycle()
+    val selectionScope = album?.let(com.mudlej.mjgallery.library.MediaSelectionScope::Album)
+        ?: com.mudlej.mjgallery.library.MediaSelectionScope.Timeline
+    val preview = rememberSelectableMediaPreview(previewRenderer, selection, selectionScope, onOpenMedia?.let { open ->
+        { tile ->
+            content?.generationIdentity?.query?.let { query ->
+                open(MediaViewingRequest(MediaCollection(album?.let(MediaCollectionMembership::Album)
+                    ?: MediaCollectionMembership.Timeline, direction = query.direction), tile))
+            }
         }
-    }
+    })
 
     BoxWithConstraints(modifier.fillMaxSize()) {
         val profile = resolveTimelineGridProfile(maxWidth.value)
@@ -246,6 +246,7 @@ fun TimelineRoute(
             ),
             callbacks = callbacks,
             preview = preview,
+            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer) } } else null,
             previewPrefetchLifecycle = previewPrefetchLifecycle,
             neighborLookup = content?.let { displayed ->
                 { anchor, direction, limit -> model.warmupNeighbors(displayed.generationIdentity.query,
@@ -303,4 +304,5 @@ internal fun com.mudlej.mjgallery.domain.media.MediaTile.toPreviewSource(
     sourceSize = size,
     actualEdgePx = settledTileEdgePx,
     cover = cover,
+    readContext = readContext,
 )

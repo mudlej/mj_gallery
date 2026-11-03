@@ -9,7 +9,6 @@ enum class MjWindowWidthClass {
     EXPANDED,
 }
 
-private const val NavigationWidthFraction = 0.8f
 
 fun resolveMjWindowWidthClass(widthDp: Float): MjWindowWidthClass {
     require(widthDp > 0f)
@@ -67,6 +66,7 @@ fun resolveMjNavigationLayout(
     layoutDirection: LayoutDirection,
     safeInsets: MjSafeInsets,
     hinge: MjSeparatingHinge?,
+    minimumItemHeightDp: Float = 0f,
 ): MjNavigationDecision {
     require(widthDp > 0f && heightDp > 0f && fontScale > 0f)
     val safeLeft = if (layoutDirection == LayoutDirection.Ltr) safeInsets.startDp else safeInsets.endDp
@@ -81,9 +81,11 @@ fun resolveMjNavigationLayout(
     val pane = selectNavigationPane(hingeSafeRegions, hinge)
     val itemHeight = maxOf(
         MjSizes.minimumTouchTarget.value,
-        MjSizes.navigationIcon.value +
-            MjSizes.navigationLabelLineHeight.value * fontScale +
-            MjSpacing.xs.value,
+        minimumItemHeightDp,
+        MjSizes.navigationItemVerticalPadding.value * 2f +
+            MjSizes.navigationIcon.value +
+            MjSizes.navigationLabelGap.value +
+            MjSizes.navigationLabelLineHeight.value * fontScale,
     )
     val margin = MjSizes.navigationOuterMargin.value
     val horizontalMargin = MjSizes.navigationHorizontalMargin.value
@@ -91,7 +93,7 @@ fun resolveMjNavigationLayout(
     val availableNavigationWidth = (pane.widthDp - horizontalMargin * 2f).coerceAtLeast(0f)
     val destinationCount = MjRootDestination.entries.size
     val oneRowWidth = MjSizes.navigationLabelMinimumWidth.value * fontScale * destinationCount +
-        MjSpacing.xs.value * 2f + MjSizes.navigationItemGap.value * (destinationCount - 1)
+        MjSizes.navigationVerticalPadding.value * 2f + MjSizes.navigationItemGap.value * (destinationCount - 1)
     val layout = if (fontScale >= 1.8f || pane.widthDp < 360f || oneRowWidth > availableNavigationWidth) {
         MjNavigationLayout.BOTTOM_REFLOW
     } else {
@@ -100,7 +102,7 @@ fun resolveMjNavigationLayout(
     val navigationWidth = when (layout) {
         MjNavigationLayout.BOTTOM_ROW -> minOf(
             availableNavigationWidth,
-            maxOf(minOf(availableNavigationWidth * NavigationWidthFraction, maximumNavigationWidth), oneRowWidth),
+            maxOf(minOf(availableNavigationWidth, maximumNavigationWidth), oneRowWidth),
         )
         MjNavigationLayout.BOTTOM_REFLOW -> minOf(availableNavigationWidth, maximumNavigationWidth)
     }

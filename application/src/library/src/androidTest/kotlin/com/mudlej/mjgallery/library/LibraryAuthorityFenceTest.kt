@@ -162,6 +162,23 @@ class LibraryAuthorityFenceTest {
         }
     }
 
+    @Test fun selectedAccessRefreshFailureKeepsTheLibraryAndItsObservers() = runTest {
+        fixture.permission.scope = MediaAccessScope(MediaGrant.SELECTED, MediaGrant.SELECTED)
+        store.rows = listOf(row(primary, MediaKind.IMAGE, 1))
+        coordinator.start(backgroundScope)
+        awaitCondition { (coordinator.state.value as? LibraryState.Ready)?.itemCount == 1 }
+        backgroundScope.coroutineContext.job.children.toList().joinAll()
+        store.canonicalFailureVolumes += primary
+        try {
+            coordinator.retry()
+            awaitCondition { (coordinator.state.value as? LibraryState.Ready)?.refreshFailed == true }
+            assertEquals(1, dao.timelineCount())
+            assertTrue(fixture.invalidations.registrations?.second?.isNotEmpty() == true)
+        } finally {
+            backgroundScope.coroutineContext.job.cancelAndJoin()
+        }
+    }
+
     @Test fun selectedRetryKeepsUsableProjectionVisible() = runTest {
         fixture.permission.scope = MediaAccessScope(MediaGrant.SELECTED, MediaGrant.SELECTED)
         store.rows = listOf(row(primary, MediaKind.IMAGE, 1))

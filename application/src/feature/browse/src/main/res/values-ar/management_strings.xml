@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_management_title">السماح بإدارة الوسائط</string>
+    <string name="browse_management_message">اسمح لتطبيق MJ Gallery بنقل الصور والفيديوهات إلى المهملات واستعادتها وحذفها دون تأكيدات متكررة من Android. فعّل إدارة الوسائط في الشاشة التالية للمتابعة.</string>
+    <string name="browse_management_allow">فتح الإعدادات</string>
+    <string name="browse_management_unavailable">تعذّر فتح إعدادات إدارة الوسائط. يُرجى المحاولة مرة أخرى.</string>
+</resources>

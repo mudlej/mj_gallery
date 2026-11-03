@@ -89,7 +89,7 @@ class DataStorePreferenceStoreTest {
     }
 
     @Test
-    fun `malformed active density and layout values fail adapter decode`() = runBlocking {
+    fun `malformed active density and layout values fall back to their defaults`() = runBlocking {
         listOf(
             "timeline_grid_compact_columns" to "SIX",
             "timeline_grid_expanded_columns" to "UNKNOWN",
@@ -105,9 +105,7 @@ class DataStorePreferenceStoreTest {
             seed(file, mutablePreferencesOf(stringPreferencesKey(key) to value))
             val loaded = createStore(file).state.first { it !is PreferenceLoadState.Loading }
 
-            assertTrue(loaded is PreferenceLoadState.Failed)
-            loaded as PreferenceLoadState.Failed
-            assertEquals(PreferenceFailureCode.MALFORMED_STORED_VALUE, loaded.failure.code)
+            assertTrue(loaded is PreferenceLoadState.Ready)
             restartScope()
         }
     }
@@ -265,7 +263,7 @@ class DataStorePreferenceStoreTest {
     }
 
     @Test
-    fun `corrupt preferred legacy album density remains a typed malformed value`() = runBlocking {
+    fun `corrupt preferred legacy album density migrates to automatic`() = runBlocking {
         val cases = listOf(
             "UNKNOWN" to "NINE",
             "SIX" to null,
@@ -281,11 +279,8 @@ class DataStorePreferenceStoreTest {
 
             val loaded = createStore(file).state.first { it !is PreferenceLoadState.Loading }
 
-            assertTrue(loaded is PreferenceLoadState.Failed)
-            assertEquals(
-                PreferenceFailureCode.MALFORMED_STORED_VALUE,
-                (loaded as PreferenceLoadState.Failed).failure.code,
-            )
+            assertTrue(loaded is PreferenceLoadState.Ready)
+            assertEquals(MediaGridDensity.AUTOMATIC, (loaded as PreferenceLoadState.Ready).preferences.albumContentGridDensity)
             restartScope()
         }
     }
@@ -369,7 +364,7 @@ class DataStorePreferenceStoreTest {
     }
 
     @Test
-    fun `corrupt directory route identities and unknown types are malformed stored values`() = runBlocking {
+    fun `corrupt directory route identities and unknown types open the root`() = runBlocking {
         val corrupt = listOf(
             RootDestination.ALBUMS to
                 """[{"type":"album","album":{"volumeName":" ","relativePath":"Pictures/Test/"}}]""",
@@ -387,11 +382,10 @@ class DataStorePreferenceStoreTest {
             ))
             val store = createStore(file)
             val loaded = store.state.first { it !is PreferenceLoadState.Loading }
-            assertTrue(loaded is PreferenceLoadState.Failed)
-            assertEquals(
-                PreferenceFailureCode.MALFORMED_STORED_VALUE,
-                (loaded as PreferenceLoadState.Failed).failure.code,
-            )
+            assertTrue(loaded is PreferenceLoadState.Ready)
+            loaded as PreferenceLoadState.Ready
+            assertEquals(root, loaded.preferences.selectedRoot)
+            assertTrue(loaded.preferences.secondaryRoutes.isEmpty())
             restartScope()
         }
     }
@@ -445,18 +439,15 @@ class DataStorePreferenceStoreTest {
     }
 
     @Test
-    fun `malformed stored value rejects writes without implicit reset`() = runBlocking {
+    fun `malformed stored value does not block other writes and can be repaired`() = runBlocking {
         val file = preferencesFile("malformed-write")
         seed(file, mutablePreferencesOf(stringPreferencesKey("theme") to "UNKNOWN"))
         val store = createStore(file)
 
-        val rejected = store.updatePalette(AppPalette.ROSE)
-
-        assertTrue(rejected is Either.Left)
-        rejected as Either.Left
-        assertEquals(PreferenceFailureCode.MALFORMED_STORED_VALUE, rejected.value.code)
-        assertEquals("UNKNOWN", read(file)[stringPreferencesKey("theme")])
-        assertEquals(null, read(file)[stringPreferencesKey("palette")])
+        assertTrue(store.updatePalette(AppPalette.ROSE) is Either.Right)
+        assertEquals("ROSE", read(file)[stringPreferencesKey("palette")])
+        assertTrue(store.updateTheme(AppTheme.DARK) is Either.Right)
+        assertEquals("DARK", read(file)[stringPreferencesKey("theme")])
     }
 
     @Test

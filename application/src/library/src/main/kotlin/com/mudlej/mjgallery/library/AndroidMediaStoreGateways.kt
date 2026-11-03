@@ -287,7 +287,8 @@ class AndroidMediaStoreGateway @Inject constructor(
         volume = volume,
         kind = kind,
         projection = ID_PROJECTION,
-        selection = "${MediaStore.MediaColumns.IS_PENDING} = 0 AND ${MediaStore.MediaColumns.IS_TRASHED} = 0",
+        selection = "${MediaStore.MediaColumns.IS_PENDING} = 0",
+        includeInactive = true,
         selectionArgs = null,
     ) { cursor ->
         val ids = ArrayList<Long>(BATCH_SIZE)
@@ -351,8 +352,8 @@ class AndroidMediaStoreGateway @Inject constructor(
     private fun Cursor.toStagedMedia(volume: String, kind: MediaKind): StagedMedia? {
         val id = getLong(getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
         val dateTaken = getLong(getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_TAKEN))
-        val dateAdded = getLong(getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED))
-        if (id < 0L || dateTaken < 0L || dateAdded < 0L) return null
+        val dateAdded = getLong(getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)).coerceAtLeast(0L)
+        if (id < 0L) return null
         val instant = timelineInstant(dateTaken, dateAdded)
         return StagedMedia(
             volumeName = volume,
@@ -368,12 +369,17 @@ class AndroidMediaStoreGateway @Inject constructor(
             dateAdded = dateAdded,
             generationModified = getLong(getColumnIndexOrThrow(MediaStore.MediaColumns.GENERATION_MODIFIED)).coerceAtLeast(0L),
             size = getLong(getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)).coerceAtLeast(0L),
+            expiresAtSeconds = nullableLong(MediaStore.MediaColumns.DATE_EXPIRES),
+            generationAdded = nullableLong(MediaStore.MediaColumns.GENERATION_ADDED),
+            dateTakenMillis = dateTaken.takeIf { it > 0L },
             isPending =
                 getInt(getColumnIndexOrThrow(MediaStore.MediaColumns.IS_PENDING)) != 0,
             isTrashed =
                 getInt(getColumnIndexOrThrow(MediaStore.MediaColumns.IS_TRASHED)) != 0,
         )
     }
+
+    private fun Cursor.nullableLong(column: String): Long? = getColumnIndexOrThrow(column).let { if (isNull(it)) null else getLong(it).takeIf { value -> value >= 0 } }
 
     private fun collectionUri(volume: String, kind: MediaKind): Uri = when (kind) {
         MediaKind.IMAGE -> MediaStore.Images.Media.getContentUri(volume)
@@ -402,6 +408,8 @@ class AndroidMediaStoreGateway @Inject constructor(
             MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.IS_PENDING,
             MediaStore.MediaColumns.IS_TRASHED,
+            MediaStore.MediaColumns.DATE_EXPIRES,
+            MediaStore.MediaColumns.GENERATION_ADDED,
         )
     }
 }

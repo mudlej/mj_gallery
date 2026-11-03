@@ -8,6 +8,17 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
 class ViewerReturnViewModelTest {
+    @Test fun `trash return persists its separate ordering anchor and query`() {
+        val saved = SavedStateHandle()
+        val model = ViewerReturnViewModel(saved)
+        val request = result(MediaCollectionSurface.TRASH)
+        model.delivered(request.copy(item = request.item.copy(readContext = MediaReadContext.TRASH,
+            trashPosition = TrashPosition(9876, request.item.key))))
+        val restored = ViewerReturnViewModel(SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+        assertEquals(model.state.value?.pending, restored.state.value?.pending)
+        assertEquals(9876L, restored.state.value?.pending?.trashPosition?.trashedAtMillis)
+    }
+
     @Test fun `delivered result restores only descriptor and identity until a matching terminal receipt`() {
         val saved = SavedStateHandle()
         val original = ViewerReturnViewModel(saved)
@@ -44,6 +55,7 @@ class ViewerReturnViewModelTest {
             model.delivered(result(surface))
             val request = requireNotNull(model.state.value?.pending)
             val route = when (surface) {
+                MediaCollectionSurface.TRASH -> RootKey(RootDestination.TRASH)
                 MediaCollectionSurface.TIMELINE -> RootKey(RootDestination.TIMELINE)
                 MediaCollectionSurface.ALBUM -> AlbumKey(ALBUM)
                 MediaCollectionSurface.FOLDER -> FolderKey(FolderId(ALBUM.volumeName, ALBUM.relativePath))
@@ -109,6 +121,7 @@ class ViewerReturnViewModelTest {
 
     private fun result(surface: MediaCollectionSurface = MediaCollectionSurface.TIMELINE) = MediaViewingRequest(
         MediaCollection(when (surface) {
+            MediaCollectionSurface.TRASH -> MediaCollectionMembership.Trash("صور")
             MediaCollectionSurface.TIMELINE -> MediaCollectionMembership.Timeline
             MediaCollectionSurface.ALBUM -> MediaCollectionMembership.Album(ALBUM)
             MediaCollectionSurface.FOLDER -> MediaCollectionMembership.Folder(

@@ -1,0 +1,154 @@
+package com.mudlej.mjgallery.feature.browse
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.LocalConfiguration
+import java.text.NumberFormat
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mudlej.mjgallery.design.MjIconGlyph
+import com.mudlej.mjgallery.design.MjOverflowItem
+import com.mudlej.mjgallery.design.MjOverflowMenu
+import com.mudlej.mjgallery.design.MjTopAppBar
+import com.mudlej.mjgallery.design.MjTopAppBarIconButton
+import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.library.MediaSelectionScope
+import com.mudlej.mjgallery.media.PreviewRenderer
+import com.mudlej.mjgallery.media.PreviewRequest
+import com.mudlej.mjgallery.library.TransferKind
+
+typealias MediaTransferAction = (TransferKind, List<MediaTile>, () -> Unit) -> Unit
+
+@Composable
+internal fun rememberMediaSelection(
+    factory: ViewModelProvider.Factory,
+    visible: Boolean,
+    onSelectionChanged: (Boolean) -> Unit,
+): MediaSelectionViewModel {
+    val model: MediaSelectionViewModel = viewModel(factory = factory)
+    val state by model.state.collectAsStateWithLifecycle()
+    val notify by rememberUpdatedState(onSelectionChanged)
+    LaunchedEffect(visible) { if (!visible) model.clear() }
+    SideEffect { notify(visible && state.active) }
+    DisposableEffect(model) { onDispose { notify(false) } }
+    BackHandler(enabled = visible && state.active, onBack = model::clear)
+    return model
+}
+
+@Composable
+internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, onRetry: () -> Unit, onShare: (List<MediaTile>) -> Unit, onTrash: (List<MediaTile>) -> Unit = {}, onTransfer: MediaTransferAction? = null) {
+    val count = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(state.items.size)
+    val title = pluralStringResource(R.plurals.browse_selection_count, state.items.size, count)
+    MjTopAppBar(
+        title = title,
+        titleContentDescription = title,
+        compactTitle = count,
+        modifier = Modifier.testTag("media-selection-bar").semantics { liveRegion = LiveRegionMode.Polite },
+        navigation = { MjTopAppBarIconButton(MjIconGlyph.CLEAR, stringResource(R.string.browse_selection_clear), onClear) },
+        actions = {
+            MjTopAppBarIconButton(MjIconGlyph.TRASH, stringResource(R.string.browse_trash),
+                { onTrash(state.items.values.toList()) }, enabled = state.active && state.verified)
+            if (state.failed) MjTopAppBarIconButton(MjIconGlyph.REFRESH, stringResource(R.string.browse_timeline_retry), onRetry)
+            MjTopAppBarIconButton(MjIconGlyph.SHARE, stringResource(R.string.browse_share),
+                { onShare(state.items.values.toList()) }, enabled = state.active && state.verified)
+            if (onTransfer != null) MjOverflowMenu(listOf(
+                MjOverflowItem(stringResource(R.string.browse_transfer_copy), state.active && state.verified) {
+                    onTransfer(TransferKind.COPY, state.items.values.toList(), onClear)
+                },
+                MjOverflowItem(stringResource(R.string.browse_transfer_move), state.active && state.verified) {
+                    onTransfer(TransferKind.MOVE, state.items.values.toList(), onClear)
+                },
+            ))
+        },
+    )
+}
+
+@Composable
+internal fun rememberSelectableMediaPreview(
+    renderer: PreviewRenderer,
+    model: MediaSelectionViewModel,
+    scope: MediaSelectionScope,
+    onOpen: ((MediaTile) -> Unit)?,
+): TimelinePreview {
+    val state by model.state.collectAsStateWithLifecycle()
+    val selection by rememberUpdatedState(state)
+    val open by rememberUpdatedState(onOpen)
+    return remember(renderer, model, scope) {
+        object : TimelinePreview {
+            override val ownsSemantics = true
+            @Composable
+            override fun invoke(
+                tile: MediaTile,
+                contentDescription: String,
+                failureDescription: String,
+                settledTileEdgePx: Int,
+                modifier: Modifier,
+            ) {
+                val selected = tile.key in selection.items
+                val active = selection.active
+                val selectLabel = stringResource(R.string.browse_select_item)
+                val toggleLabel = stringResource(if (selected) R.string.browse_deselect_item else R.string.browse_select_item)
+                Box(modifier.combinedClickable(
+                    role = if (active) Role.Checkbox else Role.Button,
+                    onClickLabel = if (active) toggleLabel else stringResource(R.string.browse_open_item),
+                    onLongClickLabel = selectLabel,
+                    onLongClick = { if (!selected) model.toggle(tile, scope) },
+                    onClick = { if (model.state.value.active) model.toggle(tile, scope) else open?.invoke(tile) },
+                ).semantics {
+                    this.contentDescription = contentDescription
+                    if (active) {
+                        this.selected = selected
+                        toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
+                    }
+                }.testTag("selectable-media:${tile.key.volumeName}:${tile.key.kind}:${tile.key.mediaStoreId}")) {
+                    renderer(PreviewRequest(tile.toPreviewSource(settledTileEdgePx), contentDescription, failureDescription),
+                        Modifier.fillMaxSize().clearAndSetSemantics {})
+                    if (active) {
+                        val color = MaterialTheme.colorScheme.primary
+                        if (selected) Box(Modifier.fillMaxSize().background(color.copy(alpha = .18f)).border(3.dp, color))
+                        Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp)
+                            .background(if (selected) color else MaterialTheme.colorScheme.surface.copy(alpha = .8f), CircleShape)
+                            .border(1.dp, MaterialTheme.colorScheme.onSurface, CircleShape), contentAlignment = Alignment.Center) {
+                            if (selected) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

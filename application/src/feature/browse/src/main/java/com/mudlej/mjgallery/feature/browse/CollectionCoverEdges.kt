@@ -11,16 +11,24 @@ internal fun albumsGridConfiguration(configured: MediaGridConfiguration, widthDp
         MediaGridConfiguration(requireNotNull(MediaGridDensity.fixed(resolveCollectionGridColumnCount(widthDp))))
     } else configured
 
+internal const val ALBUM_GRID_SIDE_PADDING_DP = 16
+internal const val ALBUM_GRID_GAP_DP = 12
+internal const val ALBUM_GRID_ROW_GAP_DP = 16
+internal const val ALBUM_COVER_ASPECT_RATIO = 4f / 3f
+
 internal fun folderCoverEdgePx(density: Float): Int = (64 * density).roundToInt()
 
 internal fun collectionTileEdgePx(widthPx: Int, columns: Int, density: Float, layout: CollectionLayout): Int =
     if (layout == CollectionLayout.LIST) folderCoverEdgePx(density)
-    else resolveTimelineTileEdgePx(widthPx, columns, (8 * density).roundToInt(), (TIMELINE_GRID_ITEM_GAP_DP * density).roundToInt())
+    else resolveTimelineTileEdgePx(widthPx, columns, (ALBUM_GRID_SIDE_PADDING_DP * density).roundToInt(),
+        (ALBUM_GRID_GAP_DP * density).roundToInt())
 
 internal fun albumsCoverEdgePx(widthPx: Int, density: Float, preferences: AppPreferences): Int {
     val widthDp = widthPx / density
     val configuration = albumsGridConfiguration(preferences.collectionGridConfiguration(MediaGridSurface.ALBUMS, widthDp), widthDp)
-    return collectionTileEdgePx(widthPx, resolveMediaGridColumnCount(widthDp, configuration), density, preferences.albumsLayout)
+    val columns = resolveMediaGridColumnCount(widthDp, configuration,
+        ALBUM_GRID_SIDE_PADDING_DP.toFloat(), ALBUM_GRID_GAP_DP.toFloat())
+    return collectionTileEdgePx(widthPx, columns, density, preferences.albumsLayout)
 }
 
 internal fun timelineTileEdgePx(widthPx: Int, density: Float, preferences: AppPreferences): Int {

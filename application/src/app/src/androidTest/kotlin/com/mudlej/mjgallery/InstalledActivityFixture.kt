@@ -17,14 +17,17 @@ import org.junit.Assert.assertEquals
 internal class InstalledActivityFixture(
     private val ui: InstalledUiFixture,
     private val restorePreferences: Boolean,
+    private val grantMediaManagement: Boolean = true,
 ) : AutoCloseable {
     private var scenario: ActivityScenario<MainActivity>? = null
     private var originalPreferences: AppPreferences? = null
+    private var mediaManagementGrant: MediaManagementTestGrant? = null
 
     val state: Lifecycle.State
         get() = requireScenario().state
 
     fun launch() {
+        if (grantMediaManagement && mediaManagementGrant == null) mediaManagementGrant = MediaManagementTestGrant()
         scenario?.let { runCatching { it.close() } }
         val launcherIntent = Intent(Intent.ACTION_MAIN)
             .setClass(ui.instrumentation.targetContext, MainActivity::class.java)
@@ -134,6 +137,8 @@ internal class InstalledActivityFixture(
         } catch (caught: Throwable) {
             if (failure == null) failure = caught else failure.addSuppressed(caught)
         }
+        mediaManagementGrant?.close()
+        mediaManagementGrant = null
         failure?.let { throw it }
     }
 

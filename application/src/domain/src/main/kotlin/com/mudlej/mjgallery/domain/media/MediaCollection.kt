@@ -8,10 +8,14 @@ data class MediaCollection(
         get() = membership.surface
 }
 
-enum class MediaCollectionSurface { TIMELINE, ALBUM, FOLDER }
+enum class MediaCollectionSurface { TIMELINE, ALBUM, FOLDER, TRASH }
 
 sealed interface MediaCollectionMembership {
     val surface: MediaCollectionSurface
+
+    data class Trash(val query: String = "") : MediaCollectionMembership {
+        override val surface = MediaCollectionSurface.TRASH
+    }
 
     data object Timeline : MediaCollectionMembership {
         override val surface = MediaCollectionSurface.TIMELINE
@@ -26,6 +30,24 @@ sealed interface MediaCollectionMembership {
     }
 }
 
-const val MEDIA_COLLECTION_DESCRIPTOR_VERSION = 2
+const val MEDIA_COLLECTION_DESCRIPTOR_VERSION = 3
 
 data class MediaViewingRequest(val collection: MediaCollection, val item: MediaTile)
+
+data class TrashPosition(val trashedAtMillis: Long?, val key: MediaKey) {
+    init { require(trashedAtMillis == null || trashedAtMillis >= 0) }
+}
+
+fun trashPositionComparator(direction: TimelineDirection): Comparator<TrashPosition> = Comparator { left, right ->
+    val a = left.trashedAtMillis
+    val b = right.trashedAtMillis
+    val date = when {
+        a == null && b != null -> 1
+        a != null && b == null -> -1
+        a == null || b == null -> 0
+        direction == TimelineDirection.NEWEST_FIRST -> b.compareTo(a)
+        else -> a.compareTo(b)
+    }
+    if (date != 0) date else compareValuesBy(left.key, right.key,
+        { it.volumeName }, { it.kind.name }, { it.mediaStoreId })
+}

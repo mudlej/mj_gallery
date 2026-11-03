@@ -97,4 +97,51 @@
     <string name="browse_album_empty_message">لا توجد صور أو فيديوهات يمكن الوصول إليها في هذا الألبوم المحدد.</string>
     <string name="browse_album_unavailable">تعذر التحقق من هذا الألبوم المحدد. لا تظهر أي وسائط قديمة.</string>
     <string name="browse_album_page_unavailable">تعذر تحميل هذا الألبوم المحدد. لا تظهر أي وسائط لم يتم التحقق منها.</string>
+    <string name="browse_selection_clear">إلغاء التحديد</string>
+    <string name="browse_share">مشاركة</string>
+    <string name="browse_select_item">تحديد العنصر</string>
+    <string name="browse_deselect_item">إلغاء تحديد العنصر</string>
+    <string name="browse_open_item">فتح العنصر</string>
+    <string name="browse_share_original_notice">قد تتضمن الملفات الموقع وبيانات شخصية أخرى.</string>
+    <string name="browse_share_without_metadata_unavailable">بدون بيانات وصفية — قريبًا</string>
+    <string name="browse_share_original">الأصلي</string>
+    <string name="browse_share_checking">جارٍ التحقق من إمكانية الوصول…</string>
+    <string name="browse_share_partial">%1$s، و%2$s. هل تريد مشاركة العناصر المتاحة فقط؟</string>
+    <string name="browse_share_available">مشاركة العناصر المتاحة</string>
+    <string name="browse_share_no_handler">لا يوجد تطبيق يمكنه استقبال هذه الملفات.</string>
+    <string name="browse_share_access_denied">فُقد الوصول إلى هذه الملفات. تحقق من صلاحية الوصول وحاول مجددًا.</string>
+    <string name="browse_share_too_large">عدد العناصر كبير جدًا للمشاركة دفعة واحدة على أندرويد. حدد عناصر أقل وحاول مجددًا.</string>
+    <string name="browse_share_cancel">إلغاء</string>
+    <plurals name="browse_selection_count">
+        <item quantity="zero">لم يتم تحديد أي عنصر</item>
+        <item quantity="one">تم تحديد عنصر واحد</item>
+        <item quantity="two">تم تحديد عنصرين</item>
+        <item quantity="few">تم تحديد %1$s عناصر</item>
+        <item quantity="many">تم تحديد %1$s عنصرًا</item>
+        <item quantity="other">تم تحديد %1$s عنصر</item>
+    </plurals>
+    <plurals name="browse_share_original_count">
+        <item quantity="zero">لا توجد عناصر للمشاركة</item>
+        <item quantity="one">مشاركة عنصر أصلي واحد؟</item>
+        <item quantity="two">مشاركة عنصرين أصليين؟</item>
+        <item quantity="few">مشاركة %1$s عناصر أصلية؟</item>
+        <item quantity="many">مشاركة %1$s عنصرًا أصليًا؟</item>
+        <item quantity="other">مشاركة %1$s عنصر أصلي؟</item>
+    </plurals>
+    <plurals name="browse_share_available_count">
+        <item quantity="zero">لا توجد عناصر متاحة</item>
+        <item quantity="one">عنصر واحد متاح</item>
+        <item quantity="two">عنصران متاحان</item>
+        <item quantity="few">%1$s عناصر متاحة</item>
+        <item quantity="many">%1$s عنصرًا متاحًا</item>
+        <item quantity="other">%1$s عنصر متاح</item>
+    </plurals>
+    <plurals name="browse_share_unavailable_count">
+        <item quantity="zero">لا توجد عناصر غير متاحة أو متغيرة</item>
+        <item quantity="one">عنصر واحد غير متاح أو تغيّر</item>
+        <item quantity="two">عنصران غير متاحين أو تغيّرا</item>
+        <item quantity="few">%1$s عناصر غير متاحة أو تغيّرت</item>
+        <item quantity="many">%1$s عنصرًا غير متاح أو تغيّر</item>
+        <item quantity="other">%1$s عنصر غير متاح أو تغيّر</item>
+    </plurals>
 </resources>

@@ -29,11 +29,18 @@ import com.mudlej.mjgallery.feature.browse.R as BrowseR
 
 @RunWith(AndroidJUnit4::class)
 class ViewerBrowserReturnInstalledTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test fun timelineReturnsToSettledAndUnchangedKeys() = returnJourney("Timeline")
     @Test fun albumReturnsToSettledAndUnchangedKeys() = returnJourney("Album")
     @Test fun folderReturnsToSettledAndUnchangedKeys() = returnJourney("Folder")
 
-    private fun returnJourney(surface: String) {
+    @Test fun scrolledTimelineReturnsToTheSameViewport() = returnJourney("Timeline", scrollFirst = true)
+
+    @Test fun scrolledAlbumReturnsToTheSameViewport() = returnJourney("Album", scrollFirst = true)
+
+    private fun returnJourney(surface: String, scrollFirst: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val resolver = context.contentResolver
@@ -47,20 +54,32 @@ class ViewerBrowserReturnInstalledTest {
         fun clickText(text: String) = checkNotNull(device.wait(Until.findObject(By.text(text)), 10_000)).click()
         fun openFolder(name: String) = checkNotNull(device.wait(Until.findObject(By.descStartsWith("Folder $name,")), 10_000)).click()
         try {
-            repeat(32) { index ->
+            val count = if (scrollFirst) 240 else 32
+            repeat(count) { index ->
                 val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.getContentUri("external_primary"), ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, "$token-$index.png")
+                    put(MediaStore.Images.Media.DISPLAY_NAME, "$token-$index.jpg")
                     put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/$token/")
-                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis() + (32 - index) * 60_000)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(MediaStore.Images.Media.DATE_TAKEN, if (scrollFirst)
+                        System.currentTimeMillis() - (index / 6) * 86_400_000L - index * 1000L
+                        else System.currentTimeMillis() + (count - index) * 60_000)
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }))
                 uris += uri
                 val bitmap = Bitmap.createBitmap(240, 320, Bitmap.Config.ARGB_8888)
                 bitmap.eraseColor(0xff2979cc.toInt())
-                try { resolver.openOutputStream(uri, "w").use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, checkNotNull(it))) } }
+                try { resolver.openOutputStream(uri, "w").use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 100, checkNotNull(it))) } }
                 finally { bitmap.recycle() }
+                if (scrollFirst) resolver.openFileDescriptor(uri, "rw")!!.use { descriptor ->
+                    android.media.ExifInterface(descriptor.fileDescriptor).apply {
+                        setAttribute(android.media.ExifInterface.TAG_DATETIME_ORIGINAL,
+                            java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.US).format(
+                                java.util.Date(System.currentTimeMillis() - (index / 6) * 86_400_000L - index * 1000L)))
+                        saveAttributes()
+                    }
+                }
                 assertEquals(1, resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null))
+
             }
             val order = uris.mapIndexed { index, uri ->
                 checkNotNull(resolver.query(uri, arrayOf(MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATE_ADDED),
@@ -70,7 +89,7 @@ class ViewerBrowserReturnInstalledTest {
                 }
             }.sortedWith(compareByDescending<Triple<Int, Long, Long>> { it.second }.thenByDescending { it.third }
                 .thenByDescending { android.content.ContentUris.parseId(uris[it.first]) }).map { it.first }
-            val exitedName = "$token-${order[16]}.png"
+            val exitedName = "$token-${order[16]}.jpg"
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 try {
                     System.out.println("Viewer return journey: $surface start")
@@ -91,7 +110,52 @@ class ViewerBrowserReturnInstalledTest {
                             openFolder(token)
                         }
                     }
-                    checkNotNull(device.wait(Until.findObject(By.descContains("$token-${order.first()}.png")), 10_000)) {
+                    if (scrollFirst) {
+                        assertTrue(device.wait(Until.hasObject(By.descContains("$token-")), 10_000))
+                        repeat(10) {
+                            device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4,
+                                device.displayWidth / 2, device.displayHeight / 4, 120)
+                        }
+                        repeat(2) {
+                            device.swipe(device.displayWidth / 2, device.displayHeight / 4,
+                                device.displayWidth / 2, device.displayHeight * 3 / 4, 120)
+                        }
+                        repeat(6) { attempt ->
+                            device.swipe(device.displayWidth / 2, device.displayHeight / 3,
+                                device.displayWidth / 2, device.displayHeight * 2 / 3, 120)
+                            var selected: Pair<String, android.graphics.Rect>? = null
+                            val deadline = android.os.SystemClock.uptimeMillis() + 5000
+                            while (selected == null && android.os.SystemClock.uptimeMillis() < deadline) {
+                                try {
+                                    selected = device.findObjects(By.descContains("$token-")).map {
+                                        it.contentDescription to it.visibleBounds
+                                    }.firstOrNull { (_, bounds) ->
+                                        bounds.centerY() in device.displayHeight / 3..device.displayHeight * 2 / 3
+                                    }
+                                } catch (_: androidx.test.uiautomator.StaleObjectException) { }
+                                if (selected == null) android.os.SystemClock.sleep(16)
+                            }
+                            val (description, bounds) = checkNotNull(selected)
+                            val name = Regex("${token}-[0-9]+\\.jpg").find(description)!!.value
+                            System.out.println("Scrolled return $attempt opening $name at $bounds, ordinal=${order.indexOf(name.removePrefix("$token-").removeSuffix(".jpg").toInt())}")
+                            device.click(bounds.centerX(), bounds.centerY())
+                            assertTrue(device.wait(Until.hasObject(By.res("media-viewer")), 5000))
+                            assertEquals(1, resolver.update(uris.last(), ContentValues().apply {
+                                put(MediaStore.Images.Media.IS_FAVORITE, (attempt + 1) % 2)
+                            }, null, null))
+                            device.pressBack()
+                            assertTrue(device.wait(Until.gone(By.res("media-viewer")), 5000))
+                            val returned = device.wait(Until.findObject(By.descContains(name)), 5000)
+                            assertNotNull("Scrolled $surface return $attempt lost $name at $bounds", returned)
+                            assertEquals("Scrolled $surface return $attempt moved $name", bounds.top,
+                                returned!!.visibleBounds.top)
+                            device.waitForIdle(1000)
+                            assertEquals("Scrolled $surface return $attempt jumped after reveal", bounds.top,
+                                device.findObject(By.descContains(name))?.visibleBounds?.top)
+                        }
+                        return@use
+                    }
+                    checkNotNull(device.wait(Until.findObject(By.descContains("$token-${order.first()}.jpg")), 10_000)) {
                         device.dumpWindowHierarchy(System.out)
                         "$surface must show its first media item"
                     }.click()
@@ -105,13 +169,13 @@ class ViewerBrowserReturnInstalledTest {
                     repeat(16) { index ->
                         device.swipe(device.displayWidth * 3 / 4, device.displayHeight / 2,
                             device.displayWidth / 4, device.displayHeight / 2, 12)
-                        assertTrue(device.wait(Until.gone(By.text("$token-${order[index]}.png")), 3000))
+                        assertTrue(device.wait(Until.gone(By.text("$token-${order[index]}.jpg")), 3000))
                         runBlocking { withTimeout(5000) {
-                            viewer.state.first { it.request?.item?.displayName == "$token-${order[index + 1]}.png" }
+                            viewer.state.first { it.request?.item?.displayName == "$token-${order[index + 1]}.jpg" }
                         } }
                         device.click(device.displayWidth / 2, device.displayHeight / 2)
                         assertTrue("$surface page ${index + 1} must expose settled identity",
-                            device.wait(Until.hasObject(By.text("$token-${order[index + 1]}.png")), 3000))
+                            device.wait(Until.hasObject(By.text("$token-${order[index + 1]}.jpg")), 3000))
                     }
                     System.out.println("Viewer return journey: $surface exited $exitedName")
                     device.pressBack()

@@ -18,6 +18,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CoverFallbackInstalledTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test fun albumsAndDescendantFoldersUseTheSampledReadableCoverAcrossPublicationWithoutRetry() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

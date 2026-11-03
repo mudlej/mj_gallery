@@ -19,6 +19,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CollectionPrefetchInstalledTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test fun albumsAlbumContentsAndFoldersWarmTheirLoadedNeighbors() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

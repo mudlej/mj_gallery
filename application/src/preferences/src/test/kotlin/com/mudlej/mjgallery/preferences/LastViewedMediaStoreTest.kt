@@ -112,13 +112,12 @@ class LastViewedMediaStoreTest {
     }
 
     @Test
-    fun `malformed stored marker is a failure and a valid write repairs it`() = runBlocking {
+    fun `malformed stored marker reads as absent and a valid write repairs it`() = runBlocking {
         val data = MemoryStore().apply {
             stored.value = mutablePreferencesOf(LAST_VIEWED_MEDIA_KEY to "not base64!")
         }
         val store = store(data)
-        val failure = store.state.first { it != LastViewedMediaState.Loading } as LastViewedMediaState.Failed
-        assertEquals(PreferenceFailureCode.MALFORMED_STORED_VALUE, failure.failure.code)
+        assertEquals(LastViewedMediaState.Ready(null), store.state.first { it != LastViewedMediaState.Loading })
         assertTrue(store.record(replacement) is Either.Right)
         assertEquals(LastViewedMediaState.Ready(replacement), store.state.first { it != LastViewedMediaState.Loading })
     }

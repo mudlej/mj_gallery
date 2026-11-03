@@ -75,7 +75,8 @@ interface ViewerFrame {
     val source: MediaTile
     fun fits(width: Int, height: Int): Boolean
     fun matches(source: MediaTile): Boolean = this.source.key == source.key &&
-        this.source.generationModified == source.generationModified && this.source.size == source.size
+        this.source.generationModified == source.generationModified && this.source.size == source.size &&
+        this.source.readContext == source.readContext
 }
 
 internal class CoilViewerFrame(
@@ -249,7 +250,7 @@ internal fun fitKey(source: MediaTile, width: Int, height: Int, volumeVersion: S
     "mj-viewer-fit-v2|${source.key}|${source.generationModified}|${source.size}|${volumeVersion.length}:$volumeVersion|${width}x$height" +
         if (poster == null) "" else "|$PREVIEW_TRANSFORM_VIDEO_POSTER:$poster"
 
-private fun MediaTile.readIdentity() = MediaReadIdentity(key, generationModified, size)
+private fun MediaTile.readIdentity() = MediaReadIdentity(key, generationModified, size, readContext)
 
 internal fun fitReady(imageWidth: Int, imageHeight: Int, sourceWidth: Int, sourceHeight: Int,
     viewportWidth: Int, viewportHeight: Int): Boolean {

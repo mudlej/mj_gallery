@@ -163,7 +163,8 @@ class LibraryRefreshRaceTest {
         }
         store.afterCanonical = { volume ->
             if (volume == "external_primary" && ++primaryRuns == 1) {
-                store.fence = store.fence.withFence(volume, "v1", 2)
+                store.fenceFailure = MediaStoreFailure.StaleSnapshot(volume)
+                store.beforeFence = { _ -> store.beforeFence = { _ -> store.fenceFailure = null } }
             }
         }
         try {

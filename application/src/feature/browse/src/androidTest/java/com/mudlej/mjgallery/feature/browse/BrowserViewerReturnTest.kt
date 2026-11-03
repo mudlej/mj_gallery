@@ -171,6 +171,7 @@ class BrowserViewerReturnTest {
         val POSITION = TimelinePosition(1000, 1, KEY)
         fun request(id: String, surface: MediaCollectionSurface): ViewerReturnRequest {
             val membership = when (surface) {
+                MediaCollectionSurface.TRASH -> error("Trash has a separate return test")
                 MediaCollectionSurface.TIMELINE -> MediaCollectionMembership.Timeline
                 MediaCollectionSurface.ALBUM -> MediaCollectionMembership.Album(ALBUM)
                 MediaCollectionSurface.FOLDER -> MediaCollectionMembership.Folder(

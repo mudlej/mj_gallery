@@ -25,6 +25,10 @@ internal fun LibraryState.toScreenState(): TimelineScreenState = when (this) {
 
 internal fun TimelineViewportAnchor.toReaderTarget() = TimelineTarget.Media(position.key, position)
 
+internal fun TimelineViewportAnchor.atTimelineStart() = globalOrdinal == 0 && pixelOffset >= 0
+
+internal fun TimelineViewportAnchor.revisionTarget() = if (atTimelineStart()) TimelineTarget.Start else toReaderTarget()
+
 internal fun LibraryState.Ready.emptyTimelineState(): TimelineScreenState =
     if (refreshFailed) TimelineScreenState.Unavailable else TimelineScreenState.Empty(
         if (scope.hasSelectedAccess) TimelineEmptyReason.SELECTED_SET_EMPTY else TimelineEmptyReason.NO_ACCESSIBLE_MEDIA, scope)

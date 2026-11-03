@@ -44,7 +44,12 @@ class RoomFolderReader @Inject internal constructor(
                     return@withContext FolderReaderFailure.NOT_READY.left()
                 }
                 var folder = query.folder
-                while (folder != null && database.folderDao().descendantCount(
+                val retainEmpty = query.retainEmpty && folder?.let {
+                    database.libraryDao().checkpoint(it.volumeName)?.let { volume ->
+                        volume.isTimelineReady(snapshot.accessEpoch)
+                    }
+                } == true
+                while (!retainEmpty && folder != null && database.folderDao().descendantCount(
                         snapshot.presentationRevision,
                         folder.volumeName,
                         folder.relativePath,
@@ -148,7 +153,8 @@ internal class FolderListing(
         return normalizeDayStarts(before(anchor, beforeCount) + anchor + after(anchor, afterCount))
     }
 
-    suspend fun startWindow(size: Int): List<FolderPageItem> = if (count == 0) emptyList() else window(first(), size)
+    suspend fun startWindow(size: Int): List<FolderPageItem> =
+        if (count == 0) emptyList() else first()?.let { window(it, size) }.orEmpty()
 
     suspend fun after(anchor: FolderPageItem, limit: Int): List<FolderPageItem> {
         if (limit <= 0 || anchor.globalOrdinal >= count - 1) return emptyList()
@@ -178,11 +184,11 @@ internal class FolderListing(
         return reverse.asReversed()
     }
 
-    private suspend fun first(): FolderPageItem {
+    private suspend fun first(): FolderPageItem? {
         val section = sections.first()
         if (section.header) return volumeItem(section)
         childrenStart(section, 1).firstOrNull()?.let { return childItem(it, section.childStart) }
-        return mediaStart(section, 1).single()
+        return mediaStart(section, 1).firstOrNull()
     }
 
     private suspend fun resolveFolder(folder: FolderId): FolderPageItem? {

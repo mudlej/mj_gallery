@@ -28,9 +28,15 @@ class MjGalleryApplication : Application() {
     @Inject
     lateinit var previewCacheController: PreviewCacheController
 
+    @Inject lateinit var mutations: com.mudlej.mjgallery.library.MutationCoordinator
+    @Inject lateinit var transfers: com.mudlej.mjgallery.library.MediaTransferCoordinator
+
     override fun onCreate() {
         super.onCreate()
         libraryCoordinator.start(applicationScope)
+        mutations.start(applicationScope)
+        transfers.start(applicationScope)
+        registerActivityLifecycleCallbacks(TransferForeground(transfers))
         registerActivityLifecycleCallbacks(
             LibraryForegroundRefresh(mediaPermissions, libraryCoordinator::requestRefresh),
         )

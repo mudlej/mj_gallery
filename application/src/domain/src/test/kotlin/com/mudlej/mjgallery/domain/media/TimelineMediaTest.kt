@@ -28,8 +28,9 @@ class TimelineMediaTest {
         assertEquals(9_001L, timelineInstant(9_001L, 5L))
         assertEquals(5_000L, timelineInstant(0L, 5L))
         assertEquals(Long.MAX_VALUE, timelineInstant(0L, Long.MAX_VALUE))
-        assertThrows<IllegalArgumentException> { timelineInstant(-1L, 0L) }
-        assertThrows<IllegalArgumentException> { timelineInstant(0L, -1L) }
+        assertEquals(5_000L, timelineInstant(-1L, 5L))
+        assertEquals(5_000L, timelineInstant(-86_400_000L, 5L))
+        assertEquals(0L, timelineInstant(0L, -1L))
     }
 
     @Test

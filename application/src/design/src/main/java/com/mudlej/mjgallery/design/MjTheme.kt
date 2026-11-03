@@ -12,6 +12,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 enum class MjPalette { DYNAMIC, VIOLET, INDIGO, BLUE, OCEAN, TEAL, FOREST, LIME, AMBER, ORANGE, RED, ROSE }
@@ -36,7 +42,28 @@ internal fun resolveNamedColorScheme(palette: MjPalette, dark: Boolean): ColorSc
     }.resolve(dark)
 
 
-private val DefaultTypography = Typography()
+@OptIn(ExperimentalTextApi::class)
+private val Rubik = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+        Font(R.font.rubik, weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
+    },
+)
+
+private fun TextStyle.rubik() = copy(fontFamily = Rubik)
+
+private val DefaultTypography = Typography().let { base ->
+    base.copy(
+        displayLarge = base.displayLarge.rubik(),
+        displayMedium = base.displayMedium.rubik(),
+        displaySmall = base.displaySmall.rubik(),
+        headlineLarge = base.headlineLarge.rubik(),
+        headlineMedium = base.headlineMedium.rubik(),
+        headlineSmall = base.headlineSmall.rubik(),
+        titleLarge = base.titleLarge.rubik(),
+        titleMedium = base.titleMedium.rubik(),
+        titleSmall = base.titleSmall.rubik(),
+    )
+}
 private val ArabicTypography = Typography(
     displayLarge = DefaultTypography.displayLarge.copy(letterSpacing = 0.sp),
     displayMedium = DefaultTypography.displayMedium.copy(letterSpacing = 0.sp),
@@ -56,6 +83,8 @@ private val ArabicTypography = Typography(
 )
 internal fun resolveTypography(language: String): Typography =
     if (language == "ar") ArabicTypography else DefaultTypography
+
+internal val MjDisplayFont: FontFamily get() = Rubik
 private val StandardShapes = Shapes()
 
 @Composable

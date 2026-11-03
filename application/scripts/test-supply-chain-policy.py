@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import argparse
 import importlib.util
 import json
 import os
@@ -291,6 +292,9 @@ def check_toolchain_manifest_mutations(root: Path) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Exercise controlled supply-chain policy mutations")
+    parser.add_argument("--python-only", action="store_true", help="Run Python policy controls without embedded Gradle builds")
+    args = parser.parse_args()
     require_process_passed(
         "GIF admission policy controls",
         subprocess.run([sys.executable, str(ROOT / "scripts/test-gif-admission.py")],
@@ -621,6 +625,8 @@ def main() -> None:
         must_fail("missing connected compile input", lambda: supply.check_dependency_bootstrap(bootstrap), supply.PolicyError)
 
         merged = root / "AndroidManifest.xml"
+        merged.write_text(valid_manifest().replace("<application", '<uses-permission android:name="android.permission.MANAGE_MEDIA"/><application', 1), encoding="utf-8")
+        manifest.check_manifest(merged)
         manifest_mutations = [
             *[(f"permission {permission}", lambda text, permission=permission: text.replace("<application", f'<uses-permission android:name="{permission}"/><application', 1)) for permission in sorted(manifest.FORBIDDEN_PERMISSIONS)],
             ("backup enabled", lambda text: text.replace('allowBackup="false"', 'allowBackup="true"')),
@@ -760,9 +766,11 @@ def main() -> None:
         reviewed_digest = apk_policy.sha256_bytes(reviewed_data)
         original_allowlist = apk_policy.native_allowlist
         original_manifest_inspection = apk_policy.inspect_manifest
+        original_bundled_assets = apk_policy.bundled_assets
         try:
             apk_policy.native_allowlist = lambda: {reviewed_name: reviewed_digest}
             apk_policy.inspect_manifest = lambda _: None
+            apk_policy.bundled_assets = lambda: {}
             reviewed_apk = root / "reviewed-native.apk"
             with zipfile.ZipFile(reviewed_apk, "w") as archive:
                 archive.writestr("assets/plain.txt", b"not native")
@@ -800,6 +808,46 @@ def main() -> None:
         finally:
             apk_policy.native_allowlist = original_allowlist
             apk_policy.inspect_manifest = original_manifest_inspection
+            apk_policy.bundled_assets = original_bundled_assets
+
+        font_data = b"reviewed font bytes"
+        asset_list = root / "bundled-assets.tsv"
+        asset_list.write_text(
+            "f:rubik:1\tsrc/design/src/main/res/font/rubik.ttf\t"
+            + apk_policy.sha256_bytes(font_data) + "\tOFL-1.1\tcopyright\thttps://example.test/font\tLICENSES/OFL-1.1.txt\n",
+            encoding="utf-8",
+        )
+        reviewed_assets = apk_policy.bundled_assets(asset_list)
+        packaged_font = "res/aB.ttf"
+        analyzer = Path("/fixture/apkanalyzer")
+        with (
+            mock.patch.object(apk_policy, "native_allowlist", return_value={}),
+            mock.patch.object(apk_policy, "inspect_manifest"),
+            mock.patch.object(apk_policy, "bundled_assets", return_value=reviewed_assets),
+            mock.patch.object(apk_policy, "find_apkanalyzer", return_value=analyzer),
+            mock.patch.object(apk_policy, "run_tool") as resource_value,
+        ):
+            resource_value.return_value = subprocess.CompletedProcess([], 0, stdout=packaged_font + "\n")
+            font_apk = root / "reviewed-font.apk"
+            with zipfile.ZipFile(font_apk, "w") as archive:
+                archive.writestr(packaged_font, font_data)
+            apk_policy.inspect_apk(font_apk)
+            resource_value.assert_called_once_with(
+                [str(analyzer), "resources", "value", "--name", "rubik", "--type", "font", "--config", "default", str(font_apk)],
+                "rubik resource resolution",
+            )
+            for label, entries, error in (
+                ("missing packaged font", [], "reviewed bundled asset absent from APK"),
+                ("changed packaged font", [(packaged_font, b"swapped font bytes")], "reviewed bundled asset checksum mismatch"),
+            ):
+                mutated_apk = root / f"{label.replace(' ', '-')}.apk"
+                with zipfile.ZipFile(mutated_apk, "w") as archive:
+                    for name, data in entries:
+                        archive.writestr(name, data)
+                must_fail(label, lambda apk=mutated_apk: apk_policy.inspect_apk(apk), apk_policy.ApkPolicyError, error)
+            resource_value.return_value = subprocess.CompletedProcess([], 0, stdout="")
+            must_fail("missing font resource", lambda: apk_policy.inspect_apk(font_apk),
+                apk_policy.ApkPolicyError, "compiled rubik resource is absent")
 
         dependency = root / "dependencies.tsv"
         licenses = root / "licenses.tsv"
@@ -817,7 +865,15 @@ def main() -> None:
         ):
             bom["dependencies"] = edges
             sbom.write_text(json.dumps(bom), encoding="utf-8")
-            must_fail(label, lambda: apk_policy.check_reconciliation(dependency, licenses, sbom), apk_policy.ApkPolicyError)
+            must_fail(label, lambda: apk_policy.check_reconciliation(dependency, licenses, sbom, set()), apk_policy.ApkPolicyError)
+        bom["dependencies"] = [{"ref": app_ref, "dependsOn": [component_ref]}, {"ref": component_ref, "dependsOn": []}]
+        sbom.write_text(json.dumps(bom), encoding="utf-8")
+        apk_policy.check_reconciliation(dependency, licenses, sbom, set())
+        licenses.write_text("coordinate\tlicense\tcopyright\tsource\tlicenseText\nf:font:1\tOFL-1.1\tc\ts\tt\ng:n:1\tMIT\tc\ts\tt\n", encoding="utf-8")
+        must_fail("bundled asset missing from SBOM", lambda: apk_policy.check_reconciliation(dependency, licenses, sbom, {"f:font:1"}),
+            apk_policy.ApkPolicyError, "bundled asset/SBOM mismatch")
+        must_fail("bundled asset missing from licenses", lambda: apk_policy.check_reconciliation(dependency, licenses, sbom, {"f:font:2"}),
+            apk_policy.ApkPolicyError, "bundled assets missing from license inventory")
 
         profile_root = root / "profile"
         source = profile_root / "baseline-prof.txt"
@@ -900,6 +956,10 @@ def main() -> None:
             missing_benchmark_profile,
             ("native AGP profile artifacts are absent", "benchmark.apk"),
         )
+
+        if args.python_only:
+            print("Python policy controls passed; embedded Gradle lifecycle checks not run (--python-only)")
+            return
 
         resolution_root = root / "strict-lifecycle-resolution"
         copy_project_for_resolution(resolution_root)

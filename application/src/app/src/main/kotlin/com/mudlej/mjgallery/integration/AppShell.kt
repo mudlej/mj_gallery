@@ -7,26 +7,26 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -36,14 +36,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.ClipOp
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,20 +49,15 @@ import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import androidx.window.layout.FoldingFeature
-import androidx.window.layout.WindowInfoTracker
 import arrow.core.Either
 import com.mudlej.mjgallery.R
 import com.mudlej.mjgallery.design.AdaptiveRootNavigation
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjGalleryTheme
-import com.mudlej.mjgallery.design.MjHingeOrientation
 import com.mudlej.mjgallery.design.MjLayoutBounds
 import com.mudlej.mjgallery.design.MjPalette
 import com.mudlej.mjgallery.design.MjRootDestination
-import com.mudlej.mjgallery.design.MjSafeInsets
-import com.mudlej.mjgallery.design.MjSeparatingHinge
 import com.mudlej.mjgallery.design.MjThemeMode
-import com.mudlej.mjgallery.design.resolveMjNavigationLayout
 import com.mudlej.mjgallery.diagnostics.PROCESS_SUMMARY_MINIMUM_ATTEMPT_INTERVAL_MILLIS
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryUpdate
@@ -102,24 +95,18 @@ internal fun AppShell(
     activity: AppCompatActivity,
     hiltViewModelFactory: ViewModelProvider.Factory,
     initialPreferences: AppPreferences,
+    preferences: AppPreferences,
+    preferenceLoadState: PreferenceLoadState,
     preferenceStore: PreferenceStore,
     lastViewed: LastViewedMediaStore? = null,
     processSummaryController: ProcessSummaryController,
     libraryCoordinator: LibraryCoordinator,
     previewRenderer: PreviewRenderer,
     previewPrefetchLifecycle: PreviewPrefetchLifecycle,
+    foldingFeature: FoldingFeature? = rememberFoldingFeature(activity),
     startupWarmup: @Composable (preferences: AppPreferences, rootWidthPx: Int, rootHeightPx: Int) -> Unit = { _, _, _ -> },
 ) {
-    val loaded by preferenceStore.state.collectAsStateWithLifecycle(PreferenceLoadState.Ready(initialPreferences))
-    var preferences by remember { mutableStateOf(initialPreferences) }
-    LaunchedEffect(loaded) {
-        when (val state = loaded) {
-            PreferenceLoadState.Loading -> Unit
-            is PreferenceLoadState.Ready -> preferences = state.preferences
-            is PreferenceLoadState.Failed -> Unit
-        }
-    }
-    val readFailure = loaded as? PreferenceLoadState.Failed
+    val readFailure = preferenceLoadState as? PreferenceLoadState.Failed
     if (readFailure != null) {
         MjGalleryTheme(
             themeMode = preferences.theme.toMjThemeMode(),
@@ -147,7 +134,7 @@ internal fun AppShell(
     }
     val backStack = rememberNavBackStack(*initialNavigationKeys)
     var navigationReconciled by remember(backStack, initialNavigationKeys) {
-        mutableStateOf(backStack == initialNavigationKeys.asList())
+        mutableStateOf(backStack.toList() == initialNavigationKeys.asList())
     }
     var navigationReconcileFailure by remember(backStack, initialNavigationKeys) {
         mutableStateOf<PreferenceUpdateFailure?>(null)
@@ -255,7 +242,24 @@ internal fun AppShell(
     fun pop(onCompleted: ((Boolean) -> Unit)? = null) {
         navigation.popTo(navigation.state.shown.size - 2, onCompleted)
     }
+    var selectionOwner by remember { mutableStateOf<AppNavKey?>(null) }
+    var searchOwner by remember { mutableStateOf<AppNavKey?>(null) }
     val current = backStack.lastOrNull() as? AppNavKey
+    val selecting = selectionOwner != null && selectionOwner == current
+    val searchActive = searchOwner != null && searchOwner == current
+    val mutations: com.mudlej.mjgallery.feature.browse.MediaMutationViewModel =
+        androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = activity, factory = hiltViewModelFactory)
+    val sharing: com.mudlej.mjgallery.feature.browse.MediaShareViewModel =
+        androidx.lifecycle.viewmodel.compose.viewModel(factory = hiltViewModelFactory)
+    val transfers = rememberTransferIntegration(activity, hiltViewModelFactory, current)
+    var transferBarHeight by remember { mutableStateOf(0) }
+    LaunchedEffect(transfers.operation?.id) { if (transfers.operation == null) transferBarHeight = 0 }
+    val folderToOpen by transfers.model.folderToOpen.collectAsState()
+    LaunchedEffect(folderToOpen) {
+        val folder = folderToOpen ?: return@LaunchedEffect
+        transfers.model.folderOpened()
+        navigation.push(FolderKey(folder))
+    }
     LaunchedEffect(current, viewer.returned.value) { viewer.routeChanged(current) }
     LaunchedEffect(current, processSummaryController) {
         val route = current ?: return@LaunchedEffect
@@ -274,26 +278,25 @@ internal fun AppShell(
         }
     }
 
-    val separatingFeature by produceState<FoldingFeature?>(initialValue = null, activity) {
-        WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { layout ->
-            value = layout.displayFeatures
-                .filterIsInstance<FoldingFeature>()
-                .firstOrNull(FoldingFeature::isSeparating)
-        }
-    }
-    PredictiveBackHandler(enabled = backStack.size > 1) { events ->
-        val id = navigation.beginPredictive()
-        if (id == null) {
-            events.collect {}
-            return@PredictiveBackHandler
-        }
+    var backGesture by remember { mutableStateOf(false) }
+    PredictiveBackHandler(enabled = backGesture || backStack.size > 1 && !selecting) { events ->
+        backGesture = true
         try {
-            motion.prepare(id)
-            events.collect { if (navigation.isCurrent(id)) motion.progress.snapTo(it.progress) }
-            navigation.endPredictive(id, committed = true)
-        } catch (cancelled: CancellationException) {
-            navigation.endPredictive(id, committed = false)
-            throw cancelled
+            val id = navigation.beginPredictive()
+            if (id == null) {
+                events.collect {}
+                return@PredictiveBackHandler
+            }
+            try {
+                motion.prepare(id)
+                events.collect { if (navigation.isCurrent(id)) motion.progress.snapTo(it.progress) }
+                navigation.endPredictive(id, committed = true)
+            } catch (cancelled: CancellationException) {
+                navigation.endPredictive(id, committed = false)
+                throw cancelled
+            }
+        } finally {
+            backGesture = false
         }
     }
     val libraryState by libraryCoordinator.state.collectAsStateWithLifecycle()
@@ -318,18 +321,6 @@ internal fun AppShell(
         themeMode = preferences.theme.toMjThemeMode(),
         palette = preferences.palette.toMjPalette(),
     ) {
-        val statusBarIsLight =
-            MaterialTheme.colorScheme.surfaceContainer.luminance() >
-                MaterialTheme.colorScheme.onSurface.luminance()
-        val navigationBarIsLight =
-            MaterialTheme.colorScheme.background.luminance() >
-                MaterialTheme.colorScheme.onBackground.luminance()
-        SideEffect {
-            WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-                .isAppearanceLightStatusBars = statusBarIsLight
-            WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-                .isAppearanceLightNavigationBars = navigationBarIsLight
-        }
         Surface(
             modifier = Modifier.fillMaxSize().then(viewer.returnPlacement),
             color = MaterialTheme.colorScheme.background,
@@ -341,47 +332,23 @@ internal fun AppShell(
             ) {
                 val density = LocalDensity.current
                 val layoutDirection = LocalLayoutDirection.current
-                val safeDrawing = WindowInsets.safeDrawing
-                val safeLeft = safeDrawing.getLeft(density, layoutDirection) / density.density
-                val safeRight = safeDrawing.getRight(density, layoutDirection) / density.density
-                val safeInsets = MjSafeInsets(
-                    startDp = if (layoutDirection == LayoutDirection.Ltr) safeLeft else safeRight,
-                    topDp = safeDrawing.getTop(density) / density.density,
-                    endDp = if (layoutDirection == LayoutDirection.Ltr) safeRight else safeLeft,
-                    bottomDp = safeDrawing.getBottom(density) / density.density,
-                )
+                val safeInsets = windowSafeInsets()
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(safeInsets.topDp.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                        .background(MaterialTheme.colorScheme.surface),
                 )
-            val separatingHinge = separatingFeature?.let { feature ->
-                MjSeparatingHinge(
-                    orientation = when (feature.orientation) {
-                        FoldingFeature.Orientation.VERTICAL -> MjHingeOrientation.VERTICAL
-                        FoldingFeature.Orientation.HORIZONTAL -> MjHingeOrientation.HORIZONTAL
-                        else -> return@let null
-                    },
-                    startDp = if (feature.orientation == FoldingFeature.Orientation.VERTICAL) {
-                        feature.bounds.left / density.density
-                    } else {
-                        feature.bounds.top / density.density
-                    },
-                    endDp = if (feature.orientation == FoldingFeature.Orientation.VERTICAL) {
-                        feature.bounds.right / density.density
-                    } else {
-                        feature.bounds.bottom / density.density
-                    },
-                )
-            }
-            val decision = resolveMjNavigationLayout(
+            val separatingHinge = foldingFeature?.asSeparatingHinge(density.density)
+            val decision = resolveAppWindowLayout(
                 widthDp = maxWidth.value,
                 heightDp = maxHeight.value,
                 fontScale = LocalConfiguration.current.fontScale,
                 layoutDirection = layoutDirection,
                 safeInsets = safeInsets,
                 hinge = separatingHinge,
+                transferBarHeightDp = transferBarHeight / density.density,
+                minimumItemHeightDp = com.mudlej.mjgallery.design.measuredRootNavigationItemHeightDp(),
             )
             val routeLayout = remember(decision) { resolveAppRouteLayout(decision) }
             val routeBounds = routeLayout.boundsFor(current)
@@ -406,6 +373,25 @@ internal fun AppShell(
                 pop = ::pop,
                 resolveFolder = ::resolveFolder,
                 visible = { backStack.lastOrNull() == it },
+                onSelectionChanged = { owner, active ->
+                    if (active && owner == current) selectionOwner = owner
+                    else if (!active && selectionOwner == owner) selectionOwner = null
+                },
+                onSearchActiveChanged = { owner, active ->
+                    if (active) searchOwner = owner
+                    else if (!active && searchOwner == owner) searchOwner = null
+                },
+                onShare = sharing::review,
+                onMutation = mutations::review,
+                onTransfer = { kind, items, accepted -> transfers.model.begin(kind, items) { accepted() } },
+                proposedFolder = transfers.operation?.browsing,
+                newFolderAction = { parent ->
+                    if (transfers.operation?.phase == com.mudlej.mjgallery.library.TransferPhase.PICKING) {
+                        com.mudlej.mjgallery.feature.browse.NewTransferFolderAction(parent) { folder ->
+                            transfers.model.proposeFolder(folder)
+                        }
+                    }
+                },
             ))
             val entryBounds = remember(backStack.toList(), routeLayout, density) {
                 val routes = RootDestination.entries.map(::RootKey) + backStack.map { it as AppNavKey }
@@ -421,17 +407,16 @@ internal fun AppShell(
                 NavDisplay(
                     entries = decoratedEntries,
                     sceneStrategies = listOf(rememberBrowseRetentionStrategy(current, decoratedEntries.last().contentKey,
-                        backStack.map { it as AppNavKey }, motion, swipesEnabled = true,
+                        backStack.map { it as AppNavKey }, motion, swipesEnabled = !selecting && !searchActive,
                         entryBounds = entryBounds, clipRegions = sceneRegions)),
                     onBack = { pop() },
                     modifier = Modifier.layoutBounds(routeLayout.sceneBounds),
                 )
             }
-            if (current is RootKey || isRootContent(motion.displayed) || isRootContent(motion.outgoing)) {
+            if (current.showsRootNavigation(selecting, searchActive, motion.displayed, motion.outgoing)) {
                 val sceneLeft = with(density) { routeLayout.sceneBounds.leftDp.dp.toPx() }
                 val sceneTop = with(density) { routeLayout.sceneBounds.topDp.dp.toPx() }
                 val routeWidth = with(density) { routeLayout.sceneBounds.widthDp.dp.roundToPx() }
-                val rtl = layoutDirection == LayoutDirection.Rtl
                 AdaptiveRootNavigation(
                     selected = MjRootDestination.valueOf((rootOfContent(motion.displayed) ?: (backStack.first() as RootKey).destination).name),
                     onSelect = { selected ->
@@ -442,15 +427,19 @@ internal fun AppShell(
                     swipeProgress = { if (routeWidth == 0) 0f else -motion.swipeOffset / routeWidth },
                     animated = preferences.navigationAnimations,
                     modifier = Modifier.width(maxWidth).height(maxHeight)
-                        .graphicsLayer { translationX = motion.rootChromeFrame(entryBounds, rtl).first.toFloat() }
-                        .clipToRouteRegions(windowRegions) { motion.rootChromeFrame(entryBounds, rtl).first }
+                        .clipToRouteRegions(windowRegions)
                         .drawWithContent {
-                            val (rootX, cover) = motion.rootChromeFrame(entryBounds, rtl)
+                            val frame = motion.rootChromeFrame(entryBounds)
+                            val cover = frame.cover
                             if (cover == null) drawContent()
                             else {
-                                clipRect(left = sceneLeft + cover.left - rootX, top = sceneTop + cover.top,
-                                    right = sceneLeft + cover.right - rootX, bottom = sceneTop + cover.bottom,
-                                    clipOp = ClipOp.Difference) { this@drawWithContent.drawContent() }
+                                val area = Rect(sceneLeft + cover.left, sceneTop + cover.top, sceneLeft + cover.right, sceneTop + cover.bottom)
+                                clipRect(area.left, area.top, area.right, area.bottom, ClipOp.Difference) { this@drawWithContent.drawContent() }
+                                if (frame.coverAlpha < 1f) clipRect(area.left, area.top, area.right, area.bottom) {
+                                    drawContext.canvas.saveLayer(area, Paint().apply { alpha = 1f - frame.coverAlpha })
+                                    this@drawWithContent.drawContent()
+                                    drawContext.canvas.restore()
+                                }
                             }
                         },
                 )
@@ -459,12 +448,29 @@ internal fun AppShell(
             Box(modifier = Modifier.layoutBounds(snackbarBounds)) {
                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
             }
+            if (transfers.operation != null) {
+                val region = rootLayoutRegions.first()
+                com.mudlej.mjgallery.feature.browse.MediaTransferBar(transfers.model, transfers.destination,
+                    Modifier.align(AbsoluteAlignment.BottomLeft)
+                        .absoluteOffset(x = (decision.safeBounds.leftDp + region.bounds.leftDp).dp)
+                        .width(region.bounds.widthDp.dp).heightIn(max = maxHeight / 2).onSizeChanged { transferBarHeight = it.height })
+            }
         }
         }
         viewer.opening()
+        com.mudlej.mjgallery.feature.browse.MediaShareDialogs(sharing)
+        com.mudlej.mjgallery.feature.browse.MediaMutationDialogs(mutations, previewRenderer)
+        com.mudlej.mjgallery.feature.browse.MediaTransferFeedback(transfers.model, snackbar = snackbar)
     }
 }
-internal fun AppNavKey?.showsRootNavigation(): Boolean = this is RootKey
+internal fun AppNavKey?.showsRootNavigation(
+    selecting: Boolean = false,
+    searchActive: Boolean = false,
+    displayed: Any? = null,
+    outgoing: Any? = null,
+): Boolean = !selecting && !searchActive &&
+    (this is RootKey || isRootContent(displayed) || isRootContent(outgoing))
+
 
 private val NoLastViewed = flowOf<LastViewedMediaState>(LastViewedMediaState.Ready(null))
 

@@ -77,6 +77,7 @@ fun TimelineScreen(
     neighborLookup: PreviewNeighborLookup? = null,
     returnedKey: MediaKey? = null,
     chrome: TimelineChrome = TimelineChrome(),
+    selectionBar: (@Composable () -> Unit)? = null,
 ) {
     val contentState = state as? TimelineScreenState.Content
     val pagingRefreshFailed = contentState != null &&
@@ -95,7 +96,7 @@ fun TimelineScreen(
         ready = false,
         modifier = modifier,
         header = {
-            MjTopAppBar(
+            if (selectionBar != null) selectionBar() else MjTopAppBar(
                 title = chrome.title ?: stringResource(R.string.browse_title_timeline),
                 titleContentDescription = chrome.titleDescription,
                 navigation = chrome.onBack?.let { back ->
@@ -335,13 +336,11 @@ internal fun TimelineTile(
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .timelineInnerEdgeScrim(MaterialTheme.shapes.small, MaterialTheme.colorScheme.onSurface)
             .viewerReturnGlow(glowing, MaterialTheme.colorScheme.primary)
-            .semantics { contentDescription = if (glowing) {
-                returnedDescription
-            } else viewedDescription },
+            .then(if (preview.ownsSemantics) Modifier else Modifier.semantics { contentDescription = returnedDescription }),
     ) {
         preview(
             tile,
-            positionedDescription,
+            returnedDescription,
             stringResource(R.string.browse_timeline_preview_unavailable),
             settledTileEdgePx,
             Modifier.fillMaxSize(),

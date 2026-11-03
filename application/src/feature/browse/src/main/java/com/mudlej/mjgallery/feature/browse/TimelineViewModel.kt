@@ -143,7 +143,7 @@ internal class TimelineViewModel private constructor(
                     val previous = presentation.value.state as? TimelineScreenState.Content
                     target = previous?.navigationRequest?.takeUnless { it.status == TimelineNavigationStatus.PLACED }
                         ?.position?.let { TimelineTarget.Date(it.epochDay) }
-                        ?: anchor?.toReaderTarget() ?: target
+                        ?: anchor?.revisionTarget() ?: target
                     returnPlacement.pending?.let { target = TimelineTarget.Media(it.position.key, it.position) }
                     val retaining = previous != null && previous.visibility != null &&
                         previous.visibility == library.visibility && previous.scope == library.scope &&
@@ -155,7 +155,7 @@ internal class TimelineViewModel private constructor(
                     preparation = launch {
                         prepareNavigation(library, capturedQuery)
                     }
-                    open(target, null, targetPixelOffset)
+                    open(target, null, if (target == TimelineTarget.Start) 0 else targetPixelOffset)
                     awaitCancellation()
                     }
                 }
@@ -313,7 +313,7 @@ internal class TimelineViewModel private constructor(
             if (intent != intentSequence || capturedQuery != query.value || !library.sameOpenGeneration(libraryStates.value)) return@launch
             val retained = presentation.value.state as? TimelineScreenState.Content
             if (returnPlacement.pending == null && retained?.contentOutdated == true && capturedAnchor != anchor) {
-                anchor?.let { open(it.toReaderTarget(), null, it.pixelOffset) }
+                anchor?.let { open(it.revisionTarget(), null, if (it.atTimelineStart()) 0 else it.pixelOffset) }
                 return@launch
             }
             val generation = opened.getOrNull()

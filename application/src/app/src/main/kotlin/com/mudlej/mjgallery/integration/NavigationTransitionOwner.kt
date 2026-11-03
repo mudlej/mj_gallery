@@ -42,16 +42,19 @@ internal class NavigationTransitionOwner(
 
     fun push(route: AppNavKey) {
         val transition = state.transition
-        if (transition?.swipe != true && (transition?.beforeCommit == true || transition?.phase == NavigationPhase.REMOVING)) {
+        val settledSwipe = transition?.swipe == true && transition.phase == NavigationPhase.PERSISTING
+        if ((transition?.swipe != true || settledSwipe) &&
+            (transition?.beforeCommit == true || transition?.phase == NavigationPhase.REMOVING)) {
             if (transition.phase != NavigationPhase.CANCELLING) state = state.copy(queuedPush = route)
             return
         }
-        request(state.shown + route)
+        val stack = state.shown + route
+        if (runCatching { NavigationRequest(stack) }.isSuccess) request(stack)
     }
 
     fun selectRoot(root: RootDestination) {
-        if (state.committed.size != 1) return
-        if (state.committed.single() == RootKey(root) && state.transition == null && awaitingRequest == null) return
+        if (state.shown.size != 1) return
+        if (state.committed.singleOrNull() == RootKey(root) && state.transition == null && awaitingRequest == null) return
         request(listOf(RootKey(root)))
     }
 
@@ -68,7 +71,7 @@ internal class NavigationTransitionOwner(
 
     fun beginPredictive(): Long? {
         val shown = state.shown
-        if (shown.size < 2 || awaitingRequest != null) return null
+        if (shown.size < 2 || state.transition?.phase == NavigationPhase.PERSISTING) return null
         supersede()
         val transition = NavigationTransition(++nextId, shown, shown.dropLast(1), RouteMotionKind.POP,
             NavigationPhase.PREDICTIVE, beforeCommit = true)
@@ -96,6 +99,13 @@ internal class NavigationTransitionOwner(
         val transition = state.transition?.takeIf { it.id == id && it.phase == NavigationPhase.DRAGGING } ?: return false
         val to = target?.let { listOf(RootKey(it)) } ?: transition.from
         state = state.copy(transition = transition.copy(to = to, phase = NavigationPhase.SETTLING))
+        return true
+    }
+
+    fun regrabSwipe(id: Long): Boolean {
+        val transition = state.transition
+            ?.takeIf { it.id == id && it.swipe && it.phase == NavigationPhase.SETTLING } ?: return false
+        state = state.copy(transition = transition.copy(to = transition.from, phase = NavigationPhase.DRAGGING))
         return true
     }
 
@@ -128,6 +138,10 @@ internal class NavigationTransitionOwner(
             return
         }
         if (state.committed == stack) return
+        if (transition != null && transition.beforeCommit && transition.phase != NavigationPhase.PERSISTING) {
+            state = state.copy(committed = stack.toList())
+            return
+        }
         val from = state.shown
         val kind = routeMotionKind(from, stack)
         state = NavigationTransitionState(stack.toList(), kind?.let {

@@ -13,6 +13,8 @@ data class MediaTile(
     val dateAdded: Long,
     val generationModified: Long,
     val size: Long,
+    val readContext: MediaReadContext = MediaReadContext.ACTIVE,
+    val trashPosition: TrashPosition? = null,
 )
 
 data class TimelinePosition(
@@ -60,9 +62,8 @@ data class TimelinePageItem(
 }
 
 fun timelineInstant(dateTaken: Long, dateAdded: Long): Long {
-    require(dateTaken >= 0L) { "DATE_TAKEN must not be negative" }
-    require(dateAdded >= 0L) { "DATE_ADDED must not be negative" }
     if (dateTaken > 0L) return dateTaken
+    if (dateAdded <= 0L) return 0L
     if (dateAdded > Long.MAX_VALUE / 1_000L) return Long.MAX_VALUE
     return dateAdded * 1_000L
 }

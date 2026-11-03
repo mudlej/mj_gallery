@@ -15,11 +15,18 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
+import com.mudlej.mjgallery.integration.DRAW_GATE_LIMIT_MS
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.feature.viewer.ViewerScreen
 import com.mudlej.mjgallery.feature.viewer.ViewerViewModel
@@ -35,9 +42,14 @@ import javax.inject.Inject
 
 @AndroidEntryPoint
 class ViewerActivity : AppCompatActivity() {
+    private val mediaManagement: com.mudlej.mjgallery.feature.browse.MediaManagementViewModel by viewModels()
     @Inject lateinit var images: PreviewLoader
     @Inject lateinit var stills: StillZoomRenderer
     private val model: ViewerViewModel by viewModels()
+    private val sharing: com.mudlej.mjgallery.feature.browse.MediaShareViewModel by viewModels()
+    private val mutations: com.mudlej.mjgallery.feature.browse.MediaMutationViewModel by viewModels()
+    private val transfers: com.mudlej.mjgallery.feature.browse.MediaTransferViewModel by viewModels()
+    @Inject lateinit var previews: com.mudlej.mjgallery.media.PreviewRenderer
     private var handoff: ViewerFrame? = null
     private var firstDraw: ViewTreeObserver.OnPreDrawListener? = null
     private var presented: Pair<ViewerState, ViewerStillState>? = null
@@ -60,8 +72,25 @@ class ViewerActivity : AppCompatActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                    ViewerScreen(model, images, stills, ::chrome, ::closeViewer, initialFrame = transferred,
-                        onPresented = { state, fit -> presented = state to fit })
+                    com.mudlej.mjgallery.feature.browse.MediaManagementGate(mediaManagement,
+                        contentRegion = { w, h -> com.mudlej.mjgallery.integration.hingeSafeContentRegion(this@ViewerActivity, w, h) }) {
+                        val snackbar = remember { SnackbarHostState() }
+                        Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(1f)) {
+                                ViewerScreen(model, images, stills, ::chrome, ::closeViewer, initialFrame = transferred,
+                                    onPresented = { state, fit -> presented = state to fit },
+                                    onShare = { sharing.review(listOf(it)) },
+                                    onMutation = { action, item -> mutations.review(action, listOf(item)) },
+                                    onTransfer = { action, item -> transfers.begin(action, listOf(item)) })
+                                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                            }
+                            com.mudlej.mjgallery.feature.browse.MediaTransferBar(transfers, destination = null)
+                        }
+                        com.mudlej.mjgallery.feature.browse.MediaShareDialogs(sharing)
+                        com.mudlej.mjgallery.feature.browse.MediaMutationDialogs(mutations, previews,
+                            onCompleted = model::mutationCompleted)
+                        com.mudlej.mjgallery.feature.browse.MediaTransferFeedback(transfers, snackbar = snackbar)
+                    }
                 }
             }
         }
@@ -69,19 +98,18 @@ class ViewerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        mediaManagement.refresh()
         val decor = window.decorView
-        firstDraw?.let(decor.viewTreeObserver::removeOnPreDrawListener)
-        firstDraw = null
+        openDrawGate()
         presented = null
         if (model.state.value.request?.item?.key?.kind == MediaKind.IMAGE) {
             firstDraw = ViewTreeObserver.OnPreDrawListener {
-                (model.canExpose() && presented == (model.state.value to model.stillState.value)).also { ready ->
-                    if (ready) {
-                        firstDraw?.let(decor.viewTreeObserver::removeOnPreDrawListener)
-                        firstDraw = null
-                    }
+                (mediaManagement.state.value.required ||
+                    model.canExpose() && presented == (model.state.value to model.stillState.value)).also { ready ->
+                    if (ready) openDrawGate()
                 }
             }.also(decor.viewTreeObserver::addOnPreDrawListener)
+            decor.postDelayed(drawGateLimit, DRAW_GATE_LIMIT_MS)
         }
         val bounds = windowManager.currentWindowMetrics.bounds
         model.attach(bounds.width(), bounds.height(), handoff)
@@ -96,8 +124,17 @@ class ViewerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        firstDraw?.let(window.decorView.viewTreeObserver::removeOnPreDrawListener)
+        openDrawGate()
         super.onDestroy()
+    }
+
+    private val drawGateLimit = Runnable { if (firstDraw != null) { openDrawGate(); window.decorView.invalidate() } }
+
+    private fun openDrawGate() {
+        val decor = window.decorView
+        decor.removeCallbacks(drawGateLimit)
+        firstDraw?.let(decor.viewTreeObserver::removeOnPreDrawListener)
+        firstDraw = null
     }
 
     private fun chrome(visible: Boolean) {

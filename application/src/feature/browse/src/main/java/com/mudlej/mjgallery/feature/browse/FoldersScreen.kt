@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.feature.browse
 import android.text.BidiFormatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,6 +45,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
@@ -94,6 +96,8 @@ internal fun FoldersScreen(
     prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle? = null,
     returning: Boolean = false,
     returnedKey: MediaKey? = null,
+    selectionBar: (@Composable () -> Unit)? = null,
+    additionalActions: @Composable () -> Unit = {},
 ) {
     val content = state as? FoldersState.Content
     val pageRefreshFailed = content != null && !content.outdated && pagingIdentity == content.identity &&
@@ -101,12 +105,13 @@ internal fun FoldersScreen(
     val retry = if (pageRefreshFailed) items::retry else onRetry
     val bidi = BidiFormatter.getInstance(LocalConfiguration.current.locales[0])
     MjRegionAwareRootLayout(layoutRegions, ready = false, header = {
-        Column {
+        if (selectionBar != null) selectionBar() else Column {
             MjTopAppBar(title = folder?.let { bidi.unicodeWrap(it.name) }
                 ?: stringResource(R.string.browse_title_folders), navigation = {
                 if (folder != null) MjTopAppBarIconButton(MjIconGlyph.BACK,
                     stringResource(R.string.browse_folder_back), onBack)
             }, actions = {
+                additionalActions()
                 if (content?.scope?.isPartial == true || state is FoldersState.Empty && state.scope.isPartial) {
                     MjTopAppBarIconButton(MjIconGlyph.MANAGE_ACCESS, stringResource(R.string.browse_albums_change_access), onRequestAccess)
                 }
@@ -146,6 +151,9 @@ internal fun FoldersScreen(
         }
     }
 }
+
+private fun List<FolderSlot>.isDirectory(index: Int): Boolean =
+    getOrNull(index)?.let { !it.dayHeader && it.value.item.entry is FolderEntry.Directory } == true
 
 private data class FolderSlot(val value: FolderPagingItem, val pageIndex: Int, val dayHeader: Boolean = false) {
     val key get() = if (dayHeader) {
@@ -217,7 +225,7 @@ private fun FolderGrid(
             grid.requestScrollToItem(index, centered ?: content.anchor.pixelOffset.folderScrollOffset())
             snapshotFlow { grid.layoutInfo !== beforePlacement && grid.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
         }
-        snapshotFlow {
+        if (returning) snapshotFlow {
             val updated = grid.layoutInfo
             updated.visibleItemsInfo.firstOrNull { it.key == key }?.let {
                 it.offset.y >= updated.viewportStartOffset &&
@@ -299,8 +307,11 @@ private fun FolderGrid(
                 val value = if (usingSeed || content.outdated || pageRefreshFailed) slot.value else items[slot.pageIndex] ?: slot.value
                 if (value.identity == content.identity) when (val entry = value.item.entry) {
                     is FolderEntry.Volume -> Text(volumeLabel(entry.volumeName), style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.fillMaxWidth().padding(12.dp).semantics { heading() })
-                    is FolderEntry.Directory -> FolderRow(entry, TimelinePreview { tile, label, failure, size, modifier ->
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp)
+                            .semantics { heading() })
+                    is FolderEntry.Directory -> FolderRow(entry, groupPosition(slots.isDirectory(index - 1), slots.isDirectory(index + 1)),
+                        TimelinePreview { tile, label, failure, size, modifier ->
                         if (coverPreview == null) preview(tile, label, failure, size, modifier)
                         else coverPreview(com.mudlej.mjgallery.library.CoverCollection.Folder(entry.id), content.identity.revision, content.visibility,
                             entry.itemCount, tile, label, failure, size, modifier)
@@ -329,13 +340,14 @@ private fun FolderGrid(
 }
 
 @Composable
-private fun FolderRow(entry: FolderEntry.Directory, preview: TimelinePreview, onOpen: (FolderId) -> Unit) {
+private fun FolderRow(entry: FolderEntry.Directory, position: GroupPosition, preview: TimelinePreview, onOpen: (FolderId) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val name = BidiFormatter.getInstance(locale).unicodeWrap(entry.id.name)
     val count = pluralStringResource(R.plurals.browse_album_item_count, entry.itemCount,
         NumberFormat.getIntegerInstance(locale).format(entry.itemCount))
     val description = stringResource(R.string.browse_folder_description, name, count, folderContext(entry.id))
-    CollectionRow(name, count, description, entry.cover, preview, onOpen = { onOpen(entry.id) }, folderBadge = true)
+    CollectionRow(name, count, description, entry.cover, preview, onOpen = { onOpen(entry.id) }, folderBadge = true,
+        position = position, inset = 12.dp)
 }
 
 @Composable
@@ -348,31 +360,37 @@ internal fun CollectionRow(
     onOpen: () -> Unit,
     path: String? = null,
     folderBadge: Boolean = false,
+    position: GroupPosition = GroupPosition.SINGLE,
+    inset: Dp = 0.dp,
 ) {
     val edge = folderCoverEdgePx(LocalDensity.current.density)
-    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
+    Row(Modifier.fillMaxWidth().padding(horizontal = inset).clip(position.shape())
+        .background(MaterialTheme.colorScheme.surfaceContainerLow)
         .clickable(role = Role.Button, onClick = onOpen)
         .semantics(mergeDescendants = true) { contentDescription = description }
-        .heightIn(min = 80.dp).padding(8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Box(Modifier.size(64.dp).clip(MaterialTheme.shapes.small)) {
+        .heightIn(min = 72.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.size(56.dp).clip(CollectionRowCoverShape)) {
             preview(cover, description, stringResource(R.string.browse_preview_unavailable), edge, Modifier.fillMaxSize())
             if (folderBadge) MjIcon(
                 glyph = MjIconGlyph.FOLDER,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp)
                     .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.extraSmall)
-                    .padding(4.dp).size(16.dp),
+                    .padding(3.dp).size(14.dp),
             )
         }
-        Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(count, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (path != null) Text(path, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        MjIcon(MjIconGlyph.CHEVRON_FORWARD, MaterialTheme.colorScheme.onSurfaceVariant, Modifier.size(20.dp))
     }
 }
+
+private val CollectionRowCoverShape = RoundedCornerShape(14.dp)
 
 @Composable
 private fun volumeLabel(volume: String): String = if (volume == "external_primary")

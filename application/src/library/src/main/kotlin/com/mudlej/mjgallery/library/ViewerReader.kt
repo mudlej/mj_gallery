@@ -28,10 +28,18 @@ data class ViewerWindow(
 
 interface ViewerReader {
     fun observe(collection: MediaCollection, anchor: TimelinePosition): Flow<Either<TimelineReaderFailure, ViewerWindow>>
+    fun observeTrash(collection: MediaCollection, anchor: com.mudlej.mjgallery.domain.media.TrashPosition):
+        Flow<Either<TimelineReaderFailure, ViewerWindow>> = kotlinx.coroutines.flow.flowOf(TimelineReaderFailure.NOT_READY.left())
 }
 
 @Singleton
 class RoomViewerReader @Inject constructor(private val database: LibraryDatabase) : ViewerReader {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun observeTrash(collection: MediaCollection, anchor: com.mudlej.mjgallery.domain.media.TrashPosition) =
+        database.invalidationTracker.createFlow("trash_item", "trash_state", "access_state", "volume_checkpoint")
+            .mapLatest { RoomTrashReader(database).window((collection.membership as MediaCollectionMembership.Trash).query,
+                collection.direction, anchor) }
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observe(collection: MediaCollection, anchor: TimelinePosition) =
         database.invalidationTracker.createFlow("media_item", "access_state", "volume_checkpoint")
@@ -51,6 +59,7 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
             val album = database.albumDao()
             val folder = database.folderDao()
             val row = when (val membership = collection.membership) {
+                is MediaCollectionMembership.Trash -> null
                 MediaCollectionMembership.Timeline -> timeline.activeRow(
                     revision, anchor.key.volumeName, anchor.key.kind, anchor.key.mediaStoreId,
                 )
@@ -72,6 +81,7 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
             val added = descendingTimelineComponent(position.dateAdded)
             val id = descendingTimelineComponent(position.key.mediaStoreId)
             val rows = when (val membership = collection.membership) {
+                is MediaCollectionMembership.Trash -> error("Trash uses its own ordering position")
                 MediaCollectionMembership.Timeline -> ViewerMembershipRows(
                     newer = timeline.newestRowsBefore(revision, instant, added,
                         position.key.volumeName, position.key.kind, id, 12),

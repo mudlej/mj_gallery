@@ -546,7 +546,7 @@ def check_legal(root: Path) -> None:
         "LICENSE", "LICENSES/GPL-3.0-or-later.txt", "LICENSES/Apache-2.0.txt", "LICENSES/EPL-2.0.txt",
         "LICENSES/MIT.txt", "LICENSES/BSD-2-Clause.txt", "LICENSES/BSD-3-Clause.txt", "AUTHORS", "COPYRIGHT",
         "REUSE.toml", "BUILDING.md", "supply-chain/project-metadata.json", "supply-chain/license-policy.tsv",
-        "supply-chain/POLICY.md", "metadata/com.mudlej.mjgallery.yml", "fdroid/source-inputs.yml",
+        "supply-chain/bundled-assets.tsv", "supply-chain/POLICY.md", "metadata/com.mudlej.mjgallery.yml", "fdroid/source-inputs.yml",
     ):
         require((root / path).is_file() and (root / path).stat().st_size > 0, f"missing legal/source metadata: {path}")
     license_text = (root / "LICENSE").read_text(encoding="utf-8")
@@ -557,6 +557,12 @@ def check_legal(root: Path) -> None:
     require(rows == sorted(rows, key=lambda row: row[0]), "reviewed license policy must be sorted by group")
     for row in rows:
         require(len(row) == 5 and (root / row[4]).is_file(), f"invalid reviewed license attribution row: {row}")
+    assets = [line.split("\t") for line in (root / "supply-chain/bundled-assets.tsv").read_text(encoding="utf-8").splitlines()
+              if line and not line.startswith("#")]
+    for asset in assets:
+        require(len(asset) == 7 and len(asset[0].split(":")) == 3 and (root / asset[1]).is_file() and (root / asset[6]).is_file(),
+                f"invalid bundled asset row: {asset}")
+        require(hashlib.sha256((root / asset[1]).read_bytes()).hexdigest() == asset[2], f"bundled asset checksum mismatch: {asset[1]}")
 
 
 def check_diagnostic_paths_resource(root: Path) -> None:

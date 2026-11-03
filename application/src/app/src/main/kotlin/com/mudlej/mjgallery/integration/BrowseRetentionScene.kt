@@ -19,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -73,8 +75,11 @@ internal fun rememberBrowseRetentionStrategy(
         if (transition == null || transition.swipe) return@LaunchedEffect
         if (transition.phase != NavigationPhase.ANIMATING && transition.phase != NavigationPhase.CANCELLING) return@LaunchedEffect
         motion.prepare(transition.id)
+        val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        if (motion.animated && scale > 0f && transition.kind != RouteMotionKind.POP &&
+            transition.phase == NavigationPhase.ANIMATING && motion.progress.value == 0f) repeat(2) { withFrameNanos { } }
         motion.progress.animateTo(if (transition.phase == NavigationPhase.CANCELLING) 0f else 1f,
-            routeMotionSpec(motion.animated))
+            routeMotionSpec(motion.animated, routeMotionMillis(transition.kind)))
         motion.navigation.animationFinished(transition.id)
     }
     val scope = rememberCoroutineScope()
@@ -171,12 +176,13 @@ private data class BrowseRetentionScene(
             val width = constraints.maxWidth
             layout(width, constraints.maxHeight) {
                 val placed = BooleanArray(placeables.size)
-                fun place(key: Any?, x: Int) {
+                fun place(key: Any?, x: Int, look: RouteLayerLook? = null) {
                     val index = layers.indexOfFirst { it.contentKey == key }
                     if (index >= 0 && !placed[index]) {
                         placed[index] = true
                         val frame = bounds(key)
-                        placeables[index].place(frame.left + x, frame.top)
+                        if (look == null) placeables[index].place(frame.left + x, frame.top)
+                        else placeables[index].placeWithLayer(frame.left + x, frame.top) { alpha = look.alpha }
                     }
                 }
                 val front = motion.displayed ?: selected
@@ -197,8 +203,9 @@ private data class BrowseRetentionScene(
                     val frames = routeMotionFrames(kind, motion.fraction, from, to, rtl)
                     val incomingX = frames.incoming.left - to.left
                     val outgoingX = frames.outgoing.left - from.left
-                    if (kind.outgoingOnTop()) { place(front, incomingX); place(outgoing, outgoingX) }
-                    else { place(outgoing, outgoingX); place(front, incomingX) }
+                    val looks = routeMotionLooks(kind, motion.fraction)
+                    if (kind.outgoingOnTop()) { place(front, incomingX, looks.incoming); place(outgoing, outgoingX, looks.outgoing) }
+                    else { place(outgoing, outgoingX, looks.outgoing); place(front, incomingX, looks.incoming) }
                 } else place(front, 0)
             }
         }

@@ -93,4 +93,35 @@
     <string name="browse_album_empty_message">This exact album has no accessible photos or videos.</string>
     <string name="browse_album_unavailable">This exact album could not be verified. No stale media is shown.</string>
     <string name="browse_album_page_unavailable">This exact album could not be loaded. No unverified media is shown.</string>
+    <string name="browse_selection_clear">Clear selection</string>
+    <string name="browse_share">Share</string>
+    <string name="browse_select_item">Select item</string>
+    <string name="browse_deselect_item">Deselect item</string>
+    <string name="browse_open_item">Open item</string>
+    <string name="browse_share_original_notice">Files may include location and other personal metadata.</string>
+    <string name="browse_share_without_metadata_unavailable">Without metadata — coming later</string>
+    <string name="browse_share_original">Original</string>
+    <string name="browse_share_checking">Checking access…</string>
+    <string name="browse_share_partial">%1$s, %2$s. Share only the available items?</string>
+    <string name="browse_share_available">Share available items</string>
+    <string name="browse_share_no_handler">No app is available to receive these files.</string>
+    <string name="browse_share_access_denied">Access to these files was lost. Check media access and try again.</string>
+    <string name="browse_share_too_large">Too many items for Android to share at once. Select fewer items and try again.</string>
+    <string name="browse_share_cancel">Cancel</string>
+    <plurals name="browse_selection_count">
+        <item quantity="one">%1$s selected</item>
+        <item quantity="other">%1$s selected</item>
+    </plurals>
+    <plurals name="browse_share_original_count">
+        <item quantity="one">Share %1$s original item?</item>
+        <item quantity="other">Share %1$s original items?</item>
+    </plurals>
+    <plurals name="browse_share_available_count">
+        <item quantity="one">%1$s available</item>
+        <item quantity="other">%1$s available</item>
+    </plurals>
+    <plurals name="browse_share_unavailable_count">
+        <item quantity="one">%1$s unavailable or changed</item>
+        <item quantity="other">%1$s unavailable or changed</item>
+    </plurals>
 </resources>

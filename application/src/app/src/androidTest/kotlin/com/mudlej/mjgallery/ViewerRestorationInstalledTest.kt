@@ -28,13 +28,48 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ViewerRestorationInstalledTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
+    @Test fun clearedCacheAndConsumedTokenRecreationExposesTheRetainedConfirmedFitOnFirstDraw() = exercise(false)
+
+    @Test fun imageUnfoldReachesFirstDrawWithConfirmedPixels() = exercise(true)
+
+    @Test fun zoomedImageUnfoldPreservesZoomAndConfirmedPixels() = exercise(true, zoom = true)
+
     @Suppress("DEPRECATION")
-    @Test fun clearedCacheAndConsumedTokenRecreationExposesTheRetainedConfirmedFitOnFirstDraw() {
+    private fun exercise(unfold: Boolean, zoom: Boolean = false) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val resolver = context.contentResolver
         val device = UiDevice.getInstance(instrumentation)
+        val previousSize = device.executeShellCommand("wm size").lineSequence()
+            .firstOrNull { it.startsWith("Override size:") }?.substringAfter(':')?.trim()
         val name = "viewer-restore-${System.nanoTime()}.png"
+        fun imageNode(): android.view.accessibility.AccessibilityNodeInfo? {
+            instrumentation.uiAutomation.clearCache()
+            fun find(node: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? {
+                if (node == null) return null
+                if (node.contentDescription?.contains(name) == true && node.stateDescription != null) return node
+                return (0 until node.childCount).firstNotNullOfOrNull { find(node.getChild(it)) }
+            }
+            return instrumentation.uiAutomation.windows.firstNotNullOfOrNull { find(it.root) }
+                ?: find(instrumentation.uiAutomation.rootInActiveWindow)
+        }
+        fun awaitImageNode(): android.view.accessibility.AccessibilityNodeInfo {
+            val deadline = android.os.SystemClock.uptimeMillis() + 3000
+            while (android.os.SystemClock.uptimeMillis() < deadline) {
+                imageNode()?.let { return it }
+                android.os.SystemClock.sleep(16)
+            }
+            throw AssertionError("The recreated viewer must expose the current image's zoom semantics")
+        }
+        fun sourceScale(node: android.view.accessibility.AccessibilityNodeInfo): Float {
+            val bounds = android.graphics.Rect().also(node::getBoundsInScreen)
+            val number = java.text.NumberFormat.getNumberInstance(context.resources.configuration.locales[0])
+            val zoomLevel = checkNotNull(number.parse(node.stateDescription.toString().substringAfterLast(' '))).toFloat()
+            return zoomLevel * minOf(bounds.width() / 1440f, bounds.height() / 2160f)
+        }
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName,
             if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE)
         val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.getContentUri("external_primary"), ContentValues().apply {
@@ -55,6 +90,16 @@ class ViewerRestorationInstalledTest {
                 assertNotNull(tile)
                 tile!!.click()
                 assertTrue(device.wait(Until.hasObject(By.res("media-viewer")), 5000))
+                val restoredZoom = if (zoom) {
+                    val node = awaitImageNode()
+                    val initialZoom = node.stateDescription.toString()
+                    val label = context.getString(com.mudlej.mjgallery.media.R.string.media_zoom_in)
+                    assertTrue(node.performAction(node.actionList.single { it.label?.toString() == label }.id))
+                    instrumentation.uiAutomation.waitForIdle(300, 3000)
+                    val zoomed = awaitImageNode()
+                    assertNotEquals("Zoom must change before unfolding", initialZoom, zoomed.stateDescription.toString())
+                    sourceScale(zoomed)
+                } else null
                 lateinit var original: ViewerActivity
                 lateinit var retained: ViewerFrame
                 lateinit var model: ViewerViewModel
@@ -71,14 +116,18 @@ class ViewerRestorationInstalledTest {
                 }
                 val firstDraw = CountDownLatch(1)
                 val outcome = AtomicReference<Boolean>()
+                val created = java.util.concurrent.atomic.AtomicLong()
+                val gated = java.util.concurrent.atomic.AtomicLong()
                 val listener = ActivityLifecycleCallback { activity, stage ->
                     if (activity is ViewerActivity && activity !== original && stage == Stage.CREATED) {
+                        created.set(android.os.SystemClock.uptimeMillis())
                         activity.window.decorView.viewTreeObserver.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
                             override fun onDraw() {
                                 if (outcome.get() != null) return
+                                gated.set(android.os.SystemClock.uptimeMillis() - created.get())
                                 val current = ViewModelProvider(activity)[ViewerViewModel::class.java]
                                 outcome.set(current === model && current.canExpose() && current.state.value.confirmed &&
-                                    current.stillState.value.frame === retained)
+                                    (unfold || current.stillState.value.frame === retained))
                                 firstDraw.countDown()
                                 activity.window.decorView.post { activity.window.decorView.viewTreeObserver.removeOnDrawListener(this) }
                             }
@@ -87,22 +136,40 @@ class ViewerRestorationInstalledTest {
                 }
                 instrumentation.runOnMainSync {
                     ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(listener)
-                    original.recreate()
+                    if (!unfold) original.recreate()
                 }
                 try {
-                    assertTrue("Recreation must reach a first exposure", firstDraw.await(10, TimeUnit.SECONDS))
+                    if (unfold) device.executeShellCommand("wm size ${device.displayWidth * 2}x${device.displayHeight}")
+                    val drew = firstDraw.await(4, TimeUnit.SECONDS)
+                    if (!drew) instrumentation.runOnMainSync {
+                        val viewers = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                            .filterIsInstance<ViewerActivity>()
+                        viewers.forEach(ViewerActivity::finish)
+                    }
+                    assertTrue("Recreation must reach a first exposure before Android's input timeout", drew)
                     assertEquals("First exposure must already be the retained, reader-confirmed fit", true, outcome.get())
+                    assertTrue("The fit must open the draw gate, not its ${com.mudlej.mjgallery.integration.DRAW_GATE_LIMIT_MS} ms limit (${gated.get()} ms)",
+                        gated.get() < com.mudlej.mjgallery.integration.DRAW_GATE_LIMIT_MS)
                     assertTrue(device.wait(Until.hasObject(By.res("media-viewer")), 3000))
                     assertFalse(device.hasObject(By.text(context.getString(com.mudlej.mjgallery.feature.viewer.R.string.viewer_loading))))
                     val screen = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
                     try { assertEquals(0xff2979cc.toInt(), screen.getPixel(screen.width / 2, screen.height / 2)) }
                     finally { screen.recycle() }
+                    if (zoom) {
+                        instrumentation.uiAutomation.waitForIdle(300, 3000)
+                        assertEquals("Source-pixel magnification must survive unfolding",
+                            checkNotNull(restoredZoom), sourceScale(awaitImageNode()), 0.15f)
+                    }
                 } finally {
                     instrumentation.runOnMainSync { ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(listener) }
                 }
                 device.pressBack()
                 assertTrue(device.wait(Until.gone(By.res("media-viewer")), 3000))
             }
-        } finally { device.pressBack(); resolver.delete(uri, null, null) }
+        } finally {
+            device.pressBack()
+            resolver.delete(uri, null, null)
+            if (unfold) device.executeShellCommand(previousSize?.let { "wm size $it" } ?: "wm size reset")
+        }
     }
 }

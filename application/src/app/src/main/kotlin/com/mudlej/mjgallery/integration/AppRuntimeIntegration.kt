@@ -65,6 +65,7 @@ internal fun RootFeatureRoute(
     timelineContent: @Composable () -> Unit,
     albumsContent: @Composable () -> Unit = {},
     foldersContent: @Composable () -> Unit = {},
+    trashContent: @Composable () -> Unit = {},
     onRequestDeferredMediaAccess: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -80,6 +81,10 @@ internal fun RootFeatureRoute(
     }
     if (destination == RootDestination.FOLDERS) {
         foldersContent()
+        return
+    }
+    if (destination == RootDestination.TRASH) {
+        trashContent()
         return
     }
     if (destination == RootDestination.MEMORIES) {

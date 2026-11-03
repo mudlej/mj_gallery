@@ -56,6 +56,8 @@ internal fun rememberMediaGridDensityLayout(
     gestureAllowed: () -> Boolean,
     onReflow: suspend (GridDensityAnchor) -> Unit,
     onPersist: suspend (MediaGridDensity) -> TimelineGridPreferenceWriteResult,
+    horizontalPaddingDp: Float = TIMELINE_GRID_HORIZONTAL_PADDING_DP,
+    itemGapDp: Float = TIMELINE_GRID_ITEM_GAP_DP,
 ): GridDensityLayout {
     val profile = resolveTimelineGridProfile(availableWidthDp)
     val session = remember(contentGeneration, profile) { GridDensitySession() }
@@ -63,8 +65,10 @@ internal fun rememberMediaGridDensityLayout(
     val maximum = resolveMediaGridColumnCount(
         availableWidthDp,
         MediaGridConfiguration(MediaGridDensity.TEN),
+        horizontalPaddingDp,
+        itemGapDp,
     )
-    val configured = resolveMediaGridColumnCount(availableWidthDp, configuration)
+    val configured = resolveMediaGridColumnCount(availableWidthDp, configuration, horizontalPaddingDp, itemGapDp)
     val columns = session.provisionalColumns?.coerceAtMost(maximum) ?: configured
     val currentSession = rememberUpdatedState(session)
     val currentColumns = rememberUpdatedState(columns)

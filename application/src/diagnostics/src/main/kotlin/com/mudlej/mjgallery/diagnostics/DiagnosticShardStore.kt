@@ -57,6 +57,7 @@ internal class DiagnosticShardStore(
     ): AppendResult {
         if (records.isEmpty()) return AppendResult(SeverityCounts(), 0)
         ensureDirectory()
+        val metadata = metadata.copy(wallHighWaterMillis = maxOf(metadata.wallHighWaterMillis, records.maxOf { it.wallTimeMillis }))
 
         var persisted = SeverityCounts()
         var offset = 0
@@ -92,7 +93,7 @@ internal class DiagnosticShardStore(
                     AppendGroupResult.NOT_COMMITTED -> return AppendResult(persisted, offset)
                 }
             } catch (error: IOException) {
-                if (error is AppendRollbackException) throw error
+                if (error is AppendRollbackException) throw AppendRollbackException(error.cause ?: error, offset)
                 return AppendResult(persisted, offset)
             }
         }
@@ -173,7 +174,7 @@ internal class DiagnosticShardStore(
         NOT_COMMITTED,
     }
 
-    private class AppendRollbackException(cause: Throwable) :
+    class AppendRollbackException(cause: Throwable, val committedRecords: Int = 0) :
         IOException("Unable to roll back diagnostic append", cause)
 
     @Throws(IOException::class)
@@ -190,6 +191,7 @@ internal class DiagnosticShardStore(
         var lastProcessExit: ProcessExitCategory? = null
         currentEpochShards(metadata.epochTag).forEach { shard ->
             bytes += shard.length()
+            val shardStart = parseShardName(shard.name)?.day?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli() ?: 0L
             readBoundedLines(shard) { line ->
                 if (isValidEncodedLine(line)) {
                     severities = when {
@@ -209,7 +211,8 @@ internal class DiagnosticShardStore(
                     }
                     val wall = WALL_FIELD.find(line)?.groupValues?.get(1)?.toLongOrNull()
                     if (wall != null) {
-                        oldest = oldest?.let { minOf(it, wall) } ?: wall
+                        val retained = maxOf(wall, shardStart)
+                        oldest = oldest?.let { minOf(it, retained) } ?: retained
                         newest = newest?.let { maxOf(it, wall) } ?: wall
                         exitCategory(line)?.let { category ->
                             exitFingerprint?.let { fingerprint ->

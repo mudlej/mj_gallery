@@ -24,6 +24,9 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class TimelineFreshnessLatencyTest {
+    @get:org.junit.Rule
+    val mediaManagement = com.mudlej.mjgallery.MediaManagementGrantRule()
+
     @Test
     fun publishedImagesReachTheGridDuringBrowsingOpeningAndTabReturn() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -111,6 +114,7 @@ class TimelineFreshnessLatencyTest {
                         assertNotNull("$mode/$iteration: published image did not reach the grid", tile)
                         val elapsedMs = (SystemClock.elapsedRealtimeNanos() - started) / 1_000_000.0
                         timings += "mode=$mode iteration=$iteration visibleMs=$elapsedMs"
+                        System.out.println("Timeline freshness: ${timings.last()}")
                         if (mode == "albums-foreground") root(DesignR.string.design_nav_timeline)
                     }
                 }

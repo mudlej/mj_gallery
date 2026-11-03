@@ -130,7 +130,7 @@ class InstalledAppearanceControlTest {
         try {
             probe.assertRenderedContrast("Recorder health", "Light/Violet Diagnostics", lightFact, lightScreenshot)
             probe.assertColorNear("Standard light top app bar",
-                probe.namedAppearanceRoles("Violet", false).surfaceContainer,
+                probe.namedAppearanceRoles("Violet", false).surface,
                 probe.averageInteriorColor(lightScreenshot, Point(ui.device.displayWidth * 3 / 4, lightTitle.centerY())),
                 APP_BAR_COLOR_TOLERANCE)
         } finally {
@@ -150,7 +150,7 @@ class InstalledAppearanceControlTest {
         try {
             probe.assertRenderedContrast("Recorder health", "Dark/Violet Diagnostics", darkFact, darkScreenshot)
             probe.assertColorNear("Standard dark top app bar",
-                probe.namedAppearanceRoles("Violet", true).surfaceContainer,
+                probe.namedAppearanceRoles("Violet", true).surface,
                 probe.averageInteriorColor(darkScreenshot, Point(ui.device.displayWidth * 3 / 4, darkTitle.centerY())),
                 APP_BAR_COLOR_TOLERANCE)
         } finally {
@@ -252,21 +252,21 @@ class InstalledAppearanceControlTest {
         ui.waitUntilSelected("Timeline")
         val englishBounds = ROOTS.associateWith { ui.selectableNode(it).visibleBounds }
         assertEquals(englishBounds.values.minOf(Rect::left), englishBounds.getValue("Timeline").left)
-        probe.assertColorNear("LTR Timeline indicator was not selected", VIOLET_LIGHT_SECONDARY_CONTAINER,
+        probe.assertColorNear("LTR Timeline indicator was not selected", probe.namedAppearanceRoles("Violet", false).selectedIndicator,
             probe.captureRootItemBackground("Timeline"), ROLE_COLOR_TOLERANCE)
         shell.selectLanguage(ARABIC_CONTROL)
         val arabicBounds = ARABIC_ROOTS.associateWith { ui.selectableNode(it).visibleBounds }
         assertEquals(arabicBounds.values.maxOf(Rect::right), arabicBounds.getValue("زمنيا").right)
         probe.assertColorNear("RTL Timeline indicator was not selected on the physical right",
-            VIOLET_LIGHT_SECONDARY_CONTAINER, probe.captureRootItemBackground("زمنيا"), ROLE_COLOR_TOLERANCE)
+            probe.namedAppearanceRoles("Violet", false).selectedIndicator, probe.captureRootItemBackground("زمنيا"), ROLE_COLOR_TOLERANCE)
         val unchangedNavigation = ui.navigationBounds("الوجهات الرئيسية")
         ui.clickSelectableText("الألبومات")
         ui.waitUntilSelected("الألبومات")
         assertEquals("RTL selection changed navigation geometry", unchangedNavigation, ui.navigationBounds("الوجهات الرئيسية"))
-        probe.assertColorNear("Old RTL Timeline indicator did not clear", VIOLET_LIGHT_SURFACE_CONTAINER,
+        probe.assertColorNear("Old RTL Timeline indicator did not clear", probe.namedAppearanceRoles("Violet", false).navigation,
             probe.captureRootItemBackground("زمنيا"), ROLE_COLOR_TOLERANCE)
         probe.assertColorNear("RTL Albums indicator did not move one physical position left",
-            VIOLET_LIGHT_SECONDARY_CONTAINER, probe.captureRootItemBackground("الألبومات"), ROLE_COLOR_TOLERANCE)
+            probe.namedAppearanceRoles("Violet", false).selectedIndicator, probe.captureRootItemBackground("الألبومات"), ROLE_COLOR_TOLERANCE)
     }
 
     @Test

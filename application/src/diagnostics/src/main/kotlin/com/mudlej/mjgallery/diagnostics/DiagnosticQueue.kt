@@ -50,7 +50,7 @@ internal class DiagnosticQueue(
         val lowest = entries.minOf { it.severity.ordinal }
         if (record.severity.ordinal < lowest) {
             noteDrop(record.severity)
-            return@synchronized record
+            return@synchronized null
         }
 
         val oldestLowest = entries.indexOfFirst { it.severity.ordinal == lowest }
