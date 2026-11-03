@@ -47,7 +47,8 @@ fun MediaTransferBar(model: MediaTransferViewModel, destination: FolderId?, modi
     val access = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         model.originalAccessResult(it)
     }
-    val sameFolder = op.kind == TransferKind.MOVE && op.items.all { it.sourceFolder == destination }
+    val alreadyHere = transferAlreadyHereCount(op, destination)
+    val sameFolder = alreadyHere == op.items.size
     val canSubmit = !submitting && destination != null && validTransferDestination(destination, op.items.map { it.key.kind }.toSet()) && !sameFolder
     Surface(modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp)
         .fillMaxWidth().semantics { testTagsAsResourceId = true }.testTag("transfer-bar"),
@@ -57,9 +58,12 @@ fun MediaTransferBar(model: MediaTransferViewModel, destination: FolderId?, modi
         Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.Center) {
                 Text(when (op.phase) {
-                    TransferPhase.PICKING -> pluralStringResource(
-                        if (op.kind == TransferKind.COPY) R.plurals.browse_transfer_copy_count else R.plurals.browse_transfer_move_count,
-                        op.items.size, numbers.format(op.items.size))
+                    TransferPhase.PICKING -> if (alreadyHere > 0) stringResource(R.string.browse_transfer_move_counts,
+                        pluralStringResource(R.plurals.browse_transfer_to_move, op.items.size - alreadyHere, numbers.format(op.items.size - alreadyHere)),
+                        pluralStringResource(R.plurals.browse_transfer_already_here, alreadyHere, numbers.format(alreadyHere)))
+                        else pluralStringResource(
+                            if (op.kind == TransferKind.COPY) R.plurals.browse_transfer_copy_count else R.plurals.browse_transfer_move_count,
+                            op.items.size, numbers.format(op.items.size))
                     TransferPhase.RUNNING, TransferPhase.CONSENT -> stringResource(R.string.browse_transfer_progress,
                         numbers.format(op.finished), numbers.format(op.items.size))
                     TransferPhase.CHECKING -> stringResource(R.string.browse_mutation_checking)
@@ -71,7 +75,7 @@ fun MediaTransferBar(model: MediaTransferViewModel, destination: FolderId?, modi
                         op.items.count { it.complete }, numbers.format(op.items.count { it.complete }))
                     TransferPhase.CANCELLED -> stringResource(R.string.browse_transfer_cancelled)
                 }, style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.weight(1f).align(androidx.compose.ui.Alignment.CenterVertically)
+                    modifier = Modifier.widthIn(min = 160.dp).weight(1f).align(androidx.compose.ui.Alignment.CenterVertically)
                         .semantics { liveRegion = LiveRegionMode.Polite })
                 when (op.phase) {
                     TransferPhase.PICKING -> TextButton(enabled = canSubmit, onClick = {
@@ -84,7 +88,10 @@ fun MediaTransferBar(model: MediaTransferViewModel, destination: FolderId?, modi
                     }
                     TransferPhase.ATTENTION -> TextButton(onClick = { review = true }) { Text(stringResource(R.string.browse_transfer_review), color = MaterialTheme.colorScheme.inversePrimary) }
                     TransferPhase.PAUSED -> TextButton(onClick = { model.retry() }) { Text(stringResource(R.string.browse_transfer_resume), color = MaterialTheme.colorScheme.inversePrimary) }
-                    TransferPhase.CANCELLED -> TextButton(onClick = { model.dismiss(op.id) }) { Text(stringResource(R.string.browse_mutation_done), color = MaterialTheme.colorScheme.inversePrimary) }
+                    TransferPhase.CANCELLED -> TextButton(onClick = {
+                        if (op.needsReview) review = true else model.dismiss(op.id)
+                    }) { Text(stringResource(if (op.needsReview) R.string.browse_transfer_review else R.string.browse_transfer_dismiss),
+                        color = MaterialTheme.colorScheme.inversePrimary) }
                     else -> Unit
                 }
                 if (op.phase !in setOf(TransferPhase.COMPLETE, TransferPhase.CANCELLED)) TextButton(onClick = model::cancel) {
@@ -105,7 +112,7 @@ fun MediaTransferBar(model: MediaTransferViewModel, destination: FolderId?, modi
     if (review) AlertDialog(onDismissRequest = { review = false },
         title = { Text(stringResource(R.string.browse_transfer_review)) },
         text = { Column {
-            if (op.needsReview) Text(stringResource(R.string.browse_transfer_available_counts,
+            if (op.needsReview && op.phase != TransferPhase.CANCELLED) Text(stringResource(R.string.browse_transfer_available_counts,
                 numbers.format(op.items.count { !it.complete && !it.alreadyHere && it.failure == null }), numbers.format(op.items.count { it.failure != null })))
             LazyColumn(Modifier.heightIn(max = 300.dp)) { items(op.items.filter { !it.complete && !it.alreadyHere }, key = { it.key.toString() }) { item ->
             Column(Modifier.padding(vertical = 8.dp)) {
@@ -113,7 +120,9 @@ fun MediaTransferBar(model: MediaTransferViewModel, destination: FolderId?, modi
                 item.failure?.let { Text(stringResource(transferFailureText(it)), style = MaterialTheme.typography.bodySmall) }
             }
         } } } },
-        confirmButton = { TextButton(onClick = {
+        confirmButton = { if (op.phase == TransferPhase.CANCELLED) {
+            TextButton(onClick = { review = false; model.dismiss(op.id) }) { Text(stringResource(R.string.browse_transfer_dismiss)) }
+        } else TextButton(onClick = {
             review = false
             if (op.items.any { it.failure == TransferFailure.ORIGINAL_ACCESS } &&
                 context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) != PackageManager.PERMISSION_GRANTED) {
@@ -122,7 +131,9 @@ fun MediaTransferBar(model: MediaTransferViewModel, destination: FolderId?, modi
         }) {
             Text(stringResource(if (op.needsReview && op.items.any { !it.complete && !it.alreadyHere && it.failure == null })
                 R.string.browse_transfer_continue_available else R.string.browse_timeline_retry))
-        } }, dismissButton = { TextButton(onClick = { review = false }) { Text(stringResource(R.string.browse_mutation_done)) } })
+        } }, dismissButton = { if (op.phase != TransferPhase.CANCELLED) {
+            TextButton(onClick = { review = false }) { Text(stringResource(R.string.browse_mutation_done)) }
+        } })
 }
 
 @Composable
@@ -135,10 +146,10 @@ fun MediaTransferFeedback(model: MediaTransferViewModel, hostConsent: Boolean = 
     val context = LocalContext.current
     val feedbackScope = rememberCoroutineScope()
     val locale = LocalConfiguration.current.locales[0]
-    LaunchedEffect(transfer?.id, transfer?.phase, lifecycle, locale) {
+    LaunchedEffect(transfer?.id, transfer?.phase, transfer?.needsReview, lifecycle, locale) {
         if (!lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
         val op = transfer ?: return@LaunchedEffect
-        if (op.phase != TransferPhase.COMPLETE && op.phase != TransferPhase.CANCELLED) return@LaunchedEffect
+        if (!shouldAutoDismissTransfer(op)) return@LaunchedEffect
         model.dismiss(op.id)
         if (op.phase == TransferPhase.COMPLETE) {
             val count = op.items.count { it.complete }
@@ -182,3 +193,8 @@ internal fun transferFailureText(failure: TransferFailure): Int = when (failure)
     TransferFailure.CANCELLED -> R.string.browse_transfer_cancelled
 }
 
+internal fun shouldAutoDismissTransfer(op: MediaTransfer): Boolean =
+    op.phase == TransferPhase.COMPLETE || op.phase == TransferPhase.CANCELLED && !op.needsReview
+
+internal fun transferAlreadyHereCount(op: MediaTransfer, destination: FolderId?): Int =
+    if (op.kind == TransferKind.MOVE && destination != null) op.items.count { it.sourceFolder == destination } else 0

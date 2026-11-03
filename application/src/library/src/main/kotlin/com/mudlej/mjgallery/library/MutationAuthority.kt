@@ -159,4 +159,11 @@ internal fun MutationItemEntity.matches(source: MutationSource): Boolean =
     source.key == key() && source.version == expectedVersion && source.accessEpoch == expectedEpoch &&
         source.imageGrant == imageGrant && source.videoGrant == videoGrant &&
         source.row.generationAdded == expectedGenerationAdded &&
-        source.row.isTrashed == expectedTrashed && source.row.dateAdded == expectedDateAdded
+        source.row.isTrashed == expectedTrashed && source.row.dateAdded == expectedDateAdded &&
+        source.row.relativePath == relativePath
+
+internal fun MutationSource.sameIdentity(source: MutationSource): Boolean =
+    source.key == key && source.version == version && source.accessEpoch == accessEpoch &&
+        source.imageGrant == imageGrant && source.videoGrant == videoGrant &&
+        source.row.generationAdded == row.generationAdded && source.row.dateAdded == row.dateAdded &&
+        source.row.relativePath == row.relativePath && source.row.isTrashed == row.isTrashed

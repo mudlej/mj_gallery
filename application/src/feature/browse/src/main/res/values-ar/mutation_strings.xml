@@ -6,7 +6,14 @@
     <string name="browse_mutation_trash_notice">ستنقل هذه العناصر إلى المهملات إلى أن يحذفها Android. يمكنك استعادتها من المهملات قبل انتهاء مدة الاحتفاظ بها.</string>
     <string name="browse_mutation_restore_notice">هل تريد استعادة هذه العناصر إلى المعرض؟</string>
     <string name="browse_mutation_delete_notice">هل تريد حذف هذه العناصر نهائيًا؟ لا يمكن التراجع عن هذا الإجراء.</string>
-    <string name="browse_mutation_wait">يتاح بعد %1$s ثانية</string>
+    <plurals name="browse_mutation_wait">
+        <item quantity="zero">يتاح الآن</item>
+        <item quantity="one">يتاح بعد ثانية واحدة</item>
+        <item quantity="two">يتاح بعد ثانيتين</item>
+        <item quantity="few">يتاح بعد %1$s ثوانٍ</item>
+        <item quantity="many">يتاح بعد %1$s ثانيةً</item>
+        <item quantity="other">يتاح بعد %1$s ثانية</item>
+    </plurals>
     <string name="browse_mutation_checking">جارٍ التحقق من العناصر المحددة…</string>
     <string name="browse_mutation_working">جارٍ التحقق من النتيجة لدى Android…</string>
     <string name="browse_mutation_waiting_consent">في انتظار Android…</string>
@@ -37,13 +44,28 @@
     <string name="browse_trash_unknown_date">تاريخ الحذف غير معروف</string>
     <string name="browse_trash_retention_unknown">موعد انتهاء الاحتفاظ غير معروف</string>
     <string name="browse_trash_retention_expired">قد يحذف Android هذا العنصر في أي وقت</string>
-    <string name="browse_trash_retention_days">يحذف Android العنصر بعد نحو %1$s يوم</string>
-    <string name="browse_trash_retention_hours">يحذف Android العنصر بعد نحو %1$s ساعة</string>
+    <plurals name="browse_trash_retention_days">
+        <item quantity="zero">يحذف Android العنصر بعد نحو %1$s يوم</item>
+        <item quantity="one">يحذف Android العنصر بعد نحو يوم واحد</item>
+        <item quantity="two">يحذف Android العنصر بعد نحو يومين</item>
+        <item quantity="few">يحذف Android العنصر بعد نحو %1$s أيام</item>
+        <item quantity="many">يحذف Android العنصر بعد نحو %1$s يومًا</item>
+        <item quantity="other">يحذف Android العنصر بعد نحو %1$s يوم</item>
+    </plurals>
+    <plurals name="browse_trash_retention_hours">
+        <item quantity="zero">يحذف Android العنصر بعد نحو %1$s ساعة</item>
+        <item quantity="one">يحذف Android العنصر بعد نحو ساعة واحدة</item>
+        <item quantity="two">يحذف Android العنصر بعد نحو ساعتين</item>
+        <item quantity="few">يحذف Android العنصر بعد نحو %1$s ساعات</item>
+        <item quantity="many">يحذف Android العنصر بعد نحو %1$s ساعةً</item>
+        <item quantity="other">يحذف Android العنصر بعد نحو %1$s ساعة</item>
+    </plurals>
     <string name="browse_trash_newest">المحذوفة حديثًا أولًا</string>
     <string name="browse_trash_oldest">المحذوفة قديمًا أولًا</string>
     <string name="browse_trash_access_limited">تظهر فقط العناصر التي يسمح لك Android بالوصول إليها حاليًا.</string>
     <string name="browse_trash_unavailable">المهملات غير متاحة. تحقّق من إذن الوصول ووحدات التخزين المتصلة.</string>
     <string name="browse_trash_item_description">%1$s، %2$s</string>
+    <string name="browse_trash_video_duration">%1$s، المدة %2$s</string>
     <string name="browse_mutation_subset_review">المتاح: %1$s. غير المتاح: %2$s. هل تريد المتابعة بالعناصر المتاحة فقط؟</string>
     <string name="browse_mutation_unavailable_item">العنصر غير المتاح %1$s</string>
     <string name="browse_mutation_confirm_subset">المتابعة بالعناصر المتاحة</string>

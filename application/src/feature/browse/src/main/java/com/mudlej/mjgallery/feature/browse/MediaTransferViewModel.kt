@@ -9,6 +9,8 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -107,25 +109,35 @@ class MediaTransferViewModel @Inject constructor(
         if (claiming || consent.value != null) return
         claiming = true
         viewModelScope.launch {
+            var claimed: TransferConsent? = null
+            var receipt: CompletableDeferred<Boolean>? = null
             try {
                 when (val result = coordinator.claimConsent(op.id)) {
                     is Either.Left -> mutableError.value = result.value
                     is Either.Right -> result.value?.let { request ->
+                        claimed = request
                         saved["transfer.launch.id"] = request.id
                         saved["transfer.launch.token"] = request.token
-                        val receipt = CompletableDeferred<Boolean>()
-                        dispatch = receipt
+                        val acknowledgement = CompletableDeferred<Boolean>()
+                        receipt = acknowledgement
+                        dispatch = acknowledgement
                         mutableConsent.value = request
-                        var launched = false
-                        try { launched = receipt.await() } finally {
-                            dispatch = null
-                            if (!launched) coordinator.consentResult(request.id, request.token, false)
-                        }
+                        acknowledgement.await()
                     }
                 }
-            } finally { claiming = false }
+            } finally {
+                dispatch = null
+                claiming = false
+                claimed?.takeIf { receipt?.isCompleted != true }?.let { request ->
+                    mutableConsent.value = null
+                    saved.remove<String>("transfer.launch.id")
+                    saved.remove<String>("transfer.launch.token")
+                    withContext(NonCancellable) { coordinator.abandonConsent(request.id, request.token) }
+                }
+            }
         }
     }
+
     internal fun takeConsent(): TransferConsent? {
         val ready = consent.value ?: return null
         mutableConsent.value = null

@@ -12,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -203,6 +204,36 @@ class LibraryReplacementGateTest {
             holder.join()
             replacement.cancelAndJoin()
         }
+    }
+
+    @Test fun exactChangesAfterCanonicalStagingSurvivePublication() = runTest {
+        seed()
+        val epoch = dao.accessState()!!.accessEpoch
+        store.rows = store.rows.map { if (it.volumeName == primary) it.copy(generationModified = 2) else it }
+        store.fence = store.fence.withFence(primary, "v1", 2)
+        var interleaved = false
+        store.afterCanonical = { volume ->
+            if (volume == primary) {
+                interleaved = true
+                val trashed = store.rows.single { it.volumeName == primary }.copy(isTrashed = true, generationModified = 3)
+                val inserted = row(primary, MediaKind.IMAGE, 3).copy(generationModified = 3)
+                store.rows = store.rows.filter { it.volumeName != primary } + trashed + inserted
+                store.fence = store.fence.withFence(primary, "v1", 3)
+                fixture.gates.withVolume(primary) {
+                    val fence = dao.checkpoint(primary)!!.copy(durableGeneration = 3)
+                    assertTrue(dao.commitExact(epoch, FULL, fence, null, MediaKind.IMAGE, 1, trashed.toTrashItem(epoch, 123)))
+                    assertTrue(dao.commitExact(epoch, FULL, fence, inserted.toMediaItem(epoch), MediaKind.IMAGE, 3))
+                }
+            }
+        }
+
+        fixture.coordinator.refreshForTest()
+
+        assertTrue(interleaved)
+        assertEquals(setOf(2L, 3L), dao.mediaRowsForTest().map { it.mediaStoreId }.toSet())
+        assertEquals(3L, dao.trashItem(primary, MediaKind.IMAGE, 1)?.generationModified)
+        assertEquals(2L, dao.checkpoint(primary)?.durableGeneration)
+        assertEquals(2, dao.timelineCount())
     }
 
     private suspend fun seed() {

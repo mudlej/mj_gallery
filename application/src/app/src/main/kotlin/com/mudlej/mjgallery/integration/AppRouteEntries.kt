@@ -58,6 +58,7 @@ internal class AppRouteInputs(
     val resolveFolder: (FolderId?, (Boolean) -> Unit) -> Unit,
     val visible: (AppNavKey) -> Boolean = { true },
     val onSelectionChanged: (AppNavKey, Boolean) -> Unit = { _, _ -> },
+    val onSearchActiveChanged: (AppNavKey, Boolean) -> Unit = { _, _ -> },
     val onShare: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
     val onMutation: (com.mudlej.mjgallery.library.MutationAction, List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = { _, _ -> },
     val onTransfer: com.mudlej.mjgallery.feature.browse.MediaTransferAction? = null,
@@ -138,6 +139,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                         visible = inputs.visible(root),
                         onSelectionChanged = { inputs.onSelectionChanged(root, it) },
                         onMutation = inputs.onMutation,
+                        onSearchActiveChanged = { inputs.onSearchActiveChanged(root, it) },
                         viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(root) },
                         onViewerReturnPlaced = inputs.viewer.returnPlaced,
                     )

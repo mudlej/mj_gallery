@@ -16,6 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MutationItemEntity::class,
         MutationBatchEntity::class,
         MutationKeyClaimEntity::class,
+        ExactTombstoneEntity::class,
         AccessStateEntity::class,
         VolumeCheckpointEntity::class,
         MediaItemEntity::class,
@@ -30,7 +31,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FolderSortKeyEntity::class,
         CollectionProjectionControlEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 @TypeConverters(LibraryTypeConverters::class)

@@ -7,6 +7,51 @@ import androidx.room.Upsert
 import com.mudlej.mjgallery.domain.media.MediaKind
 
 abstract class TrashProjectionDao {
+    @Upsert
+    protected abstract suspend fun upsertMediaItem(item: MediaItemEntity)
+
+    @Query(
+        """
+        SELECT * FROM media_item
+        WHERE volumeName = :volumeName AND kind = :kind AND mediaStoreId = :mediaStoreId
+        """,
+    )
+    protected abstract suspend fun mediaItem(volumeName: String, kind: MediaKind, mediaStoreId: Long): MediaItemEntity?
+
+    @Query(
+        "DELETE FROM media_item WHERE volumeName = :volumeName AND kind = :kind AND mediaStoreId = :mediaStoreId",
+    )
+    protected abstract suspend fun deleteMediaItem(volumeName: String, kind: MediaKind, mediaStoreId: Long)
+
+    @Query("DELETE FROM media_item WHERE volumeName = :volumeName")
+    protected abstract suspend fun deleteVolumeItems(volumeName: String)
+    @Query(
+        """
+        SELECT kind, mediaStoreId, timelineInstant, generationModified FROM media_item AS m
+        WHERE volumeName = :volumeName AND accessEpoch = :accessEpoch
+          AND NOT EXISTS (SELECT 1 FROM exact_tombstone AS t WHERE t.volumeName = m.volumeName
+            AND t.kind = m.kind AND t.mediaStoreId = m.mediaStoreId AND t.generation > :generation)
+        """,
+    )
+    protected abstract suspend fun volumeMediaIdentities(volumeName: String, accessEpoch: Long, generation: Long): List<MediaIdentityRow>
+    @Query(
+        """
+        SELECT CASE WHEN m.accessEpoch = :expectedEpoch THEN m.timelineInstant ELSE NULL END
+                   AS previousTimelineInstant,
+               s.timelineInstant AS nextTimelineInstant
+        FROM reconcile_staging AS s
+        LEFT JOIN media_item AS m
+          ON m.volumeName = s.volumeName
+         AND m.kind = s.kind
+         AND m.mediaStoreId = s.mediaStoreId
+        WHERE s.runId = :runId AND s.volumeName = :volumeName
+          AND s.isPending = 0 AND s.isTrashed = 0
+        """,
+    )
+    protected abstract suspend fun canonicalTimelineChanges(
+        runId: String, volumeName: String, expectedEpoch: Long,
+    ): List<CanonicalTimelineChangeRow>
+
     @Query("SELECT * FROM trash_item WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id")
     abstract suspend fun trashItem(volume: String, kind: MediaKind, id: Long): TrashItemEntity?
     @Upsert abstract suspend fun upsertTrashItem(item: TrashItemEntity)
@@ -24,8 +69,13 @@ abstract class TrashProjectionDao {
     protected abstract suspend fun clearTrashDatesOnVersion(volume: String, version: String)
     @Query("DELETE FROM trash_item WHERE :volume IS NULL OR volumeName = :volume")
     protected abstract suspend fun clearTrash(volume: String?)
-    @Query("SELECT kind, mediaStoreId, timelineInstant FROM trash_item WHERE volumeName = :volume AND accessEpoch = :epoch")
-    protected abstract suspend fun trashIdentities(volume: String, epoch: Long): List<MediaIdentityRow>
+    @Query("""
+        SELECT kind, mediaStoreId, timelineInstant, generationModified FROM trash_item AS m
+        WHERE volumeName = :volume AND accessEpoch = :epoch
+          AND NOT EXISTS (SELECT 1 FROM exact_tombstone AS t WHERE t.volumeName = m.volumeName
+            AND t.kind = m.kind AND t.mediaStoreId = m.mediaStoreId AND t.generation > :generation)
+    """)
+    protected abstract suspend fun trashIdentities(volume: String, epoch: Long, generation: Long): List<MediaIdentityRow>
     @Query("DELETE FROM media_item WHERE (volumeName, kind, mediaStoreId) IN (SELECT volumeName, kind, mediaStoreId FROM reconcile_staging WHERE runId = :run AND (:volume IS NULL OR volumeName = :volume) AND (isPending = 1 OR isTrashed = 1))")
     protected abstract suspend fun deleteStagedInactive(run: String, volume: String?)
     @Query("DELETE FROM trash_item WHERE (volumeName, kind, mediaStoreId) IN (SELECT volumeName, kind, mediaStoreId FROM reconcile_staging WHERE runId = :run AND (:volume IS NULL OR volumeName = :volume) AND (isPending = 1 OR isTrashed = 0))")

@@ -28,6 +28,7 @@ class MediaShareViewModel @Inject constructor(private val validator: MediaShareV
     internal val state = mutableState.asStateFlow()
     private var nextId = 0L
     private var work: Job? = null
+    private var claimingId: Long? = null
 
     fun review(items: List<MediaTile>) {
         if (state.value != MediaShareState.Idle || items.isEmpty()) return
@@ -52,11 +53,22 @@ class MediaShareViewModel @Inject constructor(private val validator: MediaShareV
         }
     }
 
-    internal fun claim(id: Long): List<MediaTile>? {
+    internal suspend fun claim(id: Long): List<MediaTile>? {
         val ready = state.value as? MediaShareState.Ready ?: return null
-        if (ready.id != id) return null
-        mutableState.value = MediaShareState.Idle
-        return ready.items
+        if (ready.id != id || claimingId == id) return null
+        claimingId = id
+        try {
+            val result = validator.validate(ready.items)
+            if (state.value != ready) return null
+            if (result.rejected.isNotEmpty()) {
+                mutableState.value = MediaShareState.Partial(result)
+                return null
+            }
+            mutableState.value = MediaShareState.Idle
+            return result.readable
+        } finally {
+            if (claimingId == id) claimingId = null
+        }
     }
 
     internal fun launchFailed(items: List<MediaTile>, reason: MediaShareLaunchFailure) {

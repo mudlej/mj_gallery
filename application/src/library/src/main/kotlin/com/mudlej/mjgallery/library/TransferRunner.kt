@@ -17,7 +17,7 @@ internal class TransferRunner(private val journal: TransferJournalDao, private v
         val destination = operation.destination() ?: return
         for (initial in journal.items(id)) {
             if (initial.finished() || initial.failure != null) continue
-            if (cancelled()) { finish(id, TransferPhase.CANCELLED); return }
+            if (cancelled()) { finish(id, TransferPhase.PAUSED); return }
             if (!foreground()) { finish(id, TransferPhase.PAUSED); return }
             val result = item(operation, initial, destination, foreground)
             if (result == ItemResult.WAITING) return
@@ -49,6 +49,16 @@ internal class TransferRunner(private val journal: TransferJournalDao, private v
             save(item.copy(phase = "READY", writeGranted = false))
         }
         if (item.phase == "REMOVING") {
+            when (val output = storage.readOutput(item, target)) {
+                is Either.Left -> return fail(output.value)
+                is Either.Right -> if (output.value?.isPending == true) {
+                    if (storage.discardPending(item) is Either.Right) {
+                        save(item.copy(phase = "READY", outputUri = null, outputVersion = null,
+                            outputId = null, outputName = null, outputGeneration = null, digest = null, bytes = 0))
+                    }
+                    return fail(TransferFailure.VERIFY)
+                } else if (output.value == null) return fail(TransferFailure.VERIFY)
+            }
             if (storage.checkRemoved(item) is Either.Right) {
                 if (storage.checkOutput(item, target) is Either.Left) return fail(TransferFailure.VERIFY)
                 save(item.copy(phase = "DONE"))
@@ -129,7 +139,7 @@ internal class TransferRunner(private val journal: TransferJournalDao, private v
             is Either.Left -> return fail(verified.value)
             is Either.Right -> save(item.copy(phase = "REMOVING", sourceGeneration = verified.value))
         }
-        return when (val removed = storage.removeSource(item)) {
+        return when (val removed = storage.removeSource(item, target)) {
             is Either.Left -> fail(if (removed.value == TransferFailure.ORIGINAL_ACCESS) TransferFailure.CONSENT else removed.value)
             is Either.Right -> { save(item.copy(phase = "DONE")); ItemResult.NEXT }
         }

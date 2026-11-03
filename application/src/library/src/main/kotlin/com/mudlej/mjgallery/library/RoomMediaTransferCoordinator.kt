@@ -160,35 +160,52 @@ internal class RoomMediaTransferCoordinator @Inject constructor(
         }
     }
 
-    override suspend fun claimConsent(id: String): Either<TransferFailure, TransferConsent?> = request {
-        admission.mutex.withLock {
-            recover()
-            val op = journal.operation()?.takeIf { it.id == id && it.phase == TransferPhase.CONSENT.name }
-                ?: return@withLock Either.Right(null)
-            if (op.consentToken != null || op.cancelRequested) return@withLock Either.Right(null)
-            if (database.mutationDao().activeLaunch() != null) {
-                attention(op, TransferFailure.BUSY)
-                return@withLock Either.Left(TransferFailure.BUSY)
-            }
-            val batch = journal.items(id).filter { !it.finished() && !it.writeGranted && it.failure == null &&
-                !(it.sourceVolume == op.destinationVolume && it.sourcePath == op.destinationPath) }.take(2000)
-            for (item in batch) {
-                if (storage.source(item.key()).getOrNull()?.let(item::sameSource) != true) {
-                    attention(op, TransferFailure.CHANGED, item.ordinal)
-                    return@withLock Either.Left(TransferFailure.CHANGED)
+    override suspend fun claimConsent(id: String): Either<TransferFailure, TransferConsent?> {
+        var claimingToken: String? = null
+        return try { request {
+            admission.mutex.withLock {
+                recover()
+                val op = journal.operation()?.takeIf { it.id == id && it.phase == TransferPhase.CONSENT.name }
+                    ?: return@withLock Either.Right(null)
+                if (op.consentToken != null || op.cancelRequested) return@withLock Either.Right(null)
+                if (database.mutationDao().activeLaunch() != null) {
+                    attention(op, TransferFailure.BUSY)
+                    return@withLock Either.Left(TransferFailure.BUSY)
+                }
+                val batch = journal.items(id).filter { !it.finished() && !it.writeGranted && it.failure == null &&
+                    !(it.sourceVolume == op.destinationVolume && it.sourcePath == op.destinationPath) }.take(2000)
+                for (item in batch) {
+                    if (storage.source(item.key()).getOrNull()?.let(item::sameSource) != true) {
+                        attention(op, TransferFailure.CHANGED, item.ordinal)
+                        return@withLock Either.Left(TransferFailure.CHANGED)
+                    }
+                }
+                if (batch.isEmpty()) return@withLock Either.Right(null)
+                when (val result = storage.consent(batch)) {
+                    is Either.Left -> { attention(op, result.value); result }
+                    is Either.Right -> {
+                        val token = UUID.randomUUID().toString()
+                        claimingToken = token
+                        journal.put(op.copy(consentToken = token, consentOrdinals = batch.joinToString(",") { it.ordinal.toString() }))
+                        Either.Right(TransferConsent(id, token, result.value))
+                    }
                 }
             }
-            if (batch.isEmpty()) return@withLock Either.Right(null)
-            when (val result = storage.consent(batch)) {
-                is Either.Left -> { attention(op, result.value); result }
-                is Either.Right -> {
-                    val token = UUID.randomUUID().toString()
-                    journal.put(op.copy(consentToken = token, consentOrdinals = batch.joinToString(",") { it.ordinal.toString() }))
-                    Either.Right(TransferConsent(id, token, result.value))
-                }
-            }
+        } } catch (cancelled: CancellationException) {
+            claimingToken?.let { token -> withContext(NonCancellable) { abandonConsent(id, token) } }
+            throw cancelled
         }
     }
+
+    override suspend fun abandonConsent(id: String, token: String) { effect { admission.mutex.withLock {
+        val op = journal.operation()?.takeIf { it.id == id && it.consentToken == token } ?: return@withLock
+        database.withTransaction {
+            journal.items(id).filterNot { it.finished() }.forEach { journal.put(it.copy(writeGranted = false)) }
+            journal.put(op.copy(phase = TransferPhase.PAUSED.name, consentToken = null, consentKind = null,
+                consentOrdinal = null, consentOrdinals = null))
+        }
+        if (op.cancelRequested) scheduleCleanup(id)
+    } } }
 
     override fun consentResult(id: String, token: String, granted: Boolean) {
         checkNotNull(owner.get()).launch(io) { effect { admission.mutex.withLock {
@@ -314,20 +331,13 @@ internal class RoomMediaTransferCoordinator @Inject constructor(
             var item = original
             if (item.finished()) continue
             if (item.phase == "COPIED") {
-                if (copy) journal.put(item.copy(phase = "DONE", failure = null))
+                journal.put(item.copy(phase = if (copy) "DONE" else "COPIED",
+                    failure = if (copy) null else TransferFailure.COPIED_ONLY.name))
                 continue
             }
             if (item.phase == "MOVING") {
                 if (storage.checkMoved(item, target) is Either.Right) journal.put(item.copy(phase = "DONE", failure = null, outputId = item.sourceId))
                 else if (storage.source(item.key()).getOrNull()?.let(item::sameSource) == true) journal.put(item.copy(phase = "READY"))
-                else unresolved(item, TransferFailure.CHANGED)
-                continue
-            }
-            if (item.phase == "REMOVING") {
-                val output = storage.checkOutput(item, target).getOrNull()
-                if (output == null || output.isPending) { unresolved(item, TransferFailure.VERIFY); continue }
-                if (storage.checkRemoved(item) is Either.Right) journal.put(item.copy(phase = "DONE", failure = null))
-                else if (storage.source(item.key()).getOrNull()?.let(item::sameSource) == true) journal.put(item.copy(phase = "COPIED"))
                 else unresolved(item, TransferFailure.CHANGED)
                 continue
             }
@@ -346,13 +356,28 @@ internal class RoomMediaTransferCoordinator @Inject constructor(
                 }
             }
             if (item.outputUri != null) {
-                val output = if (item.digest != null) storage.checkOutput(item, target).getOrNull() else null
-                if (output != null && !output.isPending) {
-                    journal.put(item.copy(phase = if (copy) "DONE" else "COPIED", failure = null, outputName = output.displayName)); continue
+                val read = storage.readOutput(item, target)
+                if (read is Either.Left) { unresolved(item, read.value); continue }
+                val row = (read as Either.Right).value
+                if (row != null && !row.isPending) {
+                    val output = storage.checkOutput(item, target).getOrNull()
+                    if (output == null || output.isPending) { unresolved(item, TransferFailure.VERIFY); continue }
+                    if (item.phase == "REMOVING" && storage.checkRemoved(item) is Either.Right) {
+                        journal.put(item.copy(phase = "DONE", failure = null))
+                    } else if (item.phase == "REMOVING" && storage.source(item.key()).getOrNull()?.let(item::sameSource) != true) {
+                        unresolved(item, TransferFailure.CHANGED)
+                    } else {
+                        journal.put(item.copy(phase = if (copy) "DONE" else "COPIED",
+                            failure = if (copy) null else TransferFailure.COPIED_ONLY.name, outputName = output.displayName))
+                    }
+                    continue
                 }
                 val discarded = storage.discardPending(item)
                 if (discarded is Either.Left) { unresolved(item, discarded.value); continue }
-                journal.put(item.copy(phase = "READY", outputUri = null, outputVersion = null, outputId = null, digest = null, bytes = 0))
+                journal.put(item.copy(phase = "READY", outputUri = null, outputVersion = null, outputId = null,
+                    outputName = null, outputGeneration = null, digest = null, bytes = 0,
+                    failure = if (item.phase == "REMOVING") TransferFailure.VERIFY.name
+                        else item.failure?.takeUnless { it == TransferFailure.CANCELLED.name }))
             }
         }
         admission.mutex.withLock {
@@ -382,7 +407,7 @@ internal class RoomMediaTransferCoordinator @Inject constructor(
                 item.failure?.let(TransferFailure::valueOf), item.outputId?.let { id -> resultVolume?.let {
                     MediaKey.create(it, MediaKind.valueOf(item.kind), id).getOrNull()
                 } }, FolderId(item.sourceVolume, item.sourcePath))
-        }, op.openPicker, op.needsReview)
+        }, op.openPicker, op.needsReview || op.phase == TransferPhase.CANCELLED.name && items.any { !it.finished() && it.failure != null })
 
     private suspend inline fun <T> request(crossinline action: suspend () -> Either<TransferFailure, T>): Either<TransferFailure, T> = withContext(io) {
         try { action() } catch (failure: SQLiteException) {

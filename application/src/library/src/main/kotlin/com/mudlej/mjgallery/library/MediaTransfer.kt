@@ -37,6 +37,7 @@ interface MediaTransferCoordinator {
     suspend fun dismiss(id: String)
     suspend fun retry(id: String, availableOnly: Boolean = false): Either<TransferFailure, Unit>
     suspend fun claimConsent(id: String): Either<TransferFailure, TransferConsent?>
+    suspend fun abandonConsent(id: String, token: String)
     fun consentResult(id: String, token: String, granted: Boolean)
 }
 
@@ -51,11 +52,4 @@ fun validTransferDestination(folder: FolderId, kinds: Set<MediaKind>): Boolean {
     return folder.relativePath.removeSuffix("/").split('/').all {
         it.isNotEmpty() && it != "." && it != ".." && '\u0000' !in it && '\\' !in it
     }
-}
-
-internal fun numberedTransferName(name: String, number: Int): String {
-    require(number >= 0)
-    if (number == 0) return name
-    val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
-    return "${name.substring(0, dot)} ($number)${name.substring(dot)}"
 }

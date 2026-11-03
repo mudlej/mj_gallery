@@ -1,6 +1,8 @@
 package com.mudlej.mjgallery.feature.browse
 
 import android.text.BidiFormatter
+import android.text.format.DateUtils
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -33,12 +36,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -57,6 +65,7 @@ import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TrashPosition
 import com.mudlej.mjgallery.library.MutationAction
@@ -93,8 +102,19 @@ internal fun TrashScreen(
     permissionRequired: Boolean,
     layoutRegions: List<MjRootLayoutRegion>,
     modifier: Modifier,
+    onSearchActiveChanged: (Boolean) -> Unit = {},
+    visible: Boolean = true,
 ) {
     val snapshot = presentation.snapshot
+    var searchFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val notifySearch by rememberUpdatedState(onSearchActiveChanged)
+    SideEffect { notifySearch(visible && (searchFocused || presentation.query.isNotEmpty())) }
+    DisposableEffect(Unit) { onDispose { notifySearch(false) } }
+    BackHandler(enabled = visible && searchFocused && !selection.active) {
+        focusManager.clearFocus()
+        onSearch("")
+    }
     MjRegionAwareRootLayout(layoutRegions = layoutRegions, ready = false,
         modifier = modifier.semantics { testTagsAsResourceId = true },
         header = {
@@ -111,6 +131,7 @@ internal fun TrashScreen(
                 })
                 OutlinedTextField(presentation.query, onSearch, label = { Text(stringResource(R.string.browse_trash_search)) },
                     singleLine = true, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                        .onFocusChanged { searchFocused = it.isFocused }
                         .testTag("trash-search"), enabled = !selection.active)
                 if (snapshot?.limitedAccess == true) Text(stringResource(R.string.browse_trash_access_limited),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
@@ -159,8 +180,10 @@ internal fun TrashTerminalLayout(
 private fun TrashSelectionBar(state: MediaSelectionState, onClear: () -> Unit, onRetry: () -> Unit,
     onMutation: (MutationAction, List<MediaTile>) -> Unit) {
     val numbers = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
-    MjTopAppBar(pluralStringResource(R.plurals.browse_selection_count, state.items.size, numbers.format(state.items.size)),
-        modifier = Modifier.testTag("media-selection-bar"), navigation = {
+    val count = numbers.format(state.items.size)
+    val title = pluralStringResource(R.plurals.browse_selection_count, state.items.size, count)
+    MjTopAppBar(title, titleContentDescription = title, compactTitle = count,
+        modifier = Modifier.testTag("media-selection-bar").semantics { liveRegion = LiveRegionMode.Polite }, navigation = {
             MjTopAppBarIconButton(MjIconGlyph.CLEAR, stringResource(R.string.browse_selection_clear), onClear)
         }, actions = {
             if (state.failed) MjTopAppBarIconButton(MjIconGlyph.REFRESH, stringResource(R.string.browse_timeline_retry), onRetry)
@@ -241,12 +264,21 @@ private fun TrashGrid(presentation: TrashPresentation, items: LazyPagingItems<Tr
                         val item = items[entry.sourceIndex] ?: entry.item
                         val retention = trashRetentionLabel(item.expiresAtSeconds, nowSeconds)
                         val name = BidiFormatter.getInstance(locale).unicodeWrap(item.media.displayName)
+                        val mediaDescription = if (item.media.key.kind == MediaKind.VIDEO) {
+                            stringResource(R.string.browse_trash_video_duration,
+                                stringResource(R.string.browse_timeline_video_description, name),
+                                DateUtils.formatElapsedTime((item.media.durationMillis / 1_000L).coerceAtLeast(0L)))
+                        } else name
+                        val description = stringResource(R.string.browse_timeline_item_position,
+                            stringResource(R.string.browse_trash_item_description, mediaDescription, retention),
+                            entry.sourceIndex + 1, items.itemCount)
                         Column {
                             Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                                preview(item.media, stringResource(R.string.browse_trash_item_description, name, retention),
-                                    stringResource(R.string.browse_timeline_preview_unavailable), tilePx, Modifier.fillMaxSize())
+                                preview(item.media, description, stringResource(R.string.browse_timeline_preview_unavailable),
+                                    tilePx, Modifier.fillMaxSize().semantics(mergeDescendants = true) {})
                             }
-                            Text(retention, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 4.dp))
+                            Text(retention, style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 4.dp).clearAndSetSemantics {})
                         }
                     }
                 }
@@ -276,11 +308,12 @@ internal fun trashRetention(expiresAtSeconds: Long?, nowSeconds: Long): TrashRet
 @Composable
 private fun trashRetentionLabel(expiresAtSeconds: Long?, nowSeconds: Long): String {
     val retention = trashRetention(expiresAtSeconds, nowSeconds)
-    val number = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(retention.count)
+    val count = retention.count.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    val number = NumberFormat.getInstance(LocalConfiguration.current.locales[0]).format(count)
     return when (retention.unit) {
         TrashRetention.Unit.UNKNOWN -> stringResource(R.string.browse_trash_retention_unknown)
         TrashRetention.Unit.EXPIRED -> stringResource(R.string.browse_trash_retention_expired)
-        TrashRetention.Unit.HOURS -> stringResource(R.string.browse_trash_retention_hours, number)
-        TrashRetention.Unit.DAYS -> stringResource(R.string.browse_trash_retention_days, number)
+        TrashRetention.Unit.HOURS -> pluralStringResource(R.plurals.browse_trash_retention_hours, count, number)
+        TrashRetention.Unit.DAYS -> pluralStringResource(R.plurals.browse_trash_retention_days, count, number)
     }
 }

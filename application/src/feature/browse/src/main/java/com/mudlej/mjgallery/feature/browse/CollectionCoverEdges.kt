@@ -26,7 +26,9 @@ internal fun collectionTileEdgePx(widthPx: Int, columns: Int, density: Float, la
 internal fun albumsCoverEdgePx(widthPx: Int, density: Float, preferences: AppPreferences): Int {
     val widthDp = widthPx / density
     val configuration = albumsGridConfiguration(preferences.collectionGridConfiguration(MediaGridSurface.ALBUMS, widthDp), widthDp)
-    return collectionTileEdgePx(widthPx, resolveMediaGridColumnCount(widthDp, configuration), density, preferences.albumsLayout)
+    val columns = resolveMediaGridColumnCount(widthDp, configuration,
+        ALBUM_GRID_SIDE_PADDING_DP.toFloat(), ALBUM_GRID_GAP_DP.toFloat())
+    return collectionTileEdgePx(widthPx, columns, density, preferences.albumsLayout)
 }
 
 internal fun timelineTileEdgePx(widthPx: Int, density: Float, preferences: AppPreferences): Int {

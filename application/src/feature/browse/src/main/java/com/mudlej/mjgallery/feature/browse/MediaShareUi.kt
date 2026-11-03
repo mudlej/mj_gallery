@@ -18,6 +18,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import java.text.NumberFormat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.mudlej.mjgallery.library.MediaShareLaunchFailure
 import com.mudlej.mjgallery.library.launchMediaShare
 
@@ -28,11 +31,15 @@ fun MediaShareDialogs(model: MediaShareViewModel) {
     val title = stringResource(R.string.browse_share)
     val numbers = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
     val ready = state as? MediaShareState.Ready
-    LaunchedEffect(ready?.id) {
-        val items = ready?.let { model.claim(it.id) } ?: return@LaunchedEffect
-        launchMediaShare(context, items, title)?.let { model.launchFailed(items, it) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(ready?.id, lifecycle) {
+        val id = ready?.id ?: return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val items = model.claim(id) ?: return@repeatOnLifecycle
+            launchMediaShare(context, items, title)?.let { model.launchFailed(items, it) }
+        }
     }
-    if (state == MediaShareState.Idle || ready != null) return
+    if (state == MediaShareState.Idle) return
     AlertDialog(
         onDismissRequest = model::dismiss,
         title = { Text(title) },
@@ -46,7 +53,7 @@ fun MediaShareDialogs(model: MediaShareViewModel) {
                             Text(stringResource(R.string.browse_share_without_metadata_unavailable))
                         }
                     }
-                    is MediaShareState.Checking -> {
+                    is MediaShareState.Checking, is MediaShareState.Ready -> {
                         Text(stringResource(R.string.browse_share_checking))
                         CircularProgressIndicator()
                     }

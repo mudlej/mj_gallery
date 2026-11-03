@@ -263,6 +263,8 @@ private fun AlbumsGrid(
     BoxWithConstraints(modifier.fillMaxSize()) {
         val densityLayout = rememberMediaGridDensityLayout(
             configuration = albumsGridConfiguration(gridConfiguration, maxWidth.value),
+            horizontalPaddingDp = ALBUM_GRID_SIDE_PADDING_DP.toFloat(),
+            itemGapDp = ALBUM_GRID_GAP_DP.toFloat(),
             contentGeneration = content.identity,
             availableWidthDp = maxWidth.value,
             anchorAt = { centroid ->

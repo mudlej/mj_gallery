@@ -59,7 +59,29 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         gateAccessTransaction(scope, reselected)
 
     @Transaction
-    open suspend fun beginScopeReplacement(scope: MediaAccessScope): Long = beginScopeReplacementTransaction(scope)
+    open suspend fun beginScopeReplacement(scope: MediaAccessScope): Long {
+        clearExactTombstones(null)
+        return beginScopeReplacementTransaction(scope)
+    }
+
+    @Upsert protected abstract suspend fun upsertExactTombstone(row: ExactTombstoneEntity)
+    @Query("DELETE FROM exact_tombstone WHERE :volume IS NULL OR volumeName = :volume")
+    protected abstract suspend fun clearExactTombstones(volume: String?)
+    @Query("DELETE FROM exact_tombstone WHERE volumeName = :volume AND generation <= :generation")
+    protected abstract suspend fun pruneExactTombstones(volume: String, generation: Long)
+    @Query("""
+        DELETE FROM reconcile_staging WHERE runId = :run AND volumeName = :volume AND (
+          EXISTS (SELECT 1 FROM media_item AS m WHERE m.volumeName = reconcile_staging.volumeName
+            AND m.kind = reconcile_staging.kind AND m.mediaStoreId = reconcile_staging.mediaStoreId
+            AND m.generationModified > :generation)
+          OR EXISTS (SELECT 1 FROM trash_item AS t WHERE t.volumeName = reconcile_staging.volumeName
+            AND t.kind = reconcile_staging.kind AND t.mediaStoreId = reconcile_staging.mediaStoreId
+            AND t.generationModified > :generation)
+          OR EXISTS (SELECT 1 FROM exact_tombstone AS e WHERE e.volumeName = reconcile_staging.volumeName
+            AND e.kind = reconcile_staging.kind AND e.mediaStoreId = reconcile_staging.mediaStoreId
+            AND e.generation > :generation))
+    """)
+    protected abstract suspend fun discardSupersededStaging(run: String, volume: String, generation: Long)
 
     @Query("SELECT * FROM volume_checkpoint WHERE committedAccessEpoch = :accessEpoch ORDER BY volumeName")
     abstract suspend fun checkpoints(accessEpoch: Long): List<VolumeCheckpointEntity>
@@ -113,47 +135,6 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
             trashInitialized = trashInitialized() == true,
         )
     }
-    @Upsert
-    protected abstract suspend fun upsertMediaItem(item: MediaItemEntity)
-
-    @Query(
-        """
-        SELECT * FROM media_item
-        WHERE volumeName = :volumeName AND kind = :kind AND mediaStoreId = :mediaStoreId
-        """,
-    )
-    protected abstract suspend fun mediaItem(volumeName: String, kind: MediaKind, mediaStoreId: Long): MediaItemEntity?
-
-    @Query(
-        "DELETE FROM media_item WHERE volumeName = :volumeName AND kind = :kind AND mediaStoreId = :mediaStoreId",
-    )
-    protected abstract suspend fun deleteMediaItem(volumeName: String, kind: MediaKind, mediaStoreId: Long)
-
-    @Query("DELETE FROM media_item WHERE volumeName = :volumeName")
-    protected abstract suspend fun deleteVolumeItems(volumeName: String)
-    @Query(
-        "SELECT kind, mediaStoreId, timelineInstant FROM media_item " +
-            "WHERE volumeName = :volumeName AND accessEpoch = :accessEpoch",
-    )
-    protected abstract suspend fun volumeMediaIdentities(volumeName: String, accessEpoch: Long): List<MediaIdentityRow>
-    @Query(
-        """
-        SELECT CASE WHEN m.accessEpoch = :expectedEpoch THEN m.timelineInstant ELSE NULL END
-                   AS previousTimelineInstant,
-               s.timelineInstant AS nextTimelineInstant
-        FROM reconcile_staging AS s
-        LEFT JOIN media_item AS m
-          ON m.volumeName = s.volumeName
-         AND m.kind = s.kind
-         AND m.mediaStoreId = s.mediaStoreId
-        WHERE s.runId = :runId AND s.volumeName = :volumeName
-          AND s.isPending = 0 AND s.isTrashed = 0
-        """,
-    )
-    protected abstract suspend fun canonicalTimelineChanges(
-        runId: String, volumeName: String, expectedEpoch: Long,
-    ): List<CanonicalTimelineChangeRow>
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertStaging(items: List<ReconcileStagingEntity>)
     @Query("SELECT n.volumeName, n.relativePath, n.parentPath, n.displayName FROM folder_node AS n LEFT JOIN folder_sort_key AS s ON s.volumeName = n.volumeName AND s.relativePath = n.relativePath WHERE (s.volumeName IS NULL OR s.keysReady = 0 OR s.keyVersion != :keyVersion) AND (n.volumeName, n.relativePath) > (:afterVolume, :afterPath) ORDER BY n.volumeName, n.relativePath LIMIT :limit")
@@ -232,6 +213,7 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         if (access.accessEpoch != checkpoint.committedAccessEpoch || access.phase != AccessPhase.EVALUATING ||
             access.imageGrant != expectedScope.images || access.videoGrant != expectedScope.videos
         ) return false
+        clearExactTombstones(checkpoint.volumeName)
         clearTrashDatesOnVersion(checkpoint.volumeName, checkpoint.opaqueVersion)
         setCollectionTriggers(false)
         deleteVolumeItems(checkpoint.volumeName)
@@ -300,6 +282,7 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
     ): Boolean {
         val current = accessState()
         if (current?.accessEpoch != expectedEpoch || current.phase != AccessPhase.EVALUATING) return false
+        clearExactTombstones(null)
         volumes.forEach { clearTrashDatesOnVersion(it.volumeName, it.opaqueVersion) }
         beginBulkCollectionProjection(null)
         clearMediaItems()
@@ -344,6 +327,7 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         )
         val checkpointPresentationChanged = checkpointsDiffer(allCheckpoints(), volumes, expectedEpoch)
         val presentationChanged = !current.albumMetadataReady || rowsDiffer || checkpointPresentationChanged
+        clearExactTombstones(null)
         volumes.forEach { clearTrashDatesOnVersion(it.volumeName, it.opaqueVersion) }
         beginBulkCollectionProjection(null)
         clearMediaItems()
@@ -419,6 +403,9 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         } else if (item != null && presentationChanged) {
             upsertMediaItem(item)
         }
+        if (item == null && trashItem == null) {
+            upsertExactTombstone(ExactTombstoneEntity(expectedFence.volumeName, keyKind, keyId, expectedFence.durableGeneration))
+        }
         if (presentationChanged) {
             publishMissingFolderSortKeys()
             val previous = existing?.takeIf { it.accessEpoch == expectedEpoch }?.timelineInstant
@@ -456,6 +443,7 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         ) {
             return false
         }
+        discardSupersededStaging(runId, volumeFence.volumeName, volumeFence.durableGeneration)
         val currentReady = checkpoint.isTimelineReady(expectedEpoch)
         val nextReady = volumeFence.isTimelineReady(expectedEpoch)
         val stagedRowsChanged = stagedVolumeRowsDiffer(
@@ -469,7 +457,8 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         val stagedTimelineChanges = canonicalTimelineChanges(runId, volumeFence.volumeName, expectedEpoch)
         val removedTimelineInstants = ArrayList(stagedRemovedInstants(runId, volumeFence.volumeName, expectedEpoch))
         if (removedTimelineInstants.isNotEmpty() && currentReady) rowsChanged = true
-        volumeMediaIdentities(volumeFence.volumeName, expectedEpoch).forEach { identity ->
+        volumeMediaIdentities(volumeFence.volumeName, expectedEpoch, volumeFence.durableGeneration).forEach { identity ->
+            if (identity.generationModified > volumeFence.durableGeneration) return@forEach
             val activeKindIds = activeIds[identity.kind] ?: return@forEach
             if (identity.mediaStoreId !in activeKindIds) {
                 deleteMediaItem(volumeFence.volumeName, identity.kind, identity.mediaStoreId)
@@ -479,7 +468,8 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
                 }
             }
         }
-        trashIdentities(volumeFence.volumeName, expectedEpoch).forEach { identity ->
+        trashIdentities(volumeFence.volumeName, expectedEpoch, volumeFence.durableGeneration).forEach { identity ->
+            if (identity.generationModified > volumeFence.durableGeneration) return@forEach
             val ids = activeIds[identity.kind] ?: return@forEach
             if (identity.mediaStoreId !in ids) {
                 deleteTrashItem(volumeFence.volumeName, identity.kind, identity.mediaStoreId)
@@ -488,6 +478,7 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         }
         if (stagedRowsChanged) copyVolumeRun(runId, volumeFence.volumeName)
         routeTrashRun(runId, volumeFence.volumeName, false)
+        pruneExactTombstones(volumeFence.volumeName, volumeFence.durableGeneration)
         publishMissingFolderSortKeys()
         if (checkpoint != volumeFence) insertVolumeCheckpoints(listOf(volumeFence))
         discardRun(runId)
@@ -538,6 +529,7 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         ) || currentCheckpoint?.presentationAt(expectedEpoch) !=
             volumeFence.presentationAt(expectedEpoch)
         clearTrashDatesOnVersion(volumeFence.volumeName, volumeFence.opaqueVersion)
+        clearExactTombstones(volumeFence.volumeName)
         beginBulkCollectionProjection(volumeFence.volumeName)
         deleteVolumeItems(volumeFence.volumeName)
         copyVolumeRun(runId, volumeFence.volumeName)

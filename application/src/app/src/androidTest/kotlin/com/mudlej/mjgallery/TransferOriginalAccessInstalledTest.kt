@@ -19,7 +19,7 @@ class TransferOriginalAccessInstalledTest {
             val context = ui.instrumentation.targetContext
             assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION))
             if (denied) ui.shell("pm set-permission-flags $DEBUG_PACKAGE android.permission.ACCESS_MEDIA_LOCATION user-set user-fixed")
-            val files = MediaTransferInstalledTest.Files(fixture, grantOriginal = false)
+            val files = TransferTestFiles(fixture, grantOriginal = false)
             try {
                 val name = "${files.token}.png"
                 files.seed(files.sourcePath, name, 0xff2979cc.toInt())
@@ -27,13 +27,13 @@ class TransferOriginalAccessInstalledTest {
                 val tile = requireNotNull(ui.device.wait(Until.findObject(By.descContains(name)), 8000))
                 (ui.clickableAncestor(tile) ?: tile).longClick()
                 ui.waitForText("1 selected")
-                requireNotNull(ui.device.wait(Until.findObject(By.desc("Copy")), 3000)).click()
+                requireNotNull(ui.device.wait(Until.findObject(By.desc("More options")), 3000)).click()
+                ui.waitForText("Copy").click()
                 assertTrue(ui.device.wait(Until.hasObject(By.res("transfer-bar")), 5000))
                 assertFalse(ui.device.hasObject(By.text("Preserve original files")))
                 ui.clickSelectableText("Folders")
                 requireNotNull(ui.device.wait(Until.findObject(By.descStartsWith("Folder Pictures,")), 5000)).click()
-                ui.waitForText("New folder").click()
-                requireNotNull(ui.device.wait(Until.findObject(By.res("transfer-folder-name")), 3000)).text = files.destinationName
+                ui.nameNewTransferFolder(files.destinationName)
                 ui.waitForText("Create").click()
                 requireNotNull(ui.device.wait(Until.findObject(By.res("transfer-submit").enabled(true)), 3000)).click()
                 ui.waitForText("Preserve original files")
@@ -42,6 +42,7 @@ class TransferOriginalAccessInstalledTest {
                     ui.waitForText("Original-file access is needed for this transfer.")
                     assertTrue(ui.device.hasObject(By.res("transfer-bar")))
                     assertTrue(files.rows(files.destinationPath).isEmpty())
+                    assertTrue("Denied access must not allocate pending transfer outputs", files.pendingTransfers().isEmpty())
                     ui.waitForText("Cancel").click()
                     assertTrue(ui.device.wait(Until.gone(By.res("transfer-bar")), 5000))
                 } else {

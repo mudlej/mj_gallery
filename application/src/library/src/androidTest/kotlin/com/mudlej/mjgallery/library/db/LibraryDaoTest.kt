@@ -425,6 +425,42 @@ class LibraryDaoTest {
         assertEquals(8L, timeline.presentationSnapshot()?.presentationRevision)
     }
 
+    @Test
+    fun staleCanonicalDeltaPreservesNewerTrashRestorePublicationAndRemoval() = runTest {
+        val epoch = dao.beginScopeReplacement(FULL)
+        val volumeName = "external_primary"
+        val kind = MediaKind.IMAGE
+        val fence = volume(volumeName, epoch)
+        val original = (1L..3L).map { staged("initial", epoch, volumeName, kind, it, it, it) }
+        dao.insertStaging(original.map { if (it.mediaStoreId == 2L) it.copy(isTrashed = true) else it })
+        assertTrue(dao.publishSnapshot("initial", epoch, listOf(fence)))
+        dao.insertStaging(original.map {
+            it.copy(runId = "stale", isTrashed = it.mediaStoreId == 2L, generationModified = 2)
+        } + staged("stale", epoch, volumeName, kind, 4, 4, 4).copy(isPending = true, generationModified = 2))
+        val newerFence = fence.copy(durableGeneration = 3)
+        val trashed = TrashItemEntity(volumeName, kind, 1, null, "1", "image/jpeg", 1, 1, 0,
+            1, 1, 3, 1, epoch, null, null, 123)
+        assertTrue(dao.commitExact(epoch, FULL, newerFence, null, kind, 1, trashed))
+        assertTrue(dao.commitExact(epoch, FULL, newerFence,
+            media(epoch, volumeName, kind, 2, 2, 2).copy(generationModified = 3), kind, 2))
+        assertTrue(dao.commitExact(epoch, FULL, newerFence, null, kind, 3))
+        for (id in 4L..5L) assertTrue(dao.commitExact(epoch, FULL, newerFence,
+            media(epoch, volumeName, kind, id, id, id).copy(generationModified = 3), kind, id))
+        val presentation = timeline.presentationSnapshot()
+        val trashRevision = database.trashDao().revision()
+
+        assertTrue(dao.commitCanonicalDelta("stale", epoch, FULL, volumeFence = fence.copy(durableGeneration = 2),
+            activeIds = mapOf(kind to setOf(1L, 3L))))
+
+        assertEquals(setOf(2L, 4L, 5L), dao.mediaRowsForTest().map { it.mediaStoreId }.toSet())
+        assertEquals(trashed, dao.trashItem(volumeName, kind, 1))
+        assertEquals(null, dao.trashItem(volumeName, kind, 2))
+        assertEquals(presentation, timeline.presentationSnapshot())
+        assertEquals(trashRevision, database.trashDao().revision())
+        assertEquals(2L, dao.checkpoint(volumeName)?.durableGeneration)
+        assertEquals(0, dao.stagingCountForTest("stale"))
+    }
+
     private suspend fun loadAll(): List<TimelinePageRow> {
         val presentation = timeline.presentationSnapshot()
             ?.takeIf { it.phase == AccessPhase.READY }

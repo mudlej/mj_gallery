@@ -102,7 +102,7 @@ class RoomMutationCoordinator @Inject internal constructor(
             for (source in review.sources) {
                 val current = authority.source(review.action, source.key)
                 if (current is Either.Left) return@withLock Either.Left(current.value.failure)
-                if ((current as Either.Right).value != source) return@withLock Either.Left(MutationFailure.SOURCE_CHANGED)
+                if (!source.sameIdentity((current as Either.Right).value)) return@withLock Either.Left(MutationFailure.SOURCE_CHANGED)
             }
             val id = UUID.randomUUID().toString()
             acceptingId = id
@@ -369,4 +369,5 @@ private fun MutationSource.entity(id: String, ordinal: Int, batchId: Int) = Muta
     id, ordinal, batchId, key.volumeName, key.kind.name, key.mediaStoreId, key.shareUri().toString(),
     row.displayName, version, accessEpoch, imageGrant, videoGrant, row.generationModified, row.generationAdded,
     row.size, row.isTrashed, row.dateAdded, MutationItemStatus.NOT_ATTEMPTED.name, MutationReason.NOT_ATTEMPTED.name,
+    row.relativePath,
 )

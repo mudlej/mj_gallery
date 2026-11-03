@@ -31,6 +31,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -69,12 +73,14 @@ fun MjTopAppBar(
     modifier: Modifier = Modifier,
     titleContentDescription: String? = null,
     navigation: (@Composable () -> Unit)? = null,
+    compactTitle: String? = null,
     actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
+    var compact by remember(title, compactTitle) { mutableStateOf(false) }
     TopAppBar(
         title = {
             Text(
-                text = title,
+                text = if (compact && compactTitle != null) compactTitle else title,
                 style = if (navigation == null) {
                     MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 26.sp, lineHeight = 32.sp)
                 } else {
@@ -85,6 +91,7 @@ fun MjTopAppBar(
                 },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (compactTitle != null && !compact && it.hasVisualOverflow) compact = true },
             )
         },
         modifier = modifier,

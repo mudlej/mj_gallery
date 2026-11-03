@@ -37,6 +37,7 @@ fun TrashRoute(
     visible: Boolean = true,
     onSelectionChanged: (Boolean) -> Unit = {},
     onMutation: (MutationAction, List<MediaTile>) -> Unit = { _, _ -> },
+    onSearchActiveChanged: (Boolean) -> Unit = {},
 ) {
     val model: TrashViewModel = viewModel(factory = hiltViewModelFactory)
     val presentation by model.presentation.collectAsStateWithLifecycle()
@@ -67,5 +68,6 @@ fun TrashRoute(
     }
     TrashScreen(presentation, paging.items, selected, preview, model::search, model::reverse,
         model::retry, model::placed, model::terminalPlaced, model::updateAnchor, selection::clear, selection::retry,
-        onMutation, onOpenSettings, requestAccess, library is LibraryState.Denied, layoutRegions, modifier)
+        onMutation, onOpenSettings, requestAccess, library is LibraryState.Denied, layoutRegions, modifier,
+        onSearchActiveChanged, visible)
 }

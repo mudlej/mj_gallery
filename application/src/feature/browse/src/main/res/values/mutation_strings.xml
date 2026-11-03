@@ -6,7 +6,10 @@
     <string name="browse_mutation_trash_notice">These items will move to Trash until Android removes them. You can restore them from Trash before they expire.</string>
     <string name="browse_mutation_restore_notice">Restore these items to your gallery?</string>
     <string name="browse_mutation_delete_notice">Permanently delete these items? This cannot be undone.</string>
-    <string name="browse_mutation_wait">Available in %1$s seconds</string>
+    <plurals name="browse_mutation_wait">
+        <item quantity="one">Available in %1$s second</item>
+        <item quantity="other">Available in %1$s seconds</item>
+    </plurals>
     <string name="browse_mutation_checking">Checking the selected items…</string>
     <string name="browse_mutation_working">Verifying the result with Android…</string>
     <string name="browse_mutation_waiting_consent">Waiting for Android…</string>
@@ -37,13 +40,20 @@
     <string name="browse_trash_unknown_date">Deletion date unknown</string>
     <string name="browse_trash_retention_unknown">Expiration unknown</string>
     <string name="browse_trash_retention_expired">Android may remove this item at any time</string>
-    <string name="browse_trash_retention_days">Android removes in about %1$s days</string>
-    <string name="browse_trash_retention_hours">Android removes in about %1$s hours</string>
+    <plurals name="browse_trash_retention_days">
+        <item quantity="one">Android removes in about %1$s day</item>
+        <item quantity="other">Android removes in about %1$s days</item>
+    </plurals>
+    <plurals name="browse_trash_retention_hours">
+        <item quantity="one">Android removes in about %1$s hour</item>
+        <item quantity="other">Android removes in about %1$s hours</item>
+    </plurals>
     <string name="browse_trash_newest">Newest deletion first</string>
     <string name="browse_trash_oldest">Oldest deletion first</string>
     <string name="browse_trash_access_limited">Only items Android currently lets you access are shown.</string>
     <string name="browse_trash_unavailable">Trash is unavailable. Check access and attached storage.</string>
     <string name="browse_trash_item_description">%1$s, %2$s</string>
+    <string name="browse_trash_video_duration">%1$s, duration %2$s</string>
     <string name="browse_mutation_subset_review">Available: %1$s. Unavailable: %2$s. Continue only with the available items?</string>
     <string name="browse_mutation_unavailable_item">Unavailable item %1$s</string>
     <string name="browse_mutation_confirm_subset">Continue with available items</string>

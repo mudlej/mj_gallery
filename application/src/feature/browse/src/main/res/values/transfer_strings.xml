@@ -5,6 +5,9 @@
     <string name="browse_transfer_move_here">Move here</string>
     <plurals name="browse_transfer_copy_count"><item quantity="one">Copy %1$s item</item><item quantity="other">Copy %1$s items</item></plurals>
     <plurals name="browse_transfer_move_count"><item quantity="one">Move %1$s item</item><item quantity="other">Move %1$s items</item></plurals>
+    <plurals name="browse_transfer_to_move"><item quantity="one">%1$s to move</item><item quantity="other">%1$s to move</item></plurals>
+    <plurals name="browse_transfer_already_here"><item quantity="one">%1$s already here</item><item quantity="other">%1$s already here</item></plurals>
+    <string name="browse_transfer_move_counts">%1$s, %2$s</string>
     <string name="browse_transfer_new_folder">New folder</string>
     <string name="browse_transfer_folder_name">Folder name</string>
     <string name="browse_transfer_create">Create</string>
@@ -15,6 +18,7 @@
     <plurals name="browse_transfer_moved"><item quantity="one">Moved %1$s item</item><item quantity="other">Moved %1$s items</item></plurals>
     <string name="browse_transfer_cancelled">Transfer cancelled. Completed items were kept.</string>
     <string name="browse_transfer_review">Review</string>
+    <string name="browse_transfer_dismiss">Dismiss</string>
     <string name="browse_transfer_resume">Continue transfer</string>
     <string name="browse_transfer_continue_available">Continue with available items</string>
     <string name="browse_transfer_available_counts">Available: %1$s. Unavailable: %2$s.</string>

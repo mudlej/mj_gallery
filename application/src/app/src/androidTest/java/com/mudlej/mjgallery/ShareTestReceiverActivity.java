@@ -34,6 +34,7 @@ public final class ShareTestReceiverActivity extends Activity {
                 try (InputStream stream = getContentResolver().openInputStream(uri)) { check(stream != null && stream.read() >= 0); }
             }
             report = "Received " + items.size() + " " + intent.getType() + " read-only";
+            for (Uri uri : items) report += "\n" + uri.toString();
         } catch (Exception failure) {
             report = "Share failed: " + failure.getClass().getSimpleName() + ": " + failure.getMessage();
         }

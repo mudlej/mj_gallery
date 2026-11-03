@@ -41,6 +41,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mudlej.mjgallery.design.MjIconGlyph
+import com.mudlej.mjgallery.design.MjOverflowItem
+import com.mudlej.mjgallery.design.MjOverflowMenu
 import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
 import com.mudlej.mjgallery.domain.media.MediaTile
@@ -69,23 +71,28 @@ internal fun rememberMediaSelection(
 
 @Composable
 internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, onRetry: () -> Unit, onShare: (List<MediaTile>) -> Unit, onTrash: (List<MediaTile>) -> Unit = {}, onTransfer: MediaTransferAction? = null) {
+    val count = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(state.items.size)
+    val title = pluralStringResource(R.plurals.browse_selection_count, state.items.size, count)
     MjTopAppBar(
-        title = pluralStringResource(R.plurals.browse_selection_count, state.items.size,
-            NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(state.items.size)),
+        title = title,
+        titleContentDescription = title,
+        compactTitle = count,
         modifier = Modifier.testTag("media-selection-bar").semantics { liveRegion = LiveRegionMode.Polite },
         navigation = { MjTopAppBarIconButton(MjIconGlyph.CLEAR, stringResource(R.string.browse_selection_clear), onClear) },
         actions = {
-            if (onTransfer != null) {
-                MjTopAppBarIconButton(MjIconGlyph.COPY, stringResource(R.string.browse_transfer_copy),
-                    { onTransfer(TransferKind.COPY, state.items.values.toList(), onClear) }, enabled = state.active && state.verified)
-                MjTopAppBarIconButton(MjIconGlyph.MOVE, stringResource(R.string.browse_transfer_move),
-                    { onTransfer(TransferKind.MOVE, state.items.values.toList(), onClear) }, enabled = state.active && state.verified)
-            }
             MjTopAppBarIconButton(MjIconGlyph.TRASH, stringResource(R.string.browse_trash),
                 { onTrash(state.items.values.toList()) }, enabled = state.active && state.verified)
             if (state.failed) MjTopAppBarIconButton(MjIconGlyph.REFRESH, stringResource(R.string.browse_timeline_retry), onRetry)
             MjTopAppBarIconButton(MjIconGlyph.SHARE, stringResource(R.string.browse_share),
                 { onShare(state.items.values.toList()) }, enabled = state.active && state.verified)
+            if (onTransfer != null) MjOverflowMenu(listOf(
+                MjOverflowItem(stringResource(R.string.browse_transfer_copy), state.active && state.verified) {
+                    onTransfer(TransferKind.COPY, state.items.values.toList(), onClear)
+                },
+                MjOverflowItem(stringResource(R.string.browse_transfer_move), state.active && state.verified) {
+                    onTransfer(TransferKind.MOVE, state.items.values.toList(), onClear)
+                },
+            ))
         },
     )
 }

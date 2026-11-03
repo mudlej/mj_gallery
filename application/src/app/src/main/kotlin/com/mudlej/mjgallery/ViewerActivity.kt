@@ -72,7 +72,8 @@ class ViewerActivity : AppCompatActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                    com.mudlej.mjgallery.feature.browse.MediaManagementGate(mediaManagement) {
+                    com.mudlej.mjgallery.feature.browse.MediaManagementGate(mediaManagement,
+                        contentRegion = { w, h -> com.mudlej.mjgallery.integration.hingeSafeContentRegion(this@ViewerActivity, w, h) }) {
                         val snackbar = remember { SnackbarHostState() }
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f)) {

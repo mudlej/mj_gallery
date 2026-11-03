@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.FileCopy
-import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.DeleteForever
@@ -71,6 +69,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.design.MjOverflowItem
+import com.mudlej.mjgallery.design.MjOverflowMenu
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.media.ViewerFrame
 import com.mudlej.mjgallery.media.PreviewLoader
@@ -295,6 +295,9 @@ fun ViewerScreen(
         if (chrome) {
             Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.85f))
                 .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+                val inTrash = request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash
+                val position = stringResource(R.string.viewer_position,
+                    (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = close) {
                         Icon(Icons.AutoMirrored.Default.ArrowBack, stringResource(R.string.viewer_close))
@@ -303,7 +306,7 @@ fun ViewerScreen(
                         Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val actionable = state.confirmed && !pager.isScrollInProgress &&
                         state.pages.any { it.media.key == request.item.key && it.available }
-                    if (request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash) {
+                    if (inTrash) {
                         IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.RESTORE, request.item) }, enabled = actionable) {
                             Icon(Icons.Default.RestoreFromTrash, stringResource(R.string.viewer_restore))
                         }
@@ -311,24 +314,25 @@ fun ViewerScreen(
                             Icon(Icons.Default.DeleteForever, stringResource(R.string.viewer_delete_forever))
                         }
                     } else {
-                        if (onTransfer != null) {
-                            IconButton(onClick = { onTransfer(com.mudlej.mjgallery.library.TransferKind.COPY, request.item) }, enabled = actionable) {
-                                Icon(Icons.Default.FileCopy, stringResource(R.string.viewer_copy))
-                            }
-                            IconButton(onClick = { onTransfer(com.mudlej.mjgallery.library.TransferKind.MOVE, request.item) }, enabled = actionable) {
-                                Icon(Icons.AutoMirrored.Default.DriveFileMove, stringResource(R.string.viewer_move))
-                            }
-                        }
                         IconButton(onClick = { onShare(request.item) }, enabled = actionable) {
                             Icon(Icons.Default.Share, stringResource(R.string.viewer_share))
                         }
                         IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, request.item) }, enabled = actionable) {
                             Icon(Icons.Default.Delete, stringResource(R.string.viewer_trash))
                         }
+                        if (onTransfer != null) MjOverflowMenu(listOf(
+                            MjOverflowItem(stringResource(R.string.viewer_copy), actionable) {
+                                onTransfer(com.mudlej.mjgallery.library.TransferKind.COPY, request.item)
+                            },
+                            MjOverflowItem(stringResource(R.string.viewer_move), actionable) {
+                                onTransfer(com.mudlej.mjgallery.library.TransferKind.MOVE, request.item)
+                            },
+                        ))
                     }
-                    Text(stringResource(R.string.viewer_position,
-                        (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count), Modifier.padding(8.dp))
+                    if (inTrash) Text(position, Modifier.padding(8.dp))
                 }
+                if (!inTrash) Text(position, Modifier.fillMaxWidth().padding(start = 48.dp, end = 8.dp, bottom = 8.dp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

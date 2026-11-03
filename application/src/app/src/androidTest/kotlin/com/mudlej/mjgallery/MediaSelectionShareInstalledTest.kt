@@ -31,14 +31,14 @@ class MediaSelectionShareInstalledTest {
                 ui.waitForText("2 selected")
                 fixture.activity.recreate()
                 ui.waitForText("2 selected")
-                share(fixture, "Received 2 */* read-only")
+                share(fixture, "Received 2 */* read-only", sources)
                 ui.waitForText("2 selected")
                 ui.device.pressBack()
                 ui.waitForRootNavigation()
                 assertFalse(ui.device.hasObject(By.text("2 selected")))
                 item(fixture, sources[0], false).click()
                 assertTrue(ui.device.wait(Until.hasObject(By.res("media-viewer")), 5000))
-                share(fixture, "Received 1 image/png read-only")
+                share(fixture, "Received 1 image/png read-only", listOf(sources[0]))
                 assertTrue(ui.device.wait(Until.hasObject(By.res("media-viewer")), 5000))
                 ui.device.pressBack()
                 ui.waitForRootNavigation()
@@ -63,7 +63,7 @@ class MediaSelectionShareInstalledTest {
                 seek(fixture, By.text(name)).click()
                 item(fixture, sources[0], false).longClick()
                 ui.waitForText("1 selected")
-                share(fixture, "Received 1 image/png read-only")
+                share(fixture, "Received 1 image/png read-only", listOf(sources[0]))
                 ui.device.pressBack()
                 ui.waitForNonSelectableTitle(name)
                 assertFalse(ui.device.hasObject(By.desc("Main destinations")))
@@ -78,7 +78,7 @@ class MediaSelectionShareInstalledTest {
                 assertEquals(1, resolver.delete(sources[0], null, null))
                 remaining.remove(sources[0])
                 ui.waitForText("1 selected")
-                share(fixture, "Received 1 image/png read-only")
+                share(fixture, "Received 1 image/png read-only", listOf(sources[1]))
                 ui.device.pressBack()
                 ui.waitForNonSelectableTitle(name)
                 ui.device.pressBack()
@@ -89,7 +89,7 @@ class MediaSelectionShareInstalledTest {
         }
     }
 
-    private fun share(fixture: InstalledShellScenarioFixture, receipt: String) {
+    private fun share(fixture: InstalledShellScenarioFixture, receipt: String, selected: List<Uri>) {
         val ui = fixture.ui
         val button = requireNotNull(ui.device.wait(Until.findObject(By.desc("Share").enabled(true)), 5000))
         button.click()
@@ -108,7 +108,17 @@ class MediaSelectionShareInstalledTest {
         requireNotNull(receiver).click()
         val result = ui.device.wait(Until.findObject(By.textStartsWith("Received ")), 5000)
         if (result == null) { ui.device.dumpWindowHierarchy(System.out); error("Receiver could not read grants") }
-        assertEquals(receipt, result.text)
+        val report = result.text.lines()
+        assertEquals(receipt, report.first())
+        val streams = report.drop(1).map(Uri::parse)
+        val expected = selected.map { uri ->
+            val collection = if (ui.instrumentation.targetContext.contentResolver.getType(uri)?.startsWith("video/") == true)
+                MediaStore.Video.Media.getContentUri(MediaStore.getVolumeName(uri))
+            else MediaStore.Images.Media.getContentUri(MediaStore.getVolumeName(uri))
+            ContentUris.withAppendedId(collection, ContentUris.parseId(uri))
+        }.toSet()
+        assertEquals("Share must not duplicate a stream", streams.size, streams.toSet().size)
+        assertEquals("Share must grant exactly the selected media", expected, streams.toSet())
         ui.device.pressBack()
     }
 

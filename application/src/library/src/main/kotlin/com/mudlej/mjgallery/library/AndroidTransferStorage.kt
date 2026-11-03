@@ -22,6 +22,7 @@ import com.mudlej.mjgallery.diagnostics.*
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.FileAlreadyExistsException
 import java.io.IOException
@@ -131,18 +132,21 @@ internal class AndroidTransferStorage @Inject constructor(
         val digest = MessageDigest.getInstance("SHA-256")
         var count = 0L
         original(item.key().shareUri()) { input ->
-            resolver.openOutputStream(Uri.parse(output.uri), "wt")?.use { target ->
-                val buffer = ByteArray(256 * 1024)
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    if (stop()) return@call left(TransferFailure.CANCELLED)
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    target.write(buffer, 0, read)
-                    digest.update(buffer, 0, read)
-                    count += read
+            resolver.openFileDescriptor(Uri.parse(output.uri), "wt")?.use { descriptor ->
+                FileOutputStream(descriptor.fileDescriptor).use { target ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        if (stop()) return@call left(TransferFailure.CANCELLED)
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        target.write(buffer, 0, read)
+                        digest.update(buffer, 0, read)
+                        count += read
+                    }
+                    target.flush()
+                    target.fd.sync()
                 }
-                target.flush()
             } ?: return@call left(TransferFailure.IO)
         }
         val after = source(item.key()).getOrNull()?.takeIf(item::sameSource) ?: return@call left(TransferFailure.CHANGED)
@@ -152,6 +156,11 @@ internal class AndroidTransferStorage @Inject constructor(
         } else if (count != source.row.size) return@call left(TransferFailure.CHANGED)
         if (hash(Uri.parse(output.uri), stop) != expected) return@call left(TransferFailure.VERIFY)
         Either.Right(expected)
+    }
+
+    override suspend fun readOutput(item: TransferItemEntity, folder: FolderId) = call {
+        val uri = item.outputUri?.let(Uri::parse) ?: return@call left(TransferFailure.VERIFY)
+        stable(key(uri, folder.volumeName, item.kind), item.outputVersion ?: "")
     }
 
     override suspend fun checkOutput(item: TransferItemEntity, folder: FolderId) = call {
@@ -179,7 +188,8 @@ internal class AndroidTransferStorage @Inject constructor(
             if (before.isPending) {
                 if (!ownedPending(uri, item)) return@withVolume left(TransferFailure.VERIFY)
                 resolver.update(uri, ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, uniqueName(folder, item.sourceName, item.outputId))
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, uniqueTransferName(resolver, folder, item.sourceName, item.outputId,
+                        destinationDirectory(folder)))
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                     item.captureTime?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }
                 }, null, null)
@@ -225,7 +235,7 @@ internal class AndroidTransferStorage @Inject constructor(
         }
         Files.createDirectories(destination.toPath())
         repeat(100) {
-            val name = originalName?.let { uniqueName(folder, it, ContentUris.parseId(uri), destination) } ?: source.name
+            val name = originalName?.let { uniqueTransferName(resolver, folder, it, ContentUris.parseId(uri), destination) } ?: source.name
             try {
                 val target = File(destination, name).canonicalFile
                 if (target.parentFile != destination) throw IOException("Filename outside destination")
@@ -253,11 +263,16 @@ internal class AndroidTransferStorage @Inject constructor(
         return Either.Right(row)
     }
 
-    override suspend fun removeSource(item: TransferItemEntity) = call(permissionFailure = TransferFailure.CONSENT) {
+    override suspend fun removeSource(item: TransferItemEntity, folder: FolderId) = call(permissionFailure = TransferFailure.CONSENT) {
         val result = gates.withVolume(item.sourceVolume) {
             val row = stable(item.key(), item.sourceVersion).getOrNull() ?: return@withVolume left(TransferFailure.CHANGED)
             if (!item.sameIdentity(row) || row.generationModified != item.sourceGeneration || row.relativePath != item.sourcePath) {
                 return@withVolume left(TransferFailure.CHANGED)
+            }
+            val output = readOutput(item, folder).getOrNull()
+            if (output == null || output.isPending || output.isTrashed || output.size != item.bytes ||
+                output.relativePath != folder.relativePath || output.displayName != item.outputName) {
+                return@withVolume left(TransferFailure.VERIFY)
             }
             resolver.delete(item.key().shareUri(), null, null)
             removed(item)
@@ -377,22 +392,11 @@ internal class AndroidTransferStorage @Inject constructor(
         it.moveToFirst() && it.getString(0) == context.packageName && it.getInt(1) == 1 && it.getString(2).startsWith(item.stagingPrefix())
     } == true
 
-    private fun uniqueName(folder: FolderId, original: String, excludeId: Long?, directory: File? = null): String {
-        for (suffix in 0..9999) {
-            val name = numberedTransferName(original, suffix)
-            val args = Bundle().apply {
-                putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
-                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
-                putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION,
-                    "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ? COLLATE NOCASE AND ${MediaStore.MediaColumns._ID} != ?")
-                putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
-                    arrayOf(folder.relativePath, name, (excludeId ?: -1).toString()))
-            }
-            val exists = resolver.query(MediaStore.Files.getContentUri(folder.volumeName), arrayOf(MediaStore.MediaColumns._ID), args, null)
-                ?.use { it.moveToFirst() } ?: throw IOException("Destination query unavailable")
-            if (!exists && (directory == null || !File(directory, name).exists())) return name
-        }
-        throw IOException("No unused filename")
+    private fun destinationDirectory(folder: FolderId): File {
+        val root = context.getSystemService(StorageManager::class.java).storageVolumes
+            .firstOrNull { it.mediaStoreVolumeName == folder.volumeName }?.directory
+            ?: throw IOException("Storage unavailable")
+        return File(root, folder.relativePath)
     }
 
     private suspend inline fun <T> original(uri: Uri, block: (InputStream) -> T): T {

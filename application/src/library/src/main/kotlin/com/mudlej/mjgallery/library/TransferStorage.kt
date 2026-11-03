@@ -16,11 +16,12 @@ internal interface TransferStorage {
     suspend fun create(item: TransferItemEntity, folder: FolderId): Either<TransferFailure, TransferOutput>
     suspend fun findStaging(item: TransferItemEntity, folder: FolderId): Either<TransferFailure, TransferOutput?>
     suspend fun copy(item: TransferItemEntity, output: TransferOutput, stop: suspend () -> Boolean): Either<TransferFailure, TransferDigest>
+    suspend fun readOutput(item: TransferItemEntity, folder: FolderId): Either<TransferFailure, StagedMedia?>
     suspend fun checkOutput(item: TransferItemEntity, folder: FolderId): Either<TransferFailure, StagedMedia>
     suspend fun publish(item: TransferItemEntity, folder: FolderId): Either<TransferFailure, StagedMedia>
     suspend fun move(item: TransferItemEntity, folder: FolderId): Either<TransferFailure, StagedMedia>
     suspend fun checkMoved(item: TransferItemEntity, folder: FolderId): Either<TransferFailure, StagedMedia>
-    suspend fun removeSource(item: TransferItemEntity): Either<TransferFailure, Unit>
+    suspend fun removeSource(item: TransferItemEntity, folder: FolderId): Either<TransferFailure, Unit>
     suspend fun verifyRemoval(item: TransferItemEntity, folder: FolderId): Either<TransferFailure, Long>
     suspend fun checkRemoved(item: TransferItemEntity): Either<TransferFailure, Unit>
     suspend fun discardPending(item: TransferItemEntity): Either<TransferFailure, Unit>

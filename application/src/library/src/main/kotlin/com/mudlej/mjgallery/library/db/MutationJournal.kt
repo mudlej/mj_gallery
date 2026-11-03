@@ -39,6 +39,7 @@ data class MutationItemEntity(
     val expectedDateAdded: Long,
     val status: String,
     val reason: String,
+    val relativePath: String?,
 )
 
 @Entity(tableName = "mutation_batch", primaryKeys = ["operationId", "batchId"])
@@ -85,7 +86,7 @@ interface MutationJournalDao {
     suspend fun activeLaunch(): MutationBatchEntity?
     @Query("SELECT operationId FROM mutation_key_claim WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :mediaId")
     suspend fun claimant(volume: String, kind: String, mediaId: Long): String?
-    @Query("DELETE FROM mutation_key_claim WHERE operationId = :id AND NOT EXISTS (SELECT 1 FROM mutation_item AS i WHERE i.operationId = :id AND i.volumeName = mutation_key_claim.volumeName AND i.kind = mutation_key_claim.kind AND i.mediaStoreId = mutation_key_claim.mediaStoreId AND i.status = 'UNRESOLVED')")
+    @Query("DELETE FROM mutation_key_claim WHERE operationId = :id AND (volumeName, kind, mediaStoreId) NOT IN (SELECT volumeName, kind, mediaStoreId FROM mutation_item WHERE operationId = :id AND status = 'UNRESOLVED')")
     suspend fun releaseResolvedClaims(id: String)
 }
 

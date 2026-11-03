@@ -196,16 +196,23 @@ def resolve_compiled_references(manifest: str, xml_resources: dict[str, str]) ->
         manifest,
     )
 
-def compiled_xml_resource(apk: Path, analyzer: Path, resource_name: str) -> tuple[str, str]:
+def compiled_resource_path(apk: Path, analyzer: Path, resource_type: str, resource_name: str) -> str:
     resource_path = run_tool(
         [
             str(analyzer), "resources", "value", "--name", resource_name,
-            "--type", "xml", "--config", "default", str(apk),
+            "--type", resource_type, "--config", "default", str(apk),
         ],
         f"{resource_name} resource resolution",
     ).stdout.strip()
     if not resource_path:
         raise ApkPolicyError(f"compiled {resource_name} resource is absent from {apk}")
+    if not is_normalized_apk_path(resource_path):
+        raise ApkPolicyError(f"invalid compiled resource path for {resource_name}: {resource_path}")
+    return resource_path
+
+
+def compiled_xml_resource(apk: Path, analyzer: Path, resource_name: str) -> tuple[str, str]:
+    resource_path = compiled_resource_path(apk, analyzer, "xml", resource_name)
     compiled = run_tool(
         [str(analyzer), "resources", "xml", "--file", resource_path, str(apk)],
         f"compiled {resource_name} inspection",
@@ -344,6 +351,7 @@ def inspect_apk(apk: Path) -> list[tuple[str, str, int, int]]:
         missing = sorted(set(allowed) - {row[0] for row in rows})
         if missing:
             raise ApkPolicyError(f"reviewed native entries absent from APK: {missing}")
+    check_bundled_assets(apk)
     inspect_manifest(apk)
     return sorted(rows)
 
@@ -377,8 +385,44 @@ def check_native_reconciliation(path: Path, rows: list[tuple[str, str, int, int]
         )
 
 
+def bundled_assets(path: Path = ROOT / "supply-chain/bundled-assets.tsv") -> dict[str, tuple[str, str]]:
+    result: dict[str, tuple[str, str]] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        fields = line.split("\t")
+        if len(fields) != 7 or not all(fields):
+            raise ApkPolicyError(f"invalid reviewed bundled asset row: {line}")
+        coordinate, repository_path, digest = fields[:3]
+        if not is_normalized_apk_path(repository_path) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ApkPolicyError(f"invalid reviewed bundled asset path or checksum: {coordinate}")
+        if coordinate in result:
+            raise ApkPolicyError(f"duplicate reviewed bundled asset: {coordinate}")
+        result[coordinate] = (repository_path, digest)
+    return result
+
+
 def bundled_asset_coordinates(path: Path = ROOT / "supply-chain/bundled-assets.tsv") -> set[str]:
-    return {line.split("\t", 1)[0] for line in path.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")}
+    return set(bundled_assets(path))
+
+
+def check_bundled_assets(apk: Path) -> None:
+    assets = bundled_assets()
+    if not assets:
+        return
+    analyzer = find_apkanalyzer()
+    with zipfile.ZipFile(apk) as archive:
+        for coordinate, (repository_path, expected_digest) in assets.items():
+            resource = re.fullmatch(r".+/res/([a-z]+)/([a-z0-9_]+)\.[^/]+", repository_path)
+            if resource is None:
+                raise ApkPolicyError(f"unsupported bundled asset resource path: {repository_path}")
+            packaged_path = compiled_resource_path(apk, analyzer, resource.group(1), resource.group(2))
+            try:
+                entry = archive.getinfo(packaged_path)
+            except KeyError as error:
+                raise ApkPolicyError(f"reviewed bundled asset absent from APK: {coordinate} ({packaged_path})") from error
+            if entry.is_dir() or sha256_bytes(archive.read(entry)) != expected_digest:
+                raise ApkPolicyError(f"reviewed bundled asset checksum mismatch: {coordinate} ({packaged_path})")
 
 
 def check_reconciliation(dependencies: Path, licenses: Path, sbom_path: Path, assets: set[str] | None = None) -> None:

@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -96,7 +97,7 @@ fun MediaMutationDialogs(
         } catch (_: ActivityNotFoundException) { model.launchFailed(consent) }
         catch (_: SecurityException) { model.launchFailed(consent) }
     }
-    val numbers = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
+    val numbers = NumberFormat.getInstance(LocalConfiguration.current.locales[0])
     if (state == MediaMutationState.Idle) {
         val needsAttention = pending.filter { it.items.isEmpty() || it.changed != it.items.size || !it.terminal }
         if (needsAttention.isNotEmpty() || observationFailure != null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
@@ -179,7 +180,7 @@ fun MediaMutationDialogs(
                         MutationAction.RESTORE -> R.string.browse_mutation_restore_notice
                         MutationAction.PERMANENT_DELETE -> R.string.browse_mutation_delete_notice
                     }))
-                    if (remaining > 0) Text(stringResource(R.string.browse_mutation_wait, numbers.format(remaining)))
+                    if (remaining > 0) Text(pluralStringResource(R.plurals.browse_mutation_wait, remaining, numbers.format(remaining)))
                 }
                 is MediaMutationState.Checking -> MutationBusy(stringResource(R.string.browse_mutation_checking))
                 is MediaMutationState.Failure -> Text(stringResource(when (current.reason) {
@@ -196,7 +197,7 @@ fun MediaMutationDialogs(
         confirmButton = {
             when (val current = state) {
                 is MediaMutationState.Review -> {
-                    val waitLabel = stringResource(R.string.browse_mutation_wait, numbers.format(remaining))
+                    val waitLabel = pluralStringResource(R.plurals.browse_mutation_wait, remaining, numbers.format(remaining))
                     TextButton(onClick = model::confirm, enabled = remaining == 0 && current.review.items.isNotEmpty(),
                         modifier = Modifier.testTag("mutation-confirm").semantics {
                             if (remaining > 0) stateDescription = waitLabel

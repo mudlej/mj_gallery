@@ -82,7 +82,7 @@ internal class LocalDiagnosticRecorder internal constructor(
     @Volatile
     private var activeMetadata: DiagnosticMetadata? = null
     private var exitImportComplete = false
-    private val early = ArrayDeque<DiagnosticEvent>()
+    private val early = DiagnosticEarlyBuffer()
     private var lastFullOpenWall = -1L
 
     override val summary: StateFlow<DiagnosticSummary> = mutableSummary.asStateFlow()
@@ -101,7 +101,7 @@ internal class LocalDiagnosticRecorder internal constructor(
     }
 
     override fun record(event: DiagnosticEvent) {
-        if (activeMetadata == null && holdUntilOpen(event)) { wake.trySend(Unit); return }
+        if (activeMetadata == null && early.holdUntilOpen(event) { activeMetadata != null }) { wake.trySend(Unit); return }
         val severity = event.severity.encoded()
         val encoded = queue.offerOrDrop(severity) {
             val metadata = activeMetadata ?: return@offerOrDrop null
@@ -116,15 +116,6 @@ internal class LocalDiagnosticRecorder internal constructor(
         }
         encoded?.let(mirror::accept)
         wake.trySend(Unit)
-    }
-
-    private fun holdUntilOpen(event: DiagnosticEvent): Boolean = synchronized(early) {
-        activeMetadata == null && early.size < MAX_EARLY_EVENTS && early.add(event)
-    }
-
-    private fun releaseEarly() {
-        val held = synchronized(early) { early.toList().also { early.clear() } }
-        held.forEach(::record)
     }
 
     override suspend fun clear(): Either<DiagnosticStoreFailure, Unit> = withContext(ioDispatcher) {
@@ -176,6 +167,7 @@ internal class LocalDiagnosticRecorder internal constructor(
         val metadata = ensureOpenUnderMutex() ?: return@withLock exportFailure(
             DiagnosticExportFailureCode.STORAGE_UNAVAILABLE,
         ).left()
+        early.release(::record)
         val importHealth = try {
             importProcessExitsUnderMutex(metadata)
         } catch (_: IOException) {
@@ -239,6 +231,7 @@ internal class LocalDiagnosticRecorder internal constructor(
     override suspend fun refresh() = withContext(ioDispatcher) {
         storeMutex.withLock {
             val metadata = ensureOpenUnderMutex() ?: return@withLock
+            early.release(::record)
             try {
                 val importHealth = importProcessExitsUnderMutex(metadata, force = true)
                 appendQueueUnderMutex(activeMetadata ?: metadata, importHealth)
@@ -251,7 +244,7 @@ internal class LocalDiagnosticRecorder internal constructor(
     private suspend fun flushWriter() = withContext(ioDispatcher) {
         storeMutex.withLock {
             val metadata = ensureOpenUnderMutex() ?: return@withLock
-            releaseEarly()
+            early.release(::record)
             try {
                 val importHealth = importProcessExitsUnderMutex(metadata)
                 appendQueueUnderMutex(metadata, importHealth)
@@ -341,7 +334,10 @@ internal class LocalDiagnosticRecorder internal constructor(
     private fun publishDurableEpochUnderMutex(metadata: DiagnosticMetadata) {
         val active = activeMetadata
         if (active == null || !active.epochBytes.contentEquals(metadata.epochBytes)) {
-            queue.clearUnderStoreMutex { activeMetadata = metadata }
+            queue.clearUnderStoreMutex {
+                if (active != null) early.clear()
+                activeMetadata = metadata
+            }
         } else {
             activeMetadata = metadata
         }
@@ -562,7 +558,6 @@ internal class LocalDiagnosticRecorder internal constructor(
     }
 
     companion object {
-        private const val MAX_EARLY_EVENTS = 64
         private const val FULL_OPEN_INTERVAL_MS = 60_000L
         private const val DAY_MS = 86_400_000L
         private const val MAX_EXIT_IMPORT = 16

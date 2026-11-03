@@ -6,6 +6,7 @@ import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.library.db.MutationItemEntity
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -13,7 +14,7 @@ class MutationOutcomeTest {
     private val full = MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL)
     private val selected = MediaAccessScope(MediaGrant.SELECTED, MediaGrant.FULL)
     private val expected = MutationItemEntity("op", 0, 0, "external_primary", "IMAGE", 1, "uri", "name",
-        "v1", 1, "FULL", "FULL", 10, 1, 50, false, 5, "UNRESOLVED", "PROVIDER_UNAVAILABLE")
+        "v1", 1, "FULL", "FULL", 10, 1, 50, false, 5, "UNRESOLVED", "PROVIDER_UNAVAILABLE", null)
     private val row = StagedMedia("external_primary", MediaKind.IMAGE, 1, displayName = "name", mimeType = "image/jpeg",
         width = 20, height = 20, durationMillis = 0, timelineInstant = 5_000, dateAdded = 5,
         generationModified = 12, size = 50, generationAdded = 1)
@@ -43,6 +44,25 @@ class MutationOutcomeTest {
 
     @Test fun `pending postcondition is not restored membership`() {
         assertEquals("UNCHANGED", classifyMutation(MutationAction.RESTORE, expected, row.copy(isPending = true), full).status)
+    }
+
+    @Test fun `review identity ignores metadata but preserves identity authority path and state`() {
+        val source = MutationSource(key("external_primary", 1), row, "v1", 1, "FULL", "FULL")
+        assertTrue(source.sameIdentity(source.copy(row = row.copy(generationModified = 20, size = 100,
+            displayName = "updated", width = 30, height = 40, timelineInstant = 6_000))))
+        for (changed in listOf(
+            source.copy(key = key("card", 1)), source.copy(version = "v2"), source.copy(accessEpoch = 2),
+            source.copy(imageGrant = "SELECTED"), source.copy(videoGrant = "DENIED"),
+            source.copy(row = row.copy(dateAdded = 6)), source.copy(row = row.copy(generationAdded = 2)),
+            source.copy(row = row.copy(relativePath = "Pictures/")), source.copy(row = row.copy(isTrashed = true)),
+        )) assertFalse(source.sameIdentity(changed), changed.toString())
+    }
+
+    @Test fun `consent matches the persisted path while allowing metadata updates`() {
+        val source = MutationSource(key("external_primary", 1), row, "v1", 1, "FULL", "FULL")
+        assertTrue(expected.matches(source))
+        assertFalse(expected.matches(source.copy(row = row.copy(relativePath = "Pictures/"))))
+        assertTrue(expected.copy(relativePath = "Pictures/").matches(source.copy(row = row.copy(relativePath = "Pictures/"))))
     }
 
     @Test fun `consent partition never mixes volumes or exceeds platform limit`() {

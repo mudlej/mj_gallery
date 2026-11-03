@@ -18,4 +18,5 @@
     <string name="design_permission_action">Change photo and video access</string>
     <string name="design_error_title">Couldn’t load this view</string>
     <string name="design_retry">Try again</string>
+    <string name="design_more_options">More options</string>
 </resources>

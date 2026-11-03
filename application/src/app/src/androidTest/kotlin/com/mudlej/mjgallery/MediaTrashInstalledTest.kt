@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.Until
 import org.junit.Assert.*
 import org.junit.Test
@@ -82,9 +83,9 @@ class MediaTrashInstalledTest {
                 screenshot(fixture, "mj-trash-ar.png")
                 tile(fixture, sources.single()).longClick()
                 clickDescription(fixture, "حذف نهائي")
-                assertFalse(requireNotNull(ui.device.wait(Until.findObject(By.res("mutation-confirm")), 5000)).isEnabled)
+                assertDeleteCountdown(fixture, 1)
                 fixture.activity.recreate()
-                assertFalse(requireNotNull(ui.device.wait(Until.findObject(By.res("mutation-confirm")), 5000)).isEnabled)
+                assertDeleteCountdown(fixture, 1)
                 screenshot(fixture, "mj-trash-delete-ar.png")
                 ui.device.pressBack()
                 awaitState(fixture, sources, true)
@@ -132,12 +133,32 @@ class MediaTrashInstalledTest {
                 tile(fixture, sources[1]).click()
                 ui.waitForText("2 selected")
                 clickDescription(fixture, "Permanent Delete")
-                val button = requireNotNull(ui.device.wait(Until.findObject(By.res("mutation-confirm")), 5000))
-                assertFalse("Delete must begin disabled", button.isEnabled)
-                confirm(fixture)
+                confirm(fixture, deleteCount = sources.size)
                 consent(fixture, true)
                 awaitState(fixture, sources, null)
                 ui.waitForRootNavigation()
+            } finally { cleanup(fixture, sources) }
+        }
+    }
+
+    @Test fun elevenItemPermanentDeleteKeepsTheSixSecondGate() {
+        InstalledShellScenarioFixture.launch().use { fixture ->
+            val sources = seed(fixture, 11)
+            val ui = fixture.ui
+            try {
+                sources.forEach { source ->
+                    assertEquals(1, ui.instrumentation.targetContext.contentResolver.update(source.uri,
+                        ContentValues().apply { put(MediaStore.MediaColumns.IS_TRASHED, 1) }, null, null))
+                }
+                ui.clickSelectableText("Trash")
+                tile(fixture, sources.first()).longClick()
+                sources.drop(1).forEach { tile(fixture, it).click() }
+                ui.waitForText("11 selected")
+                clickDescription(fixture, "Permanent Delete")
+                assertDeleteCountdown(fixture, sources.size)
+                awaitState(fixture, sources, true)
+                ui.device.pressBack()
+                awaitState(fixture, sources, true)
             } finally { cleanup(fixture, sources) }
         }
     }
@@ -220,9 +241,9 @@ class MediaTrashInstalledTest {
         val ui = fixture.ui
         SystemClock.sleep(600)
         var node = ui.device.wait(Until.findObject(By.descContains(source.name)), 3000)
-        repeat(4) {
+        for (direction in listOf(Direction.UP, Direction.DOWN)) repeat(8) {
             if (node == null) {
-                ui.largestScrollable()?.scroll(Direction.UP, .8f)
+                ui.largestScrollable()?.scroll(direction, .8f)
                 SystemClock.sleep(600)
                 node = ui.device.wait(Until.findObject(By.descContains(source.name)), 2000)
             }
@@ -237,7 +258,36 @@ class MediaTrashInstalledTest {
         if (node == null) { fixture.ui.device.dumpWindowHierarchy(System.out); error("Missing action $description") }
         node.click()
     }
-    private fun confirm(fixture: InstalledShellScenarioFixture) {
+    private fun assertDeleteCountdown(fixture: InstalledShellScenarioFixture, count: Int) {
+        val config = Configurator.getInstance()
+        val previousIdle = config.waitForIdleTimeout
+        config.waitForIdleTimeout = 0
+        try {
+            val ui = fixture.ui
+            val selector = By.res("mutation-confirm")
+            val button = requireNotNull(ui.device.wait(Until.findObject(selector), 5000))
+            val appearedAt = SystemClock.uptimeMillis()
+            assertFalse("Delete must begin disabled", button.isEnabled)
+            val disabledUntil = appearedAt + if (count <= 10) 1200 else 4500
+            do {
+                ui.automation.clearCache()
+                assertFalse("Delete enabled before the safety gate for $count items",
+                    requireNotNull(ui.device.findObject(selector)).isEnabled)
+                val remaining = disabledUntil - SystemClock.uptimeMillis()
+                if (remaining <= 0) break
+                SystemClock.sleep(minOf(40L, remaining))
+            } while (true)
+            val enabledBy = appearedAt + if (count <= 10) 2500 else 6500
+            do {
+                ui.automation.clearCache()
+                if (ui.device.findObject(By.res("mutation-confirm").enabled(true)) != null) return
+                SystemClock.sleep(30)
+            } while (SystemClock.uptimeMillis() < enabledBy)
+            fail("Delete did not enable within the expected gate for $count items")
+        } finally { config.waitForIdleTimeout = previousIdle }
+    }
+    private fun confirm(fixture: InstalledShellScenarioFixture, deleteCount: Int? = null) {
+        deleteCount?.let { assertDeleteCountdown(fixture, it) }
         requireNotNull(fixture.ui.device.wait(Until.findObject(By.res("mutation-confirm").enabled(true)), 8000)).click()
     }
     private fun consent(fixture: InstalledShellScenarioFixture, accept: Boolean) {

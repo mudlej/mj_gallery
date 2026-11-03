@@ -18,4 +18,5 @@
     <string name="design_permission_action">تغيير الوصول إلى الصور والفيديوهات</string>
     <string name="design_error_title">تعذر تحميل هذا العرض</string>
     <string name="design_retry">إعادة المحاولة</string>
+    <string name="design_more_options">خيارات إضافية</string>
 </resources>

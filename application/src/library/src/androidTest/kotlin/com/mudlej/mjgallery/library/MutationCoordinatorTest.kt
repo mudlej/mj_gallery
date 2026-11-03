@@ -154,6 +154,55 @@ class MutationCoordinatorTest {
         assertEquals(0, requests)
     }
 
+    @Test fun modifiedGenerationAloneDoesNotInvalidateReviewedBatch() = runTest {
+        initialize()
+        val review = coordinator.prepare(MutationAction.TRASH, listOf(firstKey, secondKey)).getOrNull()!!
+        fixture.mediaStore.rows = fixture.mediaStore.rows.map { it.copy(generationModified = 2) }
+        fixture.mediaStore.fence = fixture.mediaStore.fence.withFence("external_primary", "v1", 2)
+        val id = coordinator.accept(review).getOrNull()!!
+        assertEquals(listOf(firstKey, secondKey), coordinator.observe(id).first()!!.items.map { it.key })
+        assertNotNull(coordinator.claimConsent(id).getOrNull())
+        assertEquals(1, requests)
+    }
+
+    @Test fun pathChangeStillInvalidatesReviewedBatch() = runTest {
+        initialize()
+        val review = coordinator.prepare(MutationAction.TRASH, listOf(firstKey, secondKey)).getOrNull()!!
+        fixture.mediaStore.rows = fixture.mediaStore.rows.map {
+            if (it.mediaStoreId == 2L) it.copy(relativePath = "Pictures/Moved/") else it
+        }
+        assertEquals(MutationFailure.SOURCE_CHANGED, coordinator.accept(review).leftOrNull())
+        assertTrue(coordinator.pending().first().isEmpty())
+        assertEquals(0, requests)
+    }
+
+    @Test fun pathChangeDuringFirstBatchRejectsLaterBatchConsent() = runTest {
+        initialize()
+        val cardKey = key("card", MediaKind.IMAGE, 3)
+        fixture.mediaStore.rows += row("card", MediaKind.IMAGE, 3)
+        fixture.mediaStore.rows = fixture.mediaStore.rows.map { it.copy(relativePath = "DCIM/Camera/") }
+        fixture.coordinator.refreshForTest()
+        val review = coordinator.prepare(MutationAction.TRASH, listOf(cardKey, firstKey)).getOrNull()!!
+        val id = coordinator.accept(review).getOrNull()!!
+        val claim = coordinator.claimConsent(id).getOrNull()!!
+        assertEquals(listOf("DCIM/Camera/", "DCIM/Camera/"),
+            fixture.database.mutationDao().items(id.value).map { it.relativePath })
+        fixture.mediaStore.rows = fixture.mediaStore.rows.map {
+            if (it.volumeName == "card") it.copy(isTrashed = true, generationModified = 2)
+            else it.copy(relativePath = "Pictures/Moved/", generationModified = 2)
+        }
+        fixture.mediaStore.fence = fixture.mediaStore.fence.withFence("card", "v1", 2)
+            .withFence("external_primary", "v1", 2)
+        coordinator.consentResult(id, claim.batchId, claim.launchToken, true)
+        assertEquals(MutationFailure.SOURCE_CHANGED, coordinator.claimConsent(id).leftOrNull())
+        val result = coordinator.observe(id).first()!!
+        assertEquals(1, result.changed)
+        assertEquals(1, result.unchanged)
+        assertEquals(MutationReason.SOURCE_CHANGED, result.items.single { it.key == firstKey }.reason)
+        assertNull(fixture.database.mutationDao().claimant("external_primary", "IMAGE", 1))
+        assertEquals(1, requests)
+    }
+
     @Test fun providerDisagreementIsPartialEvenWithApprovedCallback() = runTest {
         initialize()
         val id = coordinator.accept(coordinator.prepare(MutationAction.TRASH, listOf(firstKey, secondKey)).getOrNull()!!).getOrNull()!!
@@ -165,6 +214,26 @@ class MutationCoordinatorTest {
         assertEquals(1, result.changed)
         assertEquals(1, result.unchanged)
         assertEquals(MutationReason.PROVIDER_DISAGREED, result.items[1].reason)
+    }
+
+    @Test fun claimReleaseRetainsOnlyUnresolvedKeysOfTheRequestedOperation() = runTest {
+        initialize()
+        val journal = fixture.database.mutationDao()
+        val id = coordinator.accept(coordinator.prepare(MutationAction.TRASH, listOf(firstKey, secondKey)).getOrNull()!!).getOrNull()!!
+        val cardKey = key("card", MediaKind.IMAGE, 1)
+        fixture.mediaStore.rows += row("card", MediaKind.IMAGE, 1)
+        fixture.coordinator.refreshForTest()
+        val other = coordinator.accept(coordinator.prepare(MutationAction.TRASH, listOf(cardKey)).getOrNull()!!).getOrNull()!!
+        val unresolved = journal.items(id.value).first()
+        journal.updateItem(unresolved.copy(status = MutationItemStatus.UNRESOLVED.name))
+        journal.releaseResolvedClaims(id.value)
+        assertEquals(id.value, journal.claimant("external_primary", "IMAGE", 1))
+        assertNull(journal.claimant("external_primary", "IMAGE", 2))
+        assertEquals(other.value, journal.claimant("card", "IMAGE", 1))
+        journal.updateItem(unresolved.copy(status = MutationItemStatus.UNCHANGED.name))
+        journal.releaseResolvedClaims(id.value)
+        assertNull(journal.claimant("external_primary", "IMAGE", 1))
+        assertEquals(other.value, journal.claimant("card", "IMAGE", 1))
     }
 
     @Test fun cancellationKeepsProjectionAndStopsFutureVolumeConsent() = runTest {

@@ -68,6 +68,61 @@ class TrashProjectionTest {
         assertNull(reader.exact(key).getOrNull()!!.trashedAtMillis)
     }
 
+    @Test fun staleActiveDeltaCannotUndoNewerTrashMoveOrSweepItOut() = runBlocking {
+        val epoch = fixture.publish(listOf(row(1), row(2)))
+        val fence = fixture.volume(volume, epoch)
+        dao.insertStaging(listOf(row(1).copy(runId = "stale", candidateAccessEpoch = epoch, generationModified = 2)))
+        val latest = trash(1, epoch, 123).copy(generationModified = 3)
+        assertTrue(dao.commitExact(epoch, scope, fence.copy(durableGeneration = 3), null, MediaKind.IMAGE, 1, latest))
+        val revision = fixture.database.trashDao().revision()
+        assertTrue(dao.commitCanonicalDelta("stale", epoch, scope, volumeFence = fence.copy(durableGeneration = 2),
+            activeIds = mapOf(MediaKind.IMAGE to setOf(2L))))
+        assertEquals(listOf(2L), dao.mediaRowsForTest().map { it.mediaStoreId })
+        assertEquals(latest, dao.trashItem(volume, MediaKind.IMAGE, 1))
+        assertEquals(revision, fixture.database.trashDao().revision())
+        assertEquals(listOf(1L), page(TimelineDirection.NEWEST_FIRST).map { it.media.key.mediaStoreId })
+    }
+
+    @Test fun tombstonesBlockStaleTrashUntilTheCanonicalFenceCatchesUp() = runBlocking {
+        val epoch = fixture.publish(listOf(row(1, 123)))
+        val fence = fixture.volume(volume, epoch)
+        assertTrue(dao.commitExact(epoch, scope, fence.copy(durableGeneration = 3), null, MediaKind.IMAGE, 1))
+        for (generation in listOf(2L, 3L)) {
+            dao.insertStaging(listOf(row(1, 123).copy(runId = "delta", candidateAccessEpoch = epoch)))
+            assertTrue(dao.commitCanonicalDelta("delta", epoch, scope, volumeFence = fence.copy(durableGeneration = generation),
+                activeIds = mapOf(MediaKind.IMAGE to setOf(1L))))
+            assertEquals(if (generation == 2L) 0 else 1, reader.observe().first().getOrNull()!!.count)
+            fixture.database.query("SELECT COUNT(*) FROM exact_tombstone", emptyArray()).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(if (generation == 2L) 1 else 0, it.getInt(0))
+            }
+        }
+    }
+
+    @Test fun authoritativeReplacementAndAccessEpochChangesClearTombstones() = runBlocking {
+        var epoch = fixture.publish(listOf(row(1)))
+        suspend fun remove() {
+            assertTrue(dao.commitExact(epoch, scope, fixture.volume(volume, epoch).copy(durableGeneration = 9), null, MediaKind.IMAGE, 1))
+        }
+        fun assertTombstonesCleared() {
+            fixture.database.query("SELECT COUNT(*) FROM exact_tombstone", emptyArray()).use {
+                assertTrue(it.moveToFirst())
+                assertEquals(0, it.getInt(0))
+            }
+        }
+        remove()
+        assertTrue(dao.commitVolumeReplacement("empty", epoch, scope, fixture.volume(volume, epoch).copy(opaqueVersion = "v2")))
+        assertTombstonesCleared()
+        assertTrue(dao.commitExact(epoch, scope, fixture.volume(volume, epoch).copy(opaqueVersion = "v2", durableGeneration = 9),
+            null, MediaKind.IMAGE, 1))
+        epoch = dao.beginScopeReplacement(scope)
+        assertTombstonesCleared()
+        fixture.database.openHelper.writableDatabase.execSQL("INSERT INTO exact_tombstone VALUES (?, ?, ?, ?)",
+            arrayOf<Any>(volume, "IMAGE", 1L, 9L))
+        assertTrue(dao.commitEvaluatingVolume("empty", scope, fixture.volume(volume, epoch)))
+        assertTombstonesCleared()
+    }
+
     @Test fun filenameSearchUsesUnicodeNormalizationAndEscapesWildcards() = runBlocking {
         fixture.publish(listOf(row(1, 100).copy(displayName = "ÉTÉ_100%.jpg", displayNameSearch = trashSearchName("ÉTÉ_100%.jpg"))))
         assertEquals(1, reader.observe("été_").first().getOrNull()!!.count)

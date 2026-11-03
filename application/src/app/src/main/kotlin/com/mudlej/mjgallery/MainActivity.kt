@@ -7,13 +7,20 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
 import com.mudlej.mjgallery.integration.AppShell
+import com.mudlej.mjgallery.integration.ApplySystemBarAppearance
+import com.mudlej.mjgallery.integration.hingeSafeContentRegion
+import com.mudlej.mjgallery.integration.rememberFoldingFeature
 import com.mudlej.mjgallery.feature.browse.StartupBrowsePreviewWarmup
 import com.mudlej.mjgallery.feature.browse.MediaManagementGate
 import com.mudlej.mjgallery.feature.browse.MediaManagementViewModel
@@ -103,19 +110,29 @@ class MainActivity : AppCompatActivity() {
             }
         }
         setContent {
-            MjGalleryTheme(themeMode = initial.theme.toMjThemeMode(), palette = initial.palette.toMjPalette()) {
-                MediaManagementGate(mediaManagement) {
+            val loaded by preferenceStore.state.collectAsStateWithLifecycle(PreferenceLoadState.Ready(initial))
+            var preferences by remember { mutableStateOf(initial) }
+            LaunchedEffect(loaded) {
+                (loaded as? PreferenceLoadState.Ready)?.let { preferences = it.preferences }
+            }
+            val foldingFeature = rememberFoldingFeature(this)
+            MjGalleryTheme(themeMode = preferences.theme.toMjThemeMode(), palette = preferences.palette.toMjPalette()) {
+                ApplySystemBarAppearance(this)
+                MediaManagementGate(mediaManagement, contentRegion = { w, h -> hingeSafeContentRegion(this@MainActivity, w, h) }) {
                     val library by libraryCoordinator.state.collectAsStateWithLifecycle()
                     AppShell(
-                        activity = this,
+                        activity = this@MainActivity,
                         hiltViewModelFactory = defaultViewModelProviderFactory,
                         initialPreferences = initial,
+                        preferences = preferences,
+                        preferenceLoadState = loaded,
                         preferenceStore = preferenceStore,
                         lastViewed = lastViewed,
                         processSummaryController = processSummaryController,
                         libraryCoordinator = libraryCoordinator,
                         previewRenderer = previewRenderer,
                         previewPrefetchLifecycle = previewPrefetchLifecycle,
+                        foldingFeature = foldingFeature,
                         startupWarmup = { preferences, rootWidthPx, rootHeightPx ->
                             StartupBrowsePreviewWarmup(library, preferences, rootWidthPx, rootHeightPx, warmupReader, previewPrefetchLifecycle)
                         },
@@ -132,6 +149,7 @@ class MainActivity : AppCompatActivity() {
         )
         setContent {
             MjGalleryTheme {
+                ApplySystemBarAppearance(this)
                 MjErrorState(message = message, onRetry = ::launchLocaleGate)
             }
         }
@@ -140,6 +158,7 @@ class MainActivity : AppCompatActivity() {
     private fun showPreferenceUpdateFailure() {
         setContent {
             MjGalleryTheme {
+                ApplySystemBarAppearance(this)
                 MjErrorState(message = getString(R.string.mj_preference_update_failed), onRetry = ::launchLocaleGate)
             }
         }

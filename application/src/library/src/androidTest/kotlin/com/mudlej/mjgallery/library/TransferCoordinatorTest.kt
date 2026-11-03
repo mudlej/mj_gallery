@@ -267,9 +267,132 @@ class TransferCoordinatorTest {
         assertTrue(coordinator.begin(TransferKind.COPY, listOf(storage.source(sourceKey).getOrNull()!!.tile())) is Either.Right)
     }
 
+    @Test fun cancelledCopiedMoveRequiresReviewUntilDismissed() = runBlocking {
+        storage.refuseRemovalVerification = true
+        val id = begin(TransferKind.MOVE)
+        coordinator.submit(id, target)
+        grant()
+        await(TransferPhase.ATTENTION)
+        coordinator.cancel(id)
+        val cancelled = await(TransferPhase.CANCELLED)
+        assertTrue(cancelled.needsReview)
+        assertEquals(TransferFailure.COPIED_ONLY, cancelled.items.single().failure)
+        assertEquals(2, fixture.mediaStore.rows.size)
+        assertEquals(id, fixture.database.mutationDao().claimant(sourceKey.volumeName, sourceKey.kind.name, sourceKey.mediaStoreId))
+        assertEquals(Either.Left(TransferFailure.BUSY), coordinator.retry(id))
+        coordinator.dismiss(id)
+        assertNull(coordinator.observe().first())
+    }
+
+    @Test fun stoppingTheRunnerDoesNotExposeCancellationBeforeCleanupCanRequireReview() = runBlocking {
+        val id = begin(TransferKind.MOVE)
+        val journal = fixture.database.transferDao()
+        journal.put(journal.operation()!!.copy(phase = TransferPhase.RUNNING.name,
+            destinationVolume = target.volumeName, destinationPath = target.relativePath))
+        journal.put(journal.items(id).single().copy(phase = "COPIED"))
+        TransferRunner(journal, storage, admission, fixture.database.mutationDao()) { true }.run(id) { true }
+        assertEquals(TransferPhase.PAUSED.name, journal.operation()!!.phase)
+        coordinator.cancel(id)
+        val cancelled = await(TransferPhase.CANCELLED)
+        assertTrue(cancelled.needsReview)
+        assertEquals(TransferFailure.COPIED_ONLY, cancelled.items.single().failure)
+    }
+
+    @Test fun cancellationDuringPublicationDiscardsPendingBytesWithoutHashingAgain() = runBlocking {
+        storage.publishEntered = CompletableDeferred()
+        storage.releasePublish = CompletableDeferred()
+        val id = begin(TransferKind.COPY)
+        coordinator.submit(id, target)
+        storage.publishEntered!!.await()
+        val hashes = storage.hashCalls
+        coordinator.cancel(id)
+        val cancelled = await(TransferPhase.CANCELLED)
+        assertFalse(cancelled.needsReview)
+        assertEquals(hashes, storage.hashCalls)
+        assertEquals(1, storage.discards)
+        assertEquals(listOf(sourceKey), fixture.mediaStore.rows.map { key(it.volumeName, it.kind, it.mediaStoreId) })
+    }
+
+    @Test fun cancellationNeverDiscardsAnUnverifiablePublishedOutput() = runBlocking {
+        storage.failAfterPublish = true
+        val id = begin(TransferKind.COPY)
+        coordinator.submit(id, target)
+        await(TransferPhase.ATTENTION)
+        storage.refuseOutputVerification = true
+        coordinator.cancel(id)
+        assertTrue(await(TransferPhase.CANCELLED).needsReview)
+        assertEquals(0, storage.discards)
+        assertEquals(2, fixture.mediaStore.rows.size)
+    }
+
+    @Test fun persistedRunningMoveRequiresExplicitContinuationAndFreshConsent() = runBlocking {
+        assertRecoveredMoveNeedsConsent(TransferPhase.RUNNING, "COPIED")
+    }
+
+    @Test fun persistedConsentMoveVoidsTheOldTokenAndRequiresAFreshGrant() = runBlocking {
+        assertRecoveredMoveNeedsConsent(TransferPhase.CONSENT, "COPIED")
+    }
+
+    @Test fun persistedRemovalIsInspectedAndRequiresAFreshGrantBeforeAnotherDelete() = runBlocking {
+        assertRecoveredMoveNeedsConsent(TransferPhase.RUNNING, "REMOVING")
+    }
+
+    @Test fun cancellationOfPendingRemovalDoesNotHashItsOutput() = runBlocking {
+        val id = seedPersistedMove(TransferPhase.RUNNING, "REMOVING")
+        fixture.mediaStore.rows = fixture.mediaStore.rows.map { if (it.volumeName == target.volumeName) it.copy(isPending = true) else it }
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        coordinator = owner()
+        await(TransferPhase.PAUSED)
+        val hashes = storage.hashCalls
+        coordinator.cancel(id)
+        assertTrue(await(TransferPhase.CANCELLED).needsReview)
+        assertEquals(hashes, storage.hashCalls)
+        assertEquals(1, storage.discards)
+        assertEquals(0, storage.removals)
+    }
+
+    private suspend fun assertRecoveredMoveNeedsConsent(phase: TransferPhase, itemPhase: String) {
+        val id = seedPersistedMove(phase, itemPhase)
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        coordinator = owner()
+        coordinator.setForeground(true)
+        await(TransferPhase.PAUSED)
+        val journal = fixture.database.transferDao()
+        awaitCondition { !journal.items(id).single().writeGranted }
+        assertNull(journal.operation()!!.consentToken)
+        assertEquals(0, storage.removals)
+        assertTrue(coordinator.retry(id) is Either.Right)
+        await(TransferPhase.CONSENT)
+        assertEquals(0, storage.removals)
+        grant()
+        await(TransferPhase.COMPLETE)
+        assertEquals(1, storage.removals)
+        assertEquals(1, storage.copies)
+    }
+
+    private suspend fun seedPersistedMove(phase: TransferPhase, itemPhase: String): String {
+        val id = begin(TransferKind.MOVE)
+        scope.cancel(); scope.coroutineContext[Job]!!.join()
+        val journal = fixture.database.transferDao()
+        val source = journal.items(id).single()
+        val output = storage.create(source, target).getOrNull()!!
+        val digest = storage.copy(source, output) { false }.getOrNull()!!
+        val copied = source.copy(outputUri = output.uri, outputId = output.key.mediaStoreId, outputVersion = output.version,
+            digest = digest.hash, bytes = digest.bytes)
+        val published = storage.publish(copied, target).getOrNull()!!
+        journal.put(copied.copy(phase = itemPhase, writeGranted = true, outputName = published.displayName))
+        journal.put(journal.operation()!!.copy(phase = phase.name, destinationVolume = target.volumeName,
+            destinationPath = target.relativePath, consentToken = "stale-token".takeIf { phase == TransferPhase.CONSENT },
+            consentOrdinal = 0, consentOrdinals = "0", consentKind = "WRITE"))
+        return id
+    }
+
     private inner class Storage : TransferStorage {
         private val authority = MutationAuthority(fixture.database, fixture.permission, fixture.volumes, fixture.mediaStore, fixture.gates)
         var creates = 0; var copies = 0; var removals = 0
+        var hashCalls = 0; var discards = 0
+        var refuseOutputVerification = false
+        var publishEntered: CompletableDeferred<Unit>? = null; var releasePublish: CompletableDeferred<Unit>? = null
         var refuseRemoval = false; var refuseRemovalVerification = false; var failAfterPublish = false
         var interruptAfterCreate = false
         var failMove = false
@@ -300,11 +423,15 @@ class TransferCoordinatorTest {
             effects += "copy"; copies++
             return Either.Right(TransferDigest(item.sourceSize, hash))
         }
+        override suspend fun readOutput(item: TransferItemEntity, folder: FolderId): Either<TransferFailure, StagedMedia?> =
+            Either.Right(fixture.mediaStore.rows.firstOrNull { it.volumeName == folder.volumeName && it.mediaStoreId == item.outputId })
         override suspend fun checkOutput(item: TransferItemEntity, folder: FolderId): Either<TransferFailure, StagedMedia> {
-            val row = fixture.mediaStore.rows.firstOrNull { it.volumeName == folder.volumeName && it.mediaStoreId == item.outputId }
-            return if (row != null && item.digest == hash) Either.Right(row) else Either.Left(TransferFailure.VERIFY)
+            hashCalls++
+            val row = readOutput(item, folder).getOrNull()
+            return if (!refuseOutputVerification && row != null && item.digest == hash) Either.Right(row) else Either.Left(TransferFailure.VERIFY)
         }
         override suspend fun publish(item: TransferItemEntity, folder: FolderId): Either<TransferFailure, StagedMedia> {
+            publishEntered?.complete(Unit); releasePublish?.await()
             effects += "publish"
             val row = checkOutput(item, folder).getOrNull()!!.copy(isPending = false, displayName = item.sourceName)
             fixture.mediaStore.rows = fixture.mediaStore.rows.map { if (it.volumeName == row.volumeName && it.mediaStoreId == row.mediaStoreId) row else it }
@@ -326,7 +453,7 @@ class TransferCoordinatorTest {
             return if (refuseRemovalVerification || checkOutput(item, folder) is Either.Left) Either.Left(TransferFailure.VERIFY)
                 else Either.Right(item.sourceGeneration)
         }
-        override suspend fun removeSource(item: TransferItemEntity): Either<TransferFailure, Unit> {
+        override suspend fun removeSource(item: TransferItemEntity, folder: FolderId): Either<TransferFailure, Unit> {
             if (refuseRemoval) return Either.Left(TransferFailure.COPIED_ONLY)
             effects += "remove"; removals++
             fixture.mediaStore.rows = fixture.mediaStore.rows.filterNot { it.matches(item.key()) }
@@ -336,6 +463,8 @@ class TransferCoordinatorTest {
         override suspend fun checkRemoved(item: TransferItemEntity): Either<TransferFailure, Unit> =
             if (fixture.mediaStore.rows.none { it.matches(item.key()) }) Either.Right(Unit) else Either.Left(TransferFailure.COPIED_ONLY)
         override suspend fun discardPending(item: TransferItemEntity): Either<TransferFailure, Unit> {
+            discards++
+            if (fixture.mediaStore.rows.any { it.mediaStoreId == item.outputId && !it.isPending }) return Either.Left(TransferFailure.VERIFY)
             fixture.mediaStore.rows = fixture.mediaStore.rows.filterNot { it.mediaStoreId == item.outputId && it.isPending }
             return Either.Right(Unit)
         }
