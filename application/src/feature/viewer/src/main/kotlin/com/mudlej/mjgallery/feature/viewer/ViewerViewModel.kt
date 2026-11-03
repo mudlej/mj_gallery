@@ -209,9 +209,9 @@ class ViewerViewModel @Inject constructor(
         observation?.start()
     }
 
-    fun setForeground(active: Boolean) {
+    fun setForeground(active: Boolean, swiping: Boolean = false) {
         if (closed && active) return
-        playback.setForeground(active)
+        playback.setForeground(active, swiping)
     }
 
     fun pausePlayback() {

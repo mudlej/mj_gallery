@@ -196,6 +196,15 @@ class ViewerVideoInstalledTest {
                 assertTrue(hasControl("Replay", 6000))
                 device.findObject(By.desc("Replay")).click()
                 assertTrue(hasControl("Pause"))
+                val page = if (device.hasObject(By.text("1 of 2"))) "1 of 2" else "2 of 2"
+                device.swipe(device.displayWidth / 2, device.displayHeight / 3,
+                    device.displayWidth / 2 + device.displayWidth / 10, device.displayHeight / 3, 30)
+                assertTrue("An abandoned swipe must keep the video playing", hasControl("Pause"))
+                assertTrue(device.hasObject(By.text(page)))
+                device.swipe(device.displayWidth / 2, device.displayHeight / 3,
+                    device.displayWidth / 2 + device.displayWidth * 35 / 100, device.displayHeight / 3, 80)
+                assertTrue("A longer abandoned swipe must resume the video", hasControl("Pause"))
+                assertTrue(device.hasObject(By.text(page)))
                 val next = device.hasObject(By.text("1 of 2"))
                 val startX = device.displayWidth * (if (next) 3 else 1) / 4
                 device.swipe(startX, device.displayHeight / 3, device.displayWidth - startX, device.displayHeight / 3, 12)

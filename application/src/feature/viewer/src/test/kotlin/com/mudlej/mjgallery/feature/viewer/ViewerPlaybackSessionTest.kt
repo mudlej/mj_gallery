@@ -189,6 +189,31 @@ class ViewerPlaybackSessionTest {
         }
     }
 
+    @Test fun `an abandoned swipe resumes the video it paused`() {
+        session.setForeground(true)
+        session.select(item(MediaKind.VIDEO, "video/mp4"))
+        video.state.value = ViewerVideoState(playing = true, playWhenReady = true)
+        session.setForeground(false, swiping = true)
+        video.state.value = video.state.value.copy(playing = false, playWhenReady = false)
+        session.setForeground(true)
+        assertEquals(1, video.playToggles)
+    }
+
+    @Test fun `a completed swipe or a user pause never resumes playback`() {
+        session.setForeground(true)
+        session.select(item(MediaKind.VIDEO, "video/mp4"))
+        video.state.value = ViewerVideoState(playing = true, playWhenReady = true)
+        session.setForeground(false, swiping = true)
+        video.state.value = video.state.value.copy(playing = false, playWhenReady = false)
+        session.select(item(MediaKind.IMAGE, "image/jpeg"))
+        session.setForeground(true)
+        assertEquals(0, video.playToggles)
+        session.select(item(MediaKind.VIDEO, "video/mp4"))
+        session.setForeground(false, swiping = true)
+        session.setForeground(true)
+        assertEquals(0, video.playToggles)
+    }
+
     @Test fun `poster failure cannot revoke an admitted video session or Play`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val images = object : PreviewLoader {

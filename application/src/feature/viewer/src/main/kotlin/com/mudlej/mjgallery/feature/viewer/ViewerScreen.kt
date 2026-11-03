@@ -42,6 +42,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -79,6 +81,7 @@ import com.mudlej.mjgallery.media.ViewerGifState
 import com.mudlej.mjgallery.media.ViewerVideoState
 import com.mudlej.mjgallery.media.ViewerPreviewSession
 import com.mudlej.mjgallery.media.isGif
+import kotlin.math.abs
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
@@ -127,9 +130,16 @@ fun ViewerScreen(
         onClose(checkNotNull(model.state.value.request))
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val onSelectedPage by remember {
+        derivedStateOf { shown.pages.getOrNull(pager.settledPage)?.media?.key.let { it == null || it == state.request?.item?.key } }
+    }
+    val leaving by remember {
+        derivedStateOf { pager.currentPage != pager.settledPage || abs(pager.currentPageOffsetFraction) > SWIPE_PAUSE_FRACTION }
+    }
+    val currentOnSelectedPage by rememberUpdatedState(onSelectedPage && !leaving)
     DisposableEffect(lifecycle, model) {
         val observer = LifecycleEventObserver { _, _ ->
-            model.setForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !pager.isScrollInProgress)
+            model.setForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && currentOnSelectedPage)
         }
         lifecycle.addObserver(observer)
         model.setForeground(lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -147,8 +157,8 @@ fun ViewerScreen(
             if (index >= 0 && pager.currentPage != index) pager.requestScrollToPage(index)
         }
     }
-    LaunchedEffect(pager.isScrollInProgress) {
-        model.setForeground(!pager.isScrollInProgress && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    LaunchedEffect(onSelectedPage, leaving) {
+        model.setForeground(onSelectedPage && !leaving && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED), swiping = leaving)
     }
     LaunchedEffect(chrome) { onChrome(chrome) }
     BackHandler { close() }
@@ -346,3 +356,5 @@ private fun ViewerFailure(onRetry: () -> Unit) {
         Button(onClick = onRetry) { Text(stringResource(R.string.viewer_retry)) }
     }
 }
+
+private const val SWIPE_PAUSE_FRACTION = 0.15f
