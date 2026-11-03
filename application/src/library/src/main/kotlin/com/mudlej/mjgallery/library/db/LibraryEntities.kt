@@ -276,7 +276,6 @@ data class MediaIdentityRow(
     val kind: MediaKind,
     val mediaStoreId: Long,
     val timelineInstant: Long,
-    val generationModified: Long,
 )
 
 data class MediaTileRow(

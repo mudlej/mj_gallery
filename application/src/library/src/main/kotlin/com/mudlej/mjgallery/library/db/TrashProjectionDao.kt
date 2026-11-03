@@ -25,15 +25,15 @@ abstract class TrashProjectionDao {
 
     @Query("DELETE FROM media_item WHERE volumeName = :volumeName")
     protected abstract suspend fun deleteVolumeItems(volumeName: String)
-    @Query(
-        """
-        SELECT kind, mediaStoreId, timelineInstant, generationModified FROM media_item AS m
-        WHERE volumeName = :volumeName AND accessEpoch = :accessEpoch
-          AND NOT EXISTS (SELECT 1 FROM exact_tombstone AS t WHERE t.volumeName = m.volumeName
-            AND t.kind = m.kind AND t.mediaStoreId = m.mediaStoreId AND t.generation > :generation)
-        """,
-    )
-    protected abstract suspend fun volumeMediaIdentities(volumeName: String, accessEpoch: Long, generation: Long): List<MediaIdentityRow>
+    @Query("SELECT kind, mediaStoreId, timelineInstant FROM media_item WHERE volumeName = :volumeName AND accessEpoch = :accessEpoch")
+    protected abstract suspend fun volumeMediaIdentities(volumeName: String, accessEpoch: Long): List<MediaIdentityRow>
+    @Query("""
+        SELECT EXISTS (SELECT 1 FROM media_item WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id
+            AND generationModified > :generation)
+          OR EXISTS (SELECT 1 FROM exact_tombstone WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id
+            AND generation > :generation)
+    """)
+    protected abstract suspend fun mediaItemNewerThan(volume: String, kind: MediaKind, id: Long, generation: Long): Boolean
     @Query(
         """
         SELECT CASE WHEN m.accessEpoch = :expectedEpoch THEN m.timelineInstant ELSE NULL END
@@ -69,13 +69,15 @@ abstract class TrashProjectionDao {
     protected abstract suspend fun clearTrashDatesOnVersion(volume: String, version: String)
     @Query("DELETE FROM trash_item WHERE :volume IS NULL OR volumeName = :volume")
     protected abstract suspend fun clearTrash(volume: String?)
+    @Query("SELECT kind, mediaStoreId, timelineInstant FROM trash_item WHERE volumeName = :volume AND accessEpoch = :epoch")
+    protected abstract suspend fun trashIdentities(volume: String, epoch: Long): List<MediaIdentityRow>
     @Query("""
-        SELECT kind, mediaStoreId, timelineInstant, generationModified FROM trash_item AS m
-        WHERE volumeName = :volume AND accessEpoch = :epoch
-          AND NOT EXISTS (SELECT 1 FROM exact_tombstone AS t WHERE t.volumeName = m.volumeName
-            AND t.kind = m.kind AND t.mediaStoreId = m.mediaStoreId AND t.generation > :generation)
+        SELECT EXISTS (SELECT 1 FROM trash_item WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id
+            AND generationModified > :generation)
+          OR EXISTS (SELECT 1 FROM exact_tombstone WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id
+            AND generation > :generation)
     """)
-    protected abstract suspend fun trashIdentities(volume: String, epoch: Long, generation: Long): List<MediaIdentityRow>
+    protected abstract suspend fun trashItemNewerThan(volume: String, kind: MediaKind, id: Long, generation: Long): Boolean
     @Query("DELETE FROM media_item WHERE (volumeName, kind, mediaStoreId) IN (SELECT volumeName, kind, mediaStoreId FROM reconcile_staging WHERE runId = :run AND (:volume IS NULL OR volumeName = :volume) AND (isPending = 1 OR isTrashed = 1))")
     protected abstract suspend fun deleteStagedInactive(run: String, volume: String?)
     @Query("DELETE FROM trash_item WHERE (volumeName, kind, mediaStoreId) IN (SELECT volumeName, kind, mediaStoreId FROM reconcile_staging WHERE runId = :run AND (:volume IS NULL OR volumeName = :volume) AND (isPending = 1 OR isTrashed = 0))")

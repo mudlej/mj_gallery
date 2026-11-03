@@ -197,6 +197,38 @@ class TimelineViewerReturnTest {
     private fun model(saved: SavedStateHandle = SavedStateHandle()) =
         TimelineViewModel(library, reader, saved).also(models::add)
 
+    @Test
+    fun `a new revision reopens a viewport at the timeline start at the start`() {
+        val model = model()
+        model.updateViewportAnchor(anchor(content(model)).copy(pixelOffset = 48))
+        reader.revision = 8
+        library.value = LibraryState.Ready(scope, 100, 8)
+        assertEquals(TimelineTarget.Start, reader.targets.last())
+        val placement = content(model).settledPlacement!!
+        assertTrue(placement.header)
+        assertEquals(0, placement.pixelOffset)
+    }
+
+    @Test
+    fun `a new revision keeps a scrolled viewport on its anchor`() {
+        val model = model()
+        val scrolled = anchor(content(model)).copy(globalOrdinal = 40, pixelOffset = 48)
+        model.updateViewportAnchor(scrolled)
+        reader.revision = 8
+        library.value = LibraryState.Ready(scope, 100, 8)
+        assertEquals(scrolled.toReaderTarget(), reader.targets.last())
+    }
+
+    @Test
+    fun `a new revision keeps a viewport scrolled into the first row on its anchor`() {
+        val model = model()
+        val partial = anchor(content(model)).copy(pixelOffset = -12)
+        model.updateViewportAnchor(partial)
+        reader.revision = 8
+        library.value = LibraryState.Ready(scope, 100, 8)
+        assertEquals(partial.toReaderTarget(), reader.targets.last())
+    }
+
     private fun content(model: TimelineViewModel) = model.presentation.value.state as TimelineScreenState.Content
 
     private fun anchor(content: TimelineScreenState.Content) = TimelineViewportAnchor(

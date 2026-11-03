@@ -457,10 +457,10 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         val stagedTimelineChanges = canonicalTimelineChanges(runId, volumeFence.volumeName, expectedEpoch)
         val removedTimelineInstants = ArrayList(stagedRemovedInstants(runId, volumeFence.volumeName, expectedEpoch))
         if (removedTimelineInstants.isNotEmpty() && currentReady) rowsChanged = true
-        volumeMediaIdentities(volumeFence.volumeName, expectedEpoch, volumeFence.durableGeneration).forEach { identity ->
-            if (identity.generationModified > volumeFence.durableGeneration) return@forEach
+        volumeMediaIdentities(volumeFence.volumeName, expectedEpoch).forEach { identity ->
             val activeKindIds = activeIds[identity.kind] ?: return@forEach
-            if (identity.mediaStoreId !in activeKindIds) {
+            if (identity.mediaStoreId !in activeKindIds && !mediaItemNewerThan(volumeFence.volumeName, identity.kind,
+                    identity.mediaStoreId, volumeFence.durableGeneration)) {
                 deleteMediaItem(volumeFence.volumeName, identity.kind, identity.mediaStoreId)
                 if (currentReady) {
                     rowsChanged = true
@@ -468,10 +468,10 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
                 }
             }
         }
-        trashIdentities(volumeFence.volumeName, expectedEpoch, volumeFence.durableGeneration).forEach { identity ->
-            if (identity.generationModified > volumeFence.durableGeneration) return@forEach
+        trashIdentities(volumeFence.volumeName, expectedEpoch).forEach { identity ->
             val ids = activeIds[identity.kind] ?: return@forEach
-            if (identity.mediaStoreId !in ids) {
+            if (identity.mediaStoreId !in ids && !trashItemNewerThan(volumeFence.volumeName, identity.kind,
+                    identity.mediaStoreId, volumeFence.durableGeneration)) {
                 deleteTrashItem(volumeFence.volumeName, identity.kind, identity.mediaStoreId)
                 advanceTrashRevision()
             }
