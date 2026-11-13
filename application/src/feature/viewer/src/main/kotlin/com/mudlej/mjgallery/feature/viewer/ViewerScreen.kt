@@ -74,6 +74,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.design.MjOverflowItem
 import com.mudlej.mjgallery.design.MjOverflowMenu
+import com.mudlej.mjgallery.design.MjTooltip
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.media.ViewerFrame
 import com.mudlej.mjgallery.media.PreviewLoader
@@ -311,42 +312,37 @@ fun ViewerScreen(
                 val position = stringResource(R.string.viewer_position,
                     (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = close) {
-                        Icon(Icons.AutoMirrored.Default.ArrowBack, stringResource(R.string.viewer_close))
-                    }
+                    ViewerAction(Icons.AutoMirrored.Default.ArrowBack, stringResource(R.string.viewer_close), onClick = close)
                     Text(BidiFormatter.getInstance().unicodeWrap(request.item.displayName),
                         Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val actionable = state.confirmed && !pager.isScrollInProgress &&
                         state.pages.any { it.media.key == request.item.key && it.available }
                     if (inTrash) {
-                        IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.RESTORE, request.item) }, enabled = actionable) {
-                            Icon(Icons.Default.RestoreFromTrash, stringResource(R.string.viewer_restore))
+                        ViewerAction(Icons.Default.RestoreFromTrash, stringResource(R.string.viewer_restore), actionable) {
+                            onMutation(com.mudlej.mjgallery.library.MutationAction.RESTORE, request.item)
                         }
-                        IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.PERMANENT_DELETE, request.item) }, enabled = actionable) {
-                            Icon(Icons.Default.DeleteForever, stringResource(R.string.viewer_delete_forever))
+                        ViewerAction(Icons.Default.DeleteForever, stringResource(R.string.viewer_delete_forever), actionable) {
+                            onMutation(com.mudlej.mjgallery.library.MutationAction.PERMANENT_DELETE, request.item)
                         }
                     } else if (inHidden) {
-                        IconButton(onClick = { onShare(request.item) }, enabled = actionable) {
-                            Icon(Icons.Default.Share, stringResource(R.string.viewer_share))
-                        }
-                        IconButton(onClick = model::unhide, enabled = actionable) {
-                            Icon(Icons.Default.Visibility, stringResource(R.string.viewer_unhide))
-                        }
+                        ViewerAction(Icons.Default.Share, stringResource(R.string.viewer_share), actionable) { onShare(request.item) }
+                        ViewerAction(Icons.Default.Visibility, stringResource(R.string.viewer_unhide), actionable, model::unhide)
                     } else {
-                        IconButton(onClick = { onShare(request.item) }, enabled = actionable) {
-                            Icon(Icons.Default.Share, stringResource(R.string.viewer_share))
+                        ViewerAction(Icons.Default.Share, stringResource(R.string.viewer_share), actionable) { onShare(request.item) }
+                        ViewerAction(Icons.Default.Delete, stringResource(R.string.viewer_trash), actionable) {
+                            onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, request.item)
                         }
-                        IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, request.item) }, enabled = actionable) {
-                            Icon(Icons.Default.Delete, stringResource(R.string.viewer_trash))
-                        }
-                        if (onTransfer != null) MjOverflowMenu(listOf(
-                            MjOverflowItem(stringResource(R.string.viewer_copy), actionable) {
-                                onTransfer(com.mudlej.mjgallery.library.TransferKind.COPY, request.item)
-                            },
-                            MjOverflowItem(stringResource(R.string.viewer_move), actionable) {
-                                onTransfer(com.mudlej.mjgallery.library.TransferKind.MOVE, request.item)
-                            },
-                        ))
+                        MjOverflowMenu(buildList {
+                            if (onTransfer != null) {
+                                add(MjOverflowItem(stringResource(R.string.viewer_copy), actionable) {
+                                    onTransfer(com.mudlej.mjgallery.library.TransferKind.COPY, request.item)
+                                })
+                                add(MjOverflowItem(stringResource(R.string.viewer_move), actionable) {
+                                    onTransfer(com.mudlej.mjgallery.library.TransferKind.MOVE, request.item)
+                                })
+                            }
+                            add(MjOverflowItem(stringResource(R.string.viewer_hide), actionable, model::hide))
+                        })
                     }
                     if (inTrash) Text(position, Modifier.padding(8.dp))
                 }
@@ -355,6 +351,11 @@ fun ViewerScreen(
             }
         }
     }
+}
+
+@Composable
+private fun ViewerAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    MjTooltip(label) { IconButton(onClick = onClick, enabled = enabled) { Icon(icon, label) } }
 }
 
 @Composable

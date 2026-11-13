@@ -25,8 +25,11 @@ fun MjOverflowMenu(items: List<MjOverflowItem>, modifier: Modifier = Modifier) {
     if (items.isEmpty()) return
     var expanded by remember { mutableStateOf(false) }
     Box(modifier) {
-        IconButton(onClick = { expanded = true }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
-            Icon(Icons.Default.MoreVert, stringResource(R.string.design_more_options))
+        val label = stringResource(R.string.design_more_options)
+        MjTooltip(label) {
+            IconButton(onClick = { expanded = true }, modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                Icon(Icons.Default.MoreVert, label)
+            }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             items.forEach { item ->

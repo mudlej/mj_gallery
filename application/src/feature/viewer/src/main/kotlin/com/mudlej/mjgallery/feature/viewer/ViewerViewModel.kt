@@ -142,14 +142,18 @@ class ViewerViewModel @Inject constructor(
         observe(request)
     }
 
-    fun unhide() {
+    fun hide() = changeHidden { hidden.hide(it) }
+
+    fun unhide() = changeHidden { hidden.unhide(it) }
+
+    private fun changeHidden(change: suspend (List<com.mudlej.mjgallery.domain.media.MediaKey>) -> Int) {
         val current = state.value
         val request = current.request ?: return
         if (closed || current.exitRequested) return
         val index = current.pages.indexOfFirst { it.media.key == request.item.key }
         val next = current.pages.getOrNull(index + 1)?.media ?: current.pages.getOrNull(index - 1)?.media
         viewModelScope.launch {
-            val changed = try { hidden.unhide(listOf(request.item.key)) } catch (_: android.database.sqlite.SQLiteException) { 0 }
+            val changed = try { change(listOf(request.item.key)) } catch (_: android.database.sqlite.SQLiteException) { 0 }
             if (changed == 0 || closed || state.value.request?.item?.key != request.item.key) return@launch
             if (next == null) {
                 playback.select(null)

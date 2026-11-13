@@ -111,7 +111,7 @@ private fun HiddenSelectionBar(state: MediaSelectionState, onClear: () -> Unit, 
             if (state.failed) MjTopAppBarIconButton(MjIconGlyph.REFRESH, stringResource(R.string.browse_timeline_retry), onRetry)
             MjTopAppBarIconButton(MjIconGlyph.SHARE, stringResource(R.string.browse_share),
                 { onShare(state.items.values.toList()) }, enabled = state.active && state.verified)
-            MjTopAppBarIconButton(MjIconGlyph.RESTORE, stringResource(R.string.browse_unhide),
+            MjTopAppBarIconButton(MjIconGlyph.UNHIDE, stringResource(R.string.browse_unhide),
                 { onUnhide(state.items.values.toList()) }, enabled = state.active && state.verified)
         })
 }
