@@ -313,7 +313,7 @@ internal class ViewerGif(
                     state = zoom,
                     onClick = { onClick() },
                     onDoubleClick = DoubleClickToZoomListener { state, centroid ->
-                        DoubleClickToZoomListener.cycle(maxZoomFactor = state.zoomSpec.maximum.factor / 2f)
+                        DoubleClickToZoomListener.cycle(maxZoomFactor = DOUBLE_TAP_ZOOM)
                             .onDoubleClick(state, centroid)
                     },
                 ))

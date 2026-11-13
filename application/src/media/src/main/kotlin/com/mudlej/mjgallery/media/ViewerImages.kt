@@ -67,6 +67,8 @@ import me.saket.telephoto.zoomable.rememberZoomableState
 
 enum class ViewerMediaFailure { UNAVAILABLE, UNSUPPORTED }
 
+internal const val DOUBLE_TAP_ZOOM = 2f
+
 private object NoViewerZoomHaptics : HapticFeedback {
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
 }
@@ -210,7 +212,7 @@ internal class ViewerImages @Inject constructor(
                     modifier = Modifier.fillMaxSize(),
                     onClick = { onClick() },
                     onDoubleClick = DoubleClickToZoomListener { state, centroid ->
-                        DoubleClickToZoomListener.cycle(maxZoomFactor = state.zoomSpec.maximum.factor / 2f)
+                        DoubleClickToZoomListener.cycle(maxZoomFactor = DOUBLE_TAP_ZOOM)
                             .onDoubleClick(state, centroid)
                     },
                 )

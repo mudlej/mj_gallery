@@ -32,6 +32,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -276,6 +277,7 @@ private fun TrashGrid(presentation: TrashPresentation, items: LazyPagingItems<Tr
                             Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
                                 preview(item.media, description, stringResource(R.string.browse_timeline_preview_unavailable),
                                     tilePx, Modifier.fillMaxSize().semantics(mergeDescendants = true) {})
+                                MediaTypeBadge(item.media, Modifier.align(Alignment.BottomEnd))
                             }
                             Text(retention, style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.padding(horizontal = 4.dp).clearAndSetSemantics {})

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -168,8 +170,11 @@ private fun HiddenGrid(items: List<HiddenMediaItem>, preview: TimelinePreview, b
                         val label = if (entry.media.key.kind == MediaKind.VIDEO)
                             stringResource(R.string.browse_timeline_video_description, name) else name
                         val description = stringResource(R.string.browse_timeline_item_position, label, entry.index + 1, items.size)
-                        preview(entry.media, description, stringResource(R.string.browse_timeline_preview_unavailable),
-                            tilePx, Modifier.fillMaxWidth().aspectRatio(1f))
+                        Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+                            preview(entry.media, description, stringResource(R.string.browse_timeline_preview_unavailable),
+                                tilePx, Modifier.fillMaxSize())
+                            MediaTypeBadge(entry.media, Modifier.align(Alignment.BottomEnd))
+                        }
                     }
                 }
             }
