@@ -42,8 +42,26 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observe(collection: MediaCollection, anchor: TimelinePosition) =
-        database.invalidationTracker.createFlow("media_item", "access_state", "volume_checkpoint")
-            .mapLatest { read(collection, anchor) }
+        database.invalidationTracker.createFlow("media_item", "hidden_item", "access_state", "volume_checkpoint")
+            .mapLatest { if (collection.membership == MediaCollectionMembership.Hidden) hidden(anchor) else read(collection, anchor) }
+
+    private suspend fun hidden(anchor: TimelinePosition): Either<TimelineReaderFailure, ViewerWindow> {
+        val revision = database.timelineDao().presentationSnapshot()?.presentationRevision ?: 0L
+        return readHiddenMedia(database).map { items ->
+            val media = items.map { it.media }
+            val index = media.indexOfFirst { it.key == anchor.key }
+            if (index < 0) {
+                ViewerWindow(media.take(12), null, emptyList(), 0, media.size, revision)
+            } else ViewerWindow(
+                before = media.subList((index - 12).coerceAtLeast(0), index),
+                current = media[index],
+                after = media.subList(index + 1, (index + 13).coerceAtMost(media.size)),
+                ordinal = index,
+                count = media.size,
+                revision = revision,
+            )
+        }
+    }
 
     private suspend fun read(
         collection: MediaCollection,
@@ -59,7 +77,7 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
             val album = database.albumDao()
             val folder = database.folderDao()
             val row = when (val membership = collection.membership) {
-                is MediaCollectionMembership.Trash -> null
+                is MediaCollectionMembership.Trash, MediaCollectionMembership.Hidden -> null
                 MediaCollectionMembership.Timeline -> timeline.activeRow(
                     revision, anchor.key.volumeName, anchor.key.kind, anchor.key.mediaStoreId,
                 )
@@ -81,7 +99,7 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
             val added = descendingTimelineComponent(position.dateAdded)
             val id = descendingTimelineComponent(position.key.mediaStoreId)
             val rows = when (val membership = collection.membership) {
-                is MediaCollectionMembership.Trash -> error("Trash uses its own ordering position")
+                is MediaCollectionMembership.Trash, MediaCollectionMembership.Hidden -> error("Trash and Hidden use their own ordering")
                 MediaCollectionMembership.Timeline -> ViewerMembershipRows(
                     newer = timeline.newestRowsBefore(revision, instant, added,
                         position.key.volumeName, position.key.kind, id, 12),

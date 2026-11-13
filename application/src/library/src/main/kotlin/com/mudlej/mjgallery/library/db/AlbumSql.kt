@@ -11,7 +11,7 @@ internal object AlbumSql {
          AND v.committedAccessEpoch = a.accessEpoch
         WHERE ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
             OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
-    """
+    """ + NOT_HIDDEN
 
     private const val ALBUM_ROWS = ACTIVE_MEDIA + """
         AND m.volumeName = :volumeName AND m.relativePath = :relativePath

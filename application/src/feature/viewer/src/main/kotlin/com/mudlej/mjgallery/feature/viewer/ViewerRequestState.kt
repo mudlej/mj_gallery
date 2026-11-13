@@ -16,7 +16,7 @@ fun MediaViewingRequest.toViewerBundle(): Bundle = Bundle().apply {
     putInt("version", MEDIA_COLLECTION_DESCRIPTOR_VERSION)
     putString("membership", collection.membership.surface.name)
     when (val membership = collection.membership) {
-        MediaCollectionMembership.Timeline -> Unit
+        MediaCollectionMembership.Timeline, MediaCollectionMembership.Hidden -> Unit
         is MediaCollectionMembership.Trash -> putString("trash.query", membership.query)
         is MediaCollectionMembership.Album -> {
             putString("identity.volume", membership.album.volumeName)
@@ -79,6 +79,7 @@ private fun Bundle.membership(): MediaCollectionMembership? = when (getString("m
     MediaCollectionSurface.FOLDER.name -> identity()?.let { (volume, path) ->
         MediaCollectionMembership.Folder(FolderId(volume, path))
     }
+    MediaCollectionSurface.HIDDEN.name -> MediaCollectionMembership.Hidden
     else -> null
 }
 
@@ -87,7 +88,7 @@ private fun Bundle.legacyMembership(): MediaCollectionMembership? {
     val volume = getString("directory.volume")
     val path = getString("directory.path")
     return when (surface) {
-        MediaCollectionSurface.TRASH -> null
+        MediaCollectionSurface.TRASH, MediaCollectionSurface.HIDDEN -> null
         MediaCollectionSurface.TIMELINE -> if (volume == null && path == null) MediaCollectionMembership.Timeline else null
         MediaCollectionSurface.ALBUM -> legacyIdentity(volume, path)?.let { (validVolume, validPath) ->
             MediaCollectionMembership.Album(AlbumId(validVolume, validPath))

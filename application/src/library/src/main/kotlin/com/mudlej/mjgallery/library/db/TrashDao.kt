@@ -12,7 +12,7 @@ internal const val TRASH_FROM = """ FROM trash_item m
  JOIN access_state a ON a.singletonId=1 AND a.phase='READY' AND a.accessEpoch=m.accessEpoch
  JOIN volume_checkpoint v ON v.volumeName=m.volumeName AND v.mounted=1 AND v.reconcileState='READY'
  AND v.committedAccessEpoch=a.accessEpoch
- WHERE ((m.kind='IMAGE' AND a.imageGrant!='DENIED') OR (m.kind='VIDEO' AND a.videoGrant!='DENIED')) """
+ WHERE ((m.kind='IMAGE' AND a.imageGrant!='DENIED') OR (m.kind='VIDEO' AND a.videoGrant!='DENIED')) """ + NOT_HIDDEN
 
 @Dao
 abstract class TrashDao {

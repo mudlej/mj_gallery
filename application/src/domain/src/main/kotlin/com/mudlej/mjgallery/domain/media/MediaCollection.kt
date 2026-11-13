@@ -8,7 +8,7 @@ data class MediaCollection(
         get() = membership.surface
 }
 
-enum class MediaCollectionSurface { TIMELINE, ALBUM, FOLDER, TRASH }
+enum class MediaCollectionSurface { TIMELINE, ALBUM, FOLDER, TRASH, HIDDEN }
 
 sealed interface MediaCollectionMembership {
     val surface: MediaCollectionSurface
@@ -27,6 +27,10 @@ sealed interface MediaCollectionMembership {
 
     data class Folder(val folder: FolderId) : MediaCollectionMembership {
         override val surface = MediaCollectionSurface.FOLDER
+    }
+
+    data object Hidden : MediaCollectionMembership {
+        override val surface = MediaCollectionSurface.HIDDEN
     }
 }
 

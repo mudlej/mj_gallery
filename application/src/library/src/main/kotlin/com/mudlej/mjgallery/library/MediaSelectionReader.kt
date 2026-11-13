@@ -20,6 +20,7 @@ sealed interface MediaSelectionScope {
     data object Timeline : MediaSelectionScope
     data class Album(val id: AlbumId) : MediaSelectionScope
     data class Folder(val id: FolderId?) : MediaSelectionScope
+    data object Hidden : MediaSelectionScope
 }
 
 interface MediaSelectionReader {
@@ -29,12 +30,15 @@ interface MediaSelectionReader {
 class RoomMediaSelectionReader @Inject constructor(private val database: LibraryDatabase) : MediaSelectionReader {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observe(scope: MediaSelectionScope, keys: Set<MediaKey>) =
-        database.invalidationTracker.createFlow("media_item", "trash_item", "trash_state", "access_state", "volume_checkpoint")
+        database.invalidationTracker.createFlow("media_item", "hidden_item", "trash_item", "trash_state", "access_state", "volume_checkpoint")
             .mapLatest { read(scope, keys) }
 
     private suspend fun read(scope: MediaSelectionScope, keys: Set<MediaKey>): Either<TimelineReaderFailure, List<MediaTile>> {
         return try {
             if (scope is MediaSelectionScope.Trash) return readTrash(scope, keys)
+            if (scope == MediaSelectionScope.Hidden) return readHiddenMedia(database).map { items ->
+                items.mapNotNull { it.media.takeIf { media -> media.key in keys } }
+            }
             val timeline = database.timelineDao()
             val snapshot = timeline.presentationSnapshot()
             if (snapshot == null || snapshot.phase != AccessPhase.READY ||
@@ -44,7 +48,7 @@ class RoomMediaSelectionReader @Inject constructor(private val database: Library
                 val revision = snapshot.presentationRevision
                 val rows = keys.mapNotNull { key ->
                     when (scope) {
-                        is MediaSelectionScope.Trash -> error("Trash uses its separate projection")
+                        is MediaSelectionScope.Trash, MediaSelectionScope.Hidden -> error("Trash and Hidden use their own readers")
                         MediaSelectionScope.Timeline -> timeline.activeRow(revision, key.volumeName, key.kind, key.mediaStoreId)
                         is MediaSelectionScope.Album -> scope.id.takeIf { it.volumeName == key.volumeName }?.let {
                             database.albumDao().contentExact(revision, it.volumeName, it.relativePath, key.kind, key.mediaStoreId)

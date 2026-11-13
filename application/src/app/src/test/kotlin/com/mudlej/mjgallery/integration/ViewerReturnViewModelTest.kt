@@ -59,6 +59,7 @@ class ViewerReturnViewModelTest {
                 MediaCollectionSurface.TIMELINE -> RootKey(RootDestination.TIMELINE)
                 MediaCollectionSurface.ALBUM -> AlbumKey(ALBUM)
                 MediaCollectionSurface.FOLDER -> FolderKey(FolderId(ALBUM.volumeName, ALBUM.relativePath))
+                MediaCollectionSurface.HIDDEN -> com.mudlej.mjgallery.navigation.HiddenKey
             }
             assertTrue(request.matches(route))
             assertFalse(request.matches(SettingsKey))
@@ -123,6 +124,7 @@ class ViewerReturnViewModelTest {
         MediaCollection(when (surface) {
             MediaCollectionSurface.TRASH -> MediaCollectionMembership.Trash("صور")
             MediaCollectionSurface.TIMELINE -> MediaCollectionMembership.Timeline
+            MediaCollectionSurface.HIDDEN -> MediaCollectionMembership.Hidden
             MediaCollectionSurface.ALBUM -> MediaCollectionMembership.Album(ALBUM)
             MediaCollectionSurface.FOLDER -> MediaCollectionMembership.Folder(
                 FolderId(ALBUM.volumeName, ALBUM.relativePath),

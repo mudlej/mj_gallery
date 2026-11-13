@@ -569,9 +569,9 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         JOIN volume_checkpoint AS v
           ON v.volumeName = m.volumeName AND v.mounted = 1 AND v.reconcileState = 'READY'
          AND v.committedAccessEpoch = a.accessEpoch
-        WHERE (m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
-           OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED')
-        """,
+        WHERE ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
+           OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
+        """ + NOT_HIDDEN,
     )
     abstract suspend fun timelineCount(): Int
 

@@ -84,6 +84,7 @@ fun TimelineRoute(
     onShare: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
     onTrash: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
     onTransfer: MediaTransferAction? = null,
+    onHide: MediaHideAction? = null,
     album: AlbumId? = null,
     onBack: (() -> Unit)? = null,
 ) {
@@ -246,7 +247,7 @@ fun TimelineRoute(
             ),
             callbacks = callbacks,
             preview = preview,
-            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer) } } else null,
+            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer, onHide) } } else null,
             previewPrefetchLifecycle = previewPrefetchLifecycle,
             neighborLookup = content?.let { displayed ->
                 { anchor, direction, limit -> model.warmupNeighbors(displayed.generationIdentity.query,

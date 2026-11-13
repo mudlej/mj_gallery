@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_share_choice_notice">قد تتضمن الملفات الأصلية الموقع وتاريخ الالتقاط وتفاصيل الكاميرا. يشارك خيار «بدون بيانات وصفية» نسخًا أُزيلت منها هذه التفاصيل.</string>
+    <string name="browse_share_without_metadata">بدون بيانات وصفية</string>
+    <string name="browse_share_stripping">جارٍ إزالة البيانات الوصفية… %1$s من %2$s</string>
+    <string name="browse_share_private_partial">%1$s، و%2$s. هل تريد مشاركة العناصر المنظّفة فقط؟</string>
+    <string name="browse_share_cleaned">مشاركة العناصر المنظّفة</string>
+    <plurals name="browse_share_choice_count">
+        <item quantity="zero">لا توجد عناصر للمشاركة</item>
+        <item quantity="one">مشاركة عنصر واحد</item>
+        <item quantity="two">مشاركة عنصرين</item>
+        <item quantity="few">مشاركة %1$s عناصر</item>
+        <item quantity="many">مشاركة %1$s عنصرًا</item>
+        <item quantity="other">مشاركة %1$s عنصر</item>
+    </plurals>
+    <plurals name="browse_share_cleaned_count">
+        <item quantity="zero">لا توجد عناصر جاهزة بدون بيانات وصفية</item>
+        <item quantity="one">عنصر واحد جاهز بدون بيانات وصفية</item>
+        <item quantity="two">عنصران جاهزان بدون بيانات وصفية</item>
+        <item quantity="few">%1$s عناصر جاهزة بدون بيانات وصفية</item>
+        <item quantity="many">%1$s عنصرًا جاهزًا بدون بيانات وصفية</item>
+        <item quantity="other">%1$s عنصر جاهز بدون بيانات وصفية</item>
+    </plurals>
+    <plurals name="browse_share_not_cleaned_count">
+        <item quantity="zero">لم يتعذّر تنظيف أي عنصر</item>
+        <item quantity="one">تعذّرت إزالة البيانات الوصفية من عنصر واحد</item>
+        <item quantity="two">تعذّرت إزالة البيانات الوصفية من عنصرين</item>
+        <item quantity="few">تعذّرت إزالة البيانات الوصفية من %1$s عناصر</item>
+        <item quantity="many">تعذّرت إزالة البيانات الوصفية من %1$s عنصرًا</item>
+        <item quantity="other">تعذّرت إزالة البيانات الوصفية من %1$s عنصر</item>
+    </plurals>
+</resources>

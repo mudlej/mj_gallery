@@ -62,9 +62,11 @@ import com.mudlej.mjgallery.diagnostics.PROCESS_SUMMARY_MINIMUM_ATTEMPT_INTERVAL
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryUpdate
 import com.mudlej.mjgallery.domain.media.FolderId
+import com.mudlej.mjgallery.domain.navigation.HiddenRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.feature.browse.LocalLastViewedMedia
 import com.mudlej.mjgallery.navigation.FolderKey
+import com.mudlej.mjgallery.navigation.HiddenKey
 import com.mudlej.mjgallery.library.LibraryCoordinator
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.MediaAccessKind
@@ -197,7 +199,7 @@ internal fun AppShell(
         LatestNavigationCoordinator { request ->
             preferenceStore.updateNavigation(
                 request.selectedRoot,
-                request.secondaryRoutes,
+                request.secondaryRoutes.takeUnless { HiddenRouteDescriptor in it }.orEmpty(),
             ) is Either.Right
         }
     }
@@ -251,6 +253,9 @@ internal fun AppShell(
         androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = activity, factory = hiltViewModelFactory)
     val sharing: com.mudlej.mjgallery.feature.browse.MediaShareViewModel =
         androidx.lifecycle.viewmodel.compose.viewModel(factory = hiltViewModelFactory)
+    val hiding: com.mudlej.mjgallery.feature.browse.MediaHideViewModel =
+        androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = activity, factory = hiltViewModelFactory)
+    val hiddenEntry = remember { HiddenEntryTaps() }
     val transfers = rememberTransferIntegration(activity, hiltViewModelFactory, current)
     var transferBarHeight by remember { mutableStateOf(0) }
     LaunchedEffect(transfers.operation?.id) { if (transfers.operation == null) transferBarHeight = 0 }
@@ -384,6 +389,7 @@ internal fun AppShell(
                 onShare = sharing::review,
                 onMutation = mutations::review,
                 onTransfer = { kind, items, accepted -> transfers.model.begin(kind, items) { accepted() } },
+                onHide = hiding::hide,
                 proposedFolder = transfers.operation?.browsing,
                 newFolderAction = { parent ->
                     if (transfers.operation?.phase == com.mudlej.mjgallery.library.TransferPhase.PICKING) {
@@ -422,6 +428,9 @@ internal fun AppShell(
                     onSelect = { selected ->
                         val root = selected.toRootDestination()
                         navigation.selectRoot(root)
+                        if (hiddenEntry.tap(root == RootDestination.TRASH, android.os.SystemClock.uptimeMillis())) {
+                            navigate(HiddenKey)
+                        }
                     },
                     decision = decision,
                     swipeProgress = { if (routeWidth == 0) 0f else -motion.swipeOffset / routeWidth },

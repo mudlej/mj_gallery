@@ -276,5 +276,9 @@ private fun activeRow(row: String) = """
         WHERE access.singletonId = 1 AND access.accessEpoch = $row.accessEpoch
           AND (($row.kind = 'IMAGE' AND access.imageGrant != 'DENIED')
             OR ($row.kind = 'VIDEO' AND access.videoGrant != 'DENIED'))
+    ) AND NOT EXISTS (
+        SELECT 1 FROM hidden_item AS hidden
+        WHERE hidden.volumeName = $row.volumeName AND hidden.kind = $row.kind
+          AND hidden.mediaStoreId = $row.mediaStoreId AND hidden.dateAdded = $row.dateAdded
     )
 """.trimIndent()

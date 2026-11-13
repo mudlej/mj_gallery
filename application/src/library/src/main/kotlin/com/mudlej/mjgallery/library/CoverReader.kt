@@ -10,6 +10,7 @@ import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.db.AccessPhase
+import com.mudlej.mjgallery.library.db.NOT_HIDDEN
 import com.mudlej.mjgallery.library.db.TimelineDao
 import com.mudlej.mjgallery.library.db.descendingTimelineComponent
 import javax.inject.Inject
@@ -73,6 +74,7 @@ class RoomCoverReader @Inject constructor(private val dao: TimelineDao) : CoverR
                     AND v.reconcileState = 'READY' AND v.committedAccessEpoch = a.accessEpoch
                 WHERE a.presentationRevision = ? AND $membership
                     AND ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED') OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
+                    $NOT_HIDDEN
                 $after ORDER BY $alias.timelineSortInstant $direction, $alias.dateAddedSortValue $direction,
                     $alias.kind $direction, $alias.mediaStoreIdSortValue $direction LIMIT 1 OFFSET $offset
             """

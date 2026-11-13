@@ -98,8 +98,6 @@
     <string name="browse_select_item">Select item</string>
     <string name="browse_deselect_item">Deselect item</string>
     <string name="browse_open_item">Open item</string>
-    <string name="browse_share_original_notice">Files may include location and other personal metadata.</string>
-    <string name="browse_share_without_metadata_unavailable">Without metadata — coming later</string>
     <string name="browse_share_original">Original</string>
     <string name="browse_share_checking">Checking access…</string>
     <string name="browse_share_partial">%1$s, %2$s. Share only the available items?</string>
@@ -111,10 +109,6 @@
     <plurals name="browse_selection_count">
         <item quantity="one">%1$s selected</item>
         <item quantity="other">%1$s selected</item>
-    </plurals>
-    <plurals name="browse_share_original_count">
-        <item quantity="one">Share %1$s original item?</item>
-        <item quantity="other">Share %1$s original items?</item>
     </plurals>
     <plurals name="browse_share_available_count">
         <item quantity="one">%1$s available</item>

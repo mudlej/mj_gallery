@@ -10,6 +10,7 @@ import com.mudlej.mjgallery.media.PreviewCacheController
 import javax.inject.Inject
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 @HiltAndroidApp
 class MjGalleryApplication : Application() {
     @Inject
@@ -30,12 +31,14 @@ class MjGalleryApplication : Application() {
 
     @Inject lateinit var mutations: com.mudlej.mjgallery.library.MutationCoordinator
     @Inject lateinit var transfers: com.mudlej.mjgallery.library.MediaTransferCoordinator
+    @Inject lateinit var privateShare: com.mudlej.mjgallery.media.privacy.PrivateShareExporter
 
     override fun onCreate() {
         super.onCreate()
         libraryCoordinator.start(applicationScope)
         mutations.start(applicationScope)
         transfers.start(applicationScope)
+        applicationScope.launch { privateShare.cleanup() }
         registerActivityLifecycleCallbacks(TransferForeground(transfers))
         registerActivityLifecycleCallbacks(
             LibraryForegroundRefresh(mediaPermissions, libraryCoordinator::requestRefresh),

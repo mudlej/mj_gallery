@@ -15,7 +15,7 @@ internal object TimelineSql {
          AND v.committedAccessEpoch = a.accessEpoch
         WHERE ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
             OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
-    """
+    """ + NOT_HIDDEN
 
     private const val SELECT_ACTIVE = """
         SELECT m.volumeName, m.kind, m.mediaStoreId, m.displayName, m.mimeType,

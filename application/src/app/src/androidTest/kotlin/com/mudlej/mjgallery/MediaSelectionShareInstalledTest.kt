@@ -89,14 +89,44 @@ class MediaSelectionShareInstalledTest {
         }
     }
 
-    private fun share(fixture: InstalledShellScenarioFixture, receipt: String, selected: List<Uri>) {
+    @Test fun withoutMetadataSharesVerifiedCopiesUnderNeutralNames() {
+        InstalledShellScenarioFixture.launch().use { fixture ->
+            val ui = fixture.ui
+            val resolver = ui.instrumentation.targetContext.contentResolver
+            val sources = seed(fixture, video = true, exif = true)
+            try {
+                ui.clickSelectableText("Timeline")
+                item(fixture, sources[1], true)
+                item(fixture, sources[0], false).longClick()
+                ui.waitForText("1 selected")
+                item(fixture, sources[1], true).click()
+                ui.waitForText("2 selected")
+                requireNotNull(ui.device.wait(Until.findObject(By.desc("Share").enabled(true)), 5000)).click()
+                ui.waitForText("Without metadata").click()
+                val report = receive(fixture)
+                assertEquals("Received 2 */* read-only", report.first())
+                val streams = report.filter { it.startsWith("content://") }.map(Uri::parse)
+                assertEquals(2, streams.size)
+                assertTrue("Copies must come from the private provider: $streams", streams.all { it.authority?.endsWith(".privateshare") == true })
+                val meta = report.filter { it.startsWith("meta: ") }
+                assertEquals(2, meta.size)
+                meta.forEach { line ->
+                    assertTrue("Neutral name and no metadata: $line",
+                        line.matches(Regex("meta: MJ_[a-z0-9]{8}\\.(jpg|mp4) location=false date=false camera=false")))
+                }
+                ui.device.pressBack()
+                streams.forEach { uri ->
+                    assertThrows(java.io.FileNotFoundException::class.java) { resolver.openFileDescriptor(uri, "w")?.close() }
+                    assertThrows(java.io.FileNotFoundException::class.java) { resolver.openFileDescriptor(uri, "rw")?.close() }
+                }
+                ui.waitForText("2 selected")
+            } finally { sources.forEach { resolver.delete(it, null, null) } }
+        }
+    }
+
+    private fun receive(fixture: InstalledShellScenarioFixture): List<String> {
         val ui = fixture.ui
-        val button = requireNotNull(ui.device.wait(Until.findObject(By.desc("Share").enabled(true)), 5000))
-        button.click()
-        val unavailable = ui.waitForText("Without metadata — coming later")
-        assertTrue("Metadata removal must remain disabled", generateSequence(unavailable) { it.parent }.take(5).any { !it.isEnabled })
-        ui.waitForText("Original").click()
-        var receiver = ui.device.wait(Until.findObject(By.text("Share test")), 3000)
+        var receiver = ui.device.wait(Until.findObject(By.text("Share test")), 15000)
         repeat(3) {
             if (receiver == null) {
                 ui.device.swipe(ui.device.displayWidth / 2, ui.device.displayHeight * 4 / 5,
@@ -108,9 +138,18 @@ class MediaSelectionShareInstalledTest {
         requireNotNull(receiver).click()
         val result = ui.device.wait(Until.findObject(By.textStartsWith("Received ")), 5000)
         if (result == null) { ui.device.dumpWindowHierarchy(System.out); error("Receiver could not read grants") }
-        val report = result.text.lines()
+        return result.text.lines()
+    }
+
+    private fun share(fixture: InstalledShellScenarioFixture, receipt: String, selected: List<Uri>) {
+        val ui = fixture.ui
+        val button = requireNotNull(ui.device.wait(Until.findObject(By.desc("Share").enabled(true)), 5000))
+        button.click()
+        ui.waitForText("Without metadata")
+        ui.waitForText("Original").click()
+        val report = receive(fixture)
         assertEquals(receipt, report.first())
-        val streams = report.drop(1).map(Uri::parse)
+        val streams = report.drop(1).filter { it.startsWith("content://") }.map(Uri::parse)
         val expected = selected.map { uri ->
             val collection = if (ui.instrumentation.targetContext.contentResolver.getType(uri)?.startsWith("video/") == true)
                 MediaStore.Video.Media.getContentUri(MediaStore.getVolumeName(uri))
@@ -143,7 +182,7 @@ class MediaSelectionShareInstalledTest {
         error("Fixture item was not reachable: $selector")
     }
 
-    private fun seed(fixture: InstalledShellScenarioFixture, video: Boolean): List<Uri> {
+    private fun seed(fixture: InstalledShellScenarioFixture, video: Boolean, exif: Boolean = false): List<Uri> {
         val ui = fixture.ui
         val context = ui.instrumentation.targetContext
         if (Build.VERSION.SDK_INT >= 33) {
@@ -159,9 +198,9 @@ class MediaSelectionShareInstalledTest {
                 val isVideo = video && i == 1
                 val uri = requireNotNull(resolver.insert(if (isVideo) MediaStore.Video.Media.getContentUri("external_primary")
                     else MediaStore.Images.Media.getContentUri("external_primary"), ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, "$token-$i.${if (isVideo) "mp4" else "png"}")
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, "$token-$i.${if (isVideo) "mp4" else if (exif) "jpg" else "png"}")
                     put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/$token/")
-                    put(MediaStore.MediaColumns.MIME_TYPE, if (isVideo) "video/mp4" else "image/png")
+                    put(MediaStore.MediaColumns.MIME_TYPE, if (isVideo) "video/mp4" else if (exif) "image/jpeg" else "image/png")
                     put(MediaStore.MediaColumns.DATE_TAKEN, System.currentTimeMillis() + 86_400_000 + i * 60_000)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }))
@@ -170,6 +209,22 @@ class MediaSelectionShareInstalledTest {
                     val file = File(context.cacheDir, "$token.mp4")
                     try {
                         createViewerTestVideo(file)
+                        resolver.openOutputStream(uri).use { output -> file.inputStream().use { it.copyTo(requireNotNull(output)) } }
+                    } finally { file.delete() }
+                } else if (exif) {
+                    val file = File(context.cacheDir, "$token.jpg")
+                    try {
+                        val bitmap = Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888).apply { eraseColor(0xff2979cc.toInt()) }
+                        try { file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) } } finally { bitmap.recycle() }
+                        android.media.ExifInterface(file.path).apply {
+                            setAttribute(android.media.ExifInterface.TAG_GPS_LATITUDE, "37/1,25/1,0/1")
+                            setAttribute(android.media.ExifInterface.TAG_GPS_LATITUDE_REF, "N")
+                            setAttribute(android.media.ExifInterface.TAG_GPS_LONGITUDE, "122/1,5/1,0/1")
+                            setAttribute(android.media.ExifInterface.TAG_GPS_LONGITUDE_REF, "W")
+                            setAttribute(android.media.ExifInterface.TAG_DATETIME_ORIGINAL, "2026:11:03 10:11:12")
+                            setAttribute(android.media.ExifInterface.TAG_MAKE, "MJ Camera")
+                            saveAttributes()
+                        }
                         resolver.openOutputStream(uri).use { output -> file.inputStream().use { it.copyTo(requireNotNull(output)) } }
                     } finally { file.delete() }
                 } else {

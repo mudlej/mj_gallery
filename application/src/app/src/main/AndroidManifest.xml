@@ -42,5 +42,14 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/mj_diagnostic_file_paths" />
         </provider>
+        <provider
+            android:name="com.mudlej.mjgallery.media.privacy.PrivateShareFileProvider"
+            android:authorities="${applicationId}.privateshare"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/mj_private_share_paths" />
+        </provider>
     </application>
 </manifest>

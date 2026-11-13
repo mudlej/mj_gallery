@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -306,6 +307,7 @@ fun ViewerScreen(
             Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.85f))
                 .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                 val inTrash = request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash
+                val inHidden = request.collection.membership == com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Hidden
                 val position = stringResource(R.string.viewer_position,
                     (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -322,6 +324,13 @@ fun ViewerScreen(
                         }
                         IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.PERMANENT_DELETE, request.item) }, enabled = actionable) {
                             Icon(Icons.Default.DeleteForever, stringResource(R.string.viewer_delete_forever))
+                        }
+                    } else if (inHidden) {
+                        IconButton(onClick = { onShare(request.item) }, enabled = actionable) {
+                            Icon(Icons.Default.Share, stringResource(R.string.viewer_share))
+                        }
+                        IconButton(onClick = model::unhide, enabled = actionable) {
+                            Icon(Icons.Default.Visibility, stringResource(R.string.viewer_unhide))
                         }
                     } else {
                         IconButton(onClick = { onShare(request.item) }, enabled = actionable) {

@@ -68,6 +68,7 @@ fun FoldersRoute(
     onShare: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
     onTrash: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
     onTransfer: MediaTransferAction? = null,
+    onHide: MediaHideAction? = null,
     additionalActions: @Composable () -> Unit = {},
     retainEmpty: Boolean = false,
 ) {
@@ -136,7 +137,7 @@ fun FoldersRoute(
             pagingIdentity = paging.identity,
             preview = preview,
             additionalActions = additionalActions,
-            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer) } } else null,
+            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer, onHide) } } else null,
             coverPreview = coverPreview,
             prefetch = previewPrefetchLifecycle,
             onOpenFolder = onOpenFolder,

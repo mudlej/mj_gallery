@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_share_choice_notice">Original files can include location, the date taken, and camera details. Without metadata shares copies with these removed.</string>
+    <string name="browse_share_without_metadata">Without metadata</string>
+    <string name="browse_share_stripping">Removing metadata… %1$s of %2$s</string>
+    <string name="browse_share_private_partial">%1$s, %2$s. Share only the cleaned items?</string>
+    <string name="browse_share_cleaned">Share cleaned items</string>
+    <plurals name="browse_share_choice_count">
+        <item quantity="one">Share %1$s item</item>
+        <item quantity="other">Share %1$s items</item>
+    </plurals>
+    <plurals name="browse_share_cleaned_count">
+        <item quantity="one">%1$s ready without metadata</item>
+        <item quantity="other">%1$s ready without metadata</item>
+    </plurals>
+    <plurals name="browse_share_not_cleaned_count">
+        <item quantity="one">metadata couldn’t be removed from %1$s</item>
+        <item quantity="other">metadata couldn’t be removed from %1$s</item>
+    </plurals>
+</resources>

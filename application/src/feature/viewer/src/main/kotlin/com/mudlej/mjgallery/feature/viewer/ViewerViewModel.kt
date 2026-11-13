@@ -10,6 +10,7 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.timelinePositionComparator
+import com.mudlej.mjgallery.library.HiddenMedia
 import com.mudlej.mjgallery.library.ViewerReader
 import com.mudlej.mjgallery.library.MutationOperation
 import com.mudlej.mjgallery.library.MutationItemStatus
@@ -41,6 +42,7 @@ data class ViewerState(
 class ViewerViewModel @Inject constructor(
     private val saved: SavedStateHandle,
     private val reader: ViewerReader,
+    private val hidden: HiddenMedia,
     videoFactory: VideoSessionEngineFactory,
     gifFactory: AnimatedMediaEngineFactory,
     images: PreviewLoader,
@@ -138,6 +140,22 @@ class ViewerViewModel @Inject constructor(
         playback.select(null)
         mutableState.value = state.value.copy(resolvingRemoval = true, confirmed = false, failed = false)
         observe(request)
+    }
+
+    fun unhide() {
+        val current = state.value
+        val request = current.request ?: return
+        if (closed || current.exitRequested) return
+        val index = current.pages.indexOfFirst { it.media.key == request.item.key }
+        val next = current.pages.getOrNull(index + 1)?.media ?: current.pages.getOrNull(index - 1)?.media
+        viewModelScope.launch {
+            val changed = try { hidden.unhide(listOf(request.item.key)) } catch (_: android.database.sqlite.SQLiteException) { 0 }
+            if (changed == 0 || closed || state.value.request?.item?.key != request.item.key) return@launch
+            if (next == null) {
+                playback.select(null)
+                mutableState.value = state.value.copy(exitRequested = true)
+            } else select(next)
+        }
     }
 
     fun retry() {

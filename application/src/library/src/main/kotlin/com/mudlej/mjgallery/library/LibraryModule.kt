@@ -13,6 +13,7 @@ import com.mudlej.mjgallery.library.db.MIGRATION_4_5
 import com.mudlej.mjgallery.library.db.MIGRATION_6_7
 import com.mudlej.mjgallery.library.db.MIGRATION_7_8
 import com.mudlej.mjgallery.library.db.MIGRATION_8_9
+import com.mudlej.mjgallery.library.db.MIGRATION_9_10
 import com.mudlej.mjgallery.library.db.MIGRATION_5_6
 import com.mudlej.mjgallery.library.db.COLLECTION_PROJECTION_CALLBACK
 import com.mudlej.mjgallery.library.db.TimelineDao
@@ -62,6 +63,7 @@ abstract class LibraryAuthorityBindings {
     @Binds abstract fun bindFolderReader(reader: RoomFolderReader): FolderReader
     @Binds abstract fun bindStartupPreviewWarmupReader(reader: RoomStartupPreviewWarmupReader): StartupPreviewWarmupReader
     @Binds abstract fun bindViewerReader(reader: RoomViewerReader): ViewerReader
+    @Binds abstract fun bindHiddenMedia(media: RoomHiddenMedia): HiddenMedia
 }
 
 @Module
@@ -81,7 +83,7 @@ object LibraryModule {
         Room.databaseBuilder(context, LibraryDatabase::class.java, "mj-library.db")
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .addCallback(COLLECTION_PROJECTION_CALLBACK)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
             .build()
 
     @Provides

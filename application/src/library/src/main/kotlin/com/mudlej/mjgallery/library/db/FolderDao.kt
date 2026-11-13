@@ -194,7 +194,7 @@ internal object FolderSql {
         WHERE m.volumeName = :volumeName
           AND ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
             OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
-    """
+    """ + NOT_HIDDEN
     private const val ACTIVE_NODES = """
         FROM folder_node AS n
         JOIN access_state AS a ON a.singletonId = 1 AND a.phase = 'READY'

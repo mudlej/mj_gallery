@@ -102,8 +102,6 @@
     <string name="browse_select_item">تحديد العنصر</string>
     <string name="browse_deselect_item">إلغاء تحديد العنصر</string>
     <string name="browse_open_item">فتح العنصر</string>
-    <string name="browse_share_original_notice">قد تتضمن الملفات الموقع وبيانات شخصية أخرى.</string>
-    <string name="browse_share_without_metadata_unavailable">بدون بيانات وصفية — قريبًا</string>
     <string name="browse_share_original">الأصلي</string>
     <string name="browse_share_checking">جارٍ التحقق من إمكانية الوصول…</string>
     <string name="browse_share_partial">%1$s، و%2$s. هل تريد مشاركة العناصر المتاحة فقط؟</string>
@@ -119,14 +117,6 @@
         <item quantity="few">تم تحديد %1$s عناصر</item>
         <item quantity="many">تم تحديد %1$s عنصرًا</item>
         <item quantity="other">تم تحديد %1$s عنصر</item>
-    </plurals>
-    <plurals name="browse_share_original_count">
-        <item quantity="zero">لا توجد عناصر للمشاركة</item>
-        <item quantity="one">مشاركة عنصر أصلي واحد؟</item>
-        <item quantity="two">مشاركة عنصرين أصليين؟</item>
-        <item quantity="few">مشاركة %1$s عناصر أصلية؟</item>
-        <item quantity="many">مشاركة %1$s عنصرًا أصليًا؟</item>
-        <item quantity="other">مشاركة %1$s عنصر أصلي؟</item>
     </plurals>
     <plurals name="browse_share_available_count">
         <item quantity="zero">لا توجد عناصر متاحة</item>
