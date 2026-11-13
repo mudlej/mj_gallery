@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -101,6 +102,7 @@ fun ViewerScreen(
     onShare: (com.mudlej.mjgallery.domain.media.MediaTile) -> Unit = {},
     onMutation: (com.mudlej.mjgallery.library.MutationAction, com.mudlej.mjgallery.domain.media.MediaTile) -> Unit = { _, _ -> },
     onTransfer: ((com.mudlej.mjgallery.library.TransferKind, com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
+    onDetails: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val stillState by model.stillState.collectAsStateWithLifecycle()
@@ -317,21 +319,29 @@ fun ViewerScreen(
                         Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     val actionable = state.confirmed && !pager.isScrollInProgress &&
                         state.pages.any { it.media.key == request.item.key && it.available }
+                    val details: @Composable () -> Unit = {
+                        if (onDetails != null) ViewerAction(Icons.Outlined.Info, stringResource(R.string.viewer_details), actionable) {
+                            onDetails(request.item)
+                        }
+                    }
                     if (inTrash) {
                         ViewerAction(Icons.Default.RestoreFromTrash, stringResource(R.string.viewer_restore), actionable) {
                             onMutation(com.mudlej.mjgallery.library.MutationAction.RESTORE, request.item)
                         }
+                        details()
                         ViewerAction(Icons.Default.DeleteForever, stringResource(R.string.viewer_delete_forever), actionable) {
                             onMutation(com.mudlej.mjgallery.library.MutationAction.PERMANENT_DELETE, request.item)
                         }
                     } else if (inHidden) {
                         ViewerAction(Icons.Default.Share, stringResource(R.string.viewer_share), actionable) { onShare(request.item) }
+                        details()
                         ViewerAction(Icons.Default.Visibility, stringResource(R.string.viewer_unhide), actionable, model::unhide)
                     } else {
                         ViewerAction(Icons.Default.Share, stringResource(R.string.viewer_share), actionable) { onShare(request.item) }
                         ViewerAction(Icons.Default.Delete, stringResource(R.string.viewer_trash), actionable) {
                             onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, request.item)
                         }
+                        details()
                         MjOverflowMenu(buildList {
                             if (onTransfer != null) {
                                 add(MjOverflowItem(stringResource(R.string.viewer_copy), actionable) {

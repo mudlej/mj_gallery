@@ -1,7 +1,7 @@
 package com.mudlej.mjgallery.feature.browse
 
 import android.text.BidiFormatter
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
@@ -30,8 +30,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -83,6 +85,7 @@ internal fun AlbumsScreen(
     coverPreview: CollectionCoverPreview? = null,
     prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle? = null,
     onWarmupAlbumPage: (suspend (AlbumId, Long) -> List<com.mudlej.mjgallery.domain.media.MediaTile>)? = null,
+    onAlbumDetails: (AlbumId, String) -> Unit = { _, _ -> },
 ) {
     val content = state as? AlbumsScreenState.Content
     val pageRefreshFailed = content != null && !content.catalogOutdated && pagingIdentity == content.identity &&
@@ -176,6 +179,7 @@ internal fun AlbumsScreen(
                         coverPreview,
                         prefetch,
                         onWarmupAlbumPage,
+                        onAlbumDetails,
                     )
                 }
             }
@@ -199,6 +203,7 @@ private fun AlbumsGrid(
     coverPreview: CollectionCoverPreview?,
     prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle?,
     onWarmupAlbumPage: (suspend (AlbumId, Long) -> List<com.mudlej.mjgallery.domain.media.MediaTile>)?,
+    onAlbumDetails: (AlbumId, String) -> Unit,
 ) {
     val pagedValues = items.itemSnapshotList.items
     val usingSeed = pagingIdentity != content.identity || pagedValues.isEmpty()
@@ -354,6 +359,7 @@ private fun AlbumsGrid(
                         nameLines,
                         onNameLines = { laidOutLines[value.item.summary.id] = it },
                         listPosition = groupPosition(index, pageValues.size),
+                        onDetails = onAlbumDetails,
                     )
                 } else if (layout == CollectionLayout.GRID) {
                     Column(verticalArrangement = Arrangement.spacedBy(AlbumLabelGap)) {
@@ -382,8 +388,15 @@ private fun AlbumCard(
     nameLines: Int,
     onNameLines: (Int) -> Unit,
     listPosition: GroupPosition,
+    onDetails: (AlbumId, String) -> Unit,
 ) {
     val locale = LocalConfiguration.current.locales[0]
+    val haptics = LocalHapticFeedback.current
+    val detailsLabel = stringResource(R.string.browse_details)
+    val showDetails = {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        onDetails(item.summary.id, name)
+    }
     val count = NumberFormat.getIntegerInstance(locale).format(item.summary.itemCount)
     val countText = pluralStringResource(
         R.plurals.browse_album_item_count,
@@ -401,14 +414,16 @@ private fun AlbumCard(
         CollectionRow(name, countText, description, item.summary.cover, stablePreview,
             onOpen = { onOpenAlbum(item.summary.id) },
             path = BidiFormatter.getInstance(locale).unicodeWrap(item.summary.id.relativePath.ifEmpty { "/" }),
-            position = listPosition)
+            position = listPosition, onLongClick = showDetails, onLongClickLabel = detailsLabel)
         return
     }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(AlbumCoverShape)
-            .clickable(role = Role.Button) { onOpenAlbum(item.summary.id) }
+            .combinedClickable(role = Role.Button, onLongClickLabel = detailsLabel, onLongClick = showDetails) {
+                onOpenAlbum(item.summary.id)
+            }
             .focusable()
             .semantics(mergeDescendants = true) { contentDescription = description },
         verticalArrangement = Arrangement.spacedBy(AlbumLabelGap),

@@ -46,6 +46,7 @@ fun AlbumsRoute(
 ) {
     val model: AlbumsViewModel = viewModel(factory = hiltViewModelFactory)
     val covers: CollectionCoverViewModel = viewModel(factory = hiltViewModelFactory)
+    val details: AlbumDetailsViewModel = viewModel(factory = hiltViewModelFactory)
     val coverPreview = rememberCollectionCoverPreview(covers, previewRenderer)
     val presentation by model.presentation.collectAsStateWithLifecycle()
     val state = presentation.state
@@ -89,6 +90,7 @@ fun AlbumsRoute(
             coverPreview = coverPreview,
             prefetch = previewPrefetchLifecycle,
             onWarmupAlbumPage = model::warmupPage,
+            onAlbumDetails = details::show,
             onOpenAlbum = onOpenAlbum,
             onOpenSettings = onOpenSettings,
             onRequestAccess = requestAccess,
@@ -124,4 +126,5 @@ fun AlbumsRoute(
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
+    AlbumDetailsSheet(details)
 }

@@ -71,7 +71,7 @@ internal fun rememberMediaSelection(
 }
 
 @Composable
-internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, onRetry: () -> Unit, onShare: (List<MediaTile>) -> Unit, onTrash: (List<MediaTile>) -> Unit = {}, onTransfer: MediaTransferAction? = null, onHide: MediaHideAction? = null) {
+internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, onRetry: () -> Unit, onShare: (List<MediaTile>) -> Unit, onTrash: (List<MediaTile>) -> Unit = {}, onTransfer: MediaTransferAction? = null, onHide: MediaHideAction? = null, onDetails: ((MediaTile) -> Unit)? = null) {
     val count = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(state.items.size)
     val title = pluralStringResource(R.plurals.browse_selection_count, state.items.size, count)
     MjTopAppBar(
@@ -99,11 +99,17 @@ internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, 
                 if (onHide != null) add(MjOverflowItem(stringResource(R.string.browse_hide), enabled) {
                     onHide(state.items.values.toList(), onClear)
                 })
+                if (onDetails != null) {
+                    val target = state.detailsTarget()
+                    add(MjOverflowItem(stringResource(R.string.browse_details), target != null) { target?.let(onDetails) })
+                }
             }
             if (overflow.isNotEmpty()) MjOverflowMenu(overflow)
         },
     )
 }
+
+internal fun MediaSelectionState.detailsTarget(): MediaTile? = items.values.singleOrNull()?.takeIf { verified }
 
 @Composable
 internal fun rememberSelectableMediaPreview(

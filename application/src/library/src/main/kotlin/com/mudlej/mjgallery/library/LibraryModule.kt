@@ -46,6 +46,7 @@ abstract class LibraryAuthorityBindings {
     @Binds abstract fun bindMutationConsentGateway(gateway: AndroidMutationConsentGateway): MutationConsentGateway
     @Binds abstract fun bindTrashReader(reader: RoomTrashReader): TrashReader
     @Binds abstract fun bindMediaShareValidator(validator: AndroidMediaShareValidator): MediaShareValidator
+    @Binds abstract fun bindMediaDetailsGateway(gateway: AndroidMediaDetailsGateway): MediaDetailsGateway
     @Binds abstract fun bindMediaSelectionReader(reader: RoomMediaSelectionReader): MediaSelectionReader
     @Binds abstract fun bindCoverReader(reader: RoomCoverReader): CoverReader
     @Binds abstract fun bindMediaReadAuthority(authority: LibraryMediaReadAuthority): com.mudlej.mjgallery.domain.media.MediaReadAuthority
@@ -59,6 +60,8 @@ abstract class LibraryAuthorityBindings {
     @Binds abstract fun bindTimelineReader(reader: RoomTimelineReader): TimelineReader
     @Binds abstract fun bindAlbumReader(reader: RoomAlbumReader): AlbumReader
     @Binds abstract fun bindAlbumWarmupReader(reader: RoomAlbumReader): AlbumWarmupReader
+    @Binds abstract fun bindAlbumDetailsReader(reader: RoomAlbumReader): AlbumDetailsReader
+    @Binds abstract fun bindStorageVolumeLabels(labels: AndroidStorageVolumeLabels): StorageVolumeLabels
     @Binds abstract fun bindTimelineWarmupReader(reader: RoomTimelineReader): TimelineWarmupReader
     @Binds abstract fun bindFolderReader(reader: RoomFolderReader): FolderReader
     @Binds abstract fun bindStartupPreviewWarmupReader(reader: RoomStartupPreviewWarmupReader): StartupPreviewWarmupReader

@@ -47,6 +47,7 @@ class ViewerActivity : AppCompatActivity() {
     @Inject lateinit var stills: StillZoomRenderer
     private val model: ViewerViewModel by viewModels()
     private val sharing: com.mudlej.mjgallery.feature.browse.MediaShareViewModel by viewModels()
+    private val details: com.mudlej.mjgallery.feature.browse.MediaDetailsViewModel by viewModels()
     private val mutations: com.mudlej.mjgallery.feature.browse.MediaMutationViewModel by viewModels()
     private val transfers: com.mudlej.mjgallery.feature.browse.MediaTransferViewModel by viewModels()
     @Inject lateinit var previews: com.mudlej.mjgallery.media.PreviewRenderer
@@ -81,12 +82,14 @@ class ViewerActivity : AppCompatActivity() {
                                     onPresented = { state, fit -> presented = state to fit },
                                     onShare = { sharing.review(listOf(it)) },
                                     onMutation = { action, item -> mutations.review(action, listOf(item)) },
-                                    onTransfer = { action, item -> transfers.begin(action, listOf(item)) })
+                                    onTransfer = { action, item -> transfers.begin(action, listOf(item)) },
+                                    onDetails = details::show)
                                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                             }
                             com.mudlej.mjgallery.feature.browse.MediaTransferBar(transfers, destination = null)
                         }
                         com.mudlej.mjgallery.feature.browse.MediaShareDialogs(sharing)
+                        com.mudlej.mjgallery.feature.browse.MediaDetailsSheet(details)
                         com.mudlej.mjgallery.feature.browse.MediaMutationDialogs(mutations, previews,
                             onCompleted = model::mutationCompleted)
                         com.mudlej.mjgallery.feature.browse.MediaTransferFeedback(transfers, snackbar = snackbar)

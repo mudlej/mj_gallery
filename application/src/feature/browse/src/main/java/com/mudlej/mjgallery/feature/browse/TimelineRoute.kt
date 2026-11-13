@@ -43,6 +43,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.paging.PagingData
 import androidx.paging.LoadState
+import com.mudlej.mjgallery.design.MjOverflowItem
 import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.library.permissionsForMediaAccessRequest
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
@@ -84,6 +85,7 @@ fun TimelineRoute(
     onShare: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
     onTrash: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
     onTransfer: MediaTransferAction? = null,
+    onDetails: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
     onHide: MediaHideAction? = null,
     album: AlbumId? = null,
     onBack: (() -> Unit)? = null,
@@ -221,6 +223,7 @@ fun TimelineRoute(
         },
         onScrollStarted = { attachment?.attachmentId?.let(model::beginDirectScroll) },
     )
+    val albumDetails: AlbumDetailsViewModel? = album?.let { viewModel(key = "mj.album.details", factory = hiltViewModelFactory) }
     val selection = rememberMediaSelection(hiltViewModelFactory, visible, onSelectionChanged)
     val selectionState by selection.state.collectAsStateWithLifecycle()
     val selectionScope = album?.let(com.mudlej.mjgallery.library.MediaSelectionScope::Album)
@@ -247,7 +250,7 @@ fun TimelineRoute(
             ),
             callbacks = callbacks,
             preview = preview,
-            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer, onHide) } } else null,
+            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer, onHide, onDetails) } } else null,
             previewPrefetchLifecycle = previewPrefetchLifecycle,
             neighborLookup = content?.let { displayed ->
                 { anchor, direction, limit -> model.warmupNeighbors(displayed.generationIdentity.query,
@@ -260,13 +263,15 @@ fun TimelineRoute(
             chrome = album?.let {
                 val title = it.isolatedDisplayName()
                 TimelineChrome(title, stringResource(R.string.browse_album_title_description, title, it.displayContext()),
-                    onBack, stringResource(R.string.browse_back_to_albums))
+                    onBack, stringResource(R.string.browse_back_to_albums),
+                    listOf(MjOverflowItem(stringResource(R.string.browse_details)) { albumDetails?.show(it, title) }))
             } ?: TimelineChrome(),
         )
         Box(Modifier.fillMaxSize()) {
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
     }
+    albumDetails?.let { AlbumDetailsSheet(it) }
 }
 
 private val EMPTY_TIMELINE_PAGES = flowOf(PagingData.empty<TimelinePagingItem>())

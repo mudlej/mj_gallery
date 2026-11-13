@@ -26,6 +26,21 @@ interface AlbumReader {
     suspend fun albumDays(album: AlbumId, timeZoneId: String): Either<AlbumReaderFailure, TimelineDayIndex>
 }
 
+interface AlbumDetailsReader {
+    suspend fun details(album: AlbumId): Either<AlbumReaderFailure, AlbumDetails>
+}
+
+data class AlbumDetails(
+    val album: AlbumId,
+    val photos: Int,
+    val videos: Int,
+    val totalBytes: Long,
+    val oldestInstant: Long?,
+    val newestInstant: Long?,
+) {
+    val items: Int get() = photos + videos
+}
+
 interface AlbumWarmupReader {
     suspend fun firstPage(album: AlbumId, revision: Long): Either<AlbumReaderFailure, List<MediaTile>>
     suspend fun neighbors(album: AlbumId, revision: Long, anchor: TimelinePosition,

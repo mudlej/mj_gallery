@@ -111,6 +111,11 @@ internal object AlbumSql {
     """
 
     const val CONTENT_COUNT = "SELECT COUNT(*) " + ALBUM_ROWS
+    const val CONTENT_DETAILS = """
+        SELECT COALESCE(SUM(m.kind = 'IMAGE'), 0) AS photos, COALESCE(SUM(m.kind = 'VIDEO'), 0) AS videos,
+               COALESCE(SUM(m.size), 0) AS bytes, MIN(m.timelineInstant) AS oldestInstant,
+               MAX(m.timelineInstant) AS newestInstant
+    """ + ALBUM_ROWS
     const val CONTENT_START = SELECT_MEDIA + ALBUM_ROWS + NEWEST_ORDER + " LIMIT :limit"
     const val CONTENT_AFTER = SELECT_MEDIA + ALBUM_ROWS + """
         AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,

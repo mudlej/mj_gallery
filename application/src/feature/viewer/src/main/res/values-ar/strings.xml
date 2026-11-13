@@ -35,4 +35,5 @@
     <string name="viewer_delete_forever">حذف نهائي</string>
     <string name="viewer_copy">نسخ</string>
     <string name="viewer_move">نقل</string>
+    <string name="viewer_details">التفاصيل</string>
 </resources>

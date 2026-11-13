@@ -35,4 +35,5 @@
     <string name="viewer_delete_forever">Delete permanently</string>
     <string name="viewer_copy">Copy</string>
     <string name="viewer_move">Move</string>
+    <string name="viewer_details">Details</string>
 </resources>

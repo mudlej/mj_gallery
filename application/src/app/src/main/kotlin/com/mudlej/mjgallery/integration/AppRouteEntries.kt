@@ -64,6 +64,7 @@ internal class AppRouteInputs(
     val onMutation: (com.mudlej.mjgallery.library.MutationAction, List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = { _, _ -> },
     val onTransfer: com.mudlej.mjgallery.feature.browse.MediaTransferAction? = null,
     val onHide: com.mudlej.mjgallery.feature.browse.MediaHideAction? = null,
+    val onDetails: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
     val proposedFolder: FolderId? = null,
     val newFolderAction: @Composable (FolderId) -> Unit = {},
 )
@@ -93,6 +94,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                         onTrash = { inputs.onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, it) },
                 onTransfer = inputs.onTransfer,
                 onHide = inputs.onHide,
+                onDetails = inputs.onDetails,
                         viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(root) },
                         onViewerReturnPlaced = inputs.viewer.returnPlaced,
                     )
@@ -129,6 +131,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                         onTrash = { inputs.onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, it) },
                 onTransfer = inputs.onTransfer,
                 onHide = inputs.onHide,
+                onDetails = inputs.onDetails,
                         viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(root) },
                         onViewerReturnPlaced = inputs.viewer.returnPlaced,
                     )
@@ -170,6 +173,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onTrash = { inputs.onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, it) },
                 onTransfer = inputs.onTransfer,
                 onHide = inputs.onHide,
+                onDetails = inputs.onDetails,
                 viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(key) },
                 onViewerReturnPlaced = inputs.viewer.returnPlaced,
                 album = key.album,
@@ -197,6 +201,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onTrash = { inputs.onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, it) },
                 onTransfer = inputs.onTransfer,
                 onHide = inputs.onHide,
+                onDetails = inputs.onDetails,
                 viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(key) },
                 onViewerReturnPlaced = inputs.viewer.returnPlaced,
                 layoutRegions = inputs.folderRegions,

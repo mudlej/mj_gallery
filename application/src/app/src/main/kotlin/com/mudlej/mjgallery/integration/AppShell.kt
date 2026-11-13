@@ -253,6 +253,8 @@ internal fun AppShell(
         androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = activity, factory = hiltViewModelFactory)
     val sharing: com.mudlej.mjgallery.feature.browse.MediaShareViewModel =
         androidx.lifecycle.viewmodel.compose.viewModel(factory = hiltViewModelFactory)
+    val details: com.mudlej.mjgallery.feature.browse.MediaDetailsViewModel =
+        androidx.lifecycle.viewmodel.compose.viewModel(factory = hiltViewModelFactory)
     val hiding: com.mudlej.mjgallery.feature.browse.MediaHideViewModel =
         androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = activity, factory = hiltViewModelFactory)
     val hiddenEntry = remember { HiddenEntryTaps() }
@@ -390,6 +392,7 @@ internal fun AppShell(
                 onMutation = mutations::review,
                 onTransfer = { kind, items, accepted -> transfers.model.begin(kind, items) { accepted() } },
                 onHide = hiding::hide,
+                onDetails = details::show,
                 proposedFolder = transfers.operation?.browsing,
                 newFolderAction = { parent ->
                     if (transfers.operation?.phase == com.mudlej.mjgallery.library.TransferPhase.PICKING) {
@@ -468,6 +471,7 @@ internal fun AppShell(
         }
         viewer.opening()
         com.mudlej.mjgallery.feature.browse.MediaShareDialogs(sharing)
+        com.mudlej.mjgallery.feature.browse.MediaDetailsSheet(details)
         com.mudlej.mjgallery.feature.browse.MediaMutationDialogs(mutations, previewRenderer)
         com.mudlej.mjgallery.feature.browse.MediaTransferFeedback(transfers.model, snackbar = snackbar)
     }

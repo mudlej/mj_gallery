@@ -2,7 +2,7 @@ package com.mudlej.mjgallery.feature.browse
 
 import android.text.BidiFormatter
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -362,11 +362,13 @@ internal fun CollectionRow(
     folderBadge: Boolean = false,
     position: GroupPosition = GroupPosition.SINGLE,
     inset: Dp = 0.dp,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
 ) {
     val edge = folderCoverEdgePx(LocalDensity.current.density)
     Row(Modifier.fillMaxWidth().padding(horizontal = inset).clip(position.shape())
         .background(MaterialTheme.colorScheme.surfaceContainerLow)
-        .clickable(role = Role.Button, onClick = onOpen)
+        .combinedClickable(role = Role.Button, onLongClickLabel = onLongClickLabel, onLongClick = onLongClick, onClick = onOpen)
         .semantics(mergeDescendants = true) { contentDescription = description }
         .heightIn(min = 72.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {

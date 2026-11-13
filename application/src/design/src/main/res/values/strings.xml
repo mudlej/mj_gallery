@@ -19,4 +19,6 @@
     <string name="design_error_title">Couldn’t load this view</string>
     <string name="design_retry">Try again</string>
     <string name="design_more_options">More options</string>
+    <string name="design_copy">Copy</string>
+    <string name="design_copied">Copied</string>
 </resources>

@@ -29,7 +29,7 @@ class RoomAlbumReader @Inject internal constructor(
     private val database: LibraryDatabase,
     private val dao: AlbumDao,
     @LibraryIo private val ioDispatcher: CoroutineDispatcher,
-) : AlbumReader, AlbumWarmupReader {
+) : AlbumReader, AlbumWarmupReader, AlbumDetailsReader {
     override suspend fun firstPage(album: AlbumId, revision: Long): Either<AlbumReaderFailure, List<com.mudlej.mjgallery.domain.media.MediaTile>> = read {
         val snapshot = readySnapshot()
         if (snapshot.presentationRevision != revision) throw AlbumReadException(AlbumReaderFailure.STALE_GENERATION)
@@ -132,6 +132,13 @@ class RoomAlbumReader @Inject internal constructor(
             ) { AlbumContentPagingSource(dao, album, timeZoneId, snapshot, count, initialItems) },
             initialItems = initialItems,
         )
+    }
+
+    override suspend fun details(album: AlbumId): Either<AlbumReaderFailure, AlbumDetails> = read {
+        val snapshot = readySnapshot()
+        val row = dao.contentDetails(snapshot.presentationRevision, album.volumeName, album.relativePath)
+        ensureCurrent(snapshot)
+        AlbumDetails(album, row.photos, row.videos, row.bytes, row.oldestInstant, row.newestInstant)
     }
 
     override suspend fun catalogAlbumIds(revision: Long): Either<AlbumReaderFailure, List<AlbumId>> = read {

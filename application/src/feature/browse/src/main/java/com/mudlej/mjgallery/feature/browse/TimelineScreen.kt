@@ -42,6 +42,8 @@ import androidx.paging.compose.LazyPagingItems
 import com.mudlej.mjgallery.design.MjEmptyState
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjIconGlyph
+import com.mudlej.mjgallery.design.MjOverflowItem
+import com.mudlej.mjgallery.design.MjOverflowMenu
 import com.mudlej.mjgallery.design.MjPermissionScope
 import com.mudlej.mjgallery.design.MjPermissionState
 import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
@@ -120,6 +122,7 @@ fun TimelineScreen(
                         contentDescription = stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
                         onClick = callbacks.onOpenSettings,
                     )
+                    MjOverflowMenu(chrome.overflow)
                 },
             )
         },
@@ -413,4 +416,5 @@ data class TimelineChrome(
     val titleDescription: String? = null,
     val onBack: (() -> Unit)? = null,
     val backDescription: String? = null,
+    val overflow: List<MjOverflowItem> = emptyList(),
 )
