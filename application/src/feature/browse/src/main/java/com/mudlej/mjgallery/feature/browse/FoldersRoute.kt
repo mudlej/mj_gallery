@@ -39,6 +39,7 @@ import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.media.PreviewRequest
 import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.preferences.MediaGridSurface
+import com.mudlej.mjgallery.preferences.MediaSortSurface
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import arrow.core.Either
@@ -86,7 +87,9 @@ fun FoldersRoute(
     }
     var zone by remember { mutableStateOf(ZoneId.systemDefault().id) }
     TimelineTimeZoneEffect(LocalContext.current, LocalLifecycleOwner.current.lifecycle, onTimeZoneChanged = { zone = it })
-    val query = FolderQuery(folder, LocalConfiguration.current.locales[0].toLanguageTag(), zone, retainEmpty)
+    val snackbar = remember { SnackbarHostState() }
+    val sort = rememberMediaSortControl(MediaSortSurface.ALBUM_CONTENT, initialPreferences, preferenceStore, snackbar)
+    val query = FolderQuery(folder, LocalConfiguration.current.locales[0].toLanguageTag(), zone, retainEmpty, sort.direction, sort.field)
     LifecycleStartEffect(query, model) {
         model.attach(query)
         onStopOrDispose { model.detach() }
@@ -119,13 +122,12 @@ fun FoldersRoute(
     val preview = rememberSelectableMediaPreview(previewRenderer, selection,
         com.mudlej.mjgallery.library.MediaSelectionScope.Folder(folder), onOpenMedia?.let { open ->
             { tile -> open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Folder(
-                FolderId(tile.key.volumeName, folder?.relativePath.orEmpty()))), tile)) }
+                FolderId(tile.key.volumeName, folder?.relativePath.orEmpty())), sort.direction, sort.field), tile)) }
         })
     val loadedPreferences by preferenceStore.state.collectAsStateWithLifecycle(
         PreferenceLoadState.Ready(initialPreferences),
     )
     val preferences = (loadedPreferences as? PreferenceLoadState.Ready)?.preferences ?: initialPreferences
-    val snackbar = remember { SnackbarHostState() }
     val writeMutex = remember { Mutex() }
     val scope = rememberCoroutineScope()
     val writeFailed = stringResource(R.string.browse_preference_update_failed)
@@ -166,6 +168,7 @@ fun FoldersRoute(
             returning = viewerReturn != null && returnState?.generation ==
                 (presentation.state as? FoldersState.Content)?.identity?.sequence,
             returnedKey = returnedKey,
+            sort = sort,
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }

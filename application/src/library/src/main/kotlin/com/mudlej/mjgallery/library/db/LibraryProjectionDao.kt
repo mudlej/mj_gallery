@@ -165,13 +165,13 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         INSERT INTO media_item (
             volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, accessEpoch,
-            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue
+            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue, nameSortKey
         )
         SELECT volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, candidateAccessEpoch,
             9223372036854775807 - timelineInstant,
             9223372036854775807 - dateAdded,
-            9223372036854775807 - mediaStoreId
+            9223372036854775807 - mediaStoreId, nameSortKey
         FROM reconcile_staging
         WHERE runId = :runId AND isPending = 0 AND isTrashed = 0
         """,
@@ -396,7 +396,7 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
                     item.mediaStoreId == keyId &&
                     item.accessEpoch == expectedEpoch,
             )
-            existing != item
+            existing?.copy(nameSortKey = item.nameSortKey) != item
         }
         if (item == null && existing != null) {
             deleteMediaItem(expectedFence.volumeName, keyKind, keyId)

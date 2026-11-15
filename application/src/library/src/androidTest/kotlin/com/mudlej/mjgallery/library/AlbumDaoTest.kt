@@ -111,7 +111,9 @@ class AlbumDaoTest {
         val snapshot = requireNotNull(dao.presentationSnapshot())
         val source = AlbumContentPagingSource(
             dao,
-            AlbumId("external_primary", "Pictures/Trips/"),
+            AlbumContentRows(dao, database.orderedMediaDao(), AlbumId("external_primary", "Pictures/Trips/"),
+                snapshot.presentationRevision, com.mudlej.mjgallery.domain.media.TimelineDirection.NEWEST_FIRST),
+            com.mudlej.mjgallery.domain.media.MediaSortField.DATE_TAKEN,
             "UTC",
             snapshot,
             75,
@@ -289,7 +291,9 @@ class AlbumDaoTest {
         assertEquals(35, opened.initialItems.first().globalOrdinal)
         assertEquals(false, opened.initialItems.first().startsEpochDay)
         val snapshot = database.albumDao().presentationSnapshot()!!
-        val source = AlbumContentPagingSource(database.albumDao(), album, "UTC", snapshot, 120, opened.initialItems)
+        val source = AlbumContentPagingSource(database.albumDao(), AlbumContentRows(database.albumDao(), database.orderedMediaDao(),
+            album, snapshot.presentationRevision, com.mudlej.mjgallery.domain.media.TimelineDirection.NEWEST_FIRST),
+            com.mudlej.mjgallery.domain.media.MediaSortField.DATE_TAKEN, "UTC", snapshot, 120, opened.initialItems)
         val page = source.load(PagingSource.LoadParams.Refresh(AlbumPageKey(opened.resolvedTarget!!.position, 65,
             opened.presentationRevision), 60, false)).page()
         assertEquals(opened.initialItems, page.data)

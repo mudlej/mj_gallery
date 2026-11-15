@@ -118,4 +118,21 @@
         <item quantity="one">%1$s unavailable or changed</item>
         <item quantity="other">%1$s unavailable or changed</item>
     </plurals>
+    <plurals name="browse_dates_found">
+        <item quantity="one">%1$s item can be sorted by the date it was taken</item>
+        <item quantity="other">%1$s items can be sorted by the date they were taken</item>
+    </plurals>
+    <string name="browse_dates_refresh">Sort now</string>
+    <string name="browse_sort">Sort</string>
+    <string name="browse_sort_by">Sort by</string>
+    <string name="browse_sort_date_taken">Date taken</string>
+    <string name="browse_sort_newest_first">Newest first</string>
+    <string name="browse_sort_oldest_first">Oldest first</string>
+    <string name="browse_sort_date_added">Date added</string>
+    <string name="browse_sort_name">Name</string>
+    <string name="browse_sort_size">Size</string>
+    <string name="browse_sort_a_to_z">A to Z</string>
+    <string name="browse_sort_z_to_a">Z to A</string>
+    <string name="browse_sort_largest_first">Largest first</string>
+    <string name="browse_sort_smallest_first">Smallest first</string>
 </resources>

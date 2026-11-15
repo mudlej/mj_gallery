@@ -6,13 +6,17 @@ import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.MediaSortField
+import com.mudlej.mjgallery.domain.media.UNGROUPED_SECTION_DAY
+import com.mudlej.mjgallery.domain.media.sectionDay
+import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.db.AccessPhase
 import com.mudlej.mjgallery.library.db.AlbumDao
 import com.mudlej.mjgallery.library.db.AlbumDayRow
 import com.mudlej.mjgallery.library.db.AlbumSummaryRow
 import com.mudlej.mjgallery.library.db.LibraryDatabase
-import com.mudlej.mjgallery.library.db.TimelinePageRow
+import com.mudlej.mjgallery.library.db.MediaScope
 import com.mudlej.mjgallery.library.db.TimelinePresentationSnapshot
 import com.mudlej.mjgallery.library.db.descendingTimelineComponent
 import java.time.ZoneId
@@ -30,31 +34,31 @@ class RoomAlbumReader @Inject internal constructor(
     private val dao: AlbumDao,
     @LibraryIo private val ioDispatcher: CoroutineDispatcher,
 ) : AlbumReader, AlbumWarmupReader, AlbumDetailsReader {
-    override suspend fun firstPage(album: AlbumId, revision: Long): Either<AlbumReaderFailure, List<com.mudlej.mjgallery.domain.media.MediaTile>> = read {
+    override suspend fun firstPage(album: AlbumId, revision: Long, direction: TimelineDirection,
+        field: MediaSortField): Either<AlbumReaderFailure, List<com.mudlej.mjgallery.domain.media.MediaTile>> = read {
         val snapshot = readySnapshot()
         if (snapshot.presentationRevision != revision) throw AlbumReadException(AlbumReaderFailure.STALE_GENERATION)
-        val media = dao.contentStart(revision, album.volumeName, album.relativePath, DEEP_TIMELINE_PAGE_SIZE)
-            .map(TimelinePageRow::media)
+        val content = rows(album, revision, direction, field)
+        if (!content.orderReady(snapshot.accessEpoch)) throw AlbumReadException(AlbumReaderFailure.NOT_READY)
+        val media = content.start(DEEP_TIMELINE_PAGE_SIZE).map(SortedRow::media)
         ensureCurrent(snapshot)
         media
     }
 
-    override suspend fun neighbors(album: AlbumId, revision: Long, anchor: TimelinePosition,
-        side: PreviewNeighborSide, limit: Int): Either<AlbumReaderFailure, List<com.mudlej.mjgallery.domain.media.MediaTile>> = read {
+    override suspend fun neighbors(album: AlbumId, revision: Long, anchor: TimelinePosition, side: PreviewNeighborSide,
+        limit: Int, direction: TimelineDirection,
+        field: MediaSortField): Either<AlbumReaderFailure, List<com.mudlej.mjgallery.domain.media.MediaTile>> = read {
         require(limit in 1..PREVIEW_NEIGHBOR_READ_LIMIT)
         require(anchor.key.volumeName == album.volumeName)
         val snapshot = readySnapshot()
         if (snapshot.presentationRevision != revision) throw AlbumReadException(AlbumReaderFailure.STALE_GENERATION)
+        val content = rows(album, revision, direction, field)
         val rows = when (side) {
-            PreviewNeighborSide.NEXT -> dao.contentAfter(revision, album.volumeName, album.relativePath,
-                descendingTimelineComponent(anchor.timelineInstant), descendingTimelineComponent(anchor.dateAdded),
-                anchor.key.kind, descendingTimelineComponent(anchor.key.mediaStoreId), limit)
-            PreviewNeighborSide.PREVIOUS -> dao.contentBefore(revision, album.volumeName, album.relativePath,
-                descendingTimelineComponent(anchor.timelineInstant), descendingTimelineComponent(anchor.dateAdded),
-                anchor.key.kind, descendingTimelineComponent(anchor.key.mediaStoreId), limit)
+            PreviewNeighborSide.NEXT -> content.after(anchor, limit)
+            PreviewNeighborSide.PREVIOUS -> content.before(anchor, limit)
         }
         ensureCurrent(snapshot)
-        rows.map(TimelinePageRow::media)
+        rows.map(SortedRow::media)
     }
 
     override suspend fun openCatalog(
@@ -100,17 +104,17 @@ class RoomAlbumReader @Inject internal constructor(
         album: AlbumId,
         timeZoneId: String,
         target: AlbumContentTarget,
+        direction: TimelineDirection,
+        field: MediaSortField,
     ): Either<AlbumReaderFailure, AlbumContentGeneration> = read {
         ZoneId.of(timeZoneId)
         val snapshot = readySnapshot()
-        val count = dao.contentCount(
-            snapshot.presentationRevision,
-            album.volumeName,
-            album.relativePath,
-        )
-        val resolved = resolveContentTarget(snapshot, album, count, target)
+        val content = rows(album, snapshot.presentationRevision, direction, field)
+        if (!content.orderReady(snapshot.accessEpoch)) throw AlbumReadException(AlbumReaderFailure.NOT_READY)
+        val count = content.count()
+        val resolved = resolveContentTarget(content, count, target)
         val initialKey = resolved?.let { AlbumPageKey(it.position, it.globalOrdinal, snapshot.presentationRevision) }
-        val initialPage = AlbumContentPagingSource(dao, album, timeZoneId, snapshot, count).load(
+        val initialPage = AlbumContentPagingSource(dao, content, field, timeZoneId, snapshot, count).load(
             androidx.paging.PagingSource.LoadParams.Refresh(initialKey, DEEP_TIMELINE_PAGE_SIZE, false),
         )
         val initialItems = when (initialPage) {
@@ -129,7 +133,7 @@ class RoomAlbumReader @Inject internal constructor(
                 database,
                 ioDispatcher,
                 initialKey,
-            ) { AlbumContentPagingSource(dao, album, timeZoneId, snapshot, count, initialItems) },
+            ) { AlbumContentPagingSource(dao, content, field, timeZoneId, snapshot, count, initialItems) },
             initialItems = initialItems,
         )
     }
@@ -147,12 +151,21 @@ class RoomAlbumReader @Inject internal constructor(
         dao.catalogIdentities(revision).map { AlbumId(it.volumeName, it.relativePath) }.also { ensureCurrent(snapshot) }
     }
 
-    override suspend fun albumDays(album: AlbumId, timeZoneId: String): Either<AlbumReaderFailure, TimelineDayIndex> = withContext(ioDispatcher) { read {
+    override suspend fun albumDays(album: AlbumId, timeZoneId: String,
+        field: MediaSortField): Either<AlbumReaderFailure, TimelineDayIndex> = withContext(ioDispatcher) { read {
         val zone = ZoneId.of(timeZoneId)
         val snapshot = readySnapshot()
-        val key = AlbumDaysKey(album, timeZoneId, snapshot.presentationRevision, snapshot.accessEpoch)
+        val key = AlbumDaysKey(album, timeZoneId, snapshot.presentationRevision, snapshot.accessEpoch, field)
         synchronized(days) { days[key] }?.let { ensureCurrent(snapshot); return@read it }
         val builder = TimelineDayIndex.Builder(snapshot.presentationRevision, timeZoneId)
+        if (field != MediaSortField.DATE_TAKEN) {
+            if (field.grouped) appendSectionDays(OrderedMediaRows(database.orderedMediaDao(), MediaScope(album.volumeName,
+                album.relativePath), field, TimelineDirection.OLDEST_FIRST, snapshot.presentationRevision), field, zone, builder)
+            else rows(album, snapshot.presentationRevision, TimelineDirection.OLDEST_FIRST, field).count()
+                .takeIf { it > 0 }?.let { builder.append(UNGROUPED_SECTION_DAY, it) }
+            ensureCurrent(snapshot)
+            return@read builder.build().also { index -> synchronized(days) { days[key] = index } }
+        }
         val context = currentCoroutineContext()
         var after: AlbumDayRow? = null
         var day = Long.MIN_VALUE
@@ -178,7 +191,11 @@ class RoomAlbumReader @Inject internal constructor(
         builder.build().also { index -> synchronized(days) { days[key] = index } }
     } }
 
-    private data class AlbumDaysKey(val album: AlbumId, val zone: String, val revision: Long, val accessEpoch: Long)
+    private fun rows(album: AlbumId, revision: Long, direction: TimelineDirection, field: MediaSortField) =
+        AlbumContentRows(dao, database.orderedMediaDao(), album, revision, direction, field)
+
+    private data class AlbumDaysKey(val album: AlbumId, val zone: String, val revision: Long, val accessEpoch: Long,
+        val field: MediaSortField)
 
     private val days = object : LinkedHashMap<AlbumDaysKey, TimelineDayIndex>(8, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<AlbumDaysKey, TimelineDayIndex>?) = size > 8
@@ -264,71 +281,24 @@ class RoomAlbumReader @Inject internal constructor(
     }
 
     private suspend fun resolveContentTarget(
-        snapshot: TimelinePresentationSnapshot,
-        album: AlbumId,
+        content: AlbumContentRows,
         count: Int,
         target: AlbumContentTarget,
     ): AlbumResolvedMedia? {
         if (count == 0) return null
         val row = when (target) {
-            AlbumContentTarget.Start -> contentStart(snapshot, album)
-            is AlbumContentTarget.Ordinal -> contentAt(snapshot, album, target.value.coerceIn(0, count - 1))
-            is AlbumContentTarget.Fraction -> contentAt(snapshot, album, (target.value * (count - 1)).toInt())
-            is AlbumContentTarget.Media -> dao.contentExact(
-                snapshot.presentationRevision,
-                album.volumeName,
-                album.relativePath,
-                target.position.key.kind,
-                target.position.key.mediaStoreId,
-            ) ?: contentAfter(snapshot, album, target.position)
-                ?: contentBefore(snapshot, album, target.position)
-                ?: contentStart(snapshot, album)
-        }
-        val ordinal = contentOrdinal(snapshot, album, row.position())
+            AlbumContentTarget.Start -> content.start(1).singleOrNull()
+            is AlbumContentTarget.Ordinal -> content.atOrdinal(target.value.coerceIn(0, count - 1))
+            is AlbumContentTarget.Fraction -> content.atOrdinal((target.value * (count - 1)).toInt())
+            is AlbumContentTarget.Media -> content.exact(target.position.key)
+                ?: content.after(target.position, 1).firstOrNull()
+                ?: content.before(target.position, 1).firstOrNull()
+                ?: content.start(1).singleOrNull()
+        } ?: throw AlbumReadException(AlbumReaderFailure.STALE_GENERATION)
+        val ordinal = content.ordinal(row.position)
         if (ordinal !in 0 until count) throw AlbumReadException(AlbumReaderFailure.STALE_GENERATION)
-        return AlbumResolvedMedia(row.position(), ordinal)
+        return AlbumResolvedMedia(row.position, ordinal)
     }
-
-    private suspend fun contentAt(snapshot: TimelinePresentationSnapshot, album: AlbumId, ordinal: Int) =
-        dao.contentAtOffset(snapshot.presentationRevision, album.volumeName, album.relativePath, ordinal)
-            ?: throw AlbumReadException(AlbumReaderFailure.STALE_GENERATION)
-
-    private suspend fun contentStart(snapshot: TimelinePresentationSnapshot, album: AlbumId) =
-        dao.contentStart(snapshot.presentationRevision, album.volumeName, album.relativePath, 1)
-            .singleOrNull() ?: throw AlbumReadException(AlbumReaderFailure.STALE_GENERATION)
-
-    private suspend fun contentAfter(
-        snapshot: TimelinePresentationSnapshot,
-        album: AlbumId,
-        position: TimelinePosition,
-    ) = dao.contentAfter(
-        snapshot.presentationRevision, album.volumeName, album.relativePath,
-        descendingTimelineComponent(position.timelineInstant),
-        descendingTimelineComponent(position.dateAdded), position.key.kind,
-        descendingTimelineComponent(position.key.mediaStoreId), 1,
-    ).firstOrNull()
-
-    private suspend fun contentBefore(
-        snapshot: TimelinePresentationSnapshot,
-        album: AlbumId,
-        position: TimelinePosition,
-    ) = dao.contentBefore(
-        snapshot.presentationRevision, album.volumeName, album.relativePath,
-        descendingTimelineComponent(position.timelineInstant),
-        descendingTimelineComponent(position.dateAdded), position.key.kind,
-        descendingTimelineComponent(position.key.mediaStoreId), 1,
-    ).firstOrNull()
-
-    private suspend fun contentOrdinal(
-        snapshot: TimelinePresentationSnapshot,
-        album: AlbumId,
-        position: TimelinePosition,
-    ) = dao.contentCountBefore(
-        snapshot.presentationRevision, album.volumeName, album.relativePath,
-        descendingTimelineComponent(position.timelineInstant),
-        descendingTimelineComponent(position.dateAdded), position.key.kind,
-        descendingTimelineComponent(position.key.mediaStoreId),
-    )
 
     private suspend fun ensureCurrent(snapshot: TimelinePresentationSnapshot) {
         if (!dao.presentationSnapshot().matchesAlbum(snapshot)) {

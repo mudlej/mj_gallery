@@ -4,10 +4,12 @@ import android.database.sqlite.SQLiteException
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
+import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelineQuery
 import com.mudlej.mjgallery.library.db.AccessPhase
 import com.mudlej.mjgallery.library.db.LibraryDatabase
+import com.mudlej.mjgallery.library.db.MediaScope
 import com.mudlej.mjgallery.library.db.currentFolderSortKeyVersion
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -36,7 +38,7 @@ class RoomStartupPreviewWarmupReader @Inject internal constructor(
             if (database.folderDao().collectionSortKeyVersion() != currentFolderSortKeyVersion()) {
                 return@read null
             }
-            FolderListing(database.folderDao(), database.albumDao(), snapshot, FolderQuery(null, localeTag, timeZoneId))
+            FolderListing(database, snapshot, FolderQuery(null, localeTag, timeZoneId))
                 .apply { prepare() }.directoryCovers(limit)
         }
 
@@ -47,9 +49,11 @@ class RoomStartupPreviewWarmupReader @Inject internal constructor(
             val snapshot = dao.presentationSnapshot()?.takeIf { it.phase == AccessPhase.READY }
                 ?: return@withContext TimelineReaderFailure.NOT_READY.left()
             if (snapshot.presentationRevision != revision) return@withContext TimelineReaderFailure.STALE_GENERATION.left()
-            val rows = query.startRows(dao, revision, limit)
+            val rows = if (query.field == MediaSortField.DATE_TAKEN) query.startRows(dao, revision, limit).map { it.media() }
+                else OrderedMediaRows(database.orderedMediaDao(), MediaScope.TIMELINE, query.field, query.direction, revision)
+                    .start(limit).map(SortedRow::media)
             if (!dao.presentationSnapshot().matches(snapshot)) TimelineReaderFailure.STALE_GENERATION.left()
-            else rows.map { it.media() }.right()
+            else rows.right()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: SQLiteException) {

@@ -1,0 +1,394 @@
+package com.mudlej.mjgallery.library
+
+import com.mudlej.mjgallery.domain.media.EmbeddedCaptureDate
+import com.mudlej.mjgallery.domain.media.MediaAccessScope
+import com.mudlej.mjgallery.domain.media.MediaGrant
+import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.library.db.CaptureDateEntity
+import com.mudlej.mjgallery.library.db.IndexedDate
+import com.mudlej.mjgallery.library.db.PendingDateEntity
+import java.time.ZoneId
+import java.time.ZoneOffset
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CaptureDateResolverTest {
+    private val volume = "external_primary"
+    private val full = MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL)
+    private val now = 1_750_000_000_000L
+    private val added = 1_700_000_000L
+    private val fileTime = added * 1_000L
+    private val embedded = 1_500_000_000_000L
+    private val state = MutableStateFlow<LibraryState>(LibraryState.Bootstrapping)
+    private val source = Source()
+    private val store = Store()
+    private var scope = full
+    private var mounted = setOf(volume)
+    private var republished = 0
+    private lateinit var resolver: CaptureDateResolver
+
+    @Test
+    fun `a pass reads undated images and only lists the dates a file decided without touching the index`() = runTest {
+        source.images[volume] = listOf(row(1), row(2, name = "IMG_20240315_143022.jpg"), row(3), row(4))
+        source.dates[1] = EmbeddedCaptureDate(embedded, weak = false)
+        source.dates[2] = EmbeddedCaptureDate(embedded, weak = true)
+        source.dates[3] = null
+        start()
+        ready()
+
+        assertEquals(listOf(1L, 2L, 3L, 4L), source.probed)
+        assertEquals(
+            mapOf(1L to entity(1, embedded, false), 2L to entity(2, embedded, true), 3L to entity(3, null, false)),
+            store.cache.getValue(volume),
+        )
+        assertEquals(mapOf(1L to PendingDateEntity(volume, MediaKind.IMAGE, 1, 7, embedded)), store.pending)
+        assertEquals(fileTime, store.index.getValue(1).timelineInstant)
+        assertEquals(1, resolver.pending.value)
+        assertEquals(0, republished)
+        assertEquals(0, store.applies)
+        assertEquals(listOf(Query(MediaKind.IMAGE, true, null)), source.queries)
+    }
+
+    @Test
+    fun `the count is published only when the whole pass has finished`() = runTest {
+        source.images[volume] = (1L..900L).map { row(it) }
+        (1L..900L).forEach { source.dates[it] = EmbeddedCaptureDate(embedded, weak = false) }
+        val seen = ArrayList<Int>()
+        source.onProbe = { seen += resolver.pending.value }
+        start()
+        ready()
+
+        assertEquals(listOf(400, 400, 100), store.savedPendingSizes)
+        assertTrue(seen.all { it == 0 })
+        assertEquals(900, resolver.pending.value)
+        assertEquals(0, republished)
+    }
+
+    @Test
+    fun `valid cache entries skip the file read and stale or skipped rows follow their own path`() = runTest {
+        source.images[volume] = listOf(
+            row(1), row(2), row(3, size = 99), row(4, mime = "image/GIF"),
+            row(5, mime = "image/bmp"), row(6, mime = "image/svg+xml"),
+        )
+        store.cache[volume] = mutableMapOf(
+            1L to entity(1, embedded, false), 2L to entity(2, null, false), 3L to entity(3, embedded, false),
+            9L to entity(9, embedded, false),
+        )
+        source.dates[3] = null
+        start()
+        ready()
+
+        assertEquals(listOf(3L), source.probed)
+        assertEquals(setOf(1L, 2L, 3L), store.cache.getValue(volume).keys)
+        assertNull(store.cache.getValue(volume).getValue(3).instant)
+        assertEquals(99L, store.cache.getValue(volume).getValue(3).size)
+        assertEquals(setOf(1L), store.pending.keys)
+    }
+
+    @Test
+    fun `later passes only read newer generations and do not prune`() = runTest {
+        source.images[volume] = listOf(row(1))
+        source.dates[1] = EmbeddedCaptureDate(embedded, weak = false)
+        start()
+        ready()
+        store.cache.getValue(volume)[50] = entity(50, embedded, false)
+        source.images[volume] = listOf(row(1), row(2, generation = 9))
+        source.dates[2] = null
+        ready(revision = 5)
+
+        assertEquals(listOf(1L, 2L), source.probed)
+        assertEquals(Query(MediaKind.IMAGE, true, 7L), source.queries.last())
+        assertTrue(50L in store.cache.getValue(volume))
+        ready(revision = 6)
+        assertEquals(Query(MediaKind.IMAGE, true, 9L), source.queries.last())
+    }
+
+    @Test
+    fun `denied images refreshing libraries and failed reads leave no trace`() = runTest {
+        source.images[volume] = listOf(row(1))
+        store.cache[volume] = mutableMapOf(9L to entity(9, embedded, false))
+        start()
+        state.value = LibraryState.Denied(full)
+        testScheduler.runCurrent()
+        ready(refreshing = true)
+        assertTrue(source.queries.isEmpty())
+
+        scope = MediaAccessScope(MediaGrant.DENIED, MediaGrant.FULL)
+        ready(revision = 2, readyScope = scope)
+        assertTrue(source.queries.isEmpty())
+        assertTrue(9L in store.cache.getValue(volume))
+
+        scope = full
+        mounted = emptySet()
+        ready(revision = 3)
+        assertTrue(source.queries.isEmpty())
+
+        mounted = setOf(volume)
+        ready(revision = 4)
+        assertEquals(listOf(1L), source.probed)
+        assertTrue(store.cache[volume].isNullOrEmpty())
+        assertTrue(store.pending.isEmpty())
+        assertEquals(0, resolver.pending.value)
+        assertEquals(0, republished)
+    }
+
+    @Test
+    fun `a changed date rule compares every image and video once and survives an interrupted pass`() = runTest {
+        store.ruleCurrent.clear()
+        source.images[volume] = listOf(row(1), row(2, taken = 1_600_000_000_000L), row(3, name = "IMG_20240315_143022.jpg"))
+        source.videos[volume] = listOf(row(4, kind = MediaKind.VIDEO, name = "VID_20240315_143022.mp4"))
+        source.dates[1] = null
+        source.dates[3] = null
+        store.index[2] = IndexedDate(2, fileTime, 7)
+        store.index[3] = IndexedDate(3, 1_710_513_022_000L, 7)
+        source.onProbe = { state.value = (state.value as LibraryState.Ready).copy(refreshing = true) }
+        start()
+        ready()
+        assertFalse(volume in store.ruleCurrent)
+        assertEquals(0, resolver.pending.value)
+
+        source.onProbe = {}
+        ready(revision = 2)
+        assertEquals(
+            listOf(Query(MediaKind.IMAGE, false, null), Query(MediaKind.VIDEO, false, null)),
+            source.queries.takeLast(2),
+        )
+        assertEquals(
+            mapOf(
+                2L to PendingDateEntity(volume, MediaKind.IMAGE, 2, 7, 1_600_000_000_000L),
+                4L to PendingDateEntity(volume, MediaKind.VIDEO, 4, 7, 1_710_513_022_000L),
+            ),
+            store.pending,
+        )
+        assertTrue(volume in store.ruleCurrent)
+        assertEquals(2, resolver.pending.value)
+
+        ready(revision = 3)
+        assertEquals(Query(MediaKind.IMAGE, true, 7L), source.queries.last())
+    }
+
+    @Test
+    fun `a refresh that starts mid pass publishes nothing and the next pass restarts complete`() = runTest {
+        source.images[volume] = (1L..3L).map { row(it) }
+        (1L..3L).forEach { source.dates[it] = EmbeddedCaptureDate(embedded, weak = false) }
+        source.onProbe = { if (source.probed.size == 2) state.value = (state.value as LibraryState.Ready).copy(refreshing = true) }
+        start()
+        ready()
+        assertEquals(0, resolver.pending.value)
+
+        source.onProbe = {}
+        ready(revision = 2)
+        assertEquals(listOf(Query(MediaKind.IMAGE, true, null), Query(MediaKind.IMAGE, true, null)), source.queries)
+        assertEquals(3, source.probed.size)
+        assertEquals(3, resolver.pending.value)
+    }
+
+    @Test
+    fun `applying moves the list into the index in one step republishes once and rechecks from the cache`() = runTest {
+        source.images[volume] = listOf(row(1), row(2))
+        source.dates[1] = EmbeddedCaptureDate(embedded, weak = false)
+        source.dates[2] = null
+        start()
+        ready()
+        assertEquals(1, resolver.pending.value)
+
+        resolver.applyNow()
+        testScheduler.runCurrent()
+
+        assertEquals(embedded, store.index.getValue(1).timelineInstant)
+        assertEquals(1, republished)
+        assertEquals(0, resolver.pending.value)
+        assertTrue(store.pending.isEmpty())
+        assertEquals(Query(MediaKind.IMAGE, true, null), source.queries.last())
+        assertEquals(2, source.queries.size)
+        assertEquals(listOf(1L, 2L), source.probed)
+
+        resolver.applyNow()
+        testScheduler.runCurrent()
+        assertEquals(1, store.applies)
+        assertEquals(1, republished)
+    }
+
+    @Test
+    fun `the first ready state of a process applies what an earlier run left even while refreshing`() = runTest {
+        store.pending[1] = PendingDateEntity(volume, MediaKind.IMAGE, 1, 7, embedded)
+        start()
+        ready(refreshing = true)
+
+        assertEquals(embedded, store.index.getValue(1).timelineInstant)
+        assertEquals(1, republished)
+        assertTrue(source.queries.isEmpty())
+    }
+
+    @Test
+    fun `a file date found before the sync indexed the row waits and is counted once the row arrives`() = runTest {
+        source.images[volume] = listOf(row(1))
+        source.dates[1] = EmbeddedCaptureDate(embedded, weak = false)
+        store.index.remove(1)
+        start()
+        ready()
+        assertEquals(setOf(1L), store.pending.keys)
+        assertEquals(0, resolver.pending.value)
+
+        store.index[1] = IndexedDate(1, fileTime, 7)
+        ready(revision = 2)
+        assertEquals(1, resolver.pending.value)
+        assertEquals(1, source.probed.size)
+    }
+
+    @Test
+    fun `a storage failure is contained and the next wake carries on`() = runTest {
+        source.images[volume] = listOf(row(1))
+        source.dates[1] = EmbeddedCaptureDate(embedded, weak = false)
+        store.failSave = true
+        start()
+        ready()
+        assertEquals(0, resolver.pending.value)
+
+        store.failSave = false
+        ready(revision = 2)
+        assertEquals(1, resolver.pending.value)
+    }
+
+    @Test
+    fun `the first pass waits for startup to settle`() = runTest {
+        source.images[volume] = listOf(row(1))
+        start(settleMillis = 3_000)
+        ready()
+        assertTrue(source.queries.isEmpty())
+        testScheduler.advanceTimeBy(3_001)
+        testScheduler.runCurrent()
+        assertEquals(1, source.queries.size)
+    }
+
+    private fun TestScope.start(settleMillis: Long = 0) {
+        resolver = CaptureDateResolver(
+            state = state,
+            republish = {
+                republished++
+                val ready = state.value as LibraryState.Ready
+                state.value = ready.copy(presentationRevision = ready.presentationRevision + 100)
+            },
+            permissions = object : MediaPermissionGateway {
+                override fun currentScope() = scope
+            },
+            mounts = object : MountedVolumeGateway {
+                override suspend fun currentSpecificVolumes() = mounted
+            },
+            source = source,
+            store = store,
+            worker = StandardTestDispatcher(testScheduler),
+            nowMillis = { now },
+            zone = { ZoneOffset.UTC },
+            settleMillis = settleMillis,
+        )
+        resolver.start(backgroundScope)
+    }
+
+    private fun TestScope.ready(
+        revision: Long = 1,
+        refreshing: Boolean = false,
+        readyScope: MediaAccessScope = full,
+        epoch: Long = 1,
+    ) {
+        state.value = LibraryState.Ready(
+            readyScope, 0, revision, refreshing = refreshing, visibility = LibraryVisibility(epoch, mapOf(volume to "v1")),
+        )
+        testScheduler.runCurrent()
+    }
+
+    private fun row(
+        id: Long,
+        name: String = "photo.jpg",
+        mime: String = "image/jpeg",
+        size: Long = 10,
+        generation: Long = 7,
+        taken: Long = 0,
+        kind: MediaKind = MediaKind.IMAGE,
+    ) = DateRow(kind, id, name, mime, size, taken, added + 500, added, generation)
+
+    private fun entity(id: Long, instant: Long?, weak: Boolean) =
+        CaptureDateEntity(volume, MediaKind.IMAGE, id, added + 500, 10, instant, weak)
+
+    private data class Query(val kind: MediaKind, val undatedOnly: Boolean, val generationAfter: Long?)
+
+    private inner class Source : CaptureDateSource {
+        val images = HashMap<String, List<DateRow>>()
+        val videos = HashMap<String, List<DateRow>>()
+        val dates = HashMap<Long, EmbeddedCaptureDate?>()
+        val queries = ArrayList<Query>()
+        val probed = ArrayList<Long>()
+        var onProbe: () -> Unit = {}
+
+        override fun rows(volumeName: String, kind: MediaKind, undatedOnly: Boolean, generationAfter: Long?): List<DateRow>? {
+            queries += Query(kind, undatedOnly, generationAfter)
+            return (if (kind == MediaKind.IMAGE) images else videos)[volumeName].orEmpty().filter {
+                (!undatedOnly || it.dateTakenMillis <= 0L) && (generationAfter == null || it.generationModified > generationAfter)
+            }
+        }
+
+        override fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long, zone: ZoneId): CaptureProbe {
+            probed += mediaStoreId
+            onProbe()
+            return if (mediaStoreId in dates) CaptureProbe.Read(dates[mediaStoreId]) else CaptureProbe.Failed
+        }
+    }
+
+    private inner class Store : CaptureDateStore {
+        val cache = HashMap<String, MutableMap<Long, CaptureDateEntity>>()
+        val pending = HashMap<Long, PendingDateEntity>()
+        val index = HashMap<Long, IndexedDate>().apply { (1L..1_000L).forEach { put(it, IndexedDate(it, fileTime, 7)) } }
+        val ruleCurrent = hashSetOf(volume)
+        val savedPendingSizes = ArrayList<Int>()
+        var applies = 0
+        var failSave = false
+
+        override suspend fun cached(volumeName: String, mediaStoreIds: List<Long>?): Map<Long, CaptureDateEntity> =
+            cache[volumeName].orEmpty().filterKeys { mediaStoreIds == null || it in mediaStoreIds }
+
+        override suspend fun prune(volumeName: String, mediaStoreIds: List<Long>) {
+            cache[volumeName]?.keys?.removeAll(mediaStoreIds.toSet())
+        }
+
+        override suspend fun indexed(volumeName: String, kind: MediaKind, epoch: Long, mediaStoreIds: List<Long>) =
+            index.filterKeys { it in mediaStoreIds }
+
+        override suspend fun save(cache: List<CaptureDateEntity>, pending: List<PendingDateEntity>) {
+            check(!failSave)
+            cache.forEach { this.cache.getOrPut(it.volumeName, ::HashMap)[it.mediaStoreId] = it }
+            if (pending.isNotEmpty()) savedPendingSizes += pending.size
+            pending.forEach { this.pending[it.mediaStoreId] = it }
+        }
+
+        override suspend fun ruleCurrent(volumeName: String) = volumeName in ruleCurrent
+
+        override suspend fun markRuleCurrent(volumeName: String) {
+            ruleCurrent += volumeName
+        }
+
+        override suspend fun hasPending() = pending.isNotEmpty()
+
+        override suspend fun pendingCount(epoch: Long) = pending.values.count(::effective)
+
+        override suspend fun applyPending(epoch: Long): Boolean {
+            applies++
+            val moved = pending.values.filter(::effective)
+            moved.forEach { index[it.mediaStoreId] = IndexedDate(it.mediaStoreId, it.timelineInstant, it.generationModified) }
+            pending.clear()
+            return moved.isNotEmpty()
+        }
+
+        private fun effective(row: PendingDateEntity) = index[row.mediaStoreId]?.let {
+            it.generationModified == row.generationModified && it.timelineInstant != row.timelineInstant
+        } == true
+    }
+}

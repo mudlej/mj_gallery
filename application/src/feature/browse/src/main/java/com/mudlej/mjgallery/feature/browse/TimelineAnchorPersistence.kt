@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.lifecycle.SavedStateHandle
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.TimelineQuery
@@ -19,6 +20,9 @@ internal fun SavedStateHandle.readTimelineAnchor(): TimelineViewportAnchor? {
     val generationId = get<Long>(SAVED_GENERATION_ID) ?: return null
     val directionName = get<String>(SAVED_QUERY_DIRECTION) ?: return null
     val timeZoneId = get<String>(SAVED_QUERY_TIME_ZONE) ?: return null
+    val field = get<String>(SAVED_QUERY_FIELD)?.let { name -> MediaSortField.entries.firstOrNull { it.name == name } ?: return null }
+        ?: MediaSortField.DATE_TAKEN
+    val size = get<Long>(SAVED_SIZE)?.takeIf { it >= 0 } ?: 0L
     if (timelineInstant < 0 || dateAdded < 0 || presentationRevision < 0 || generationId <= 0) return null
     val kind = try {
         MediaKind.valueOf(kindName)
@@ -31,7 +35,7 @@ internal fun SavedStateHandle.readTimelineAnchor(): TimelineViewportAnchor? {
         return null
     }
     val query = try {
-        TimelineQuery(direction, timeZoneId)
+        TimelineQuery(direction, timeZoneId, field)
     } catch (_: IllegalArgumentException) {
         return null
     } catch (_: java.time.DateTimeException) {
@@ -39,7 +43,7 @@ internal fun SavedStateHandle.readTimelineAnchor(): TimelineViewportAnchor? {
     }
     val key = MediaKey.create(volumeName, kind, mediaStoreId).getOrNull() ?: return null
     return TimelineViewportAnchor(
-        TimelinePosition(timelineInstant, dateAdded, key),
+        TimelinePosition(timelineInstant, dateAdded, key, size, get<String>(SAVED_NAME_KEY).orEmpty()),
         presentationRevision,
         pixelOffset,
         TimelineGenerationIdentity(generationId, query),
@@ -58,6 +62,9 @@ internal fun SavedStateHandle.writeTimelineAnchor(anchor: TimelineViewportAnchor
     this[SAVED_GENERATION_ID] = anchor.generationIdentity.generationId
     this[SAVED_QUERY_DIRECTION] = anchor.generationIdentity.query.direction.name
     this[SAVED_QUERY_TIME_ZONE] = anchor.generationIdentity.query.timeZoneId
+    this[SAVED_QUERY_FIELD] = anchor.generationIdentity.query.field.name
+    this[SAVED_SIZE] = position.size
+    this[SAVED_NAME_KEY] = position.nameSortKey
 }
 
 internal fun TimelineViewportAnchor.toSavedStateBundle() = Bundle().apply {
@@ -71,6 +78,9 @@ internal fun TimelineViewportAnchor.toSavedStateBundle() = Bundle().apply {
     putLong(SAVED_GENERATION_ID, generationIdentity.generationId)
     putString(SAVED_QUERY_DIRECTION, generationIdentity.query.direction.name)
     putString(SAVED_QUERY_TIME_ZONE, generationIdentity.query.timeZoneId)
+    putString(SAVED_QUERY_FIELD, generationIdentity.query.field.name)
+    putLong(SAVED_SIZE, position.size)
+    putString(SAVED_NAME_KEY, position.nameSortKey)
 }
 
 internal fun SavedStateHandle.clearTimelineAnchor() {
@@ -87,6 +97,9 @@ internal const val SAVED_PIXEL_OFFSET = "timeline.anchor.offset"
 internal const val SAVED_GENERATION_ID = "timeline.anchor.generation"
 internal const val SAVED_QUERY_DIRECTION = "timeline.anchor.direction"
 internal const val SAVED_QUERY_TIME_ZONE = "timeline.anchor.time-zone"
+internal const val SAVED_QUERY_FIELD = "timeline.anchor.field"
+internal const val SAVED_SIZE = "timeline.anchor.size"
+internal const val SAVED_NAME_KEY = "timeline.anchor.name"
 
 private val TIMELINE_SAVED_STATE_KEYS = listOf(
     SAVED_VOLUME_NAME,
@@ -99,4 +112,7 @@ private val TIMELINE_SAVED_STATE_KEYS = listOf(
     SAVED_GENERATION_ID,
     SAVED_QUERY_DIRECTION,
     SAVED_QUERY_TIME_ZONE,
+    SAVED_QUERY_FIELD,
+    SAVED_SIZE,
+    SAVED_NAME_KEY,
 )

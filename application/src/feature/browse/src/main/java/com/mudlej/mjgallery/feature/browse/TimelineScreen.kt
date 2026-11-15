@@ -117,6 +117,7 @@ fun TimelineScreen(
                             onClick = { items.retry(); callbacks.onRetry() },
                         )
                     }
+                    chrome.sort?.let { MediaSortMenu(it) }
                     if (chrome.onBack == null) MjTopAppBarIconButton(
                         glyph = MjIconGlyph.SETTINGS,
                         contentDescription = stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
@@ -417,4 +418,5 @@ data class TimelineChrome(
     val onBack: (() -> Unit)? = null,
     val backDescription: String? = null,
     val overflow: List<MjOverflowItem> = emptyList(),
+    val sort: MediaSortControl? = null,
 )

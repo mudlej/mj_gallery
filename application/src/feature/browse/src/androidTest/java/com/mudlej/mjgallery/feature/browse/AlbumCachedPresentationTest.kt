@@ -99,10 +99,11 @@ class AlbumCachedPresentationTest {
                     awaitCancellation()
                 }, initialItems = listOf(item)).right()
             }
-            override suspend fun openAlbum(album: AlbumId, timeZoneId: String, target: AlbumContentTarget) =
+            override suspend fun openAlbum(album: AlbumId, timeZoneId: String, target: AlbumContentTarget,
+                direction: com.mudlej.mjgallery.domain.media.TimelineDirection, field: com.mudlej.mjgallery.domain.media.MediaSortField) =
                 error("Catalog test does not open album media")
             override suspend fun catalogAlbumIds(revision: Long) = listOf(item(revision).summary.id).right()
-            override suspend fun albumDays(album: AlbumId, timeZoneId: String) =
+            override suspend fun albumDays(album: AlbumId, timeZoneId: String, field: com.mudlej.mjgallery.domain.media.MediaSortField) =
                 error("Catalog test does not prepare album media navigation")
         }
         val store = ViewModelStore()

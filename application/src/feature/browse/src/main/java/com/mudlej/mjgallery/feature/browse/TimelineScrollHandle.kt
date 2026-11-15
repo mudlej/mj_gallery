@@ -71,25 +71,9 @@ import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.design.LocalHorizontalNavigationGesture
 import com.mudlej.mjgallery.design.excludeHorizontalNavigation
-import com.mudlej.mjgallery.domain.media.TimelineDirection
 import kotlin.math.roundToInt
 
 internal enum class TimelineScrollInteractionMode { HANDLE, YEAR, MONTH, DAY }
-
-internal fun resolveTimelineChronologicalStopDelta(
-    direction: TimelineDirection,
-    physicalStopDelta: Int,
-): Int = when (direction) {
-    TimelineDirection.NEWEST_FIRST -> -physicalStopDelta
-    TimelineDirection.OLDEST_FIRST -> physicalStopDelta
-}
-
-internal val TimelineWheelStepDistance = 24.dp
-internal const val TimelineWheelHoldMillis = 250L
-private val TimelineDateLevelsGap = 16.dp
-private val TimelineYearWheelWidth = 68.dp
-private val TimelineMonthWheelWidth = 84.dp
-private val TimelineDayWheelWidth = 52.dp
 
 @Composable
 internal fun TimelineScrollHandle(
@@ -231,6 +215,7 @@ internal fun TimelineScrollHandle(
     }
 
     BackHandler(enabled = pinned) { dismissPinned(true) }
+    LaunchedEffect(navigation.grouped) { if (!navigation.grouped) dismissPinned(false) }
 
     fun selectPhysicalStops(mode: TimelineScrollInteractionMode, physicalStops: Int): Int {
         val model = currentNavigation
@@ -307,7 +292,7 @@ internal fun TimelineScrollHandle(
         )
         val wheelOffset = if (pinned) pinnedWheelOffset else movingWheelOffset
         val currentMovingWheelTopPx by rememberUpdatedState(with(density) { movingWheelOffset.toPx() })
-        if (draggedFraction != null || pinned) {
+        if (navigation.grouped && (draggedFraction != null || pinned)) {
             TimelineDateWheel(
                 date = displayedDate,
                 navigation = navigation,
@@ -396,7 +381,8 @@ internal fun TimelineScrollHandle(
                     .testTag("timeline-scroll-handle")
                     .semantics {
                     contentDescription = handleDescription
-                    stateDescription = formatTimelineDate(displayedDate, locale, "MMM d yyyy")
+                    stateDescription = if (navigation.grouped) formatTimelineDate(displayedDate, locale, "MMM d yyyy")
+                        else java.text.NumberFormat.getPercentInstance(locale).format(displayedFraction.toDouble())
                     progressBarRangeInfo = ProgressBarRangeInfo(displayedFraction, 0f..1f)
                     setProgress { progress ->
                         if (!progress.isFinite()) return@setProgress false
@@ -414,7 +400,7 @@ internal fun TimelineScrollHandle(
                             currentOnInteractionFinished.value()
                         }
                     }
-                    customActions = listOf(
+                    if (navigation.grouped) customActions = listOf(
                         CustomAccessibilityAction(earlierYear) {
                             moveChronologically(TimelineScrollInteractionMode.YEAR, -1)
                         },
@@ -436,7 +422,7 @@ internal fun TimelineScrollHandle(
                     )
                     }
                     .onKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) false else when {
+                    if (event.type != KeyEventType.KeyDown || !currentNavigation.grouped) false else when {
                         event.key == Key.DirectionUp -> movePhysically(TimelineScrollInteractionMode.DAY, -1)
                         event.key == Key.DirectionDown -> movePhysically(TimelineScrollInteractionMode.DAY, 1)
                         event.key == Key.PageUp && event.isCtrlPressed ->
@@ -525,7 +511,7 @@ internal fun TimelineScrollHandle(
                                 val event = if (pinned) awaitPointerEvent() else if (waitMillis <= 0L) null
                                     else withTimeoutOrNull(waitMillis) { awaitPointerEvent() }
                                 if (event == null) {
-                                    val hit = wheelHitTargets.hit(lastPosition)
+                                    val hit = if (currentNavigation.grouped) wheelHitTargets.hit(lastPosition) else null
                                     when {
                                         hit == null -> dwell = null
                                         waiting?.first == hit -> enterWheels(hit)
@@ -543,7 +529,7 @@ internal fun TimelineScrollHandle(
                                 lastPosition = position
                                 val deltaY = position.y - previousY
                                 previousY = position.y
-                                val wheelHit = wheelHitTargets.hit(position)
+                                val wheelHit = if (currentNavigation.grouped) wheelHitTargets.hit(position) else null
                                 if (!pinned) {
                                     val held = dwell
                                     if (wheelHit == null) dwell = null

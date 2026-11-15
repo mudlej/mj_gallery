@@ -262,7 +262,7 @@ private fun TrashGrid(presentation: TrashPresentation, items: LazyPagingItems<Tr
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp).semantics { heading() })
                     is TrashGridEntry.Media -> {
-                        val item = items[entry.sourceIndex] ?: entry.item
+                        val item = try { items[entry.sourceIndex] } catch (_: IndexOutOfBoundsException) { null } ?: entry.item
                         val retention = trashRetentionLabel(item.expiresAtSeconds, nowSeconds)
                         val name = BidiFormatter.getInstance(locale).unicodeWrap(item.media.displayName)
                         val mediaDescription = if (item.media.key.kind == MediaKind.VIDEO) {

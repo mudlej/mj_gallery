@@ -259,6 +259,8 @@ internal fun AppShell(
         androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = activity, factory = hiltViewModelFactory)
     val hiddenEntry = remember { HiddenEntryTaps() }
     val transfers = rememberTransferIntegration(activity, hiltViewModelFactory, current)
+    val dateCorrections: com.mudlej.mjgallery.feature.browse.DateCorrectionsViewModel =
+        androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = activity, factory = hiltViewModelFactory)
     var transferBarHeight by remember { mutableStateOf(0) }
     LaunchedEffect(transfers.operation?.id) { if (transfers.operation == null) transferBarHeight = 0 }
     val folderToOpen by transfers.model.folderToOpen.collectAsState()
@@ -367,7 +369,7 @@ internal fun AppShell(
             val decoratedEntries = appRouteEntries(backStack.map { it as AppNavKey }, AppRouteInputs(
                 activity = activity,
                 factory = hiltViewModelFactory,
-                initialPreferences = initialPreferences,
+                initialPreferences = preferences,
                 preferences = preferenceStore,
                 preview = previewRenderer,
                 prefetch = previewPrefetchLifecycle,
@@ -474,6 +476,7 @@ internal fun AppShell(
         com.mudlej.mjgallery.feature.browse.MediaDetailsSheet(details)
         com.mudlej.mjgallery.feature.browse.MediaMutationDialogs(mutations, previewRenderer)
         com.mudlej.mjgallery.feature.browse.MediaTransferFeedback(transfers.model, snackbar = snackbar)
+        com.mudlej.mjgallery.feature.browse.DateCorrectionsPrompt(dateCorrections, snackbar)
     }
 }
 internal fun AppNavKey?.showsRootNavigation(

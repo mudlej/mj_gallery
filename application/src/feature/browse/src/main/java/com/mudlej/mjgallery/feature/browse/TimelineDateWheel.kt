@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.ZoneId
+import com.mudlej.mjgallery.domain.media.TimelineDirection
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -381,3 +382,18 @@ internal fun formatTimelineDate(date: LocalDate, locale: Locale, skeleton: Strin
     val instant = date.atStartOfDay(ZoneId.systemDefault()).toInstant()
     return formatter.format(Date.from(instant))
 }
+
+internal fun resolveTimelineChronologicalStopDelta(
+    direction: TimelineDirection,
+    physicalStopDelta: Int,
+): Int = when (direction) {
+    TimelineDirection.NEWEST_FIRST -> -physicalStopDelta
+    TimelineDirection.OLDEST_FIRST -> physicalStopDelta
+}
+
+internal val TimelineWheelStepDistance = 24.dp
+internal const val TimelineWheelHoldMillis = 250L
+internal val TimelineDateLevelsGap = 16.dp
+internal val TimelineYearWheelWidth = 68.dp
+internal val TimelineMonthWheelWidth = 84.dp
+internal val TimelineDayWheelWidth = 52.dp

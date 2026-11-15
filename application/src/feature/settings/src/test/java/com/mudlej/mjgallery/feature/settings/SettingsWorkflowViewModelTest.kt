@@ -283,6 +283,12 @@ class SettingsWorkflowViewModelTest {
             layout: CollectionLayout,
         ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
 
+        override suspend fun updateSort(
+            surface: com.mudlej.mjgallery.preferences.MediaSortSurface,
+            field: com.mudlej.mjgallery.domain.media.MediaSortField,
+            direction: com.mudlej.mjgallery.domain.media.TimelineDirection,
+        ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
+
         override suspend fun updateNavigationAnimations(
             enabled: Boolean,
         ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()

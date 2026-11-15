@@ -130,13 +130,13 @@ abstract class TrashProjectionDao {
         INSERT INTO media_item (
             volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, accessEpoch,
-            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue
+            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue, nameSortKey
         )
         SELECT volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, candidateAccessEpoch,
             9223372036854775807 - timelineInstant,
             9223372036854775807 - dateAdded,
-            9223372036854775807 - mediaStoreId
+            9223372036854775807 - mediaStoreId, nameSortKey
         FROM reconcile_staging
         WHERE runId = :runId AND volumeName = :volumeName
           AND isPending = 0 AND isTrashed = 0
@@ -148,7 +148,16 @@ abstract class TrashProjectionDao {
             size = excluded.size, accessEpoch = excluded.accessEpoch,
             timelineSortInstant = excluded.timelineSortInstant,
             dateAddedSortValue = excluded.dateAddedSortValue,
-            mediaStoreIdSortValue = excluded.mediaStoreIdSortValue
+            mediaStoreIdSortValue = excluded.mediaStoreIdSortValue,
+            nameSortKey = CASE WHEN media_item.displayName = excluded.displayName AND excluded.nameSortKey = ''
+                THEN media_item.nameSortKey ELSE excluded.nameSortKey END
+        WHERE media_item.relativePath IS NOT excluded.relativePath
+           OR media_item.displayName != excluded.displayName OR media_item.mimeType != excluded.mimeType
+           OR media_item.width != excluded.width OR media_item.height != excluded.height
+           OR media_item.durationMillis != excluded.durationMillis
+           OR media_item.timelineInstant != excluded.timelineInstant OR media_item.dateAdded != excluded.dateAdded
+           OR media_item.generationModified != excluded.generationModified OR media_item.size != excluded.size
+           OR media_item.accessEpoch != excluded.accessEpoch
         """,
     )
     protected abstract suspend fun copyVolumeRun(runId: String, volumeName: String)
@@ -157,10 +166,10 @@ abstract class TrashProjectionDao {
         INSERT OR REPLACE INTO reconcile_staging (
             runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
             height, durationMillis, timelineInstant, dateAdded, generationModified, size,
-            isPending, isTrashed, candidateAccessEpoch, seenInFinalFence
+            isPending, isTrashed, candidateAccessEpoch, seenInFinalFence, nameSortKey
         ) SELECT :runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
             height, durationMillis, timelineInstant, dateAdded, generationModified, size,
-            0, 0, accessEpoch, 1 FROM media_item WHERE volumeName = :volumeName
+            0, 0, accessEpoch, 1, nameSortKey FROM media_item WHERE volumeName = :volumeName
         """,
     )
     abstract suspend fun stageVolumeBackup(runId: String, volumeName: String)

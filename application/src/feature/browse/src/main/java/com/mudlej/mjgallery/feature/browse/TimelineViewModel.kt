@@ -9,6 +9,7 @@ import arrow.core.Either
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
+import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.domain.media.TimelineDirection
@@ -46,8 +47,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -58,8 +57,7 @@ internal class TimelineViewModel private constructor(
     private val savedStateHandle: SavedStateHandle,
     private val requestRefresh: (RefreshTrigger) -> Unit,
     private val retryLibrary: () -> Unit,
-    private val writeGridColumns:
-        suspend (TimelineGridProfile, TimelineGridColumnChoice) -> Either<PreferenceUpdateFailure, Unit>,
+    writeGridColumns: suspend (TimelineGridProfile, TimelineGridColumnChoice) -> Either<PreferenceUpdateFailure, Unit>,
     private val membership: MediaCollectionMembership = MediaCollectionMembership.Timeline,
 ) : ViewModel() {
     @Inject
@@ -83,7 +81,8 @@ internal class TimelineViewModel private constructor(
         this(libraryStates, timelineReader, null, savedStateHandle, {}, {}, { _, _ -> Unit.right() }, membership)
 
     private var anchor = savedStateHandle.readTimelineAnchor()
-    private val query = MutableStateFlow(anchor?.generationIdentity?.query ?: TimelineQuery(TimelineDirection.NEWEST_FIRST, ZoneId.systemDefault().id))
+    private val query = MutableStateFlow(anchor?.generationIdentity?.query
+        ?: TimelineQuery(savedStateHandle.timelineSortDirection(), ZoneId.systemDefault().id, savedStateHandle.timelineSortField()))
     private val mutablePresentation = MutableStateFlow(EMPTY_TIMELINE_PRESENTATION.copy(
         state = if (libraryStates.value is LibraryState.Ready) TimelineScreenState.Opening else TimelineScreenState.Bootstrapping,
     ))
@@ -106,7 +105,7 @@ internal class TimelineViewModel private constructor(
     private var routeAttachmentSequence = 0L
     private var currentRouteAttachmentId: Long? = null
     private var demandedOrdinal: Int? = null
-    private val gridPreferenceWriteMutex = Mutex()
+    private val gridPreferences = TimelineGridPreferenceWriter(writeGridColumns)
     private val returnPlacement = ViewerReturnPlacement()
     val viewerReturn = returnPlacement.state
 
@@ -142,7 +141,7 @@ internal class TimelineViewModel private constructor(
                     }
                     val previous = presentation.value.state as? TimelineScreenState.Content
                     target = previous?.navigationRequest?.takeUnless { it.status == TimelineNavigationStatus.PLACED }
-                        ?.position?.let { TimelineTarget.Date(it.epochDay) }
+                        ?.position?.takeIf { capturedQuery.field.grouped }?.let { TimelineTarget.Date(it.epochDay) }
                         ?: anchor?.revisionTarget() ?: target
                     returnPlacement.pending?.let { target = TimelineTarget.Media(it.position.key, it.position) }
                     val retaining = previous != null && previous.visibility != null &&
@@ -166,7 +165,7 @@ internal class TimelineViewModel private constructor(
 
     fun returnFromViewer(request: ViewerReturnRequest) {
         if (!returnPlacement.begin(request)) return
-        if (request.collection != MediaCollection(membership, direction = query.value.direction)) {
+        if (request.collection != MediaCollection(membership, query.value.direction, query.value.field)) {
             returnPlacement.fallback()
             return
         }
@@ -420,9 +419,7 @@ internal class TimelineViewModel private constructor(
         if (currentRouteAttachmentId == attachmentId) currentRouteAttachmentId = null
     }
 
-    fun requestReflow(reflow: TimelineReflowTarget): Boolean {
-        return requestReflowFromRoute(null, reflow)
-    }
+    fun requestReflow(reflow: TimelineReflowTarget): Boolean = requestReflowFromRoute(null, reflow)
 
     internal fun requestReflowFromRoute(
         attachmentId: Long?,
@@ -456,15 +453,13 @@ internal class TimelineViewModel private constructor(
         return true
     }
 
-    fun updateViewportAnchor(anchor: TimelineViewportAnchor) {
-        updateViewportAnchorFromRoute(null, anchor)
-    }
+    fun updateViewportAnchor(anchor: TimelineViewportAnchor) = updateViewportAnchorFromRoute(null, anchor)
 
     internal fun updateViewportAnchorFromRoute(
         attachmentId: Long?,
         anchor: TimelineViewportAnchor,
     ) {
-        if (returnPlacement.pending != null) return
+        if (returnPlacement.pending != null || anchor.generationIdentity.query != query.value) return
         if (!attachmentId.matchesTimelineRoute(currentRouteAttachmentId)) return
         if (
             attachmentId != null &&
@@ -499,9 +494,7 @@ internal class TimelineViewModel private constructor(
         return true
     }
 
-    fun rejectPlacement(placementId: Long) {
-        rejectPlacementFromRoute(null, placementId)
-    }
+    fun rejectPlacement(placementId: Long) = rejectPlacementFromRoute(null, placementId)
 
     internal fun rejectPlacementFromRoute(attachmentId: Long?, placementId: Long) {
         if (!attachmentId.matchesTimelineRoute(currentRouteAttachmentId)) return
@@ -515,10 +508,15 @@ internal class TimelineViewModel private constructor(
         ) }
     }
 
-    fun updateQuery(query: TimelineQuery) {
+    fun updateQuery(query: TimelineQuery, fromStart: Boolean = false) {
         if (query == this.query.value) return
         returnPlacement.fallback()
-        target = anchor?.toReaderTarget() ?: target
+        if (fromStart) {
+            anchor = null
+            savedStateHandle.clearTimelineAnchor()
+            target = TimelineTarget.Start
+            targetPixelOffset = 0
+        } else target = anchor?.toReaderTarget() ?: target
         readerSnapshot = null
         updateContent { it.copy(navigationIndex = null, navigationRequest = null, settledPlacement = null) }
         this.query.value = query
@@ -526,18 +524,16 @@ internal class TimelineViewModel private constructor(
 
     fun updateTimeZone(timeZoneId: String) = updateQuery(query.value.copy(timeZoneId = timeZoneId))
 
+    fun updateSort(field: MediaSortField, direction: TimelineDirection) {
+        savedStateHandle.writeTimelineSort(field, direction)
+        updateQuery(query.value.copy(direction = direction, field = field), fromStart = true)
+    }
+
     fun requestAccessKinds(): Set<MediaAccessKind> = state.value.requiredAccessKinds()
     fun changeAccessKinds(): Set<MediaAccessKind> = setOf(MediaAccessKind.IMAGE, MediaAccessKind.VIDEO)
     fun permissionResult() = requestRefresh(RefreshTrigger.PERMISSION_RESULT)
-    suspend fun updateGridColumns(
-        profile: TimelineGridProfile,
-        choice: TimelineGridColumnChoice,
-    ): TimelineGridPreferenceWriteResult = gridPreferenceWriteMutex.withLock {
-        when (writeGridColumns(profile, choice)) {
-            is Either.Right -> TimelineGridPreferenceWriteResult.SAVED
-            is Either.Left -> TimelineGridPreferenceWriteResult.FAILED
-        }
-    }
+    suspend fun updateGridColumns(profile: TimelineGridProfile, choice: TimelineGridColumnChoice) =
+        gridPreferences.update(profile, choice)
     fun retry() {
         val library = libraryStates.value as? LibraryState.Ready
         val content = presentation.value.state as? TimelineScreenState.Content

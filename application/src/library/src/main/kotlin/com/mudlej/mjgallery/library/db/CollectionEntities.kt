@@ -39,6 +39,7 @@ data class CollectionProjectionControlEntity(
     val triggersEnabled: Boolean,
     @ColumnInfo(defaultValue = "1") val cachedRebuildAllowed: Boolean = true,
     @ColumnInfo(defaultValue = "''") val sortKeyVersion: String = "",
+    @ColumnInfo(defaultValue = "''") val mediaNameKeyVersion: String = "",
 )
 
 @Entity(

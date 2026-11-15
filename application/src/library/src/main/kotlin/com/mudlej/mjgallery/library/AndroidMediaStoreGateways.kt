@@ -17,7 +17,10 @@ import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.TimelineDateSources
 import com.mudlej.mjgallery.domain.media.timelineInstant
+import com.mudlej.mjgallery.library.db.CaptureDateDao
+import java.time.ZoneId
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,6 +45,7 @@ class AndroidMountedVolumeGateway @Inject constructor(
 class AndroidMediaStoreGateway @Inject constructor(
     @ApplicationContext private val context: Context,
     @LibraryIo private val ioDispatcher: CoroutineDispatcher,
+    private val captureDates: CaptureDateDao,
 ) : MediaStoreGateway {
     private val resolver: ContentResolver get() = context.contentResolver
 
@@ -133,12 +137,21 @@ class AndroidMediaStoreGateway @Inject constructor(
                 if (!cursor.moveToFirst()) {
                     null.right()
                 } else {
-                    val row = cursor.toStagedMedia(key.volumeName, key.kind)
+                    val nowMillis = System.currentTimeMillis()
+                    val zone = ZoneId.systemDefault()
+                    val undated = ArrayList<UndatedImage>(1)
+                    val row = cursor.toStagedMedia(key.volumeName, key.kind, nowMillis, zone, 0, undated)
                         ?: return@withCursor MediaStoreFailure.MalformedRow(
                             key.volumeName,
                             key.kind,
                         ).left()
-                    row.right()
+                    val embedded = undated.firstOrNull()?.let { image ->
+                        captureDates.find(key.volumeName, MediaKind.IMAGE, row.mediaStoreId)
+                            ?.embeddedFor(image.sources.dateModifiedSeconds, row.size)
+                            ?.takeIf { captureDates.pendingIn(key.volumeName, MediaKind.IMAGE, listOf(row.mediaStoreId)).isEmpty() }
+                            ?.let { image.sources.copy(embedded = it) }
+                    }
+                    (embedded?.let { row.copy(timelineInstant = timelineInstant(it, nowMillis, zone)) } ?: row).right()
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -264,17 +277,36 @@ class AndroidMediaStoreGateway @Inject constructor(
             includeInactive = true,
         ) { cursor ->
             val rows = ArrayList<StagedMedia>(BATCH_SIZE)
+            val undated = ArrayList<UndatedImage>()
+            val nowMillis = System.currentTimeMillis()
+            val zone = ZoneId.systemDefault()
+            suspend fun stage() {
+                if (undated.isNotEmpty()) {
+                    val ids = undated.map { rows[it.index].mediaStoreId }
+                    val cached = captureDates.findIn(volume, MediaKind.IMAGE, ids).associateBy { it.mediaStoreId }
+                    val waiting = if (cached.isEmpty()) emptySet() else captureDates.pendingIn(volume, MediaKind.IMAGE, ids).toSet()
+                    for (image in undated) {
+                        val row = rows[image.index]
+                        if (row.mediaStoreId in waiting) continue
+                        val embedded = cached[row.mediaStoreId]
+                            ?.embeddedFor(image.sources.dateModifiedSeconds, row.size) ?: continue
+                        rows[image.index] = row.copy(
+                            timelineInstant = timelineInstant(image.sources.copy(embedded = embedded), nowMillis, zone),
+                        )
+                    }
+                    undated.clear()
+                }
+                runSink.stage(rows)
+                rows.clear()
+            }
             while (cursor.moveToNext()) {
                 currentCoroutineContext().ensureActive()
-                val row = cursor.toStagedMedia(volume, kind)
+                val row = cursor.toStagedMedia(volume, kind, nowMillis, zone, rows.size, undated)
                     ?: return@withCursor MediaStoreFailure.MalformedRow(volume, kind).left()
                 rows += row
-                if (rows.size == BATCH_SIZE) {
-                    runSink.stage(rows)
-                    rows.clear()
-                }
+                if (rows.size == BATCH_SIZE) stage()
             }
-            if (rows.isNotEmpty()) runSink.stage(rows)
+            if (rows.isNotEmpty()) stage()
             Unit.right()
         }
     }
@@ -349,18 +381,35 @@ class AndroidMediaStoreGateway @Inject constructor(
         }
     }
 
-    private fun Cursor.toStagedMedia(volume: String, kind: MediaKind): StagedMedia? {
+    private class UndatedImage(val index: Int, val sources: TimelineDateSources)
+
+    private fun Cursor.toStagedMedia(
+        volume: String,
+        kind: MediaKind,
+        nowMillis: Long,
+        zone: ZoneId,
+        index: Int,
+        undated: MutableList<UndatedImage>,
+    ): StagedMedia? {
         val id = getLong(getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
         val dateTaken = getLong(getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_TAKEN))
         val dateAdded = getLong(getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)).coerceAtLeast(0L)
         if (id < 0L) return null
-        val instant = timelineInstant(dateTaken, dateAdded)
+        val displayName = getString(getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)).orEmpty()
+        val sources = TimelineDateSources(
+            dateTakenMillis = dateTaken,
+            dateModifiedSeconds = getLong(getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_MODIFIED)),
+            dateAddedSeconds = dateAdded,
+            displayName = displayName,
+        )
+        if (kind == MediaKind.IMAGE && dateTaken <= 0L) undated += UndatedImage(index, sources)
+        val instant = timelineInstant(sources, nowMillis, zone)
         return StagedMedia(
             volumeName = volume,
             kind = kind,
             mediaStoreId = id,
             relativePath = getString(getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)),
-            displayName = getString(getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)).orEmpty(),
+            displayName = displayName,
             mimeType = getString(getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)).orEmpty(),
             width = getInt(getColumnIndexOrThrow(MediaStore.MediaColumns.WIDTH)).coerceAtLeast(0),
             height = getInt(getColumnIndexOrThrow(MediaStore.MediaColumns.HEIGHT)).coerceAtLeast(0),
@@ -404,6 +453,7 @@ class AndroidMediaStoreGateway @Inject constructor(
             MediaStore.MediaColumns.DURATION,
             MediaStore.MediaColumns.DATE_TAKEN,
             MediaStore.MediaColumns.DATE_ADDED,
+            MediaStore.MediaColumns.DATE_MODIFIED,
             MediaStore.MediaColumns.GENERATION_MODIFIED,
             MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.IS_PENDING,

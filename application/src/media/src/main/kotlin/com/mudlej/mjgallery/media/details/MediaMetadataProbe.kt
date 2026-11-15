@@ -17,6 +17,7 @@ import com.mudlej.mjgallery.domain.media.LocationDetails
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.ProbedMetadata
+import com.mudlej.mjgallery.domain.media.parseExifDateTime
 import com.mudlej.mjgallery.domain.media.VideoDetails
 import com.mudlej.mjgallery.media.contentUri
 import dagger.Binds

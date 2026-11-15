@@ -211,7 +211,7 @@ class AlbumViewModelRaceTest {
         override suspend fun catalogAlbumIds(revision: Long) =
             if (revision == this.revision) listOf(ALBUM).right() else AlbumReaderFailure.STALE_GENERATION.left()
 
-        override suspend fun albumDays(album: AlbumId, timeZoneId: String) =
+        override suspend fun albumDays(album: AlbumId, timeZoneId: String, field: com.mudlej.mjgallery.domain.media.MediaSortField) =
             com.mudlej.mjgallery.domain.media.TimelineDayIndex.Builder(revision, timeZoneId).apply {
                 check(album == ALBUM)
                 append(java.time.Instant.ofEpochMilli(POSITION.timelineInstant).atZone(java.time.ZoneId.of(timeZoneId))
@@ -235,6 +235,8 @@ class AlbumViewModelRaceTest {
             album: AlbumId,
             timeZoneId: String,
             target: AlbumContentTarget,
+            direction: com.mudlej.mjgallery.domain.media.TimelineDirection,
+            field: com.mudlej.mjgallery.domain.media.MediaSortField,
         ) = run {
             albumTargets += target
             val captured = revision

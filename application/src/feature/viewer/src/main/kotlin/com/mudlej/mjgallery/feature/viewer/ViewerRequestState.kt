@@ -8,6 +8,7 @@ import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
 import com.mudlej.mjgallery.domain.media.MediaKeyCodec
+import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.TimelineDirection
@@ -28,6 +29,7 @@ fun MediaViewingRequest.toViewerBundle(): Bundle = Bundle().apply {
         }
     }
     putString("direction", collection.direction.name)
+    putString("field", collection.field.name)
     putByteArray("key", MediaKeyCodec().encode(item.key))
     putString("name", item.displayName)
     putString("mime", item.mimeType)
@@ -47,10 +49,12 @@ fun Bundle.viewerRequest(): MediaViewingRequest? {
     if (REQUIRED_LONG_FIELDS.any { !containsKey(it) || rawValue(it) !is Long }) return null
     val membership = when (getInt("version")) {
         1 -> legacyMembership() ?: return null
-        2, MEDIA_COLLECTION_DESCRIPTOR_VERSION -> membership() ?: return null
+        2, 3, MEDIA_COLLECTION_DESCRIPTOR_VERSION -> membership() ?: return null
         else -> return null
     }
     val direction = TimelineDirection.entries.firstOrNull { it.name == getString("direction") } ?: return null
+    val field = if (getInt("version") < MEDIA_COLLECTION_DESCRIPTOR_VERSION) MediaSortField.DATE_TAKEN
+        else MediaSortField.entries.firstOrNull { it.name == getString("field") } ?: return null
     val key = getByteArray("key")?.let { MediaKeyCodec().decode(it).getOrNull() } ?: return null
     val name = getString("name") ?: return null
     val mime = getString("mime") ?: return null
@@ -61,7 +65,7 @@ fun Bundle.viewerRequest(): MediaViewingRequest? {
         if (rawValue("trash.at") !is Long || getLong("trash.at") < 0) return null
         getLong("trash.at")
     } else null
-    return MediaViewingRequest(MediaCollection(membership, direction), MediaTile(key, name, mime,
+    return MediaViewingRequest(MediaCollection(membership, direction, field), MediaTile(key, name, mime,
         getInt("width"), getInt("height"), getLong("duration"), getLong("instant"),
         getLong("added"), getLong("generation"), getLong("size"),
         if (trash) com.mudlej.mjgallery.domain.media.MediaReadContext.TRASH else com.mudlej.mjgallery.domain.media.MediaReadContext.ACTIVE,

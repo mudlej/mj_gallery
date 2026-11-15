@@ -197,6 +197,12 @@ class AppLocalePolicyTest {
             layout: CollectionLayout,
         ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
 
+        override suspend fun updateSort(
+            surface: MediaSortSurface,
+            field: com.mudlej.mjgallery.domain.media.MediaSortField,
+            direction: com.mudlej.mjgallery.domain.media.TimelineDirection,
+        ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
         override suspend fun updateFoldersLayout(
             layout: CollectionLayout,
         ): Either<PreferenceUpdateFailure, Unit> = error("Not used")

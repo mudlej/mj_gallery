@@ -119,22 +119,6 @@ interface FolderDao {
     @Query(FolderSql.DESCENDANT_COUNT)
     suspend fun descendantCount(expectedRevision: Long, volumeName: String, parent: String): Int
 
-    @Query(FolderSql.DIRECT_START)
-    suspend fun directStart(
-        expectedRevision: Long,
-        volumeName: String,
-        parent: String,
-        limit: Int,
-    ): List<TimelinePageRow>
-
-    @Query(FolderSql.DIRECT_END)
-    suspend fun directEnd(
-        expectedRevision: Long,
-        volumeName: String,
-        parent: String,
-        limit: Int,
-    ): List<TimelinePageRow>
-
     @Query(FolderSql.DIRECT_COUNT)
     suspend fun directCount(expectedRevision: Long, volumeName: String, parent: String): Int
 
@@ -146,41 +130,6 @@ interface FolderDao {
         kind: MediaKind,
         mediaStoreId: Long,
     ): TimelinePageRow?
-
-    @Query(FolderSql.DIRECT_BEFORE)
-    suspend fun directBefore(
-        expectedRevision: Long,
-        volumeName: String,
-        parent: String,
-        timelineSortInstant: Long,
-        dateAddedSortValue: Long,
-        kind: MediaKind,
-        mediaStoreIdSortValue: Long,
-        limit: Int,
-    ): List<TimelinePageRow>
-
-    @Query(FolderSql.DIRECT_AFTER)
-    suspend fun directAfter(
-        expectedRevision: Long,
-        volumeName: String,
-        parent: String,
-        timelineSortInstant: Long,
-        dateAddedSortValue: Long,
-        kind: MediaKind,
-        mediaStoreIdSortValue: Long,
-        limit: Int,
-    ): List<TimelinePageRow>
-
-    @Query(FolderSql.DIRECT_COUNT_BEFORE)
-    suspend fun directCountBefore(
-        expectedRevision: Long,
-        volumeName: String,
-        parent: String,
-        timelineSortInstant: Long,
-        dateAddedSortValue: Long,
-        kind: MediaKind,
-        mediaStoreIdSortValue: Long,
-    ): Int
 }
 
 internal object FolderSql {
@@ -210,9 +159,6 @@ internal object FolderSql {
     private const val DIRECT = ACTIVE_MEDIA + """
         AND ((:parent = '' AND (m.relativePath IS NULL OR m.relativePath = ''))
           OR (:parent != '' AND m.relativePath = :parent))
-    """
-    private const val MEDIA_ORDER = """
-        ORDER BY m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind, m.mediaStoreIdSortValue
     """
     private const val CHILD_SELECT = """
         SELECT n.volumeName, n.relativePath, n.itemCount, s.englishKey, s.arabicKey,
@@ -327,29 +273,7 @@ internal object FolderSql {
     const val CHILDREN_AR_COUNT_BEFORE = "SELECT COUNT(*) " + CHILD_COUNT_FROM_AR +
         " AND (s.arabicKey, s.relativePath) < (:sortKey, :relativePath)"
 
-    const val DIRECT_START = MEDIA + DIRECT + MEDIA_ORDER + " LIMIT :limit"
-    const val DIRECT_END = MEDIA + DIRECT + """
-        ORDER BY m.timelineSortInstant DESC, m.dateAddedSortValue DESC,
-                 m.volumeName DESC, m.kind DESC, m.mediaStoreIdSortValue DESC LIMIT :limit
-    """
     const val DIRECT_COUNT = "SELECT COUNT(*) " + DIRECT
     const val DIRECT_EXACT = MEDIA + DIRECT +
         " AND m.kind = :kind AND m.mediaStoreId = :mediaStoreId LIMIT 1"
-    const val DIRECT_AFTER = MEDIA + DIRECT + """
-        AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,
-             m.mediaStoreIdSortValue) >
-            (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind, :mediaStoreIdSortValue)
-    """ + MEDIA_ORDER + " LIMIT :limit"
-    const val DIRECT_BEFORE = MEDIA + DIRECT + """
-        AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,
-             m.mediaStoreIdSortValue) <
-            (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind, :mediaStoreIdSortValue)
-        ORDER BY m.timelineSortInstant DESC, m.dateAddedSortValue DESC,
-                 m.volumeName DESC, m.kind DESC, m.mediaStoreIdSortValue DESC LIMIT :limit
-    """
-    const val DIRECT_COUNT_BEFORE = "SELECT COUNT(*) " + DIRECT + """
-        AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,
-             m.mediaStoreIdSortValue) <
-            (:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind, :mediaStoreIdSortValue)
-    """
 }

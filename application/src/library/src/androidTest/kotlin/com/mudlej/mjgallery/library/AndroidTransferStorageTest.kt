@@ -43,7 +43,7 @@ class AndroidTransferStorageTest {
     @Before fun setup() = runBlocking {
         fixture = LibraryCoordinatorFixture()
         fixture.volumes.names = setOf(target.volumeName)
-        val media = AndroidMediaStoreGateway(context, Dispatchers.IO)
+        val media = AndroidMediaStoreGateway(context, Dispatchers.IO, fixture.database.captureDateDao())
         val authority = MutationAuthority(fixture.database, fixture.permission, fixture.volumes, media, fixture.gates)
         storage = AndroidTransferStorage(context, authority, media, fixture.volumes, fixture.permission,
             fixture.gates, fixture.database, Dispatchers.IO, object : DiagnosticSink {

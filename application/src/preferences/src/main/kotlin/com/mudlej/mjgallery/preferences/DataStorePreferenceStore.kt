@@ -17,6 +17,8 @@ import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
+import com.mudlej.mjgallery.domain.media.MediaSortField
+import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
@@ -323,6 +325,18 @@ internal class DataStorePreferenceStore(
         layout: CollectionLayout,
     ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.foldersLayout] = layout.name }
 
+    override suspend fun updateSort(
+        surface: MediaSortSurface,
+        field: MediaSortField,
+        direction: TimelineDirection,
+    ): Either<PreferenceUpdateFailure, Unit> {
+        require(surface != MediaSortSurface.TIMELINE || field in TIMELINE_SORT_FIELDS)
+        return update {
+            it[Keys.sortDirection(surface)] = direction.name
+            it[if (surface == MediaSortSurface.TIMELINE) Keys.timelineSortField else Keys.albumContentSortField] = field.name
+        }
+    }
+
     override suspend fun updateNavigationAnimations(
         enabled: Boolean,
     ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.navigationAnimations] = enabled }
@@ -385,6 +399,11 @@ internal class DataStorePreferenceStore(
             expandedFolderMediaGridDensity = expandedFolderMediaGridDensity,
             albumsLayout = albumsLayout,
             foldersLayout = foldersLayout,
+            timelineSortDirection = stored.enumValue(Keys.timelineSortDirection, TimelineDirection.NEWEST_FIRST),
+            albumContentSortDirection = stored.enumValue(Keys.albumContentSortDirection, TimelineDirection.NEWEST_FIRST),
+            albumContentSortField = stored.enumValue(Keys.albumContentSortField, MediaSortField.DATE_TAKEN),
+            timelineSortField = stored.enumValue(Keys.timelineSortField, MediaSortField.DATE_TAKEN)
+                .takeIf { it in TIMELINE_SORT_FIELDS } ?: MediaSortField.DATE_TAKEN,
             navigationAnimations = stored[Keys.navigationAnimations] ?: true,
             secondaryRoutes = secondaryRoutes,
         )
@@ -432,6 +451,10 @@ internal class DataStorePreferenceStore(
         val expandedFolderMediaGridDensity = stringPreferencesKey("folder_media_grid_wide_columns")
         val albumsLayout = stringPreferencesKey("albums_layout")
         val foldersLayout = stringPreferencesKey("folders_layout")
+        val timelineSortDirection = stringPreferencesKey("timeline_sort_direction")
+        val albumContentSortDirection = stringPreferencesKey("album_content_sort_direction")
+        val albumContentSortField = stringPreferencesKey("album_content_sort_field")
+        val timelineSortField = stringPreferencesKey("timeline_sort_field")
         val navigationAnimations = booleanPreferencesKey("navigation_animations")
 
         fun timelineGridColumns(
@@ -445,6 +468,11 @@ internal class DataStorePreferenceStore(
             MediaGridSurface.ALBUMS -> if (profile == TimelineGridProfile.COMPACT) albumsGridDensity else expandedAlbumsGridDensity
             MediaGridSurface.ALBUM_CONTENT -> if (profile == TimelineGridProfile.COMPACT) albumContentGridDensity else expandedAlbumContentGridDensity
             MediaGridSurface.FOLDER_MEDIA -> if (profile == TimelineGridProfile.COMPACT) folderMediaGridDensity else expandedFolderMediaGridDensity
+        }
+
+        fun sortDirection(surface: MediaSortSurface): Preferences.Key<String> = when (surface) {
+            MediaSortSurface.TIMELINE -> timelineSortDirection
+            MediaSortSurface.ALBUM_CONTENT -> albumContentSortDirection
         }
     }
 }

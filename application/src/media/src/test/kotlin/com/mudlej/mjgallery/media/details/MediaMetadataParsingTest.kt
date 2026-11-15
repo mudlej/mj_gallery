@@ -2,6 +2,7 @@ package com.mudlej.mjgallery.media.details
 
 import com.mudlej.mjgallery.domain.media.HdrFormat
 import com.mudlej.mjgallery.domain.media.ImageOrientation
+import com.mudlej.mjgallery.domain.media.parseExifDateTime
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import org.junit.jupiter.api.Assertions.assertEquals

@@ -67,7 +67,7 @@ import com.mudlej.mjgallery.library.FolderEntry
 import com.mudlej.mjgallery.library.FolderTarget
 import com.mudlej.mjgallery.preferences.MediaGridDensity
 import java.text.NumberFormat
-import java.time.Instant
+import com.mudlej.mjgallery.domain.media.sectionDay
 import java.time.ZoneId
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -98,6 +98,7 @@ internal fun FoldersScreen(
     returnedKey: MediaKey? = null,
     selectionBar: (@Composable () -> Unit)? = null,
     additionalActions: @Composable () -> Unit = {},
+    sort: MediaSortControl? = null,
 ) {
     val content = state as? FoldersState.Content
     val pageRefreshFailed = content != null && !content.outdated && pagingIdentity == content.identity &&
@@ -117,6 +118,7 @@ internal fun FoldersScreen(
                 }
                 if (content?.refreshFailed == true || pageRefreshFailed) MjTopAppBarIconButton(MjIconGlyph.REFRESH,
                     stringResource(R.string.browse_folder_retry), retry)
+                sort?.let { MediaSortMenu(it) }
                 if (folder == null) MjTopAppBarIconButton(MjIconGlyph.SETTINGS,
                     stringResource(com.mudlej.mjgallery.design.R.string.design_settings), onOpenSettings)
             })
@@ -199,7 +201,7 @@ private fun FolderGrid(
     val mediaTarget = content.anchor.target as? FolderTarget.Media
     val headerPosition = mediaTarget?.position?.takeIf { content.anchor.dayHeader }
     val targetKey = if (headerPosition != null) folderDayKey(headerPosition.key.volumeName,
-        Instant.ofEpochMilli(headerPosition.timelineInstant).atZone(ZoneId.of(content.identity.query.timeZoneId)).toLocalDate().toEpochDay())
+        content.identity.query.field.sectionDay(headerPosition, ZoneId.of(content.identity.query.timeZoneId)))
         else content.anchor.target.stableKey
     val origin = content.previousViewport?.let { saved ->
         slots.indexOfFirst { !it.dayHeader && it.key == saved.target.stableKey }

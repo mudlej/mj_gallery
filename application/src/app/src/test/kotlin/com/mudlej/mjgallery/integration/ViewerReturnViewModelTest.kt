@@ -120,6 +120,26 @@ class ViewerReturnViewModelTest {
         }
     }
 
+    @Test fun `the return keeps its order and the attributes that order compares across versions`() {
+        for (field in MediaSortField.entries) {
+            val saved = SavedStateHandle()
+            val request = result(MediaCollectionSurface.ALBUM)
+            ViewerReturnViewModel(saved).delivered(request.copy(collection = request.collection.copy(
+                direction = TimelineDirection.OLDEST_FIRST, field = field)))
+            val restored = requireNotNull(ViewerReturnViewModel(SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+                .state.value?.pending)
+            assertEquals(MediaCollection(MediaCollectionMembership.Album(ALBUM), TimelineDirection.OLDEST_FIRST, field), restored.collection)
+            assertEquals(request.item.position(field), restored.position)
+        }
+        val key = MediaKeyCodec().encode(requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull()))
+        fun restore(vararg fields: String) = ViewerReturnViewModel(SavedStateHandle(mapOf(
+            "viewer.return.request" to arrayListOf(*fields), "viewer.return.key" to key))).state.value?.pending
+        val previous = requireNotNull(restore("3", "id", "ALBUM", "external_primary", "Pictures/Test/", "NEWEST_FIRST", "1000", "1"))
+        assertEquals(MediaSortField.DATE_TAKEN, previous.collection.field)
+        assertNull(restore("4", "id", "ALBUM", "external_primary", "Pictures/Test/", "NEWEST_FIRST", "1000", "1", "COLOR", "0", ""))
+        assertNull(restore("4", "id", "ALBUM", "external_primary", "Pictures/Test/", "NEWEST_FIRST", "1000", "1", "SIZE", "-4", ""))
+    }
+
     private fun result(surface: MediaCollectionSurface = MediaCollectionSurface.TIMELINE) = MediaViewingRequest(
         MediaCollection(when (surface) {
             MediaCollectionSurface.TRASH -> MediaCollectionMembership.Trash("صور")

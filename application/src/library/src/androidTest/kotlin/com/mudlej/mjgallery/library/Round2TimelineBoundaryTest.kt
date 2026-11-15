@@ -140,6 +140,15 @@ class Round2TimelineBoundaryTest {
         assertEquals(1, newest.resolvedTarget?.globalOrdinal)
         assertEquals(3L, oldest.resolvedTarget?.position?.key?.mediaStoreId)
         assertEquals(2, oldest.resolvedTarget?.globalOrdinal)
+        suspend fun oldestSurvivor(instant: Long) = requireNotNull(
+            reader.open(
+                TimelineQuery(TimelineDirection.OLDEST_FIRST, "UTC"),
+                TimelineTarget.Media(missing, TimelinePosition(instant, instant, missing)),
+            ).getOrNull()?.resolvedTarget,
+        ).let { it.position.key.mediaStoreId to it.globalOrdinal }
+        assertEquals(1L to 0, oldestSurvivor(5))
+        assertEquals(2L to 1, oldestSurvivor(15))
+        assertEquals(3L to 2, oldestSurvivor(99))
     }
 
     @Test

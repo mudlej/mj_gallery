@@ -72,7 +72,7 @@ internal fun TimelineGeneration.matchesOpening(library: LibraryState.Ready, quer
         (if (membership == MediaCollectionMembership.Timeline) itemCount == library.itemCount else itemCount <= library.itemCount) &&
         (navigation == null || resolvedTarget?.let {
             it.globalOrdinal == navigation.position.globalOrdinal &&
-                java.time.Instant.ofEpochMilli(it.position.timelineInstant).atZone(query.zoneId()).toLocalDate().toEpochDay() == navigation.position.epochDay
+                query.sectionDay(it.position) == navigation.position.epochDay
         } == true)
 
 internal fun TimelineDayIndex.matchesOpening(library: LibraryState.Ready, query: TimelineQuery,

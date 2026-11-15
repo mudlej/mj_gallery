@@ -107,16 +107,17 @@ internal fun TimelineGrid(
         val header = with(density) { 40.dp.roundToPx() }
         val index = content.navigationIndex
         val direction = content.generationIdentity.query.direction
+        val grouped = content.generationIdentity.query.field.grouped
         val textMeasurer = rememberTextMeasurer(cacheSize = 0)
         val headerStyle = MaterialTheme.typography.titleSmall
         val today = stringResource(R.string.browse_timeline_today)
         val yesterday = stringResource(R.string.browse_timeline_yesterday)
         var prepared by remember { mutableStateOf<TimelineNavigation?>(null) }
-        LaunchedEffect(index, columns, edge, constraints.maxHeight, density, bottom, locale, headerStyle) {
+        LaunchedEffect(index, direction, columns, edge, constraints.maxHeight, density, bottom, locale, headerStyle, grouped) {
             if (index == null || index.size == 0) return@LaunchedEffect
             val width = (constraints.maxWidth - 2 * padding - with(density) { 16.dp.roundToPx() }).coerceAtLeast(1)
             prepared = withContext(Dispatchers.Default) {
-                val heights = IntArray(index.size) { displayDay ->
+                val heights = if (!grouped) null else IntArray(index.size) { displayDay ->
                     ensureActive()
                     val day = if (direction == TimelineDirection.NEWEST_FIRST) index.size - 1 - displayDay else displayDay
                     maxOf(header, textMeasurer.measure(
@@ -125,21 +126,21 @@ internal fun TimelineGrid(
                     ).size.height)
                 }
                 TimelineNavigation(index, direction, columns, edge.toFloat(), constraints.maxHeight.toFloat(),
-                    gap.toFloat(), bottom.toFloat(), header.toFloat(), gap.toFloat(), headerHeightsPx = heights)
+                    gap.toFloat(), bottom.toFloat(), header.toFloat(), gap.toFloat(), headerHeightsPx = heights, grouped = grouped)
             }
         }
         val fullGeometry = prepared?.takeIf {
-            it.days.presentationRevision == content.presentationRevision && it.direction == direction &&
+            it.days.presentationRevision == content.presentationRevision && it.direction == direction && it.grouped == grouped &&
                 it.columns == columns && it.tileEdgePx == edge.toFloat() && it.viewportHeightPx == constraints.maxHeight.toFloat() &&
                 it.bottomPaddingPx == bottom.toFloat()
         }
-        val fallback = remember(localLayout, columns, edge, constraints.maxHeight, bottom, header, direction) {
+        val fallback = remember(localLayout, columns, edge, constraints.maxHeight, bottom, header, direction, grouped) {
             val values = localLayout.slots.filterIsInstance<TimelineLocalSlot.Media>().map { it.item }
             if (values.isEmpty()) null else {
                 val builder = TimelineDayIndex.Builder(content.presentationRevision, content.generationIdentity.query.timeZoneId)
                 values.groupingBy { it.epochDay }.eachCount().toSortedMap().forEach { (day, count) -> builder.append(day, count) }
                 TimelineNavigation(builder.build(), direction, columns, edge.toFloat(), constraints.maxHeight.toFloat(),
-                    gap.toFloat(), bottom.toFloat(), header.toFloat(), gap.toFloat(), values.first().globalOrdinal)
+                    gap.toFloat(), bottom.toFloat(), header.toFloat(), gap.toFloat(), values.first().globalOrdinal, grouped = grouped)
             }
         }
         val navigation = fullGeometry ?: fallback
@@ -342,11 +343,7 @@ internal fun TimelineGrid(
                     val local = currentLayout.mediaSlot(position.globalOrdinal)
                         ?.let(currentLayout::mediaAtSlot)
                         ?.takeIf { item ->
-                            item.globalOrdinal == position.globalOrdinal &&
-                                java.time.Instant.ofEpochMilli(item.position.timelineInstant)
-                                    .atZone(currentContent.generationIdentity.query.zoneId())
-                                    .toLocalDate()
-                                    .toEpochDay() == position.epochDay
+                            item.globalOrdinal == position.globalOrdinal && item.epochDay == position.epochDay
                         }
                         ?.let { item ->
                             TimelineViewportAnchor(

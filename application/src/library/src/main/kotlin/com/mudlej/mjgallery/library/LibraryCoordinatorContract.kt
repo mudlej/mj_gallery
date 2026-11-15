@@ -42,3 +42,8 @@ internal fun com.mudlej.mjgallery.library.db.PublishedProjection.visibility() = 
     checkpoints.filter { it.isTimelineReady(accessEpoch) }
         .associate { it.volumeName to it.opaqueVersion },
 )
+
+internal fun LibraryState.advancedTo(projection: com.mudlej.mjgallery.library.db.PublishedProjection): LibraryState =
+    if (this is LibraryState.Ready && scope == projection.scope && visibility == projection.visibility() &&
+        presentationRevision < projection.presentationRevision
+    ) copy(itemCount = projection.itemCount, presentationRevision = projection.presentationRevision) else this

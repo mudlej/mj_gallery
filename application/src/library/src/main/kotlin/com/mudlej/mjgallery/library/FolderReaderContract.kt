@@ -4,7 +4,9 @@ import androidx.paging.PagingData
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import kotlinx.coroutines.flow.Flow
@@ -13,7 +15,14 @@ interface FolderReader {
     suspend fun open(query: FolderQuery, target: FolderTarget? = null): Either<FolderReaderFailure, FolderGeneration>
 }
 
-data class FolderQuery(val folder: FolderId?, val localeTag: String, val timeZoneId: String, val retainEmpty: Boolean = false)
+data class FolderQuery(
+    val folder: FolderId?,
+    val localeTag: String,
+    val timeZoneId: String,
+    val retainEmpty: Boolean = false,
+    val direction: TimelineDirection = TimelineDirection.NEWEST_FIRST,
+    val field: MediaSortField = MediaSortField.DATE_TAKEN,
+)
 
 enum class FolderReaderFailure {
     NOT_READY, STALE_GENERATION, DATABASE_BUSY, DATABASE_IO, DATABASE_FULL, DATABASE_UNAVAILABLE,

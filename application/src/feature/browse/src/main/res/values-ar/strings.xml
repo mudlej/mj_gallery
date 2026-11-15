@@ -134,4 +134,25 @@
         <item quantity="many">%1$s عنصرًا غير متاح أو تغيّر</item>
         <item quantity="other">%1$s عنصر غير متاح أو تغيّر</item>
     </plurals>
+    <plurals name="browse_dates_found">
+        <item quantity="zero">لا توجد عناصر لترتيبها</item>
+        <item quantity="one">يمكن ترتيب عنصر واحد حسب تاريخ التقاطه</item>
+        <item quantity="two">يمكن ترتيب عنصرين حسب تاريخ التقاطهما</item>
+        <item quantity="few">يمكن ترتيب %1$s عناصر حسب تاريخ التقاطها</item>
+        <item quantity="many">يمكن ترتيب %1$s عنصرًا حسب تاريخ التقاطها</item>
+        <item quantity="other">يمكن ترتيب %1$s عنصر حسب تاريخ التقاطها</item>
+    </plurals>
+    <string name="browse_dates_refresh">رتّب الآن</string>
+    <string name="browse_sort">ترتيب</string>
+    <string name="browse_sort_by">ترتيب حسب</string>
+    <string name="browse_sort_date_taken">تاريخ الالتقاط</string>
+    <string name="browse_sort_newest_first">الأحدث أولًا</string>
+    <string name="browse_sort_oldest_first">الأقدم أولًا</string>
+    <string name="browse_sort_date_added">تاريخ الإضافة</string>
+    <string name="browse_sort_name">الاسم</string>
+    <string name="browse_sort_size">الحجم</string>
+    <string name="browse_sort_a_to_z">من أ إلى ي</string>
+    <string name="browse_sort_z_to_a">من ي إلى أ</string>
+    <string name="browse_sort_largest_first">الأكبر أولًا</string>
+    <string name="browse_sort_smallest_first">الأصغر أولًا</string>
 </resources>

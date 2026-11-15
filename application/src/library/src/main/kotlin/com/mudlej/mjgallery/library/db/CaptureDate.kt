@@ -1,0 +1,150 @@
+package com.mudlej.mjgallery.library.db
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Upsert
+import androidx.room.withTransaction
+import com.mudlej.mjgallery.domain.media.EmbeddedCaptureDate
+import com.mudlej.mjgallery.domain.media.MediaKind
+
+@Entity(tableName = "capture_date", primaryKeys = ["volumeName", "kind", "mediaStoreId"])
+data class CaptureDateEntity(
+    val volumeName: String,
+    val kind: MediaKind,
+    val mediaStoreId: Long,
+    val dateModifiedSeconds: Long,
+    val size: Long,
+    val instant: Long?,
+    val weak: Boolean,
+) {
+    fun embeddedFor(dateModifiedSeconds: Long, size: Long): EmbeddedCaptureDate? =
+        if (matches(dateModifiedSeconds, size)) instant?.let { EmbeddedCaptureDate(it, weak) } else null
+
+    fun matches(dateModifiedSeconds: Long, size: Long): Boolean =
+        this.dateModifiedSeconds == dateModifiedSeconds && this.size == size
+}
+
+@Entity(tableName = "pending_date", primaryKeys = ["volumeName", "kind", "mediaStoreId"])
+data class PendingDateEntity(
+    val volumeName: String,
+    val kind: MediaKind,
+    val mediaStoreId: Long,
+    val generationModified: Long,
+    val timelineInstant: Long,
+)
+
+@Entity(tableName = "date_rule_state")
+data class DateRuleStateEntity(@PrimaryKey val volumeName: String, val ruleVersion: Int)
+
+data class IndexedDate(val mediaStoreId: Long, val timelineInstant: Long, val generationModified: Long)
+
+data class PendingDateMove(val previous: Long, val next: Long)
+
+private const val PENDING_FOR_ITEM = """
+    FROM pending_date AS p
+    WHERE p.volumeName = media_item.volumeName AND p.kind = media_item.kind
+      AND p.mediaStoreId = media_item.mediaStoreId
+"""
+
+private const val EFFECTIVE = """
+    FROM pending_date AS p
+    JOIN media_item AS m
+      ON m.volumeName = p.volumeName AND m.kind = p.kind AND m.mediaStoreId = p.mediaStoreId
+    WHERE m.accessEpoch = :epoch AND m.generationModified = p.generationModified
+      AND m.timelineInstant != p.timelineInstant AND p.timelineInstant >= 0
+"""
+
+private const val VISIBLE_PENDING = """
+      AND EXISTS (
+          SELECT 1 FROM access_state AS a
+          WHERE a.singletonId = 1 AND a.phase = 'READY' AND a.accessEpoch = m.accessEpoch
+            AND ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED') OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
+      )
+      AND EXISTS (
+          SELECT 1 FROM volume_checkpoint AS v
+          WHERE v.volumeName = m.volumeName AND v.mounted = 1 AND v.reconcileState = 'READY'
+            AND v.committedAccessEpoch = m.accessEpoch
+      )
+""" + NOT_HIDDEN
+
+@Dao
+abstract class CaptureDateDao {
+    @Query("SELECT * FROM capture_date WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id")
+    abstract suspend fun find(volume: String, kind: MediaKind, id: Long): CaptureDateEntity?
+
+    @Query("SELECT * FROM capture_date WHERE volumeName = :volume AND kind = :kind AND mediaStoreId IN (:ids)")
+    abstract suspend fun findIn(volume: String, kind: MediaKind, ids: List<Long>): List<CaptureDateEntity>
+
+    @Query("SELECT * FROM capture_date WHERE volumeName = :volume AND kind = :kind")
+    abstract suspend fun all(volume: String, kind: MediaKind): List<CaptureDateEntity>
+
+    @Upsert abstract suspend fun upsert(rows: List<CaptureDateEntity>)
+
+    @Query("DELETE FROM capture_date WHERE volumeName = :volume AND kind = :kind AND mediaStoreId IN (:ids)")
+    abstract suspend fun delete(volume: String, kind: MediaKind, ids: List<Long>)
+
+    @Query("""
+        SELECT mediaStoreId, timelineInstant, generationModified FROM media_item
+        WHERE volumeName = :volume AND kind = :kind AND accessEpoch = :epoch AND mediaStoreId IN (:ids)
+    """)
+    abstract suspend fun indexed(volume: String, kind: MediaKind, epoch: Long, ids: List<Long>): List<IndexedDate>
+
+    @Upsert abstract suspend fun upsertPending(rows: List<PendingDateEntity>)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM pending_date)") abstract suspend fun hasPending(): Boolean
+
+    @Query("SELECT mediaStoreId FROM pending_date WHERE volumeName = :volume AND kind = :kind AND mediaStoreId IN (:ids)")
+    abstract suspend fun pendingIn(volume: String, kind: MediaKind, ids: List<Long>): List<Long>
+
+    @Query("SELECT COUNT(*) $EFFECTIVE") abstract suspend fun pendingCount(epoch: Long): Int
+
+    @Query("SELECT m.timelineInstant AS previous, p.timelineInstant AS next $EFFECTIVE $VISIBLE_PENDING")
+    internal abstract suspend fun visiblePendingMoves(epoch: Long): List<PendingDateMove>
+
+    @Query("""
+        UPDATE media_item
+        SET timelineInstant = (SELECT p.timelineInstant $PENDING_FOR_ITEM),
+            timelineSortInstant = 9223372036854775807 - (SELECT p.timelineInstant $PENDING_FOR_ITEM)
+        WHERE accessEpoch = :epoch AND EXISTS (
+            SELECT 1 $PENDING_FOR_ITEM
+              AND p.generationModified = media_item.generationModified
+              AND p.timelineInstant != media_item.timelineInstant AND p.timelineInstant >= 0
+        )
+    """)
+    internal abstract suspend fun movePending(epoch: Long): Int
+
+    @Query("DELETE FROM pending_date") abstract suspend fun clearPending()
+
+    @Query("SELECT ruleVersion FROM date_rule_state WHERE volumeName = :volume")
+    abstract suspend fun ruleVersion(volume: String): Int?
+
+    @Upsert abstract suspend fun markRule(state: DateRuleStateEntity)
+}
+
+internal suspend fun LibraryDatabase.applyPendingDates(expectedEpoch: Long): Boolean = withTransaction {
+    val dates = captureDateDao()
+    val library = libraryDao()
+    val access = library.accessState()
+    if (access?.phase != AccessPhase.READY || access.accessEpoch != expectedEpoch) return@withTransaction false
+    val moves = dates.visiblePendingMoves(expectedEpoch)
+    val bulk = dates.pendingCount(expectedEpoch) > BULK_APPLY_THRESHOLD
+    if (bulk) library.setCollectionTriggers(false)
+    val changed = dates.movePending(expectedEpoch) > 0
+    if (bulk && changed) {
+        library.beginBulkCollectionProjection(null)
+        library.finishBulkCollectionProjection(null)
+    } else if (bulk) {
+        library.setCollectionTriggers(true)
+    }
+    if (changed) {
+        library.advancePresentationRevisionTransaction(
+            TimelineDayAdvance.Delta(moves.map(PendingDateMove::previous), moves.map(PendingDateMove::next)),
+        )
+    }
+    dates.clearPending()
+    changed
+}
+
+internal const val BULK_APPLY_THRESHOLD = 5_000

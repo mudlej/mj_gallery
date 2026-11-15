@@ -76,7 +76,9 @@ internal fun SavedStateHandle.folderViewport(): FolderViewport? {
             val instant = savedValue<Long>("folders.media.instant")?.takeIf { it >= 0 } ?: return null
             val added = savedValue<Long>("folders.media.added")?.takeIf { it >= 0 } ?: return null
             val media = MediaKey.create(volume, kind, id).getOrNull() ?: return null
-            FolderTarget.Media(TimelinePosition(instant, added, media), ordinal).takeIf { it.stableKey == key } ?: return null
+            val size = savedValue<Long>("folders.media.size")?.takeIf { it >= 0 } ?: 0L
+            val name = savedValue<String>("folders.media.name").orEmpty()
+            FolderTarget.Media(TimelinePosition(instant, added, media, size, name), ordinal).takeIf { it.stableKey == key } ?: return null
         }
         else -> return null
     }
@@ -101,8 +103,15 @@ internal fun SavedStateHandle.writeFolderViewport(anchor: FolderViewport) {
             this["folders.media.id"] = target.position.key.mediaStoreId
             this["folders.media.instant"] = target.position.timelineInstant
             this["folders.media.added"] = target.position.dateAdded
+            this["folders.media.size"] = target.position.size
+            this["folders.media.name"] = target.position.nameSortKey
         }
     }
+}
+
+internal fun SavedStateHandle.clearFolderViewport() {
+    (FOLDER_FIELDS + MEDIA_FIELDS + listOf("folders.key", "folders.ordinal", "folders.offset", "folders.header", "folders.volume"))
+        .forEach { remove<Any?>(it) }
 }
 
 private inline fun <reified T> SavedStateHandle.savedValue(key: String): T? = get<Any?>(key) as? T
@@ -110,7 +119,7 @@ private fun SavedStateHandle.hasSavedValue(keys: List<String>) = keys.any { get<
 
 private val FOLDER_FIELDS = listOf("folders.folder.volume", "folders.folder.path")
 private val MEDIA_FIELDS = listOf("folders.media.volume", "folders.media.kind", "folders.media.id",
-    "folders.media.instant", "folders.media.added")
+    "folders.media.instant", "folders.media.added", "folders.media.size", "folders.media.name")
 
 private fun restoredFolderKey(value: String): FolderId? {
     val lengthEnd = value.indexOf(':', 7).takeIf { it > 7 } ?: return null

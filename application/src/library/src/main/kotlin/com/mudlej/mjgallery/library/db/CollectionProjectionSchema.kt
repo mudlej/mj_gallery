@@ -234,7 +234,7 @@ private fun folderRemove(row: String) = """
               AND membership.kind = $row.kind AND membership.mediaStoreId = $row.mediaStoreId
         ), 0)
     WHERE volumeName = $row.volumeName AND relativePath IN (
-        SELECT folderRelativePath FROM folder_membership
+        SELECT folderRelativePath FROM folder_membership INDEXED BY index_folder_membership_media
         WHERE folderVolumeName = $row.volumeName AND kind = $row.kind
           AND mediaStoreId = $row.mediaStoreId
     );

@@ -101,7 +101,7 @@ class CoverFallbackInstalledTest {
                 val ordered = expected.map { (uri, rank) ->
                     resolver.query(uri, arrayOf(MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DATE_ADDED), null, null, null)!!.use {
                         assertTrue("Published row remains readable: $uri", it.moveToFirst())
-                        Triple(rank, it.getLong(0).takeIf { value -> value > 0 } ?: it.getLong(1) * 1000,
+                        Triple(rank, resolver.productTimelineInstant(uri),
                             android.content.ContentUris.parseId(uri))
                     }
                 }.sortedWith(compareByDescending<Triple<Int, Long, Long>> { it.second }.thenByDescending { it.third })

@@ -8,8 +8,8 @@ import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
-import com.mudlej.mjgallery.domain.media.TimelinePosition
-import com.mudlej.mjgallery.domain.media.timelinePositionComparator
+import com.mudlej.mjgallery.domain.media.mediaPositionComparator
+import com.mudlej.mjgallery.domain.media.position
 import com.mudlej.mjgallery.library.HiddenMedia
 import com.mudlej.mjgallery.library.ViewerReader
 import com.mudlej.mjgallery.library.MutationOperation
@@ -120,8 +120,8 @@ class ViewerViewModel @Inject constructor(
                 candidates.sortedWith(compareBy(order) {
                     it.media.trashPosition ?: com.mudlej.mjgallery.domain.media.TrashPosition(null, it.media.key)
                 })
-            } else candidates.sortedWith(compareBy(timelinePositionComparator(request.collection.direction)) {
-                TimelinePosition(it.media.timelineInstant, it.media.dateAdded, it.media.key)
+            } else candidates.sortedWith(compareBy(mediaPositionComparator(request.collection.field, request.collection.direction)) {
+                it.media.position(request.collection.field)
             })
         } else state.pages
         mutableState.value = state.copy(request = request, pages = pages, failed = false, confirmed = false,
@@ -179,8 +179,7 @@ class ViewerViewModel @Inject constructor(
             val windows = if (request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash) {
                 reader.observeTrash(request.collection, request.item.trashPosition
                     ?: com.mudlej.mjgallery.domain.media.TrashPosition(null, request.item.key))
-            } else reader.observe(request.collection, TimelinePosition(request.item.timelineInstant,
-                request.item.dateAdded, request.item.key))
+            } else reader.observe(request.collection, request.item.position(request.collection.field))
             windows.collect { result ->
                 val selected = state.value.request?.item
                 if (closed || epoch != observationEpoch || selected?.key != request.item.key ||

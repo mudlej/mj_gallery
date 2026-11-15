@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.preferences.MediaGridSurface
+import com.mudlej.mjgallery.preferences.MediaSortSurface
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
@@ -100,9 +101,17 @@ fun TimelineRoute(
     }
     val extrasOwner = rootOwner as? HasDefaultViewModelProviderFactory
         ?: error("Timeline root owner must supply ViewModel CreationExtras")
+    val snackbar = remember { SnackbarHostState() }
+    val sort = rememberMediaSortControl(
+        if (album == null) MediaSortSurface.TIMELINE else MediaSortSurface.ALBUM_CONTENT,
+        initialPreferences, preferenceStore, snackbar,
+    )
     val creationExtras = remember(extrasOwner, legacyState, album) {
         MutableCreationExtras(extrasOwner.defaultViewModelCreationExtras).apply {
-            (album?.let(::timelineAlbumArguments) ?: legacyState?.defaultArguments)?.let { this[DEFAULT_ARGS_KEY] = it }
+            this[DEFAULT_ARGS_KEY] = timelineSortArguments(
+                album?.let(::timelineAlbumArguments) ?: legacyState?.defaultArguments ?: this[DEFAULT_ARGS_KEY],
+                sort.field, sort.direction,
+            )
         }
     }
     val model: TimelineViewModel = viewModel(
@@ -111,6 +120,7 @@ fun TimelineRoute(
         extras = creationExtras,
     )
     SideEffect { legacyState?.clearAfterHandoff() }
+    LaunchedEffect(model, sort.field, sort.direction) { model.updateSort(sort.field, sort.direction) }
     val presentation by model.presentation.collectAsStateWithLifecycle()
     val loadedPreferences by preferenceStore.state.collectAsStateWithLifecycle(
         PreferenceLoadState.Ready(initialPreferences),
@@ -160,7 +170,6 @@ fun TimelineRoute(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
     val preferenceUpdateFailed = stringResource(R.string.browse_preference_update_failed)
 
     TimelineTimeZoneEffect(context, lifecycle, model::updateTimeZone)
@@ -232,7 +241,7 @@ fun TimelineRoute(
         { tile ->
             content?.generationIdentity?.query?.let { query ->
                 open(MediaViewingRequest(MediaCollection(album?.let(MediaCollectionMembership::Album)
-                    ?: MediaCollectionMembership.Timeline, direction = query.direction), tile))
+                    ?: MediaCollectionMembership.Timeline, query.direction, query.field), tile))
             }
         }
     })
@@ -264,8 +273,8 @@ fun TimelineRoute(
                 val title = it.isolatedDisplayName()
                 TimelineChrome(title, stringResource(R.string.browse_album_title_description, title, it.displayContext()),
                     onBack, stringResource(R.string.browse_back_to_albums),
-                    listOf(MjOverflowItem(stringResource(R.string.browse_details)) { albumDetails?.show(it, title) }))
-            } ?: TimelineChrome(),
+                    listOf(MjOverflowItem(stringResource(R.string.browse_details)) { albumDetails?.show(it, title) }), sort)
+            } ?: TimelineChrome(sort = sort),
         )
         Box(Modifier.fillMaxSize()) {
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))

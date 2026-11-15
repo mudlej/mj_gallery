@@ -3,13 +3,6 @@ package com.mudlej.mjgallery.media.details
 import com.mudlej.mjgallery.domain.media.HdrFormat
 import com.mudlej.mjgallery.domain.media.ImageOrientation
 import com.mudlej.mjgallery.domain.media.LocationDetails
-import com.mudlej.mjgallery.domain.media.TakenTime
-import java.time.DateTimeException
-import java.time.LocalDateTime
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.time.format.DateTimeParseException
-import java.time.format.ResolverStyle
 
 private val iso6709 = Regex("""^([+-])(\d+)(?:\.(\d+))?([+-])(\d+)(?:\.(\d+))?(?:[+-]\d+(?:\.\d+)?)?(?:CRS[^/]*)?/?$""")
 
@@ -68,20 +61,6 @@ private fun rational(value: String): Double? {
     val denominator = if (parts.size == 2) parts[1].toLongOrNull() ?: return null else if (parts.size == 1) 1L else return null
     if (numerator < 0 || denominator <= 0) return null
     return numerator.toDouble() / denominator
-}
-
-private val exifDateTime = DateTimeFormatter.ofPattern("uuuu:MM:dd HH:mm:ss").withResolverStyle(ResolverStyle.STRICT)
-
-fun parseExifDateTime(dateTime: String?, offset: String?): TakenTime.Recorded? {
-    val local = try {
-        LocalDateTime.parse(dateTime?.trim()?.take(19) ?: return null, exifDateTime)
-    } catch (_: DateTimeParseException) {
-        return null
-    }
-    val zone = offset?.trim()?.takeIf { it.isNotEmpty() }?.let {
-        try { ZoneOffset.of(it) } catch (_: DateTimeException) { null }
-    }
-    return TakenTime.Recorded(local, zone)
 }
 
 fun exifOrientation(value: Int): ImageOrientation? = when (value) {

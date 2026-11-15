@@ -21,6 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -586,7 +587,7 @@ class LibraryCoordinator @Inject internal constructor(
         .map(VolumeCheckpointEntity::volumeName)
         .toSet()
 
+    internal suspend fun republish() { dao.readPublishedProjection()?.let { projection -> mutableState.update { it.advancedTo(projection) } } }
+
     private data class RefreshResult(val stale: Boolean = false, val failed: Boolean = false)
-
-
 }
