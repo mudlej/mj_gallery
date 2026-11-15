@@ -4,4 +4,5 @@
     <string name="mj_preference_load_failed">Preferences could not be read. Diagnostic ID: %1$s</string>
     <string name="mj_preference_update_failed">The preference change could not be saved. Existing settings were kept.</string>
     <string name="mj_media_operation_unavailable">This action needs an accessible media library. No media operation was started.</string>
+    <string name="mj_unlock_title">Confirm it\'s you</string>
 </resources>

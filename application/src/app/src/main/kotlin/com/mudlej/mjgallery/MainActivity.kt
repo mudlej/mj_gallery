@@ -18,6 +18,8 @@ import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
 import com.mudlej.mjgallery.integration.AppShell
+import com.mudlej.mjgallery.integration.HiddenAccess
+import com.mudlej.mjgallery.integration.secureForHidden
 import com.mudlej.mjgallery.integration.ApplySystemBarAppearance
 import com.mudlej.mjgallery.integration.hingeSafeContentRegion
 import com.mudlej.mjgallery.integration.rememberFoldingFeature
@@ -54,6 +56,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var previewPerformanceCounters: PreviewPerformanceCounters
     @Inject lateinit var libraryCoordinator: LibraryCoordinator
     @Inject lateinit var warmupReader: StartupPreviewWarmupReader
+    @Inject lateinit var hiddenAccess: HiddenAccess
 
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,6 +65,7 @@ class MainActivity : AppCompatActivity() {
             previewPerformanceCounters.setEnabled(true)
         }
         enableEdgeToEdge()
+        if (hiddenAccess.unlocked.value) window.secureForHidden()
         launchLocaleGate()
     }
 
@@ -81,7 +85,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        hiddenAccess.hostStarted()
         mediaManagement.refresh()
+    }
+
+    override fun onStop() {
+        hiddenAccess.hostStopped(isChangingConfigurations)
+        super.onStop()
     }
 
     private fun launchLocaleGate() {
@@ -132,6 +142,7 @@ class MainActivity : AppCompatActivity() {
                         libraryCoordinator = libraryCoordinator,
                         previewRenderer = previewRenderer,
                         previewPrefetchLifecycle = previewPrefetchLifecycle,
+                        hiddenAccess = hiddenAccess,
                         foldingFeature = foldingFeature,
                         startupWarmup = { preferences, rootWidthPx, rootHeightPx ->
                             StartupBrowsePreviewWarmup(library, preferences, rootWidthPx, rootHeightPx, warmupReader, previewPrefetchLifecycle)

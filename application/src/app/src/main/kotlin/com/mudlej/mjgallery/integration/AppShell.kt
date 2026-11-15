@@ -66,7 +66,6 @@ import com.mudlej.mjgallery.domain.navigation.HiddenRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.feature.browse.LocalLastViewedMedia
 import com.mudlej.mjgallery.navigation.FolderKey
-import com.mudlej.mjgallery.navigation.HiddenKey
 import com.mudlej.mjgallery.library.LibraryCoordinator
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.MediaAccessKind
@@ -105,6 +104,7 @@ internal fun AppShell(
     libraryCoordinator: LibraryCoordinator,
     previewRenderer: PreviewRenderer,
     previewPrefetchLifecycle: PreviewPrefetchLifecycle,
+    hiddenAccess: HiddenAccess,
     foldingFeature: FoldingFeature? = rememberFoldingFeature(activity),
     startupWarmup: @Composable (preferences: AppPreferences, rootWidthPx: Int, rootHeightPx: Int) -> Unit = { _, _, _ -> },
 ) {
@@ -131,7 +131,7 @@ internal fun AppShell(
     ) {
         arrayOf<NavKey>(
             RootKey(initialPreferences.selectedRoot),
-            *initialPreferences.secondaryRoutes.map { it.toAppNavKey() }.toTypedArray(),
+            *initialPreferences.secondaryRoutes.filterNot { it == HiddenRouteDescriptor }.map { it.toAppNavKey() }.toTypedArray(),
         )
     }
     val backStack = rememberNavBackStack(*initialNavigationKeys)
@@ -142,12 +142,13 @@ internal fun AppShell(
         mutableStateOf<PreferenceUpdateFailure?>(null)
     }
     LaunchedEffect(backStack, initialPreferences) {
+        backStack.dropLockedHidden(hiddenAccess)
         val restored = reconcileRestoredNavigation(backStack, initialPreferences)
         if (restored != null) {
             when (
                 val result = preferenceStore.updateNavigation(
                     restored.selectedRoot,
-                    restored.secondaryRoutes,
+                    restored.secondaryRoutes.takeUnless { HiddenRouteDescriptor in it }.orEmpty(),
                 )
             ) {
                 is Either.Left -> navigationReconcileFailure = result.value
@@ -258,6 +259,7 @@ internal fun AppShell(
     val hiding: com.mudlej.mjgallery.feature.browse.MediaHideViewModel =
         androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = activity, factory = hiltViewModelFactory)
     val hiddenEntry = remember { HiddenEntryTaps() }
+    val hiddenUnlocked = hiddenGate(hiddenAccess, activity, navigation, backStack, onClosed = sharing::dismiss)
     val transfers = rememberTransferIntegration(activity, hiltViewModelFactory, current)
     val dateCorrections: com.mudlej.mjgallery.feature.browse.DateCorrectionsViewModel =
         androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = activity, factory = hiltViewModelFactory)
@@ -374,6 +376,7 @@ internal fun AppShell(
                 preview = previewRenderer,
                 prefetch = previewPrefetchLifecycle,
                 viewer = viewer,
+                hiddenUnlocked = hiddenUnlocked,
                 rootRegions = rootLayoutRegions,
                 folderRegions = routeLayout.folderRegions,
                 deferredMediaAccessAvailable = deferredMediaAccessAvailable,
@@ -434,7 +437,7 @@ internal fun AppShell(
                         val root = selected.toRootDestination()
                         navigation.selectRoot(root)
                         if (hiddenEntry.tap(root == RootDestination.TRASH, android.os.SystemClock.uptimeMillis())) {
-                            navigate(HiddenKey)
+                            hiddenAccess.requestOpen(activity)
                         }
                     },
                     decision = decision,

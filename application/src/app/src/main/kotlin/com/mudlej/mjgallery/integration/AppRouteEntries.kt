@@ -50,6 +50,7 @@ internal class AppRouteInputs(
     val preview: PreviewRenderer,
     val prefetch: PreviewPrefetchLifecycle,
     val viewer: ViewerNavigation,
+    val hiddenUnlocked: Boolean,
     val rootRegions: List<MjRootLayoutRegion>,
     val folderRegions: List<MjRootLayoutRegion>,
     val deferredMediaAccessAvailable: Boolean,
@@ -208,6 +209,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
             )
         }
         entry<HiddenKey> { key ->
+            if (!inputs.hiddenUnlocked) return@entry
             com.mudlej.mjgallery.feature.browse.HiddenRoute(
                 hiltViewModelFactory = inputs.factory,
                 previewRenderer = inputs.preview,

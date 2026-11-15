@@ -84,7 +84,7 @@ internal fun rememberViewerNavigation(
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == Activity.RESULT_OK) {
             it.data?.getBundleExtra(ViewerActivity.EXTRA_REQUEST)?.viewerRequest()?.let { result ->
-                onViewed(result.item.key)
+                if (result.collection.membership != MediaCollectionMembership.Hidden) onViewed(result.item.key)
                 returns.delivered(result)
                 drawGate.block(fresh = true)
             }
