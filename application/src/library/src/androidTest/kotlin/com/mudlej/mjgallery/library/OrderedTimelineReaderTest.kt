@@ -50,6 +50,7 @@ class OrderedTimelineReaderTest {
         assertTrue(dao.publishSnapshot("timeline", epoch, listOf(VOLUME, "card").map {
             VolumeCheckpointEntity(it, "v1", 1, true, ReconcileState.READY, epoch)
         }))
+        assertEquals(HIDDEN.size, RoomHiddenMedia(database) {}.hide(rows.filter { it.mediaStoreId in HIDDEN }.map { position(it).key }))
     }
 
     @After fun close() = database.close()
@@ -61,16 +62,17 @@ class OrderedTimelineReaderTest {
         val zone = ZoneId.of("UTC")
         for (direction in TimelineDirection.entries) {
             val query = TimelineQuery(direction, "UTC", MediaSortField.DATE_ADDED)
-            val expected = rows.map(::position).sortedWith(mediaPositionComparator(MediaSortField.DATE_ADDED, direction))
+            val expected = rows.filter { it.mediaStoreId !in HIDDEN }.map(::position).sortedWith(mediaPositionComparator(MediaSortField.DATE_ADDED, direction))
             val generation = reader.open(query, TimelineTarget.Start).getOrNull()!!
-            assertEquals(170, generation.itemCount)
+            val total = expected.size
+            assertEquals(total, generation.itemCount)
             val snapshot = database.timelineDao().presentationSnapshot()!!
             val content = OrderedMediaRows(database.orderedMediaDao(), MediaScope.TIMELINE, MediaSortField.DATE_ADDED, direction,
                 snapshot.presentationRevision)
-            val source = AlbumContentPagingSource(database.albumDao(), content, MediaSortField.DATE_ADDED, "UTC", snapshot, 170,
+            val source = AlbumContentPagingSource(database.albumDao(), content, MediaSortField.DATE_ADDED, "UTC", snapshot, total,
                 albumMetadata = false)
             val items = generation.initialItems.toMutableList<TimelinePageItem>()
-            while (items.size < 170) {
+            while (items.size < total) {
                 val last = items.last()
                 items += (source.load(PagingSource.LoadParams.Append(AlbumPageKey(last.position, last.globalOrdinal,
                     last.presentationRevision), 60, false)) as PagingSource.LoadResult.Page).data
@@ -87,8 +89,8 @@ class OrderedTimelineReaderTest {
 
             suspend fun ordinal(target: TimelineTarget) = reader.open(query, target).getOrNull()!!.resolvedTarget!!.globalOrdinal
             assertEquals(97, ordinal(TimelineTarget.Media(items[97].media.key, items[97].position)))
-            assertEquals(169, ordinal(TimelineTarget.End))
-            assertEquals(169, ordinal(TimelineTarget.Fraction(1.0)))
+            assertEquals(total - 1, ordinal(TimelineTarget.End))
+            assertEquals(total - 1, ordinal(TimelineTarget.Fraction(1.0)))
             assertEquals(121, ordinal(TimelineTarget.Ordinal(121, generation.snapshot)))
             val day = items[130].epochDay
             assertEquals(items.indexOfFirst { it.epochDay == day }, ordinal(TimelineTarget.Date(day)))
@@ -100,12 +102,12 @@ class OrderedTimelineReaderTest {
 
             val viewer = RoomViewerReader(database)
             val collection = MediaCollection(MediaCollectionMembership.Timeline, direction, MediaSortField.DATE_ADDED)
-            for (index in listOf(0, 13, 97, 169)) {
+            for (index in listOf(0, 13, 97, total - 1)) {
                 val window = viewer.observe(collection, items[index].position).first().getOrNull()!!
                 assertEquals(index, window.ordinal)
-                assertEquals(170, window.count)
+                assertEquals(total, window.count)
                 assertEquals(items.subList(maxOf(0, index - 12), index).map { it.media.key }, window.before.map { it.key })
-                assertEquals(items.subList(index + 1, minOf(170, index + 13)).map { it.media.key }, window.after.map { it.key })
+                assertEquals(items.subList(index + 1, minOf(total, index + 13)).map { it.media.key }, window.after.map { it.key })
             }
             val gone = viewer.observe(collection, missing).first().getOrNull()!!
             assertNull(gone.current)
@@ -133,6 +135,21 @@ class OrderedTimelineReaderTest {
         }
     }
 
+    @Test fun anOrderOtherThanDateAddedIsAFailureNotACrash(): Unit = runBlocking {
+        val reader = OrderedTimelineReader(database, Dispatchers.IO)
+        for (field in listOf(MediaSortField.NAME, MediaSortField.SIZE, MediaSortField.DATE_TAKEN)) {
+            val query = TimelineQuery(TimelineDirection.NEWEST_FIRST, "UTC", field)
+            assertEquals(TimelineReaderFailure.UNSUPPORTED_DATE_ORDER, reader.open(query, TimelineTarget.Start).leftOrNull())
+            assertEquals(TimelineReaderFailure.UNSUPPORTED_DATE_ORDER, reader.prepareNavigation(query).leftOrNull())
+            val revision = database.timelineDao().presentationSnapshot()!!.presentationRevision
+            assertEquals(TimelineReaderFailure.UNSUPPORTED_DATE_ORDER, reader.neighbors(query, revision, position(rows[3]),
+                PreviewNeighborSide.NEXT, 5).leftOrNull())
+        }
+        assertTrue(reader.open(TimelineQuery(TimelineDirection.NEWEST_FIRST, "UTC", MediaSortField.DATE_ADDED)).isRight())
+        assertEquals(TimelineReaderFailure.UNSUPPORTED_DATE_ORDER, reader.prepareNavigation(TimelineQuery(TimelineDirection.NEWEST_FIRST,
+            "UTC", MediaSortField.NAME)).leftOrNull())
+    }
+
     private fun position(row: ReconcileStagingEntity) = TimelinePosition(row.timelineInstant, row.dateAdded,
         MediaKey.create(row.volumeName, row.kind, row.mediaStoreId).getOrNull()!!)
 
@@ -145,5 +162,6 @@ class OrderedTimelineReaderTest {
 
     private companion object {
         const val VOLUME = "external_primary"
+        val HIDDEN = setOf(40L, 41L, 45L)
     }
 }

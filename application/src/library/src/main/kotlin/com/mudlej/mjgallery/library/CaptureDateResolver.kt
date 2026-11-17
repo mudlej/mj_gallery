@@ -1,5 +1,7 @@
 package com.mudlej.mjgallery.library
 
+import android.database.sqlite.SQLiteException
+import com.mudlej.mjgallery.diagnostics.DiagnosticSink
 import com.mudlej.mjgallery.domain.media.EmbeddedCaptureDate
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaKind
@@ -12,7 +14,6 @@ import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -55,7 +56,7 @@ internal interface CaptureDateStore {
     suspend fun ruleCurrent(volumeName: String): Boolean
     suspend fun markRuleCurrent(volumeName: String)
     suspend fun hasPending(): Boolean
-    suspend fun pendingCount(epoch: Long): Int
+    suspend fun visiblePendingCount(epoch: Long): Int
     suspend fun applyPending(epoch: Long): Boolean
 }
 
@@ -77,6 +78,7 @@ class CaptureDateResolver internal constructor(
     private val nowMillis: () -> Long,
     private val zone: () -> ZoneId,
     private val settleMillis: Long,
+    private val diagnostics: DiagnosticSink = IGNORED_DIAGNOSTICS,
 ) : DateCorrections {
     @Inject internal constructor(
         coordinator: LibraryCoordinator,
@@ -85,9 +87,10 @@ class CaptureDateResolver internal constructor(
         source: AndroidCaptureDateSource,
         store: RoomCaptureDateStore,
         @LibraryIo io: CoroutineDispatcher,
+        diagnostics: DiagnosticSink,
     ) : this(
         coordinator.state, coordinator::republish, permissions, mounts, source, store, io,
-        System::currentTimeMillis, ZoneId::systemDefault, STARTUP_SETTLE_MILLIS,
+        System::currentTimeMillis, ZoneId::systemDefault, STARTUP_SETTLE_MILLIS, diagnostics,
     )
 
     private val started = AtomicBoolean(false)
@@ -136,7 +139,7 @@ class CaptureDateResolver internal constructor(
             return@withLock
         }
         val changed = store.applyPending(epoch)
-        mutablePending.value = 0
+        mutablePending.value = if (store.hasPending()) store.visiblePendingCount(epoch) else 0
         if (changed) {
             rederive = true
             republish()
@@ -156,7 +159,7 @@ class CaptureDateResolver internal constructor(
         for (volume in mounts.currentSpecificVolumes().sorted()) {
             if (!resolve(volume, ready.scope, epoch)) return
         }
-        gate.withLock { mutablePending.value = store.pendingCount(epoch) }
+        gate.withLock { mutablePending.value = if (store.hasPending()) store.visiblePendingCount(epoch) else 0 }
     }
 
     private suspend fun resolve(volume: String, scope: MediaAccessScope, epoch: Long): Boolean {
@@ -227,9 +230,8 @@ class CaptureDateResolver internal constructor(
     private suspend fun contained(block: suspend () -> Unit) {
         try {
             block()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
+        } catch (_: SQLiteException) {
+            diagnostics.recordStorageFailure()
         }
     }
 

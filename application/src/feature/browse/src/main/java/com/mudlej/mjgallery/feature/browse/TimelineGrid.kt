@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -39,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
+import com.mudlej.mjgallery.design.LocalMjVerticalHinge
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
@@ -50,6 +53,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -83,6 +88,9 @@ internal fun TimelineGrid(
     var navigationSequence by remember { mutableLongStateOf(content.acceptedRequestCursor) }
     var appliedGeometry by remember { mutableStateOf<TimelineNavigation?>(null) }
     var placedPlacementId by remember { mutableStateOf<Long?>(null) }
+    var initialPlacement by remember { mutableStateOf<Long?>(null) }
+    var initialRequest by remember { mutableStateOf<Long?>(null) }
+    val laidOutGeometry = remember { arrayOfNulls<TimelineNavigation>(1) }
     var reflowAnchor by remember { mutableStateOf<TimelineReflowTarget?>(null) }
     val prefetchEligibility = remember { TimelinePrefetchEligibility() }
     val framePlacement = remember {
@@ -102,7 +110,9 @@ internal fun TimelineGrid(
         val density = LocalDensity.current
         val padding = with(density) { TIMELINE_GRID_HORIZONTAL_PADDING_DP.dp.roundToPx() }
         val gap = with(density) { TIMELINE_GRID_ITEM_GAP_DP.dp.roundToPx() }
-        val edge = resolveTimelineTileEdgePx(constraints.maxWidth, columns, padding, gap)
+        val gutter = resolveTimelineGutter(LocalMjVerticalHinge.current, constraints.maxWidth, columns, padding, gap,
+            density.density, layoutDirection)
+        val edge = gutter?.tileEdgePx ?: resolveTimelineTileEdgePx(constraints.maxWidth, columns, padding, gap)
         val bottom = with(density) { (if (bottomOverlayClearanceDp > 0) bottomOverlayClearanceDp else 4f).dp.roundToPx() }
         val header = with(density) { 40.dp.roundToPx() }
         val index = content.navigationIndex
@@ -113,9 +123,10 @@ internal fun TimelineGrid(
         val today = stringResource(R.string.browse_timeline_today)
         val yesterday = stringResource(R.string.browse_timeline_yesterday)
         var prepared by remember { mutableStateOf<TimelineNavigation?>(null) }
-        LaunchedEffect(index, direction, columns, edge, constraints.maxHeight, density, bottom, locale, headerStyle, grouped) {
+        LaunchedEffect(index, direction, columns, edge, constraints.maxHeight, density, bottom, locale, headerStyle, grouped, gutter) {
             if (index == null || index.size == 0) return@LaunchedEffect
-            val width = (constraints.maxWidth - 2 * padding - with(density) { 16.dp.roundToPx() }).coerceAtLeast(1)
+            val width = ((gutter?.startWidthPx ?: (constraints.maxWidth - 2 * padding)) - with(density) { 16.dp.roundToPx() })
+                .coerceAtLeast(1)
             prepared = withContext(Dispatchers.Default) {
                 val heights = if (!grouped) null else IntArray(index.size) { displayDay ->
                     ensureActive()
@@ -153,7 +164,35 @@ internal fun TimelineGrid(
         val currentMaximum by rememberUpdatedState(maximumColumns)
         val currentConfiguration by rememberUpdatedState(gridConfiguration)
         val placement = content.settledPlacement
+        val pendingRequest = content.navigationRequest?.takeIf { placement == null &&
+            it.status == TimelineNavigationStatus.PENDING && it.presentationRevision == content.presentationRevision }
         val firstBeforeGeometryChange = remember(navigation) { gridState.layoutInfo.visibleItemsInfo.firstOrNull() }
+        val laidOut = laidOutGeometry[0]
+        if (appliedGeometry == null && placement != null && !placement.viewerReturn && initialPlacement != placement.placementId) {
+            val ordinal = placement.position.globalOrdinal.coerceIn(navigation.firstOrdinal, navigation.ordinal(navigation.days.size) - 1)
+            val line = navigation.lineAt(ordinal, placement.header && ordinal == navigation.ordinal(navigation.dayAtOrdinal(ordinal)))
+            SideEffect {
+                initialPlacement = placement.placementId
+                gridState.requestScrollToItem(line, -placement.pixelOffset)
+            }
+        } else if (appliedGeometry == null && pendingRequest != null && initialRequest != pendingRequest.requestId) {
+            val (line, offset) = navigation.carriedLine(pendingRequest.position.globalOrdinal, pendingRequest.position.header,
+                -pendingRequest.position.scrollOffset)
+            SideEffect {
+                initialRequest = pendingRequest.requestId
+                gridState.requestScrollToItem(line, offset)
+            }
+        } else if (laidOut != null && laidOut !== navigation) {
+            val carried = remember(navigation) {
+                carriedViewport(laidOut, navigation, firstBeforeGeometryChange,
+                    placement?.takeUnless { it.placementId == placedPlacementId || it.viewerReturn }, reflowAnchor,
+                    pendingRequest?.position)
+            }
+            SideEffect {
+                if (laidOutGeometry[0] === laidOut) carried?.let { (line, offset) -> gridState.requestScrollToItem(line, offset) }
+            }
+        }
+        SideEffect { laidOutGeometry[0] = navigation }
 
         LaunchedEffect(navigation, placement) {
             val previous = appliedGeometry
@@ -164,11 +203,13 @@ internal fun TimelineGrid(
                 previous.ordinalAtLine(oldFirst.index) else
                 localLayout.slots.filterIsInstance<TimelineLocalSlot.Media>().firstOrNull()?.item?.globalOrdinal ?: navigation.firstOrdinal
             val semanticAnchor = reflowAnchor
-            val ordinal = requested?.position?.globalOrdinal ?: semanticAnchor?.globalOrdinal ?: oldOrdinal
-            val isHeader = requested?.header ?: (semanticAnchor == null &&
+            val pending = pendingRequest?.position?.takeIf { requested == null && semanticAnchor == null }
+            val ordinal = requested?.position?.globalOrdinal ?: semanticAnchor?.globalOrdinal ?: pending?.globalOrdinal ?: oldOrdinal
+            val isHeader = requested?.header ?: pending?.header ?: (semanticAnchor == null &&
                 (if (previous == null) localLayout.slots.filterIsInstance<TimelineLocalSlot.Media>().firstOrNull()?.item?.startsEpochDay == true
                 else oldFirst?.let { previous.isHeader(it.index) } == true))
-            val offset = requested?.pixelOffset ?: semanticAnchor?.anchor?.pixelOffset ?: oldFirst?.offset ?: 0
+            val offset = requested?.pixelOffset ?: semanticAnchor?.anchor?.pixelOffset ?: pending?.let { -it.scrollOffset }
+                ?: oldFirst?.offset ?: 0
             val bounded = ordinal.coerceIn(navigation.firstOrdinal, navigation.ordinal(navigation.days.size) - 1)
             if (requested?.viewerReturn == true) {
                 val origin = requested.previousViewport?.takeIf {
@@ -179,7 +220,9 @@ internal fun TimelineGrid(
                     framePlacement.measurement?.forceRemeasure()
                 } else if (previous !== navigation && previous != null) {
                     val prior = oldOrdinal.coerceIn(navigation.firstOrdinal, navigation.ordinal(navigation.days.size) - 1)
-                    gridState.scrollToItem(navigation.lineAt(prior), -(oldFirst?.offset ?: 0))
+                    val priorHeader = oldFirst?.let { previous.isHeader(it.index) } == true &&
+                        prior == navigation.ordinal(navigation.dayAtOrdinal(prior))
+                    gridState.scrollToItem(navigation.lineAt(prior, priorHeader), -(oldFirst?.offset ?: 0))
                     framePlacement.measurement?.forceRemeasure()
                 }
                 val targetLine = navigation.lineAt(requested.position.globalOrdinal)
@@ -200,8 +243,12 @@ internal fun TimelineGrid(
                 reflowAnchor = null
             }
         }
-        LaunchedEffect(placement, navigation, localLayout, pagingGenerationIdentity) {
+        val terminalMiss = pagingGenerationIdentity == content.generationIdentity && !localLayout.generationMatches &&
+            items.loadState.refresh.let { refresh -> refresh is LoadState.Error || refresh is LoadState.NotLoading &&
+                items.itemCount == 0 && items.loadState.append.endOfPaginationReached && items.loadState.prepend.endOfPaginationReached }
+        LaunchedEffect(placement, navigation, localLayout, pagingGenerationIdentity, terminalMiss) {
             val requested = placement?.takeUnless { it.placementId == placedPlacementId } ?: return@LaunchedEffect
+            if (terminalMiss) callbacks.onPlacementRejected(requested.placementId)
             if (!localLayout.generationMatches || pagingGenerationIdentity != content.generationIdentity) return@LaunchedEffect
             val slot = localLayout.mediaSlot(requested.position.position.key)
             val placedItem = slot?.let(localLayout::mediaAtSlot)?.takeIf {
@@ -226,8 +273,13 @@ internal fun TimelineGrid(
                                 info.viewportStartOffset, info.viewportEndOffset, it.size) == null ||
                                 it.size > info.viewportEndOffset - info.viewportStartOffset
                         } else placementRow.offset == requested.pixelOffset || !gridState.canScrollForward)
+                } to (requested.viewerReturn || gridState.isScrollInProgress)
+            }.onEach { (row, busy) ->
+                if (row == null && !busy) {
+                    gridState.scrollToItem(placementLine, -requested.pixelOffset)
+                    framePlacement.measurement?.forceRemeasure()
                 }
-            }.filterNotNull().first()
+            }.mapNotNull { it.first }.first()
             val anchor = TimelineViewportAnchor(
                 placedItem.position,
                 placedItem.presentationRevision,
@@ -277,7 +329,8 @@ internal fun TimelineGrid(
                 .minByOrNull { kotlin.math.abs(it.offset + it.size / 2f - centroid.y) } ?: return null
             val contentWidth = constraints.maxWidth - 2 * padding
             val x = if (layoutDirection == LayoutDirection.Ltr) centroid.x - padding else constraints.maxWidth - padding - centroid.x
-            val column = (x / (contentWidth.toFloat() / model.columns)).toInt().coerceIn(0, model.columns - 1)
+            val column = gutter?.columnAt(x, contentWidth)
+                ?: (x / (contentWidth.toFloat() / model.columns)).toInt().coerceIn(0, model.columns - 1)
             val first = model.ordinalAtLine(row.index)
             val ordinal = (first + column).coerceAtMost(model.ordinal(model.dayAtLine(row.index) + 1) - 1)
             val item = currentLayout.mediaSlot(ordinal)?.let(currentLayout::mediaAtSlot) ?: return null
@@ -323,12 +376,14 @@ internal fun TimelineGrid(
                         },
                     )
                 } finally { prefetchEligibility.finish(TimelinePrefetchInput.GRID) }
-            }, renderIdentityMarkers, returnedKey)
+            }, renderIdentityMarkers, returnedKey, gutter)
 
         if (fullGeometry != null) {
             val activeFraction by remember(navigation) { derivedStateOf { gridState.timelineFraction(navigation) } }
+            val activeDay by remember(navigation) { derivedStateOf { gridState.timelineDay(navigation) } }
             TimelineScrollHandle(
                 activeFraction.toMillionths(), navigation, bottomOverlayClearanceDp,
+                activeDay = activeDay,
                 navigationRequest = content.navigationRequest,
                 viewportFraction = { gridState.timelineFraction(currentNavigation) },
                 viewportInputEpoch = viewportInputEpoch,
@@ -385,14 +440,16 @@ internal fun TimelineGrid(
                     }
                     accepted
                 },
-                modifier = Modifier.align(Alignment.CenterEnd).zIndex(1f),
+                modifier = Modifier.align(Alignment.CenterEnd).zIndex(1f)
+                    .then(gutter?.let { Modifier.width(with(density) { (it.endWidthPx + padding).toDp() }) } ?: Modifier),
             )
         }
         val failed = content.navigationFailed || content.navigationUnavailable ||
             items.loadState.refresh is LoadState.Error || items.loadState.append is LoadState.Error || items.loadState.prepend is LoadState.Error
         if (failed) {
             Text(stringResource(if (content.navigationUnavailable) R.string.browse_timeline_navigation_unavailable else R.string.browse_timeline_page_unavailable),
-                modifier = Modifier.align(Alignment.TopStart).width((maxWidth - 56.dp).coerceAtLeast(48.dp))
+                modifier = Modifier.align(Alignment.TopStart).width(gutter?.let { with(density) { it.startWidthPx.toDp() } }
+                    ?: (maxWidth - 56.dp).coerceAtLeast(48.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainer).padding(8.dp).testTag("timeline-target-error"),
                 style = MaterialTheme.typography.labelLarge)
         }
@@ -408,4 +465,28 @@ private fun LazyPagingItems<TimelinePagingItem>.checkedItem(
     val snapshot = itemSnapshotList[index] ?: return null
     if (snapshot.generationIdentity != generationIdentity || snapshot.item.media.key != expected.media.key) return null
     return this[index]?.takeIf { it.generationIdentity == generationIdentity && it.item.media.key == expected.media.key }
+}
+
+private fun carriedViewport(
+    previous: TimelineNavigation,
+    next: TimelineNavigation,
+    oldFirst: LazyListItemInfo?,
+    requested: TimelineSettledPlacement?,
+    reflow: TimelineReflowTarget?,
+    pending: TimelineNavigationPosition?,
+): Pair<Int, Int>? {
+    val (ordinal, header, offset) = when {
+        requested != null -> Triple(requested.position.globalOrdinal, requested.header, requested.pixelOffset)
+        reflow != null -> Triple(reflow.globalOrdinal, false, reflow.anchor.pixelOffset)
+        pending != null -> Triple(pending.globalOrdinal, pending.header, -pending.scrollOffset)
+        oldFirst != null && oldFirst.index < previous.lineCount ->
+            Triple(previous.ordinalAtLine(oldFirst.index), previous.isHeader(oldFirst.index), oldFirst.offset)
+        else -> return null
+    }
+    return next.carriedLine(ordinal, header, offset)
+}
+
+private fun TimelineNavigation.carriedLine(ordinal: Int, header: Boolean, pixelOffset: Int): Pair<Int, Int> {
+    val bounded = ordinal.coerceIn(firstOrdinal, ordinal(days.size) - 1)
+    return lineAt(bounded, header && bounded == ordinal(dayAtOrdinal(bounded))) to -pixelOffset
 }

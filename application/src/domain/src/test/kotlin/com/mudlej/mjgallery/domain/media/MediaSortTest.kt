@@ -26,6 +26,14 @@ class MediaSortTest {
     }
 
     @Test
+    fun `the version is one character, so every key of an older version compares below it`() {
+        assertEquals(1, NAME_SORT_KEY_VERSION.length)
+        val older = (Char.MIN_VALUE until NAME_SORT_KEY_VERSION[0]).map { "${it}zzzz" }
+        assertTrue(older.all { compareNameSortKeys(it, NAME_SORT_KEY_VERSION) < 0 })
+        assertTrue(compareNameSortKeys(mediaNameSortKey("a"), NAME_SORT_KEY_VERSION) > 0)
+    }
+
+    @Test
     fun `code point order matches the UTF-8 byte order SQLite compares`() {
         val names = listOf("a", "ａ", "😀", "�", "z", "é", "a1", "a01b", "a" + "9".repeat(120), "x\uD83Dy", "")
         val keys = names.map(::mediaNameSortKey)

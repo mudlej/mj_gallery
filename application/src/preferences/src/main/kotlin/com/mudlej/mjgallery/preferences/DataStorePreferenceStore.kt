@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
@@ -23,6 +24,7 @@ import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
 import com.mudlej.mjgallery.domain.navigation.isValidForRoot
+import com.mudlej.mjgallery.domain.navigation.HiddenRouteDescriptor
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -283,7 +285,7 @@ internal class DataStorePreferenceStore(
         }
         return update {
             it[Keys.selectedRoot] = selectedRoot.name
-            it[Keys.secondaryRoutes] = Json.encodeToString(secondaryRoutes)
+            it[Keys.secondaryRoutes] = Json.encodeToString(secondaryRoutes.withoutHidden())
         }
     }
 
@@ -340,6 +342,19 @@ internal class DataStorePreferenceStore(
     override suspend fun updateNavigationAnimations(
         enabled: Boolean,
     ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.navigationAnimations] = enabled }
+
+    override suspend fun updateConfirmTrash(
+        enabled: Boolean,
+    ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.confirmTrash] = enabled }
+
+    override suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit> = update {
+        it[Keys.hideTipShown] = (it[Keys.hideTipShown] ?: 0).coerceAtLeast(0).let { shown ->
+            if (shown == Int.MAX_VALUE) shown else shown + 1
+        }
+    }
+
+    override suspend fun disableHideTip(): Either<PreferenceUpdateFailure, Unit> =
+        update { it[Keys.hideTipEnabled] = false }
 
     private suspend fun update(
         mutate: (MutablePreferences) -> Unit,
@@ -405,6 +420,9 @@ internal class DataStorePreferenceStore(
             timelineSortField = stored.enumValue(Keys.timelineSortField, MediaSortField.DATE_TAKEN)
                 .takeIf { it in TIMELINE_SORT_FIELDS } ?: MediaSortField.DATE_TAKEN,
             navigationAnimations = stored[Keys.navigationAnimations] ?: true,
+            confirmTrash = stored[Keys.confirmTrash] ?: true,
+            hideTipShown = (stored[Keys.hideTipShown] ?: 0).coerceAtLeast(0),
+            hideTipEnabled = stored[Keys.hideTipEnabled] ?: true,
             secondaryRoutes = secondaryRoutes,
         )
     }
@@ -414,6 +432,7 @@ internal class DataStorePreferenceStore(
         return try {
             Json.decodeFromString<List<SecondaryRouteDescriptor>>(encoded)
                 .takeIf { it.isValidForRoot(root) }
+                ?.withoutHidden()
         } catch (_: SerializationException) {
             null
         }
@@ -456,6 +475,9 @@ internal class DataStorePreferenceStore(
         val albumContentSortField = stringPreferencesKey("album_content_sort_field")
         val timelineSortField = stringPreferencesKey("timeline_sort_field")
         val navigationAnimations = booleanPreferencesKey("navigation_animations")
+        val confirmTrash = booleanPreferencesKey("confirm_trash")
+        val hideTipShown = intPreferencesKey("hide_tip_shown")
+        val hideTipEnabled = booleanPreferencesKey("hide_tip_enabled")
 
         fun timelineGridColumns(
             profile: TimelineGridProfile,
@@ -486,3 +508,6 @@ internal fun decodeTimelineGridColumnChoice(
         .firstOrNull { it.name == storedValue }
         ?.takeIf { it.isValidFor(profile) }
 }
+
+private fun List<SecondaryRouteDescriptor>.withoutHidden(): List<SecondaryRouteDescriptor> =
+    takeUnless { HiddenRouteDescriptor in it }.orEmpty()

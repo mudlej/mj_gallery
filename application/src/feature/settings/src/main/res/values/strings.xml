@@ -130,6 +130,9 @@
     <string name="settings_navigation_animations">Navigation animations</string>
     <string name="settings_navigation_animations_summary">Pages slide at the system\'s speed. Turn off to switch pages instantly.</string>
     <string name="settings_keywords_navigation_animations">animation motion slide transition speed pages</string>
+    <string name="settings_confirm_trash">Ask before moving to Trash</string>
+    <string name="settings_confirm_trash_summary">Show a confirmation before items move to Trash.</string>
+    <string name="settings_keywords_confirm_trash">trash bin delete remove confirm confirmation ask question dialog</string>
     <string name="settings_diagnostics_summary">Review local diagnostic information</string>
     <string name="settings_compact_grid">Compact grid size</string>
     <string name="settings_compact_grid_summary">Used in narrow and folded windows.</string>

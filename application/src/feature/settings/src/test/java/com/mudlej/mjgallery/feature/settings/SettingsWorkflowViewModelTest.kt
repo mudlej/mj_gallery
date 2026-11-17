@@ -92,6 +92,20 @@ class SettingsWorkflowViewModelTest {
         }
 
     @Test
+    fun `the trash confirmation switch writes its own preference`() = runTest(main.dispatcher.scheduler) {
+        val store = FakePreferenceStore()
+        val model = AppearanceViewModel(store, FakeLocaleAdapter())
+        runCurrent()
+
+        model.setConfirmTrash(false)
+        runCurrent()
+        model.setConfirmTrash(true)
+        runCurrent()
+
+        assertEquals(listOf("confirm-trash:false", "confirm-trash:true"), store.calls)
+    }
+
+    @Test
     fun `feature locale action persists before applying locale`() = runTest(main.dispatcher.scheduler) {
         val effects = mutableListOf<String>()
         val store = FakePreferenceStore(effects)
@@ -292,6 +306,17 @@ class SettingsWorkflowViewModelTest {
         override suspend fun updateNavigationAnimations(
             enabled: Boolean,
         ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
+
+        override suspend fun updateConfirmTrash(
+            enabled: Boolean,
+        ): Either<PreferenceUpdateFailure, Unit> {
+            calls += "confirm-trash:$enabled"
+            return nextWrite.await()
+        }
+
+        override suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
+
+        override suspend fun disableHideTip(): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
     }
 
     private class FakeLocaleAdapter(

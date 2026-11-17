@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.design
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 object MjSpacing {
@@ -32,6 +33,11 @@ object MjSizes {
     val gridGap = 4.dp
     val icon = 24.dp
     val navigationIcon = 22.dp
+}
+
+object MjMediaOverlay {
+    val container = Color.Black.copy(alpha = 0.6f)
+    val content = Color.White
 }
 
 

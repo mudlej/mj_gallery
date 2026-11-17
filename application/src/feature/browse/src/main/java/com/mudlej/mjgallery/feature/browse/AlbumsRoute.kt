@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,7 @@ fun AlbumsRoute(
     onOpenAlbum: (AlbumId) -> Unit,
     onOpenSettings: () -> Unit,
     layoutRegions: List<MjRootLayoutRegion>,
+    onHideAlbum: AlbumHideAction? = null,
 ) {
     val model: AlbumsViewModel = viewModel(factory = hiltViewModelFactory)
     val covers: CollectionCoverViewModel = viewModel(factory = hiltViewModelFactory)
@@ -80,6 +82,7 @@ fun AlbumsRoute(
     val preferenceWriteMutex = remember { Mutex() }
     val scope = rememberCoroutineScope()
     val writeFailed = stringResource(R.string.browse_preference_update_failed)
+    var hideRequest by rememberAlbumChangeRequest()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val profile = resolveTimelineGridProfile(maxWidth.value)
         AlbumsScreen(
@@ -92,6 +95,7 @@ fun AlbumsRoute(
             onWarmupAlbumPage = { album, revision -> model.warmupPage(album, revision,
                 preferences.albumContentSortDirection, preferences.albumContentSortField) },
             onAlbumDetails = details::show,
+            onHideAlbum = onHideAlbum?.let { { album, name, count -> hideRequest = AlbumChangeRequest(album, name, count) } },
             onOpenAlbum = onOpenAlbum,
             onOpenSettings = onOpenSettings,
             onRequestAccess = requestAccess,
@@ -128,4 +132,9 @@ fun AlbumsRoute(
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
     AlbumDetailsSheet(details)
+    val hiding = hideRequest
+    if (hiding != null && onHideAlbum != null) HideAlbumConfirmation(hiding, onDismiss = { hideRequest = null }) {
+        hideRequest = null
+        onHideAlbum(hiding.album)
+    }
 }

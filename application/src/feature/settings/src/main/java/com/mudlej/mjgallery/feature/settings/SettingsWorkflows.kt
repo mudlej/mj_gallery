@@ -114,6 +114,7 @@ internal sealed interface AppearanceAction {
         val value: MediaGridDensity,
     ) : AppearanceAction
     data class NavigationAnimations(val enabled: Boolean) : AppearanceAction
+    data class ConfirmTrash(val enabled: Boolean) : AppearanceAction
 }
 
 internal data class AppearanceWorkflowState(
@@ -180,6 +181,8 @@ internal class AppearanceViewModel @Inject constructor(
 
     fun setNavigationAnimations(enabled: Boolean) = admit(AppearanceAction.NavigationAnimations(enabled))
 
+    fun setConfirmTrash(enabled: Boolean) = admit(AppearanceAction.ConfirmTrash(enabled))
+
     fun retry() {
         if (mutableState.value.readFailure != null) {
             observePreferences()
@@ -205,6 +208,7 @@ internal class AppearanceViewModel @Inject constructor(
                 is AppearanceAction.TimelineGrid -> store.updateTimelineGridColumns(action.profile, action.value)
                 is AppearanceAction.MediaGrid -> store.updateMediaGridDensity(action.surface, action.profile, action.value)
                 is AppearanceAction.NavigationAnimations -> store.updateNavigationAnimations(action.enabled)
+                is AppearanceAction.ConfirmTrash -> store.updateConfirmTrash(action.enabled)
             }
             mutableState.update {
                 it.copy(
@@ -268,6 +272,7 @@ fun AppearanceRoute(
             folderMediaGridDensity = preferences.folderMediaGridDensity,
             expandedFolderMediaGridDensity = preferences.expandedFolderMediaGridDensity,
             navigationAnimations = preferences.navigationAnimations,
+            confirmTrash = preferences.confirmTrash,
             loading = workflow.loading,
             updateInProgress = workflow.updating,
             failureMessage = failureId?.let {
@@ -285,6 +290,7 @@ fun AppearanceRoute(
             onSelectTimelineGridColumns = model::selectGrid,
             onSelectMediaGridDensity = model::selectMediaGrid,
             onSetNavigationAnimations = model::setNavigationAnimations,
+            onSetConfirmTrash = model::setConfirmTrash,
             onRetry = model::retry,
         ),
     )

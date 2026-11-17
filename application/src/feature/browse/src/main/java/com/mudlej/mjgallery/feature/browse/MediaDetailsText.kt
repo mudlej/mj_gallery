@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import com.mudlej.mjgallery.design.ltrIsolated
 import com.mudlej.mjgallery.domain.media.TakenTime
 import java.text.NumberFormat
 import java.time.Instant
@@ -23,7 +24,8 @@ internal fun detailNumber(value: Double, locale: Locale, maxFraction: Int): Stri
     }.format(value)
 
 internal fun exposureText(seconds: Double, locale: Locale): String = if (seconds < 1.0) {
-    "1/${NumberFormat.getIntegerInstance(locale).format((1.0 / seconds).roundToLong())}"
+    val integers = NumberFormat.getIntegerInstance(locale)
+    "${integers.format(1)}/${integers.format((1.0 / seconds).roundToLong())}"
 } else detailNumber(seconds, locale, 1)
 
 internal fun apertureText(fNumber: Double, locale: Locale): String = detailNumber(fNumber, locale, 1)
@@ -83,5 +85,10 @@ internal fun rememberDetailsDateFormat(): DateTimeFormatter {
     }
 }
 
-internal fun coordinatesText(latitude: Double, longitude: Double): String =
-    String.format(Locale.ROOT, "%.6f, %.6f", latitude, longitude)
+internal fun coordinatesText(latitude: Double, longitude: Double, locale: Locale = Locale.ROOT): String {
+    val style = DecimalStyle.of(locale)
+    if (style.zeroDigit == '0') return String.format(Locale.ROOT, "%.6f, %.6f", latitude, longitude)
+    fun local(value: Double) =
+        ltrIsolated(localizedDigits(String.format(Locale.ROOT, "%.6f", value), locale).replace('.', style.decimalSeparator))
+    return "${local(latitude)}, ${local(longitude)}"
+}

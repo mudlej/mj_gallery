@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.library.db
 
 import android.content.Context
+import android.database.sqlite.SQLiteException
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import java.util.concurrent.Executors
@@ -13,6 +14,7 @@ import kotlinx.coroutines.launch
 internal val LIBRARY_MIGRATIONS = arrayOf(
     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7,
     MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14,
+    MIGRATION_14_15, MIGRATION_15_16,
 )
 
 internal fun buildLibraryDatabase(context: Context, name: String = "mj-library.db"): LibraryDatabase {
@@ -26,15 +28,21 @@ internal fun buildLibraryDatabase(context: Context, name: String = "mj-library.d
         .build()
 }
 
-internal fun LibraryDatabase.keepScreenTablesObserved(scope: CoroutineScope): Deferred<Unit> {
+internal fun LibraryDatabase.keepScreenTablesObserved(scope: CoroutineScope, failed: () -> Unit = {}): Deferred<Unit> {
     val installed = CompletableDeferred<Unit>()
-    scope.launch { invalidationTracker.createFlow(*SCREEN_TABLES).collect { installed.complete(Unit) } }
+    scope.launch {
+        try {
+            invalidationTracker.createFlow(*SCREEN_TABLES).collect { installed.complete(Unit) }
+        } catch (_: SQLiteException) {
+            failed()
+        }
+    }
     return installed
 }
 
 private const val READ_THREADS = 4
 
-private val SCREEN_TABLES = arrayOf(
-    "media_item", "hidden_item", "access_state", "volume_checkpoint", "trash_item", "trash_state",
+internal val SCREEN_TABLES = arrayOf(
+    "media_item", "hidden_item", "hidden_album", "access_state", "volume_checkpoint", "trash_item", "trash_state",
     "transfer_operation", "transfer_item", "mutation_operation", "mutation_item", "mutation_batch",
 )

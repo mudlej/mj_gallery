@@ -44,13 +44,18 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observe(collection: MediaCollection, anchor: TimelinePosition) =
-        database.invalidationTracker.createFlow("media_item", "hidden_item", "access_state", "volume_checkpoint")
-            .mapLatest { if (collection.membership == MediaCollectionMembership.Hidden) hidden(anchor) else read(collection, anchor) }
+        database.invalidationTracker.createFlow("media_item", "hidden_item", "hidden_album", "access_state", "volume_checkpoint")
+            .mapLatest {
+                when (val membership = collection.membership) {
+                    is MediaCollectionMembership.Hidden -> hidden(anchor, membership)
+                    else -> read(collection, anchor)
+                }
+            }
 
-    private suspend fun hidden(anchor: TimelinePosition): Either<TimelineReaderFailure, ViewerWindow> {
+    private suspend fun hidden(anchor: TimelinePosition, membership: MediaCollectionMembership.Hidden): Either<TimelineReaderFailure, ViewerWindow> {
         val revision = database.timelineDao().presentationSnapshot()?.presentationRevision ?: 0L
-        return readHiddenMedia(database).map { items ->
-            val media = items.map { it.media }
+        val read = membership.album?.let { readHiddenAlbum(database, it) } ?: readHiddenItems(database).map { items -> items.map { it.media } }
+        return read.map { media ->
             val index = media.indexOfFirst { it.key == anchor.key }
             if (index < 0) {
                 ViewerWindow(media.take(12), null, emptyList(), 0, media.size, revision)
@@ -77,7 +82,7 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
         } else {
             val revision = snapshot.presentationRevision
             val window = when (val membership = collection.membership) {
-                is MediaCollectionMembership.Trash, MediaCollectionMembership.Hidden -> error("Trash and Hidden use their own ordering")
+                is MediaCollectionMembership.Trash, is MediaCollectionMembership.Hidden -> error("Trash and Hidden use their own ordering")
                 MediaCollectionMembership.Timeline -> if (collection.field == MediaSortField.DATE_TAKEN) {
                     timelineWindow(collection.direction, revision, snapshot.itemCount, anchor)
                 } else OrderedMediaRows(database.orderedMediaDao(), MediaScope.TIMELINE, collection.field, collection.direction,

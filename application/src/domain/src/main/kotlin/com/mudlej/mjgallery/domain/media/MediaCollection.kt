@@ -30,7 +30,7 @@ sealed interface MediaCollectionMembership {
         override val surface = MediaCollectionSurface.FOLDER
     }
 
-    data object Hidden : MediaCollectionMembership {
+    data class Hidden(val album: AlbumId? = null) : MediaCollectionMembership {
         override val surface = MediaCollectionSurface.HIDDEN
     }
 }

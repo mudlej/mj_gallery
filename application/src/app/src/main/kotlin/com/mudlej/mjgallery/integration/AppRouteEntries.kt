@@ -65,6 +65,7 @@ internal class AppRouteInputs(
     val onMutation: (com.mudlej.mjgallery.library.MutationAction, List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = { _, _ -> },
     val onTransfer: com.mudlej.mjgallery.feature.browse.MediaTransferAction? = null,
     val onHide: com.mudlej.mjgallery.feature.browse.MediaHideAction? = null,
+    val onHideAlbum: com.mudlej.mjgallery.feature.browse.AlbumHideAction? = null,
     val onDetails: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
     val proposedFolder: FolderId? = null,
     val newFolderAction: @Composable (FolderId) -> Unit = {},
@@ -110,6 +111,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                         onOpenAlbum = { inputs.navigate(AlbumKey(it)) },
                         onOpenSettings = { inputs.navigate(SettingsKey) },
                         layoutRegions = inputs.rootRegions,
+                        onHideAlbum = inputs.onHideAlbum,
                     )
                 },
                 foldersContent = {
@@ -179,6 +181,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onViewerReturnPlaced = inputs.viewer.returnPlaced,
                 album = key.album,
                 onBack = { inputs.pop(null) },
+                onHideAlbum = inputs.onHideAlbum?.let { hide -> { album -> inputs.pop { hide(album) } } },
             )
         }
         entry<FolderKey> { key ->
@@ -220,6 +223,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 visible = inputs.visible(key),
                 onSelectionChanged = { inputs.onSelectionChanged(key, it) },
                 onShare = inputs.onShare,
+                preferenceStore = inputs.preferences,
             )
         }
         entry<SettingsKey> {

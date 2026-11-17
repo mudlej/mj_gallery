@@ -55,9 +55,20 @@ class CoverFallbackInstalledTest {
             }
             assertEquals(1, resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null))
         }
+        val searches = HashMap<String, Int>()
         fun green(label: String): Boolean {
             instrumentation.uiAutomation.clearCache()
-            val bounds = device.findObject(By.descContains("$label,"))?.visibleBounds ?: return false
+            val bar = device.findObject(By.desc("Main destinations"))?.visibleBounds?.top ?: device.displayHeight
+            val bounds = device.findObject(By.descContains("$label,"))?.visibleBounds
+            if (bounds == null || bounds.height() <= 0 || bounds.bottom > bar) {
+                val misses = (searches[label] ?: 0) + 1
+                searches[label] = misses
+                val x = device.displayWidth / 2
+                if (misses % 8 == 0) repeat(3) { device.swipe(x, device.displayHeight / 3, x, device.displayHeight * 4 / 5, 5) }
+                else device.swipe(x, device.displayHeight * 3 / 5, x, device.displayHeight * 2 / 5, 20)
+                device.waitForIdle()
+                return false
+            }
             val shot = instrumentation.uiAutomation.takeScreenshot() ?: return false
             return try {
                 val list = bounds.width() > bounds.height() * 2
@@ -67,6 +78,7 @@ class CoverFallbackInstalledTest {
             } finally { shot.recycle() }
         }
         suspend fun awaitCover(label: String) {
+            repeat(3) { device.swipe(device.displayWidth / 2, device.displayHeight / 3, device.displayWidth / 2, device.displayHeight * 4 / 5, 5) }
             try { withTimeout(15000) { while (!green(label)) delay(30) } }
             catch (failure: kotlinx.coroutines.TimeoutCancellationException) {
                 device.dumpWindowHierarchy(System.out)
@@ -115,7 +127,7 @@ class CoverFallbackInstalledTest {
                 awaitCover("$albumName-Late")
                 assertNotNull(device.wait(Until.findObject(By.descContains("$albumName-Bad,")), 5000))
                 assertNull("Covers never expose a Retry control", device.wait(Until.findObject(By.desc("Retry cover")), 3000))
-                assertTrue(green(albumName))
+                awaitCover(albumName)
                 root("Folders")
                 val pictures = device.wait(Until.findObject(By.descContains("Pictures,")), 5000)
                 assertNotNull(pictures)

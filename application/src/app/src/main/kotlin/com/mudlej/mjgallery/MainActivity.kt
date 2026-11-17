@@ -85,12 +85,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        hiddenAccess.hostStarted()
+        hiddenAccess.hostStarted(taskId)
         mediaManagement.refresh()
     }
 
     override fun onStop() {
-        hiddenAccess.hostStopped(isChangingConfigurations)
+        hiddenAccess.hostStopped(taskId, isChangingConfigurations)
         super.onStop()
     }
 

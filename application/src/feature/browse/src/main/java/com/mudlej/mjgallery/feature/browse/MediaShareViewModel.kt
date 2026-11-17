@@ -17,6 +17,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
@@ -51,10 +53,15 @@ class MediaShareViewModel @Inject constructor(
     private var nextId = 0L
     private var work: Job? = null
     private var claimingId: Long? = null
+    private var unlock: StateFlow<Boolean>? = null
+    private var lockWatch: Job? = null
 
-    fun review(items: List<MediaTile>) {
-        if (state.value != MediaShareState.Idle || items.isEmpty()) return
+    fun review(items: List<MediaTile>, unlock: StateFlow<Boolean>? = null) {
+        if (state.value != MediaShareState.Idle || items.isEmpty() || unlock?.value == false) return
+        lockWatch?.cancel()
+        this.unlock = unlock
         mutableState.value = MediaShareState.Review(items.distinctBy { it.key })
+        if (unlock != null) lockWatch = viewModelScope.launch { unlock.first { !it }; dismiss() }
     }
 
     internal fun confirm(mode: MediaShareMode = MediaShareMode.ORIGINAL) {
@@ -107,6 +114,7 @@ class MediaShareViewModel @Inject constructor(
 
     internal suspend fun claim(id: Long): MediaShareClaim? {
         val ready = state.value as? MediaShareState.Ready ?: return null
+        if (locked()) return null
         if (ready.id != id || claimingId == id) return null
         if (ready.mode == MediaShareMode.PRIVATE) {
             if (!exporter.available(ready.copies)) {
@@ -119,7 +127,7 @@ class MediaShareViewModel @Inject constructor(
         claimingId = id
         try {
             val result = validator.validate(ready.items)
-            if (state.value != ready) return null
+            if (state.value != ready || locked()) return null
             if (result.rejected.isNotEmpty()) {
                 mutableState.value = MediaShareState.Partial(result)
                 return null
@@ -137,6 +145,11 @@ class MediaShareViewModel @Inject constructor(
 
     fun dismiss() {
         work?.cancel()
+        lockWatch?.cancel()
+        lockWatch = null
+        unlock = null
         mutableState.value = MediaShareState.Idle
     }
+
+    private fun locked(): Boolean = (unlock?.value == false).also { if (it) dismiss() }
 }

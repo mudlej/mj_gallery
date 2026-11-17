@@ -47,3 +47,14 @@ internal fun LibraryState.advancedTo(projection: com.mudlej.mjgallery.library.db
     if (this is LibraryState.Ready && scope == projection.scope && visibility == projection.visibility() &&
         presentationRevision < projection.presentationRevision
     ) copy(itemCount = projection.itemCount, presentationRevision = projection.presentationRevision) else this
+
+internal fun LibraryState.keepingNewerRevision(candidate: LibraryState): LibraryState =
+    if (this is LibraryState.Ready && candidate is LibraryState.Ready && scope == candidate.scope &&
+        visibility == candidate.visibility && presentationRevision > candidate.presentationRevision
+    ) copy(refreshFailed = candidate.refreshFailed, refreshing = candidate.refreshing) else candidate
+
+internal fun <T> drainSet(values: MutableSet<T>): Set<T> = buildSet {
+    values.forEach { value ->
+        if (values.remove(value)) add(value)
+    }
+}

@@ -35,7 +35,7 @@ fun DateCorrectionsPrompt(model: DateCorrectionsViewModel, snackbar: SnackbarHos
     LaunchedEffect(pending, message, label) {
         if (pending <= 0) model.answered = 0
         if (pending <= 0 || pending == model.answered) return@LaunchedEffect
-        val result = snackbar.showSnackbar(message, label, withDismissAction = true, duration = SnackbarDuration.Long)
+        val result = snackbar.showSnackbar(message, label, withDismissAction = true, duration = SnackbarDuration.Indefinite)
         model.answered = pending
         if (result == SnackbarResult.ActionPerformed) model.refresh()
     }

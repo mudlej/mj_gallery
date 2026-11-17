@@ -13,6 +13,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.Until
 import org.junit.Assert.*
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 
 class MediaTrashInstalledTest {
@@ -24,11 +25,50 @@ class MediaTrashInstalledTest {
                 tile(fixture, sources.single()).longClick()
                 fixture.ui.waitForText("1 selected")
                 clickDescription(fixture, "Trash")
+                fixture.ui.waitForText("Move to Trash?")
+                fixture.ui.waitForText(sources.single().name)
+                confirm(fixture)
                 consent(fixture, true)
                 awaitState(fixture, sources, true)
                 fixture.ui.waitForRootNavigation()
                 assertFalse("Successful trash must not require Done", fixture.ui.device.hasObject(By.text("Done")))
             } finally { cleanup(fixture, sources) }
+        }
+    }
+
+    @Test fun dontAskAgainTrashesLaterItemsWithoutAsking() {
+        InstalledShellScenarioFixture.launch().use { fixture ->
+            val sources = seed(fixture, 3)
+            val ui = fixture.ui
+            try {
+                ui.clickSelectableText("Timeline")
+                tile(fixture, sources[0]).longClick()
+                ui.waitForText("1 selected")
+                clickDescription(fixture, "Trash")
+                clickRes(fixture, "mutation-dont-ask")
+                ui.device.pressBack()
+                awaitState(fixture, listOf(sources[0]), false)
+                assertTrue(fixture.activity.currentPreferences().confirmTrash)
+                clickDescription(fixture, "Trash")
+                assertFalse("The box starts unticked", requireNotNull(ui.device.wait(
+                    Until.findObject(By.res("mutation-dont-ask")), 5000)).isChecked)
+                clickRes(fixture, "mutation-dont-ask")
+                confirm(fixture)
+                consent(fixture, true)
+                awaitState(fixture, listOf(sources[0]), true)
+                ui.waitForRootNavigation()
+                assertFalse(fixture.activity.currentPreferences().confirmTrash)
+                tile(fixture, sources[1]).longClick()
+                tile(fixture, sources[2]).click()
+                ui.waitForText("2 selected")
+                clickDescription(fixture, "Trash")
+                consent(fixture, true)
+                awaitState(fixture, sources.drop(1), true)
+                assertFalse("Opted-out Trash must not ask", ui.device.hasObject(By.res("mutation-confirm")))
+            } finally {
+                runBlocking { fixture.activity.preferenceStore().updateConfirmTrash(true) }
+                cleanup(fixture, sources)
+            }
         }
     }
 
@@ -46,6 +86,7 @@ class MediaTrashInstalledTest {
                         requireNotNull(ui.device.findObject(By.res("media-viewer"))).click()
                     }
                     clickDescription(fixture, "Move to Trash")
+                    confirm(fixture)
                     consent(fixture, true)
                     awaitState(fixture, listOf(sources[removed]), true)
                     if (next != null) {
@@ -82,7 +123,7 @@ class MediaTrashInstalledTest {
                 ui.device.pressBack()
                 screenshot(fixture, "mj-trash-ar.png")
                 tile(fixture, sources.single()).longClick()
-                clickDescription(fixture, "حذف نهائي")
+                clickRes(fixture, "trash-delete-forever")
                 assertDeleteCountdown(fixture, 1)
                 fixture.activity.recreate()
                 assertDeleteCountdown(fixture, 1)
@@ -114,7 +155,7 @@ class MediaTrashInstalledTest {
                 tile(fixture, sources[0]).longClick()
                 tile(fixture, sources[1]).click()
                 ui.waitForText("2 selected")
-                clickDescription(fixture, "Restore")
+                clickRes(fixture, "trash-restore")
                 confirm(fixture)
                 consent(fixture, true)
                 awaitState(fixture, sources, false)
@@ -132,7 +173,7 @@ class MediaTrashInstalledTest {
                 tile(fixture, sources[0]).longClick()
                 tile(fixture, sources[1]).click()
                 ui.waitForText("2 selected")
-                clickDescription(fixture, "Permanent Delete")
+                clickRes(fixture, "trash-delete-forever")
                 confirm(fixture, deleteCount = sources.size)
                 consent(fixture, true)
                 awaitState(fixture, sources, null)
@@ -154,7 +195,7 @@ class MediaTrashInstalledTest {
                 tile(fixture, sources.first()).longClick()
                 sources.drop(1).forEach { tile(fixture, it).click() }
                 ui.waitForText("11 selected")
-                clickDescription(fixture, "Permanent Delete")
+                clickRes(fixture, "trash-delete-forever")
                 assertDeleteCountdown(fixture, sources.size)
                 awaitState(fixture, sources, true)
                 ui.device.pressBack()
@@ -173,12 +214,14 @@ class MediaTrashInstalledTest {
                 ui.waitForText("1 selected")
                 if (!canManage(fixture)) {
                     clickDescription(fixture, "Trash")
+                    confirm(fixture)
                     consent(fixture, false)
                     awaitState(fixture, sources, false)
                     done(fixture)
                     ui.waitForText("1 selected")
                 }
                 clickDescription(fixture, "Trash")
+                confirm(fixture)
                 consent(fixture, true)
                 awaitState(fixture, sources, true)
                 ui.waitForRootNavigation()
@@ -187,9 +230,12 @@ class MediaTrashInstalledTest {
                 assertTrue(ui.device.wait(Until.hasObject(By.res("media-viewer")), 5000))
                 assertFalse(ui.device.hasObject(By.desc("Share")))
                 clickDescription(fixture, "Restore")
+                ui.waitForText("Restore this item?")
+                confirm(fixture)
                 consent(fixture, true)
                 awaitState(fixture, sources, false)
-                assertTrue(ui.device.wait(Until.gone(By.res("media-viewer")), 8000))
+                assertTrue("Restoring the only item must close the viewer",
+                    ui.automation.awaitFreshTree(8000) { !ui.device.hasObject(By.res("media-viewer")) })
                 ui.waitForRootNavigation()
                 ui.clickSelectableText("Timeline")
                 tile(fixture, sources.single())
@@ -256,6 +302,11 @@ class MediaTrashInstalledTest {
     private fun clickDescription(fixture: InstalledShellScenarioFixture, description: String) {
         val node = fixture.ui.device.wait(Until.findObject(By.desc(description).enabled(true)), 5000)
         if (node == null) { fixture.ui.device.dumpWindowHierarchy(System.out); error("Missing action $description") }
+        node.click()
+    }
+    private fun clickRes(fixture: InstalledShellScenarioFixture, id: String) {
+        val node = fixture.ui.device.wait(Until.findObject(By.res(id).enabled(true)), 5000)
+        if (node == null) { fixture.ui.device.dumpWindowHierarchy(System.out); error("Missing action $id") }
         node.click()
     }
     private fun assertDeleteCountdown(fixture: InstalledShellScenarioFixture, count: Int) {

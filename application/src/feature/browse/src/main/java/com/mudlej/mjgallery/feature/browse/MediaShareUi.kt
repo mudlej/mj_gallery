@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,8 +68,7 @@ fun MediaShareDialogs(model: MediaShareViewModel) {
                         CircularProgressIndicator()
                     }
                     is MediaShareState.Stripping -> {
-                        Text(stringResource(R.string.browse_share_stripping, numbers.format(current.done), numbers.format(current.total)),
-                            Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                        Text(stringResource(R.string.browse_share_stripping, numbers.format(current.done), numbers.format(current.total)))
                         Spacer(Modifier.height(12.dp))
                         LinearProgressIndicator(progress = { current.done.toFloat() / current.total.coerceAtLeast(1) },
                             modifier = Modifier.fillMaxWidth())

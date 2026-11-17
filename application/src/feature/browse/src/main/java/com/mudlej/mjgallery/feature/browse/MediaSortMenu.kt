@@ -4,9 +4,9 @@ import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import arrow.core.Either
@@ -21,6 +21,15 @@ import com.mudlej.mjgallery.preferences.MediaSortSurface
 import com.mudlej.mjgallery.preferences.TIMELINE_SORT_FIELDS
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -76,6 +85,33 @@ internal fun MediaSortSurface.fields(): List<MediaSortField> = when (this) {
     MediaSortSurface.ALBUM_CONTENT -> MediaSortField.entries
 }
 
+internal class MediaSortOrderModel(
+    private val surface: MediaSortSurface,
+    private val store: PreferenceStore,
+    initial: AppPreferences,
+) : ViewModel() {
+    private val mutableOrder = MutableStateFlow(initial.sortField(surface) to initial.sortDirection(surface))
+    val order: StateFlow<Pair<MediaSortField, TimelineDirection>> = mutableOrder.asStateFlow()
+    private val failures = Channel<Unit>(Channel.CONFLATED)
+    val writeFailed: Flow<Unit> = failures.receiveAsFlow()
+    private val writes = Mutex()
+
+    init {
+        viewModelScope.launch {
+            store.state.collect { loaded ->
+                (loaded as? PreferenceLoadState.Ready)?.preferences?.let { mutableOrder.value = it.sortField(surface) to it.sortDirection(surface) }
+            }
+        }
+    }
+
+    fun select(field: MediaSortField, direction: TimelineDirection) {
+        if (field to direction == order.value) return
+        viewModelScope.launch {
+            writes.withLock { if (store.updateSort(surface, field, direction) is Either.Left) failures.trySend(Unit) }
+        }
+    }
+}
+
 @Composable
 internal fun rememberMediaSortControl(
     surface: MediaSortSurface,
@@ -83,21 +119,9 @@ internal fun rememberMediaSortControl(
     store: PreferenceStore,
     snackbar: SnackbarHostState,
 ): MediaSortControl {
-    val scope = rememberCoroutineScope()
-    val writes = remember { Mutex() }
+    val model: MediaSortOrderModel = viewModel(key = "mj.sort.${surface.name}") { MediaSortOrderModel(surface, store, initial) }
     val writeFailed = stringResource(R.string.browse_preference_update_failed)
-    val order by produceState(initial.sortField(surface) to initial.sortDirection(surface), store, surface) {
-        store.state.collect { loaded ->
-            (loaded as? PreferenceLoadState.Ready)?.preferences?.let { value = it.sortField(surface) to it.sortDirection(surface) }
-        }
-    }
-    return remember(surface, order, store, snackbar, writeFailed) {
-        MediaSortControl(order.first, order.second, surface.fields()) { field, direction ->
-            if (field to direction != order) scope.launch {
-                writes.withLock {
-                    if (store.updateSort(surface, field, direction) is Either.Left) snackbar.showSnackbar(writeFailed)
-                }
-            }
-        }
-    }
+    LaunchedEffect(model, snackbar, writeFailed) { model.writeFailed.collect { snackbar.showSnackbar(writeFailed) } }
+    val order by model.order.collectAsState()
+    return remember(surface, order, model) { MediaSortControl(order.first, order.second, surface.fields(), model::select) }
 }

@@ -83,6 +83,7 @@ class SortScaleTest {
                 "withoutTimelineIndex=${exactWithoutTimeline.median()}(${exactWithoutTimeline.max()})ms " +
                 "withoutAny=${exactWithout.median()}(${exactWithout.max()})ms")
             assertTrue("a new photo's commit took ${exactWith.median()} ms", exactWith.median() < EXACT_LIMIT_MILLIS)
+            assertTrue("the slowest new photo's commit took ${exactWith.max()} ms", exactWith.max() < EXACT_MAX_LIMIT_MILLIS)
             assertTrue("bulk insert took $withIndexes ms", withIndexes < BULK_LIMIT_MILLIS)
             assertTrue("indexes made the bulk insert ${withIndexes}ms against ${withoutIndexes}ms",
                 withIndexes < withoutIndexes * 3 + 1_000)
@@ -128,8 +129,11 @@ class SortScaleTest {
                 "ordinal=${count}ms mediaTarget=${media}ms; ")
             assertTrue("$direction open took $open ms", open < TIMELINE_OPEN_LIMIT_MILLIS)
             assertTrue("$direction day scan took $days ms", days < TIMELINE_SCAN_LIMIT_MILLIS)
-            assertTrue("$direction far seek took $far ms", far < TIMELINE_SCAN_LIMIT_MILLIS)
+            assertTrue("$direction far seek took $far ms", far < ORDINAL_LIMIT_MILLIS)
             assertTrue("$direction deep page took $page ms", page < PAGE_LIMIT_MILLIS)
+            assertTrue("$direction cached days took $cachedDays ms", cachedDays < PAGE_LIMIT_MILLIS)
+            assertTrue("$direction ordinal took $count ms", count < ORDINAL_LIMIT_MILLIS)
+            assertTrue("$direction media target took $media ms", media < ORDINAL_LIMIT_MILLIS)
         }
         val reader = OrderedTimelineReader(database, Dispatchers.IO)
         val query = com.mudlej.mjgallery.domain.media.TimelineQuery(TimelineDirection.NEWEST_FIRST, "UTC", MediaSortField.DATE_ADDED)
@@ -148,6 +152,8 @@ class SortScaleTest {
         Log.i(TAG, "timeline50k $report")
         Log.i(TAG, "timeline50k newPhoto commit=${commit}ms reopenWithItFirst=${reopen}ms dayRescan=${rescan}ms")
         assertTrue("the day rescan took $rescan ms", rescan < TIMELINE_SCAN_LIMIT_MILLIS)
+        assertTrue("the new photo's commit took $commit ms", commit < EXACT_MAX_LIMIT_MILLIS)
+        assertTrue("the reopen took $reopen ms", reopen < TIMELINE_OPEN_LIMIT_MILLIS)
     }
 
     private suspend fun fill(database: LibraryDatabase) {
@@ -207,6 +213,8 @@ class SortScaleTest {
         Log.i(TAG, "album20k $report")
         Log.i(TAG, "album20k days dateAdded=${addedDays}ms dateTaken=${takenDays}ms openByName=${openByName}ms")
         assertTrue("date added days took $addedDays ms", addedDays < DAYS_LIMIT_MILLIS)
+        assertTrue("date taken days took $takenDays ms", takenDays < DAYS_LIMIT_MILLIS)
+        assertTrue("opening by name took $openByName ms", openByName < TIMELINE_OPEN_LIMIT_MILLIS)
 
         val folders = StringBuilder()
         for ((path, size) in listOf(camera to CAMERA + EXACT, "Pictures/A7/" to 500)) {
@@ -277,18 +285,19 @@ class SortScaleTest {
         const val ADDED_SQL = "(value / 4) * 60 + value % 3"
         const val SIZE_SQL = "(value * 7919) % 5000000"
         val SORT_INDEX_NAMES = listOf("index_media_item_album_added", "index_media_item_album_name", "index_media_item_album_size")
-        const val MIGRATION_LIMIT_MILLIS = 6_000L
-        const val BULK_LIMIT_MILLIS = 15_000L
+        const val MIGRATION_LIMIT_MILLIS = 1_000L
+        const val BULK_LIMIT_MILLIS = 7_000L
         const val FILL_LIMIT_MILLIS = 60_000L
         const val WRITE_WAIT_LIMIT_MILLIS = 300L
-        const val PAGE_LIMIT_MILLIS = 150L
-        const val EXACT_LIMIT_MILLIS = 100L
+        const val PAGE_LIMIT_MILLIS = 50L
+        const val EXACT_LIMIT_MILLIS = 40L
+        const val EXACT_MAX_LIMIT_MILLIS = 100L
         const val TIMELINE_DEEP = 45_000
         const val TIMELINE_INDEX = "index_media_item_timeline_added"
-        const val TIMELINE_OPEN_LIMIT_MILLIS = 300L
-        const val TIMELINE_SCAN_LIMIT_MILLIS = 2_000L
-        const val ORDINAL_LIMIT_MILLIS = 1_000L
-        const val DAYS_LIMIT_MILLIS = 3_000L
+        const val TIMELINE_OPEN_LIMIT_MILLIS = 50L
+        const val TIMELINE_SCAN_LIMIT_MILLIS = 800L
+        const val ORDINAL_LIMIT_MILLIS = 60L
+        const val DAYS_LIMIT_MILLIS = 500L
         const val OLD_SELECT = """
             SELECT m.volumeName, m.kind, m.mediaStoreId, m.displayName, m.mimeType, m.width, m.height, m.durationMillis,
                    m.timelineInstant, m.dateAdded, m.generationModified, m.size

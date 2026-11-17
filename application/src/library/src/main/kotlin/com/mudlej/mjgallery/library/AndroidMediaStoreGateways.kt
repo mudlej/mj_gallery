@@ -278,6 +278,7 @@ class AndroidMediaStoreGateway @Inject constructor(
         ) { cursor ->
             val rows = ArrayList<StagedMedia>(BATCH_SIZE)
             val undated = ArrayList<UndatedImage>()
+            val held = ArrayList<StagedMedia>()
             val nowMillis = System.currentTimeMillis()
             val zone = ZoneId.systemDefault()
             suspend fun stage() {
@@ -287,17 +288,22 @@ class AndroidMediaStoreGateway @Inject constructor(
                     val waiting = if (cached.isEmpty()) emptySet() else captureDates.pendingIn(volume, MediaKind.IMAGE, ids).toSet()
                     for (image in undated) {
                         val row = rows[image.index]
-                        if (row.mediaStoreId in waiting) continue
                         val embedded = cached[row.mediaStoreId]
                             ?.embeddedFor(image.sources.dateModifiedSeconds, row.size) ?: continue
-                        rows[image.index] = row.copy(
+                        val dated = row.copy(
                             timelineInstant = timelineInstant(image.sources.copy(embedded = embedded), nowMillis, zone),
                         )
+                        if (row.mediaStoreId in waiting) held += dated else rows[image.index] = dated
                     }
                     undated.clear()
                 }
                 runSink.stage(rows)
                 rows.clear()
+                if (held.isNotEmpty()) {
+                    val still = captureDates.pendingIn(volume, MediaKind.IMAGE, held.map(StagedMedia::mediaStoreId)).toSet()
+                    runSink.stage(held.filter { it.mediaStoreId !in still })
+                    held.clear()
+                }
             }
             while (cursor.moveToNext()) {
                 currentCoroutineContext().ensureActive()

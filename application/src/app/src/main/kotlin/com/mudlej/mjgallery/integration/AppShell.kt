@@ -6,11 +6,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -62,7 +64,6 @@ import com.mudlej.mjgallery.diagnostics.PROCESS_SUMMARY_MINIMUM_ATTEMPT_INTERVAL
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryUpdate
 import com.mudlej.mjgallery.domain.media.FolderId
-import com.mudlej.mjgallery.domain.navigation.HiddenRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.feature.browse.LocalLastViewedMedia
 import com.mudlej.mjgallery.navigation.FolderKey
@@ -83,7 +84,6 @@ import com.mudlej.mjgallery.preferences.LastViewedMediaState
 import com.mudlej.mjgallery.preferences.PreferenceUpdateFailure
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.RootKey
-import com.mudlej.mjgallery.navigation.toAppNavKey
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.Job
@@ -129,10 +129,7 @@ internal fun AppShell(
         initialPreferences.selectedRoot,
         initialPreferences.secondaryRoutes,
     ) {
-        arrayOf<NavKey>(
-            RootKey(initialPreferences.selectedRoot),
-            *initialPreferences.secondaryRoutes.filterNot { it == HiddenRouteDescriptor }.map { it.toAppNavKey() }.toTypedArray(),
-        )
+        initialPreferences.restoredNavigationKeys().toTypedArray()
     }
     val backStack = rememberNavBackStack(*initialNavigationKeys)
     var navigationReconciled by remember(backStack, initialNavigationKeys) {
@@ -146,10 +143,7 @@ internal fun AppShell(
         val restored = reconcileRestoredNavigation(backStack, initialPreferences)
         if (restored != null) {
             when (
-                val result = preferenceStore.updateNavigation(
-                    restored.selectedRoot,
-                    restored.secondaryRoutes.takeUnless { HiddenRouteDescriptor in it }.orEmpty(),
-                )
+                val result = preferenceStore.updateNavigation(restored.selectedRoot, restored.savedRoutes)
             ) {
                 is Either.Left -> navigationReconcileFailure = result.value
                 is Either.Right -> Unit
@@ -173,6 +167,7 @@ internal fun AppShell(
     }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    val correctionsSnackbar = remember { SnackbarHostState() }
     val lastViewedState = (lastViewed?.state ?: NoLastViewed).collectAsStateWithLifecycle(LastViewedMediaState.Loading)
     val lastViewedKey = remember(lastViewedState) {
         derivedStateOf { (lastViewedState.value as? LastViewedMediaState.Ready)?.key }
@@ -198,10 +193,7 @@ internal fun AppShell(
     }
     val navigationChanges = remember(preferenceStore) {
         LatestNavigationCoordinator { request ->
-            preferenceStore.updateNavigation(
-                request.selectedRoot,
-                request.secondaryRoutes.takeUnless { HiddenRouteDescriptor in it }.orEmpty(),
-            ) is Either.Right
+            preferenceStore.updateNavigation(request.selectedRoot, request.savedRoutes) is Either.Right
         }
     }
     fun applyNavigation(request: NavigationRequest) {
@@ -258,7 +250,7 @@ internal fun AppShell(
         androidx.lifecycle.viewmodel.compose.viewModel(factory = hiltViewModelFactory)
     val hiding: com.mudlej.mjgallery.feature.browse.MediaHideViewModel =
         androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = activity, factory = hiltViewModelFactory)
-    val hiddenEntry = remember { HiddenEntryTaps() }
+    val hiddenEntry = remember { HiddenEntryTaps(com.mudlej.mjgallery.preferences.HIDDEN_ENTRY_TAP_COUNT) }
     val hiddenUnlocked = hiddenGate(hiddenAccess, activity, navigation, backStack, onClosed = sharing::dismiss)
     val transfers = rememberTransferIntegration(activity, hiltViewModelFactory, current)
     val dateCorrections: com.mudlej.mjgallery.feature.browse.DateCorrectionsViewModel =
@@ -393,10 +385,11 @@ internal fun AppShell(
                     if (active) searchOwner = owner
                     else if (!active && searchOwner == owner) searchOwner = null
                 },
-                onShare = sharing::review,
+                onShare = { items -> sharing.review(items, hiddenAccess.unlocked.takeIf { it.value }) },
                 onMutation = mutations::review,
                 onTransfer = { kind, items, accepted -> transfers.model.begin(kind, items) { accepted() } },
                 onHide = hiding::hide,
+                onHideAlbum = hiding::hideAlbum,
                 onDetails = details::show,
                 proposedFolder = transfers.operation?.browsing,
                 newFolderAction = { parent ->
@@ -427,7 +420,8 @@ internal fun AppShell(
                     modifier = Modifier.layoutBounds(routeLayout.sceneBounds),
                 )
             }
-            if (current.showsRootNavigation(selecting, searchActive, motion.displayed, motion.outgoing)) {
+            val stripShown = current.showsRootNavigation(selecting, searchActive, motion.displayed, motion.outgoing)
+            if (stripShown) {
                 val sceneLeft = with(density) { routeLayout.sceneBounds.leftDp.dp.toPx() }
                 val sceneTop = with(density) { routeLayout.sceneBounds.topDp.dp.toPx() }
                 val routeWidth = with(density) { routeLayout.sceneBounds.widthDp.dp.roundToPx() }
@@ -461,9 +455,9 @@ internal fun AppShell(
                         },
                 )
             }
-            val snackbarBounds = if (current is RootKey) decision.contentBounds else routeBounds
+            val snackbarBounds = if (current is RootKey && stripShown) decision.contentBounds else routeBounds
             Box(modifier = Modifier.layoutBounds(snackbarBounds)) {
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                SnackbarHosts(snackbar, correctionsSnackbar, Modifier.align(Alignment.BottomCenter))
             }
             if (transfers.operation != null) {
                 val region = rootLayoutRegions.first()
@@ -479,9 +473,21 @@ internal fun AppShell(
         com.mudlej.mjgallery.feature.browse.MediaDetailsSheet(details)
         com.mudlej.mjgallery.feature.browse.MediaMutationDialogs(mutations, previewRenderer)
         com.mudlej.mjgallery.feature.browse.MediaTransferFeedback(transfers.model, snackbar = snackbar)
-        com.mudlej.mjgallery.feature.browse.DateCorrectionsPrompt(dateCorrections, snackbar)
+        com.mudlej.mjgallery.feature.browse.DateCorrectionsPrompt(dateCorrections, correctionsSnackbar)
+        com.mudlej.mjgallery.feature.browse.MediaHideFeedback(hiding, snackbar)
     }
 }
+@Composable
+private fun SnackbarHosts(messages: SnackbarHostState, corrections: SnackbarHostState, modifier: Modifier) {
+    val actionBar = with(LocalDensity.current) {
+        com.mudlej.mjgallery.design.LocalMjActionBarObstruction.current.heightPx.toDp()
+    }
+    Column(modifier.padding(bottom = actionBar), horizontalAlignment = Alignment.CenterHorizontally) {
+        SnackbarHost(messages)
+        SnackbarHost(corrections)
+    }
+}
+
 internal fun AppNavKey?.showsRootNavigation(
     selecting: Boolean = false,
     searchActive: Boolean = false,

@@ -18,6 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MutationKeyClaimEntity::class,
         ExactTombstoneEntity::class,
         HiddenItemEntity::class,
+        HiddenAlbumEntity::class,
         CaptureDateEntity::class,
         PendingDateEntity::class,
         DateRuleStateEntity::class,
@@ -35,7 +36,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FolderSortKeyEntity::class,
         CollectionProjectionControlEntity::class,
     ],
-    version = 14,
+    version = 16,
     exportSchema = true,
 )
 @TypeConverters(LibraryTypeConverters::class)

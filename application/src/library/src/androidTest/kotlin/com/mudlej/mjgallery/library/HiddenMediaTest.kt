@@ -32,14 +32,14 @@ class HiddenMediaTest {
             assertState(fixture, timeline = 4, cameraCount = 2, cameraCover = 2, otherCount = 2)
             assertEquals(listOf(key(4), key(3)), withContext(Dispatchers.Main) {
                 requireNotNull(hidden.observe().first().getOrNull())
-            }.map { it.media.key })
+            }.items.map { it.media.key })
             val viewer = RoomViewerReader(fixture.database)
             val window = withContext(Dispatchers.Main) {
                 requireNotNull(viewer.observe(MediaCollection(MediaCollectionMembership.Timeline), position(5)).first().getOrNull())
             }
             assertTrue(window.after.none { it.key == key(4) || it.key == key(3) })
             val hiddenWindow = withContext(Dispatchers.Main) {
-                requireNotNull(viewer.observe(MediaCollection(MediaCollectionMembership.Hidden), position(3)).first().getOrNull())
+                requireNotNull(viewer.observe(MediaCollection(MediaCollectionMembership.Hidden()), position(3)).first().getOrNull())
             }
             assertEquals(listOf(key(4)), hiddenWindow.before.map { it.key })
             assertEquals(2, hiddenWindow.count)
@@ -63,7 +63,7 @@ class HiddenMediaTest {
             fixture.publish(listOf(rows[0], rows[1].copy(dateAdded = 50)))
             assertEquals(2, fixture.timeline.presentationSnapshot()?.itemCount)
             assertEquals(2, hidden.prune())
-            assertTrue(hidden.read().getOrNull()!!.isEmpty())
+            assertTrue(hidden.read().getOrNull()!!.items.isEmpty())
         } finally { fixture.close() }
     }
 

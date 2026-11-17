@@ -46,6 +46,17 @@ class MediaDetailsTest {
         assertEquals("33.888630, 35.495480", coordinatesText(33.88863, 35.49548))
     }
 
+    @Test fun `arabic exposure and coordinates use one digit script and keep their order`() {
+        val arabic = Locale.forLanguageTag("ar-u-nu-arab")
+        val exposure = exposureText(0.004, arabic)
+        assertEquals("\u0661/\u0662\u0665\u0660", exposure)
+        val coordinates = coordinatesText(-33.86882, 151.20929, arabic)
+        assertTrue(coordinates.none { it in '0'..'9' }, coordinates)
+        assertEquals("\u2066-\u0663\u0663\u066b\u0668\u0666\u0668\u0668\u0662\u0660\u2069, " +
+            "\u2066\u0661\u0665\u0661\u066b\u0662\u0660\u0669\u0662\u0669\u0660\u2069", coordinates)
+        assertEquals("-33.868820, 151.209290", coordinatesText(-33.86882, 151.20929, Locale.forLanguageTag("ar-u-nu-latn")))
+    }
+
     @Test fun `recorded taken time keeps wall clock and reports its offset`() {
         val format = detailsFormatter("MMM d, y, h:mm:ss a", Locale.US, DateTimeFormatter.ISO_LOCAL_DATE_TIME)
         val utc = ZoneId.of("UTC")

@@ -69,6 +69,9 @@ class LibraryWarmRefreshSafetyTest {
         fixture.database.openHelper.writableDatabase.execSQL(
             "UPDATE access_state SET albumMetadataReady = 0",
         )
+        fixture.database.openHelper.writableDatabase.execSQL(
+            "UPDATE collection_projection_control SET cachedRebuildAllowed = 0",
+        )
         store.rows = store.rows.map { it.copy(relativePath = "Pictures/Backfilled/") }
     }
 
@@ -133,52 +136,45 @@ class LibraryWarmRefreshSafetyTest {
     }
 
     @Test
-    fun generationAdvanceAfterDeltaReadRetriesWithoutCommittingStaleCandidate() = runTest {
+    fun generationAdvanceAfterDeltaReadCommitsOnlyTheCapturedCandidateAndTheNextDeltaReadsTheRest() = runTest {
         seed()
         store.rows = store.rows + row("external_primary", MediaKind.IMAGE, 2)
             .copy(generationModified = 2)
         store.fence = store.fence.withFence("external_primary", "v1", 2)
         var primaryRuns = 0
-        val retryStarted = CompletableDeferred<Unit>()
-        val release = CompletableDeferred<Unit>()
-        store.beforeCanonical = { volume, _ ->
-            if (volume == "external_primary" && ++primaryRuns == 2) {
-                retryStarted.complete(Unit)
-                release.await()
-            }
-        }
         store.afterCanonical = { volume ->
-            if (volume == "external_primary" && primaryRuns == 1) {
+            if (volume == "external_primary" && ++primaryRuns == 1) {
                 store.fence = store.fence.withFence(volume, "v1", 3)
                 store.rows = store.rows + row(volume, MediaKind.VIDEO, 3).copy(generationModified = 3)
             }
         }
-        val refresh = launch { coordinator.refreshForTest(RefreshTrigger.RESUME) }
-        retryStarted.await()
-        assertEquals(1L, dao.checkpoint("external_primary")?.durableGeneration)
-        assertEquals(listOf(1L), dao.mediaRowsForTest().map { it.mediaStoreId })
-        assertTrue((coordinator.state.value as LibraryState.Ready).refreshing)
-        release.complete(Unit)
-        refresh.join()
+        coordinator.refreshForTest(RefreshTrigger.RESUME)
+        assertEquals(1, primaryRuns)
+        assertEquals(2L, dao.checkpoint("external_primary")?.durableGeneration)
+        assertEquals(listOf(2L, 1L), dao.mediaRowsForTest().map { it.mediaStoreId })
+        assertFalse((coordinator.state.value as LibraryState.Ready).refreshFailed)
+
+        coordinator.refreshForTest(RefreshTrigger.RESUME)
+        assertEquals(2, primaryRuns)
         assertEquals(3L, dao.checkpoint("external_primary")?.durableGeneration)
         assertEquals(listOf(3L, 2L, 1L), dao.mediaRowsForTest().map { it.mediaStoreId })
         assertEquals(1, store.snapshotCalls)
     }
 
     @Test
-    fun repeatedStaleFencesTerminateWithFailureAndNoCheckpointAdvance() = runTest {
+    fun steadyGenerationAdvancesDuringDeltaReadsCommitTheCapturedFenceWithoutFailure() = runTest {
         seed()
+        val canonicalBefore = store.canonicalCalls
         store.afterCanonical = { volume ->
             val fence = store.fence.volumes.getValue(volume)
             store.fence = store.fence.withFence(volume, fence.opaqueVersion, fence.generation + 1)
         }
         coordinator.refreshForTest(RefreshTrigger.RESUME)
-        val failed = coordinator.state.value as LibraryState.Ready
-        assertTrue(failed.refreshFailed)
-        assertFalse(failed.refreshing)
-        assertEquals(1L, failed.presentationRevision)
+        val ready = coordinator.state.value as LibraryState.Ready
+        assertFalse(ready.refreshFailed)
+        assertFalse(ready.refreshing)
         assertEquals(1L, dao.checkpoint("external_primary")?.durableGeneration)
-        assertEquals(4, store.canonicalCalls)
+        assertEquals(canonicalBefore + fixture.volumes.names.size, store.canonicalCalls)
         assertEquals(1, store.snapshotCalls)
     }
 

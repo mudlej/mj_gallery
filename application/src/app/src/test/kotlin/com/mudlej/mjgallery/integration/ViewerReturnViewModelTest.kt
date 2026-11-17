@@ -140,11 +140,32 @@ class ViewerReturnViewModelTest {
         assertNull(restore("4", "id", "ALBUM", "external_primary", "Pictures/Test/", "NEWEST_FIRST", "1000", "1", "SIZE", "-4", ""))
     }
 
+    @Test fun `a hidden album return keeps its album and plain Hidden keeps none`() {
+        for (membership in listOf(MediaCollectionMembership.Hidden(ALBUM), MediaCollectionMembership.Hidden())) {
+            val saved = SavedStateHandle()
+            val request = result(MediaCollectionSurface.HIDDEN)
+            ViewerReturnViewModel(saved).delivered(request.copy(collection = request.collection.copy(membership = membership)))
+            val restored = requireNotNull(ViewerReturnViewModel(SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+                .state.value?.pending)
+            assertEquals(membership, restored.collection.membership)
+        }
+    }
+
+    @Test fun `a hidden album return lands on the Hidden page, never on the album's own route`() {
+        val model = ViewerReturnViewModel(SavedStateHandle())
+        val request = result(MediaCollectionSurface.HIDDEN)
+        model.delivered(request.copy(collection = request.collection.copy(membership = MediaCollectionMembership.Hidden(ALBUM))))
+        val pending = requireNotNull(model.state.value?.pending)
+        assertTrue(pending.matches(com.mudlej.mjgallery.navigation.HiddenKey))
+        assertFalse(pending.matches(AlbumKey(ALBUM)))
+        assertFalse(pending.matches(RootKey(RootDestination.TRASH)))
+    }
+
     private fun result(surface: MediaCollectionSurface = MediaCollectionSurface.TIMELINE) = MediaViewingRequest(
         MediaCollection(when (surface) {
             MediaCollectionSurface.TRASH -> MediaCollectionMembership.Trash("صور")
             MediaCollectionSurface.TIMELINE -> MediaCollectionMembership.Timeline
-            MediaCollectionSurface.HIDDEN -> MediaCollectionMembership.Hidden
+            MediaCollectionSurface.HIDDEN -> MediaCollectionMembership.Hidden()
             MediaCollectionSurface.ALBUM -> MediaCollectionMembership.Album(ALBUM)
             MediaCollectionSurface.FOLDER -> MediaCollectionMembership.Folder(
                 FolderId(ALBUM.volumeName, ALBUM.relativePath),

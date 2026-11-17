@@ -87,6 +87,7 @@ internal fun TimelineScrollHandle(
     onInteractionStarted: () -> Unit = {},
     onInteractionFinished: () -> Unit = {},
     viewportFraction: () -> Float = { activeFraction.asProgress() },
+    activeDay: Int = -1,
 ) {
     val direction = navigation.direction
     val density = LocalDensity.current
@@ -160,12 +161,14 @@ internal fun TimelineScrollHandle(
         )
     } ?: exactDisplayedDay?.let(navigation::fraction)
         ?: activeFraction.asProgress()
-    val displayedDay = exactDisplayedDay ?: navigation.indexOf(navigation.target(displayedFraction).epochDay)
+    val displayedDay = exactDisplayedDay ?: activeDay.takeIf { requested == null && it in 0 until navigation.days.size }
+        ?: navigation.indexOf(navigation.target(displayedFraction).epochDay)
     val displayedDate = navigation.date(displayedDay)
     val currentDisplayedFraction by rememberUpdatedState(displayedFraction)
+    val currentDisplayedEpochDay by rememberUpdatedState(navigation.epochDay(displayedDay))
     val thumbWidth = 32.dp
     val thumbHeight = 44.dp
-    val handleDescription = stringResource(R.string.browse_timeline_scroll_handle)
+    val handleDescription = stringResource(if (navigation.grouped) R.string.browse_timeline_scroll_handle else R.string.browse_scroll_handle)
     val earlierYear = stringResource(R.string.browse_timeline_earlier_year)
     val laterYear = stringResource(R.string.browse_timeline_later_year)
     val earlierMonth = stringResource(R.string.browse_timeline_earlier_month)
@@ -229,7 +232,7 @@ internal fun TimelineScrollHandle(
             ?: pinnedEpochDay?.takeIf { model.indexOf(it) >= 0 }
             ?: restoredEpochDay?.takeIf { model.indexOf(it) >= 0 }
         val from = model.indexOf(
-            exactDay ?: model.target(currentDisplayedFraction).epochDay,
+            exactDay ?: currentDisplayedEpochDay,
         )
         val (next, applied) = model.move(mode, from, physicalStops)
         if (applied == 0) return 0
@@ -251,6 +254,17 @@ internal fun TimelineScrollHandle(
         currentOnInteractionStarted.value()
         return try {
             selectPhysicalStops(mode, delta) != 0
+        } finally {
+            currentOnInteractionFinished.value()
+        }
+    }
+
+    fun moveFraction(delta: Float): Boolean {
+        val fraction = (currentDisplayedFraction + delta).coerceIn(0f, 1f)
+        if (fraction == currentDisplayedFraction) return false
+        currentOnInteractionStarted.value()
+        return try {
+            retainAccepted(currentOnPositionSelected.value(currentNavigation.target(fraction), fraction, null))
         } finally {
             currentOnInteractionFinished.value()
         }
@@ -422,7 +436,13 @@ internal fun TimelineScrollHandle(
                     )
                     }
                     .onKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown || !currentNavigation.grouped) false else when {
+                    if (event.type != KeyEventType.KeyDown) false else if (!currentNavigation.grouped) when (event.key) {
+                        Key.DirectionUp -> moveFraction(-UNGROUPED_KEY_STEP)
+                        Key.DirectionDown -> moveFraction(UNGROUPED_KEY_STEP)
+                        Key.PageUp -> moveFraction(-UNGROUPED_PAGE_STEP)
+                        Key.PageDown -> moveFraction(UNGROUPED_PAGE_STEP)
+                        else -> false
+                    } else when {
                         event.key == Key.DirectionUp -> movePhysically(TimelineScrollInteractionMode.DAY, -1)
                         event.key == Key.DirectionDown -> movePhysically(TimelineScrollInteractionMode.DAY, 1)
                         event.key == Key.PageUp && event.isCtrlPressed ->
@@ -493,7 +513,7 @@ internal fun TimelineScrollHandle(
                                 .filter { currentNavigation.indexOf(it.position.epochDay) >= 0 }
                                 .maxByOrNull(TimelineNavigationRequest::requestId)
                             pinnedEpochDay = pinnedSelection?.position?.epochDay
-                                ?: currentNavigation.target(currentDisplayedFraction).epochDay
+                                ?: currentDisplayedEpochDay
                             pinned = true
                             mode = wheel
                             draggedMode = wheel
@@ -569,3 +589,6 @@ internal fun TimelineScrollHandle(
         )
     }
 }
+
+private const val UNGROUPED_KEY_STEP = 0.02f
+private const val UNGROUPED_PAGE_STEP = 0.1f

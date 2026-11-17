@@ -8,4 +8,6 @@
     <string name="browse_hidden_back">رجوع</string>
     <string name="browse_hidden_loading">جارٍ تحميل العناصر المخفية…</string>
     <string name="browse_hidden_unavailable">العناصر المخفية غير متاحة الآن.</string>
+    <string name="browse_hide_failed">تعذّر الإخفاء. حاول مرة أخرى.</string>
+    <string name="browse_unhide_failed">تعذّر الإظهار. حاول مرة أخرى.</string>
 </resources>

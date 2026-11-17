@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.integration
 
 import android.app.Activity
+import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import androidx.navigation3.runtime.NavKey
@@ -27,11 +28,16 @@ class HiddenAccessTest {
         fun answer(result: UnlockResult) = checkNotNull(pending).also { pending = null }.invoke(result)
     }
 
-    private val unlock = FakeUnlock()
-    private val access = HiddenAccess(unlock).apply { hostStarted() }
-    private val hidden = MediaCollection(MediaCollectionMembership.Hidden)
+    private companion object {
+        const val TASK = 7
+        const val OTHER_TASK = 9
+    }
 
-    private fun open() = access.requestOpen { unlock }
+    private val unlock = FakeUnlock()
+    private val access = HiddenAccess(unlock).apply { hostStarted(TASK) }
+    private val hidden = MediaCollection(MediaCollectionMembership.Hidden())
+
+    private fun open(task: Int = TASK) = access.requestOpen(task) { unlock }
 
     @Test fun aSuccessfulUnlockOpensHidden() {
         open()
@@ -58,6 +64,18 @@ class HiddenAccessTest {
         assertEquals(3, unlock.shown)
     }
 
+    @Test fun aHiddenAlbumNeedsTheSameUnlock() {
+        val album = MediaCollection(MediaCollectionMembership.Hidden(AlbumId("external_primary", "Pictures/Private/")))
+        assertFalse(access.allows(album))
+        open()
+        unlock.answer(UnlockResult.CANCELLED)
+        assertFalse(access.allows(album))
+        open()
+        unlock.answer(UnlockResult.SUCCEEDED)
+        assertTrue(access.allows(album))
+        assertTrue(access.allows(MediaCollection(MediaCollectionMembership.Album(AlbumId("external_primary", "Pictures/Private/")))))
+    }
+
     @Test fun aSecondRequestWhilePromptingShowsNoSecondPrompt() {
         open()
         open()
@@ -75,14 +93,14 @@ class HiddenAccessTest {
     @Test fun leavingTheAppEndsTheUnlockAndCancelsAPendingPrompt() {
         open()
         unlock.answer(UnlockResult.SUCCEEDED)
-        access.hostStopped(changingConfigurations = false)
+        access.hostStopped(TASK, changingConfigurations = false)
         assertFalse(access.unlocked.value)
         assertFalse(access.openRequested.value)
         assertFalse(access.allows(hidden))
-        access.hostStarted()
+        access.hostStarted(TASK)
         open()
         val late = checkNotNull(unlock.pending)
-        access.hostStopped(changingConfigurations = false)
+        access.hostStopped(TASK, changingConfigurations = false)
         assertEquals(1, unlock.cancelled)
         late(UnlockResult.SUCCEEDED)
         assertFalse(access.unlocked.value)
@@ -91,13 +109,42 @@ class HiddenAccessTest {
     @Test fun movingBetweenOwnActivitiesOrRotatingKeepsTheUnlock() {
         open()
         unlock.answer(UnlockResult.SUCCEEDED)
-        access.hostStarted()
-        access.hostStopped(changingConfigurations = false)
+        access.hostStarted(TASK)
+        access.hostStopped(TASK, changingConfigurations = false)
         assertTrue(access.unlocked.value)
-        access.hostStopped(changingConfigurations = true)
-        access.hostStarted()
+        access.hostStopped(TASK, changingConfigurations = true)
+        access.hostStarted(TASK)
         assertTrue(access.unlocked.value)
         assertTrue(access.allows(hidden))
+    }
+
+    @Test fun aSecondTaskDoesNotKeepTheUnlockAliveAfterItsOwnTaskLeaves() {
+        access.hostStarted(OTHER_TASK)
+        open()
+        unlock.answer(UnlockResult.SUCCEEDED)
+        access.hostStopped(TASK, changingConfigurations = false)
+        assertFalse(access.unlocked.value)
+        assertFalse(access.allows(hidden))
+    }
+
+    @Test fun anotherTaskLeavingKeepsTheUnlock() {
+        access.hostStarted(OTHER_TASK)
+        open()
+        unlock.answer(UnlockResult.SUCCEEDED)
+        access.hostStopped(OTHER_TASK, changingConfigurations = false)
+        assertTrue(access.unlocked.value)
+        access.hostStopped(TASK, changingConfigurations = false)
+        assertFalse(access.unlocked.value)
+    }
+
+    @Test fun aPromptFromATaskThatLeavesIsCancelled() {
+        access.hostStarted(OTHER_TASK)
+        open()
+        val late = checkNotNull(unlock.pending)
+        access.hostStopped(TASK, changingConfigurations = false)
+        assertEquals(1, unlock.cancelled)
+        late(UnlockResult.SUCCEEDED)
+        assertFalse(access.unlocked.value)
     }
 
     @Test fun closingHiddenEndsTheUnlock() {
@@ -115,7 +162,7 @@ class HiddenAccessTest {
     }
 
     @Test fun aPromptThatFailsToShowLeavesHiddenClosedAndRetryable() {
-        access.requestOpen { UnlockPrompt { throw IllegalStateException() } }
+        access.requestOpen(TASK) { UnlockPrompt { throw IllegalStateException() } }
         assertFalse(access.unlocked.value)
         open()
         assertEquals(1, unlock.shown)

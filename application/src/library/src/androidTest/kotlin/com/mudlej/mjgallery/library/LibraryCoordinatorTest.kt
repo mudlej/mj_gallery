@@ -521,7 +521,8 @@ class LibraryCoordinatorTest {
         invalidations.emit(LibraryInvalidation.VolumesChanged)
         awaitCondition {
             database.libraryDao().checkpoint("card")?.mounted == true &&
-                invalidations.registrations == FULL to setOf("external_primary", "card")
+                invalidations.registrations == FULL to setOf("external_primary", "card") &&
+                database.timelineDao().presentationSnapshot()?.itemCount == 2
         }
         assertEquals(fullCallsBeforeRemount + 1, mediaStore.snapshotCalls)
         assertPresentation(4, 2, AccessPhase.READY, FULL)

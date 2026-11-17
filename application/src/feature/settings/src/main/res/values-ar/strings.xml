@@ -130,6 +130,9 @@
     <string name="settings_navigation_animations">حركات التنقل</string>
     <string name="settings_navigation_animations_summary">تنزلق الصفحات بسرعة النظام. أوقفها للتبديل بين الصفحات فورًا.</string>
     <string name="settings_keywords_navigation_animations">حركة رسوم متحركة انتقال انزلاق سرعة صفحات</string>
+    <string name="settings_confirm_trash">السؤال قبل النقل إلى المهملات</string>
+    <string name="settings_confirm_trash_summary">عرض تأكيد قبل نقل العناصر إلى المهملات.</string>
+    <string name="settings_keywords_confirm_trash">مهملات سلة حذف إزالة تأكيد سؤال نافذة</string>
     <string name="settings_diagnostics_summary">مراجعة معلومات التشخيص المحلية</string>
     <string name="settings_compact_grid">حجم الشبكة المدمجة</string>
     <string name="settings_compact_grid_summary">تُستخدم في النوافذ الضيقة وعند طي الجهاز.</string>

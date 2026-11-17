@@ -1,5 +1,7 @@
 package com.mudlej.mjgallery.feature.browse
 
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.SystemClock
@@ -26,6 +28,7 @@ class TimelineProductInteractionTest {
         fixture.withTimeline("newest-first-wheel", fixture.DAYS) { library ->
             val pinnedPanel = pinWheels()
             awaitDescription(LABELS, "Day")
+            withPlatformAnimations {
             val before = dayRows()
             val day = beginWheelGesture("timeline-day-wheel")
             capture("before")
@@ -59,7 +62,7 @@ class TimelineProductInteractionTest {
             library.releasePages()
             library.awaitPlacement()
             awaitLeadingDate("2026-08-28")
-        }
+        } }
 
     @Test
     fun rapidFourStopManualDragDoesNotTreatTheDateWindowEdgeAsLibraryEnd() =
@@ -93,7 +96,9 @@ class TimelineProductInteractionTest {
             up()
             await("Release hides date wheels") { nodes().none { it.tag == LABELS } }
             val pendingThumb = thumbBounds().top
-            awaitLeadingDate("2026-08-31")
+            await("The grid follows the handle to placeholders while the target page is blocked") {
+                nodes().let { tree -> tree.any { it.tag == "timeline-grid" } && leadingDate(tree) == null }
+            }
             assertFalse(
                 "The delayed target must not already be visible",
                 nodes().any { it.description.contains("parity-2026-08-12-06") },
@@ -176,10 +181,17 @@ class TimelineProductInteractionTest {
             await("Direct grid input moves beyond the selected pinned date") {
                 leadingDate(nodes())?.let { it != "2026-08-28" && it != "2026-08-31" } == true
             }
-            val currentDate = requireNotNull(leadingDate(nodes()))
-            val expectedLabel = LocalDate.parse(currentDate).format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US))
-            await("Pinned wheels follow the manually owned viewport date") {
-                nodes().singleOrNull { it.tag == LABELS }?.description == expectedLabel
+            var settledDate: String? = null
+            var settledSince = 0L
+            var expectedLabel = ""
+            await("Pinned wheels follow the manually owned viewport date once the grid settles") {
+                val tree = nodes()
+                val leading = leadingDate(tree)
+                if (leading != settledDate) settledSince = android.os.SystemClock.uptimeMillis()
+                settledDate = leading
+                val settled = leading != null && android.os.SystemClock.uptimeMillis() - settledSince >= 400
+                expectedLabel = leading?.let { LocalDate.parse(it).format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)) }.orEmpty()
+                settled && tree.singleOrNull { it.tag == LABELS }?.description == expectedLabel
             }
 
             dismissWheels()
@@ -247,7 +259,8 @@ class TimelineProductInteractionTest {
             assertEquals(2, node("timeline-day-wheel").actions.size)
             val dismissDescription = resources.getString(R.string.browse_timeline_dismiss_date_wheels)
             val dismiss = node("timeline-date-wheel-dismiss")
-            assertEquals(dismissDescription, dismiss.description)
+            assertTrue("The dismiss button carries the Arabic label",
+                nodes().any { it.bounds == dismiss.bounds && it.description == dismissDescription })
             assertTrue(dismiss.bounds.width() >= 48 && dismiss.bounds.height() >= 48)
             dragWheel("timeline-day-wheel", 1)
             await("Arabic movement retains newest-first chronology") {
@@ -344,4 +357,31 @@ class TimelineProductInteractionTest {
             awaitLeadingDate("2026-06-14")
             assertEquals(listOf(LocalDate.parse("2026-06-14")), library.dateTargets.toList())
         }
+
+    private fun withPlatformAnimations(test: () -> Unit) {
+        val previous = shell("settings get global animator_duration_scale").trim()
+        val scale = Class.forName("androidx.compose.ui.platform.WindowRecomposer_androidKt")
+            .getMethod("access\$getAnimationScaleFlowFor", android.content.Context::class.java)
+            .invoke(null, fixture.instrumentation.targetContext.applicationContext) as kotlinx.coroutines.flow.StateFlow<*>
+        val observer = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        observer.launch { scale.collect {} }
+        try {
+            setAnimatorScale(scale, "1")
+            test()
+        } finally {
+            setAnimatorScale(scale, previous.takeUnless { it == "null" || it.isEmpty() } ?: "1")
+            observer.cancel()
+        }
+    }
+
+    private fun setAnimatorScale(scale: kotlinx.coroutines.flow.StateFlow<*>, value: String) {
+        SystemClock.sleep(200)
+        shell("settings put global animator_duration_scale $value")
+        fixture.await("Animator scale $value reaches Compose") { scale.value == value.toFloat() }
+        fixture.awaitFrames()
+    }
+
+    private fun shell(command: String): String =
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+            .let { descriptor -> android.os.ParcelFileDescriptor.AutoCloseInputStream(descriptor).bufferedReader().use { it.readText() } }
 }

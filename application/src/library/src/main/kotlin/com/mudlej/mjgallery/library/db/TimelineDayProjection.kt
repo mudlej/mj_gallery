@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.library.db
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import java.time.DateTimeException
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 
 internal sealed interface TimelineDayAdvance {
@@ -160,25 +161,40 @@ private suspend fun LibraryProjectionDao.applyTimelineDayDelta(
     } catch (_: DateTimeException) {
         return false
     }
-    if (zone.rules.transitions.any { it.dateTimeBefore.toLocalDate() > it.dateTimeAfter.toLocalDate() }) {
-        return false
-    }
+    val windows = backwardDateWindows(zone)
+    if (windows.isNotEmpty() && (delta.previousTimelineInstants.asSequence() + delta.nextTimelineInstants).any { instant ->
+            windows.any { instant in it }
+        }
+    ) return false
+    val rules = zone.rules
     val changes = LinkedHashMap<Long, Int>()
-    delta.previousTimelineInstants.forEach { instant ->
-        val day = Instant.ofEpochMilli(instant).atZone(zone).toLocalDate().toEpochDay()
-        changes[day] = (changes[day] ?: 0) - 1
+    fun count(instant: Long, change: Int) {
+        val day = Math.floorDiv(instant + rules.getOffset(Instant.ofEpochMilli(instant)).totalSeconds * 1_000L, DAY_MILLIS)
+        changes[day] = (changes[day] ?: 0) + change
     }
-    delta.nextTimelineInstants.forEach { instant ->
-        val day = Instant.ofEpochMilli(instant).atZone(zone).toLocalDate().toEpochDay()
-        changes[day] = (changes[day] ?: 0) + 1
-    }
-    val updated = ArrayList<TimelineDayAggregateEntity>(changes.size)
-    for ((day, change) in changes) {
-        if (change == 0) continue
-        val count = (timelineDay(day)?.itemCount ?: 0).toLong() + change
+    delta.previousTimelineInstants.forEach { count(it, -1) }
+    delta.nextTimelineInstants.forEach { count(it, 1) }
+    val changed = changes.filterValues { it != 0 }
+    val existing = HashMap<Long, Int>(changed.size)
+    changed.keys.chunked(DAY_CHUNK).forEach { days -> timelineDays(days).forEach { existing[it.epochDay] = it.itemCount } }
+    val updated = ArrayList<TimelineDayAggregateEntity>(changed.size)
+    for ((day, change) in changed) {
+        val count = (existing[day] ?: 0).toLong() + change
         if (count !in 0..Int.MAX_VALUE.toLong()) return false
         updated += TimelineDayAggregateEntity(day, count.toInt(), nextRevision)
     }
     if (updated.isNotEmpty()) upsertTimelineDays(updated)
     return true
 }
+
+private fun backwardDateWindows(zone: ZoneId): List<LongRange> = zone.rules.transitions
+    .filter { it.dateTimeBefore.toLocalDate() > it.dateTimeAfter.toLocalDate() && it.dateTimeBefore.toLocalTime() != LocalTime.MIDNIGHT }
+    .map { transition ->
+        val at = transition.toEpochSecond() * 1_000
+        val before = transition.dateTimeBefore.toLocalTime().toNanoOfDay() / 1_000_000
+        val after = DAY_MILLIS - transition.dateTimeAfter.toLocalTime().toNanoOfDay() / 1_000_000
+        (at - before) until (at + after)
+    }
+
+private const val DAY_CHUNK = 900
+private const val DAY_MILLIS = 86_400_000L

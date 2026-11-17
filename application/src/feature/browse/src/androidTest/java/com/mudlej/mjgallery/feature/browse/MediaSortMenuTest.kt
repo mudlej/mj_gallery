@@ -81,7 +81,7 @@ class MediaSortMenuTest {
     }
 
     @Test
-    fun timelineOffersDateTakenOnlyAndArabicLabelsFollowTheField() {
+    fun timelineOffersOnlyTheDateOrdersAndArabicLabelsFollowTheField() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val arabic = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale("ar")) })
         var field by mutableStateOf(MediaSortField.NAME)
@@ -104,7 +104,27 @@ class MediaSortMenuTest {
         field = MediaSortField.DATE_TAKEN
         compose.onNodeWithContentDescription("ترتيب").performClick()
         compose.onNodeWithText("تاريخ الالتقاط").assertIsSelected()
+        compose.onNodeWithText("تاريخ الإضافة").assertIsNotSelected()
         compose.onNodeWithText("الاسم").assertDoesNotExist()
+        compose.onNodeWithText("الحجم").assertDoesNotExist()
         compose.onNodeWithText("الأقدم أولًا").assertIsSelected()
+    }
+
+    @Test
+    fun dateCorrectionCountsUseEveryArabicPluralForm() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun text(locale: Locale, count: Int): String {
+            val localized = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(locale) })
+            return localized.resources.getQuantityString(R.plurals.browse_dates_found, count,
+                java.text.NumberFormat.getIntegerInstance(locale).format(count))
+        }
+        val arabic = Locale.forLanguageTag("ar-u-nu-arab")
+        assertEquals("يمكن ترتيب عنصر واحد حسب تاريخ التقاطه", text(arabic, 1))
+        assertEquals("يمكن ترتيب عنصرين حسب تاريخ التقاطهما", text(arabic, 2))
+        assertEquals("يمكن ترتيب ٣ عناصر حسب تاريخ التقاطها", text(arabic, 3))
+        assertEquals("يمكن ترتيب ١١ عنصرًا حسب تاريخ التقاطها", text(arabic, 11))
+        assertEquals("يمكن ترتيب ١٠٠ عنصر حسب تاريخ التقاطها", text(arabic, 100))
+        assertEquals("1 item can be sorted by the date it was taken", text(Locale.US, 1))
+        assertEquals("1,200 items can be sorted by the date they were taken", text(Locale.US, 1_200))
     }
 }

@@ -122,6 +122,44 @@ class MediaSortViewModelTest {
     }
 
     @Test
+    fun `the Timeline in Date added order reopens from the start and survives recreation`() {
+        val saved = SavedStateHandle()
+        val model = timelineModel(saved)
+        model.updateViewportAnchor(anchor(content(model)).copy(globalOrdinal = 40, pixelOffset = 48))
+
+        model.updateSort(MediaSortField.DATE_ADDED, TimelineDirection.OLDEST_FIRST)
+
+        assertEquals(TimelineTarget.Start, timeline.targets.last())
+        assertEquals(MediaSortField.DATE_ADDED, timeline.queries.last().field)
+        assertEquals(TimelineDirection.OLDEST_FIRST, timeline.queries.last().direction)
+        assertEquals(MediaSortField.DATE_ADDED, content(model).generationIdentity.query.field)
+        assertNull(saved.readTimelineAnchor())
+        val opens = timeline.targets.size
+        model.updateSort(MediaSortField.DATE_ADDED, TimelineDirection.OLDEST_FIRST)
+        assertEquals(opens, timeline.targets.size)
+        model.viewModelScope.cancel()
+
+        val restored = content(timelineModel(saved)).generationIdentity.query
+        assertEquals(MediaSortField.DATE_ADDED to TimelineDirection.OLDEST_FIRST, restored.field to restored.direction)
+    }
+
+    @Test
+    fun `viewer return resolves only in the shown field`() {
+        val model = timelineModel()
+        model.updateSort(MediaSortField.DATE_ADDED, TimelineDirection.NEWEST_FIRST)
+        val opens = timeline.targets.size
+        model.returnFromViewer(ViewerReturnRequest("taken", MediaCollection(MediaCollectionMembership.Timeline), position(41)))
+        assertEquals(ViewerReturnOutcome.TERMINAL_FALLBACK, model.viewerReturn.value?.receipt?.outcome)
+        assertEquals(opens, timeline.targets.size)
+
+        val added = MediaCollection(MediaCollectionMembership.Timeline, field = MediaSortField.DATE_ADDED)
+        model.returnFromViewer(ViewerReturnRequest("added", added, position(40)))
+        assertEquals(TimelineTarget.Media(position(40).key, position(40)), timeline.targets.last())
+        assertEquals(MediaSortField.DATE_ADDED, timeline.queries.last().field)
+        assertEquals(position(40).key, model.viewerReturn.value?.key)
+    }
+
+    @Test
     fun `changing the order reopens a folder scrolled into its media from the start`() {
         val saved = SavedStateHandle()
         val model = folderModel(saved)

@@ -306,7 +306,8 @@ private fun FolderGrid(
                 })
             }) { index ->
                 val slot = slots[index]
-                val value = if (usingSeed || content.outdated || pageRefreshFailed) slot.value else items[slot.pageIndex] ?: slot.value
+                val value = if (usingSeed || content.outdated || pageRefreshFailed) slot.value
+                    else items.liveOr(slot.pageIndex, slot.value) { it.item.entry.stableKey == slot.value.item.entry.stableKey } ?: slot.value
                 if (value.identity == content.identity) when (val entry = value.item.entry) {
                     is FolderEntry.Volume -> Text(volumeLabel(entry.volumeName), style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary,

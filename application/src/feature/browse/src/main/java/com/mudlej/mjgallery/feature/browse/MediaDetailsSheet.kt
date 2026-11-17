@@ -145,7 +145,7 @@ private fun MediaDetailsSections(details: MediaDetails, primaryVolume: Boolean, 
     }
     when (val location = details.location) {
         is LocationDetails.Coordinates -> MjDetailsSection(stringResource(R.string.browse_details_section_location), listOf(
-            MjDetail(stringResource(R.string.browse_details_coordinates), coordinatesText(location.latitude, location.longitude), ltr = true),
+            MjDetail(stringResource(R.string.browse_details_coordinates), coordinatesText(location.latitude, location.longitude, locale), ltr = true),
         ))
         LocationDetails.PermissionNeeded -> MjDetailsSection(stringResource(R.string.browse_details_section_location)) {
             TextButton(onClick = onAllowLocation, modifier = Modifier.padding(horizontal = 12.dp)) {

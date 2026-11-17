@@ -259,7 +259,7 @@ class DataStorePreferenceStoreTest {
     }
 
     @Test
-    fun `album content sort field defaults to date taken, persists with its direction and ignores unknown names`() = runBlocking {
+    fun `album content sort field defaults to date taken and persists with its direction`() = runBlocking {
         val file = preferencesFile("sort-field-reopen")
         val first = createStore(file)
         assertEquals(MediaSortField.DATE_TAKEN, ready(first).sortField(MediaSortSurface.ALBUM_CONTENT))

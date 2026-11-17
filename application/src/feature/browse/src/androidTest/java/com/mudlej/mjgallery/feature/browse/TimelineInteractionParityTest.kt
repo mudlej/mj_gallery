@@ -211,7 +211,7 @@ class TimelineInteractionParityTest {
         }
         val pendingThumb = thumbTop()
         try {
-            assertLeadingDate("2026-08-31")
+            assertEquals("The grid follows the handle to placeholders while the target page is blocked", null, leadingDate())
             compose.onNodeWithContentDescription("parity-2026-08-06-02", substring = true)
                 .assertDoesNotExist()
             compose.mainClock.advanceTimeBy(500)
@@ -402,15 +402,15 @@ class TimelineInteractionParityTest {
     private fun description(tag: String): String = compose.onNodeWithTag(tag)
         .fetchSemanticsNode().config[SemanticsProperties.StateDescription]
 
-    private fun leadingDate(): String {
+    private fun leadingDate(): String? {
         val grid = compose.onNodeWithTag("timeline-grid").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         return compose.onAllNodes(SemanticsMatcher("fixture media") { node ->
             node.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }
                 .any { it.startsWith("parity-") }
         }).fetchSemanticsNodes()
             .filter { it.boundsInRoot.bottom > grid.top && it.boundsInRoot.top < grid.bottom }
-            .minWith(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
-            .config[SemanticsProperties.ContentDescription].first().removePrefix("parity-").take(10)
+            .minWithOrNull(compareBy({ it.boundsInRoot.top }, { it.boundsInRoot.left }))
+            ?.config?.get(SemanticsProperties.ContentDescription)?.first()?.removePrefix("parity-")?.take(10)
     }
 
     private fun assertLeadingDate(expected: String) = assertEquals("First visible Timeline media date", expected, leadingDate())

@@ -29,12 +29,14 @@ class HiddenAccess @Inject constructor(private val unlock: DeviceUnlock) {
     private var cancelPrompt: (() -> Unit)? = null
     private var prompting = false
     private var generation = 0L
-    private var startedHosts = 0
+    private val startedHosts = HashMap<Int, Int>()
+    private var unlockTask: Int? = null
 
-    fun requestOpen(activity: Activity) = requestOpen { unlock.prompt(activity) }
+    fun requestOpen(activity: Activity) = requestOpen(activity.taskId) { unlock.prompt(activity) }
 
-    internal fun requestOpen(prompt: () -> UnlockPrompt) {
+    internal fun requestOpen(task: Int, prompt: () -> UnlockPrompt) {
         if (prompting) return
+        if (!unlocked.value) unlockTask = task
         if (unlocked.value || !unlock.isDeviceSecure()) return grant()
         prompting = true
         val token = ++generation
@@ -55,13 +57,14 @@ class HiddenAccess @Inject constructor(private val unlock: DeviceUnlock) {
     fun openConsumed() { openState.value = false }
 
     fun allows(collection: MediaCollection): Boolean =
-        collection.membership != MediaCollectionMembership.Hidden || unlocked.value
+        collection.membership !is MediaCollectionMembership.Hidden || unlocked.value
 
-    fun hostStarted() { startedHosts++ }
+    fun hostStarted(task: Int) { startedHosts[task] = (startedHosts[task] ?: 0) + 1 }
 
-    fun hostStopped(changingConfigurations: Boolean) {
-        startedHosts = (startedHosts - 1).coerceAtLeast(0)
-        if (startedHosts == 0 && !changingConfigurations) close()
+    fun hostStopped(task: Int, changingConfigurations: Boolean) {
+        val remaining = ((startedHosts[task] ?: 0) - 1).coerceAtLeast(0)
+        if (remaining == 0) startedHosts -= task else startedHosts[task] = remaining
+        if (remaining == 0 && !changingConfigurations && (task == unlockTask || startedHosts.isEmpty())) close()
     }
 
     fun close() {
@@ -70,6 +73,7 @@ class HiddenAccess @Inject constructor(private val unlock: DeviceUnlock) {
         val cancel = cancelPrompt
         cancelPrompt = null
         openState.value = false
+        unlockTask = null
         unlockedState.value = false
         cancel?.invoke()
     }

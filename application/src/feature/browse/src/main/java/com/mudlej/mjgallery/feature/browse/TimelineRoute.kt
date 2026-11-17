@@ -90,6 +90,7 @@ fun TimelineRoute(
     onHide: MediaHideAction? = null,
     album: AlbumId? = null,
     onBack: (() -> Unit)? = null,
+    onHideAlbum: AlbumHideAction? = null,
 ) {
     val legacyState: LegacyTimelineSavedState? = legacyViewModelStoreOwner?.let { owner ->
         viewModel(viewModelStoreOwner = owner, key = LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY) {
@@ -233,6 +234,7 @@ fun TimelineRoute(
         onScrollStarted = { attachment?.attachmentId?.let(model::beginDirectScroll) },
     )
     val albumDetails: AlbumDetailsViewModel? = album?.let { viewModel(key = "mj.album.details", factory = hiltViewModelFactory) }
+    var hideRequest by rememberAlbumChangeRequest()
     val selection = rememberMediaSelection(hiltViewModelFactory, visible, onSelectionChanged)
     val selectionState by selection.state.collectAsStateWithLifecycle()
     val selectionScope = album?.let(com.mudlej.mjgallery.library.MediaSelectionScope::Album)
@@ -273,7 +275,14 @@ fun TimelineRoute(
                 val title = it.isolatedDisplayName()
                 TimelineChrome(title, stringResource(R.string.browse_album_title_description, title, it.displayContext()),
                     onBack, stringResource(R.string.browse_back_to_albums),
-                    listOf(MjOverflowItem(stringResource(R.string.browse_details)) { albumDetails?.show(it, title) }), sort)
+                    listOfNotNull(
+                        MjOverflowItem(stringResource(R.string.browse_details)) { albumDetails?.show(it, title) },
+                        onHideAlbum?.let { _ ->
+                            MjOverflowItem(stringResource(R.string.browse_hide_album)) {
+                                hideRequest = AlbumChangeRequest(it, title, content?.itemCount ?: 0)
+                            }
+                        },
+                    ), sort)
             } ?: TimelineChrome(sort = sort),
         )
         Box(Modifier.fillMaxSize()) {
@@ -281,6 +290,11 @@ fun TimelineRoute(
         }
     }
     albumDetails?.let { AlbumDetailsSheet(it) }
+    val hiding = hideRequest
+    if (hiding != null && onHideAlbum != null) HideAlbumConfirmation(hiding, onDismiss = { hideRequest = null }) {
+        hideRequest = null
+        onHideAlbum(hiding.album)
+    }
 }
 
 private val EMPTY_TIMELINE_PAGES = flowOf(PagingData.empty<TimelinePagingItem>())

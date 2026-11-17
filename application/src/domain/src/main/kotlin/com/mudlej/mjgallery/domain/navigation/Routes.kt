@@ -19,6 +19,7 @@ enum class AppearanceTarget {
     THEME,
     COLOR_PALETTE,
     NAVIGATION_ANIMATIONS,
+    CONFIRM_TRASH,
     COMPACT_GRID,
     EXPANDED_GRID,
     ALBUM_CONTENT_GRID,

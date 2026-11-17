@@ -18,6 +18,17 @@ internal enum class VideoContainer(val extension: String, val mimeType: String, 
 
 internal data class VideoTracks(val container: VideoContainer, val video: Int, val audio: Int, val rotation: Int)
 
+private const val MIN_SAMPLE_BUFFER = 2L * 1024 * 1024
+private const val MAX_SAMPLE_BUFFER = 64L * 1024 * 1024
+
+internal fun frameBytes(width: Int, height: Int): Long = width.toLong() * height * 3 / 2
+
+internal fun sampleBufferSize(declared: List<Long>): Int {
+    val size = declared.fold(MIN_SAMPLE_BUFFER, ::maxOf)
+    if (size > MAX_SAMPLE_BUFFER) throw StripRejected("Declared sample size $size exceeds $MAX_SAMPLE_BUFFER")
+    return size.toInt()
+}
+
 internal object VideoStrip {
     private val webmCodecs = setOf(MediaFormat.MIMETYPE_VIDEO_VP8, MediaFormat.MIMETYPE_VIDEO_VP9,
         MediaFormat.MIMETYPE_AUDIO_VORBIS, MediaFormat.MIMETYPE_AUDIO_OPUS)
@@ -42,13 +53,13 @@ internal object VideoStrip {
                 val mapping = HashMap<Int, Int>()
                 val mimes = HashMap<Int, String>()
                 val counts = HashMap<Int, Int>()
-                var bufferSize = 2 * 1024 * 1024
+                val declared = ArrayList<Long>()
                 for (track in mediaTracks(extractor)) {
                     val format = extractor.getTrackFormat(track)
                     if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
-                        bufferSize = maxOf(bufferSize, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
+                        declared += format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).toLong()
                     } else if (format.containsKey(MediaFormat.KEY_WIDTH) && format.containsKey(MediaFormat.KEY_HEIGHT)) {
-                        bufferSize = maxOf(bufferSize, format.getInteger(MediaFormat.KEY_WIDTH) * format.getInteger(MediaFormat.KEY_HEIGHT) * 3 / 2)
+                        declared += frameBytes(format.getInteger(MediaFormat.KEY_WIDTH), format.getInteger(MediaFormat.KEY_HEIGHT))
                     }
                     mapping[track] = muxer.addTrack(format)
                     mimes[track] = format.getString(MediaFormat.KEY_MIME).orEmpty()
@@ -58,7 +69,10 @@ internal object VideoStrip {
                 if (tracks.rotation != 0) muxer.setOrientationHint(tracks.rotation)
                 muxer.start()
                 started = true
-                val buffer = ByteBuffer.allocateDirect(bufferSize)
+                val bufferSize = sampleBufferSize(declared)
+                val buffer = try { ByteBuffer.allocateDirect(bufferSize) } catch (_: OutOfMemoryError) {
+                    throw StripRejected("Cannot allocate $bufferSize bytes for samples")
+                }
                 val info = MediaCodec.BufferInfo()
                 var read = 0
                 while (true) {

@@ -13,7 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -60,7 +60,7 @@ class TimelineRound2RegressionTest {
             heightDp = 500,
         )
         val grid = compose.onNodeWithTag("timeline-grid")
-        grid.performScrollToIndex(10)
+        grid.performScrollToKey("${DAY.toEpochDay()}:10")
         grid.performTouchInput {
             down(center)
             moveBy(Offset(0f, -31f), delayMillis = 500)
@@ -103,6 +103,41 @@ class TimelineRound2RegressionTest {
             "No Timeline tile may cross the separating hinge",
             mediaBounds.all { bounds -> bounds.right <= 290f || bounds.left >= 310f },
         )
+    }
+
+    @Test
+    fun hingeRowsReadFromTheStartRegionAcrossTheGutterInLtr() = assertHingeReadingOrder(LayoutDirection.Ltr)
+
+    @Test
+    fun hingeRowsReadFromTheStartRegionAcrossTheGutterInRtl() = assertHingeReadingOrder(LayoutDirection.Rtl)
+
+    private fun assertHingeReadingOrder(layoutDirection: LayoutDirection) {
+        setTimeline(
+            values = (0 until 60).map(::item),
+            callbacks = callbacks(),
+            modifier = Modifier,
+            widthDp = 600,
+            heightDp = 700,
+            regions = listOf(
+                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 290f, 700f), 0f),
+                MjRootLayoutRegion(MjLayoutBounds(310f, 0f, 600f, 700f), 0f),
+            ),
+            layoutDirection = layoutDirection,
+        )
+        val bounds = compose.onAllNodes(MEDIA_NODE).fetchSemanticsNodes().associate { node ->
+            node.config[SemanticsProperties.ContentDescription].first().substringBefore(',') to node.boundsInRoot
+        }
+        val inStart: (androidx.compose.ui.geometry.Rect) -> Boolean =
+            if (layoutDirection == LayoutDirection.Ltr) { it -> it.right <= 290f } else { it -> it.left >= 310f }
+        assertTrue(inStart(requireNotNull(bounds["media-0"])))
+        assertTrue(inStart(requireNotNull(bounds["media-1"])))
+        assertTrue(!inStart(requireNotNull(bounds["media-2"])))
+        assertTrue(inStart(requireNotNull(bounds["media-3"])))
+        assertTrue(bounds.values.all { it.right <= 290f || it.left >= 310f })
+        val header = compose.onNodeWithTag("timeline-day:${DAY.toEpochDay()}").fetchSemanticsNode().boundsInRoot
+        assertTrue("A day header may not cross the hinge", inStart(header))
+        val handle = compose.onNodeWithTag("timeline-scroll-handle").fetchSemanticsNode().boundsInRoot
+        assertTrue("The scroll handle stays in the end region", !inStart(handle) && (handle.right <= 290f || handle.left >= 310f))
     }
 
     @Test
@@ -157,7 +192,10 @@ class TimelineRound2RegressionTest {
                             itemCount = 100_000,
                             presentationRevision = REVISION,
                             generationIdentity = GENERATION,
-                            navigationIndex = TimelineDayIndex.Builder(REVISION, "UTC").apply { append(DAY.toEpochDay(), 100_000) }.build(),
+                            navigationIndex = TimelineDayIndex.Builder(REVISION, "UTC").apply {
+                                append(DAY.toEpochDay(), 50_000)
+                                append(DAY.toEpochDay() + 1, 50_000)
+                            }.build(),
                             settledPlacement = null,
                         ),
                         items = pagingItems,

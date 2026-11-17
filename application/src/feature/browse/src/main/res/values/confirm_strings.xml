@@ -1,0 +1,14 @@
+<resources>
+    <string name="browse_confirm_trash_title">Move to Trash?</string>
+    <string name="browse_confirm_trash_action">Move to Trash</string>
+    <string name="browse_confirm_restore_title">Restore this item?</string>
+    <string name="browse_confirm_dont_ask">Don’t ask again</string>
+    <plurals name="browse_confirm_unhide_title">
+        <item quantity="one">Unhide %1$s item?</item>
+        <item quantity="other">Unhide %1$s items?</item>
+    </plurals>
+    <plurals name="browse_confirm_unhide_message">
+        <item quantity="one">It shows again in the Timeline and its album.</item>
+        <item quantity="other">They show again in the Timeline and their albums.</item>
+    </plurals>
+</resources>

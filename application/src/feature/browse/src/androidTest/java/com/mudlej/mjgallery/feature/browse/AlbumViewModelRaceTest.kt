@@ -131,6 +131,34 @@ class AlbumViewModelRaceTest {
     }
 
     @Test
+    fun catalogAtItsStartReopensAtTheStartSoNewAlbumsAboveItAreShown() = runBlocking {
+        val library = MutableStateFlow<LibraryState>(ready(1))
+        val reader = DelayedReader()
+        val store = ViewModelStore()
+        lateinit var model: AlbumsViewModel
+        onMain {
+            model = AlbumsViewModel(library, reader, SavedStateHandle())
+            store.put("start-catalog", model)
+        }
+        try {
+            val content = awaitCatalog(model, 1).state as AlbumsScreenState.Content
+            onMain { model.updateAnchor(content.resolvedAnchor.copy(pixelOffset = 0)) }
+            reader.revision = 2
+            library.value = ready(2)
+            awaitCatalog(model, 2)
+            assertEquals(null, reader.catalogTargets.last())
+            val reopened = model.presentation.value.state as AlbumsScreenState.Content
+            onMain { model.updateAnchor(reopened.resolvedAnchor.copy(pixelOffset = -27)) }
+            reader.revision = 3
+            library.value = ready(3)
+            awaitCatalog(model, 3)
+            assertEquals(ALBUM, reader.catalogTargets.last()?.album)
+        } finally {
+            onMain { store.clear() }
+        }
+    }
+
+    @Test
     fun changedVisibilityRetiresCachedCardsEvenWhenBootstrapEmissionWasMissed() = runBlocking {
         val initial = LibraryVisibility(1, mapOf("external_primary" to "v1", "card" to "v1"))
         for (changed in listOf(
@@ -205,6 +233,7 @@ class AlbumViewModelRaceTest {
         val albumTargets = CopyOnWriteArrayList<AlbumContentTarget>()
         val albumReturns = MutableStateFlow(0)
         val catalogCalls = AtomicInteger()
+        val catalogTargets = CopyOnWriteArrayList<AlbumCatalogTarget?>()
         @Volatile var catalogFailure: AlbumReaderFailure? = null
         @Volatile var albumFailure: AlbumReaderFailure? = null
 
@@ -220,6 +249,7 @@ class AlbumViewModelRaceTest {
 
         override suspend fun openCatalog(target: AlbumCatalogTarget?) = run {
             catalogCalls.incrementAndGet()
+            catalogTargets += target
             catalogFailure?.let { return@run it.left() }
             val captured = revision
             if (captured == blockRevision) awaitIgnoringCancellation(catalogStarted, releaseCatalog)

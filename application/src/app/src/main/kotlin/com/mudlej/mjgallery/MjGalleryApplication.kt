@@ -49,7 +49,10 @@ class MjGalleryApplication : Application() {
         registerActivityLifecycleCallbacks(
             LibraryForegroundRefresh(mediaPermissions) { trigger ->
                 libraryCoordinator.requestRefresh(trigger)
-                if (trigger == com.mudlej.mjgallery.library.RefreshTrigger.RESUME) captureDates.applyNow()
+                if (trigger == com.mudlej.mjgallery.library.RefreshTrigger.RESUME) {
+                    captureDates.applyNow()
+                    applicationScope.launch { privateShare.cleanup() }
+                }
             },
         )
     }

@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -246,17 +247,70 @@ class CaptureDateResolverTest {
     }
 
     @Test
-    fun `a storage failure is contained and the next wake carries on`() = runTest {
+    fun `a defect in the store is not swallowed`() {
+        val failure = assertThrows(IllegalStateException::class.java) {
+            runTest {
+                source.images[volume] = listOf(row(1))
+                source.dates[1] = EmbeddedCaptureDate(embedded, weak = false)
+                store.failSave = true
+                start()
+                ready()
+            }
+        }
+        assertEquals("defect", failure.message)
+    }
+
+    @Test
+    fun `an apply refused outside a ready phase moves nothing and keeps the list for the next pass`() = runTest {
         source.images[volume] = listOf(row(1))
         source.dates[1] = EmbeddedCaptureDate(embedded, weak = false)
-        store.failSave = true
+        start()
+        ready()
+        assertEquals(1, resolver.pending.value)
+
+        store.phaseReady = false
+        resolver.applyNow()
+        testScheduler.runCurrent()
+        assertEquals(1, store.applies)
+        assertEquals(setOf(1L), store.pending.keys)
+        assertEquals(fileTime, store.index.getValue(1).timelineInstant)
+        assertEquals(0, republished)
+        assertEquals(0, resolver.pending.value)
+
+        store.phaseReady = true
+        ready(revision = 2)
+        assertEquals(1, resolver.pending.value)
+        resolver.applyNow()
+        testScheduler.runCurrent()
+        assertEquals(embedded, store.index.getValue(1).timelineInstant)
+        assertEquals(0, resolver.pending.value)
+        assertEquals(1, republished)
+    }
+
+    @Test
+    fun `an apply for another epoch is refused and the count stays`() = runTest {
+        source.images[volume] = listOf(row(1))
+        source.dates[1] = EmbeddedCaptureDate(embedded, weak = false)
+        start()
+        ready()
+        store.epoch = 2
+        resolver.applyNow()
+        testScheduler.runCurrent()
+        assertEquals(setOf(1L), store.pending.keys)
+        assertEquals(0, republished)
+
+        ready(revision = 2, epoch = 2)
+        assertEquals(1, resolver.pending.value)
+    }
+
+    @Test
+    fun `nothing pending skips the count`() = runTest {
+        source.images[volume] = listOf(row(1))
+        source.dates[1] = null
         start()
         ready()
         assertEquals(0, resolver.pending.value)
-
-        store.failSave = false
-        ready(revision = 2)
-        assertEquals(1, resolver.pending.value)
+        assertEquals(0, store.counts)
     }
 
     @Test
@@ -350,7 +404,10 @@ class CaptureDateResolverTest {
         val ruleCurrent = hashSetOf(volume)
         val savedPendingSizes = ArrayList<Int>()
         var applies = 0
+        var counts = 0
         var failSave = false
+        var epoch = 1L
+        var phaseReady = true
 
         override suspend fun cached(volumeName: String, mediaStoreIds: List<Long>?): Map<Long, CaptureDateEntity> =
             cache[volumeName].orEmpty().filterKeys { mediaStoreIds == null || it in mediaStoreIds }
@@ -363,7 +420,7 @@ class CaptureDateResolverTest {
             index.filterKeys { it in mediaStoreIds }
 
         override suspend fun save(cache: List<CaptureDateEntity>, pending: List<PendingDateEntity>) {
-            check(!failSave)
+            check(!failSave) { "defect" }
             cache.forEach { this.cache.getOrPut(it.volumeName, ::HashMap)[it.mediaStoreId] = it }
             if (pending.isNotEmpty()) savedPendingSizes += pending.size
             pending.forEach { this.pending[it.mediaStoreId] = it }
@@ -377,10 +434,14 @@ class CaptureDateResolverTest {
 
         override suspend fun hasPending() = pending.isNotEmpty()
 
-        override suspend fun pendingCount(epoch: Long) = pending.values.count(::effective)
+        override suspend fun visiblePendingCount(epoch: Long): Int {
+            counts++
+            return if (epoch == this.epoch && phaseReady) pending.values.count(::effective) else 0
+        }
 
         override suspend fun applyPending(epoch: Long): Boolean {
             applies++
+            if (epoch != this.epoch || !phaseReady) return false
             val moved = pending.values.filter(::effective)
             moved.forEach { index[it.mediaStoreId] = IndexedDate(it.mediaStoreId, it.timelineInstant, it.generationModified) }
             pending.clear()

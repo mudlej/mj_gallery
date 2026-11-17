@@ -84,7 +84,7 @@ internal fun rememberViewerNavigation(
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == Activity.RESULT_OK) {
             it.data?.getBundleExtra(ViewerActivity.EXTRA_REQUEST)?.viewerRequest()?.let { result ->
-                if (result.collection.membership != MediaCollectionMembership.Hidden) onViewed(result.item.key)
+                if (result.collection.membership !is MediaCollectionMembership.Hidden) onViewed(result.item.key)
                 returns.delivered(result)
                 drawGate.block(fresh = true)
             }
@@ -141,7 +141,7 @@ internal class ViewerReturnDrawGate(private val view: View) : ViewTreeObserver.O
 internal fun ViewerReturnRequest.matches(route: AppNavKey?): Boolean = when (val membership = collection.membership) {
     is MediaCollectionMembership.Trash -> route == RootKey(RootDestination.TRASH)
     MediaCollectionMembership.Timeline -> route == RootKey(RootDestination.TIMELINE)
-    MediaCollectionMembership.Hidden -> route == HiddenKey
+    is MediaCollectionMembership.Hidden -> route == HiddenKey
     is MediaCollectionMembership.Album -> route is AlbumKey && route.album == membership.album
     is MediaCollectionMembership.Folder -> when (route) {
         is FolderKey -> membership.folder == route.folder

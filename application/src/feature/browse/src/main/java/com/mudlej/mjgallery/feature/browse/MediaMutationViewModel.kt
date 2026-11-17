@@ -15,6 +15,8 @@ import com.mudlej.mjgallery.library.MutationItemStatus
 import com.mudlej.mjgallery.library.MutationOperation
 import com.mudlej.mjgallery.library.MutationPhase
 import com.mudlej.mjgallery.library.MutationReview
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CompletableDeferred
@@ -24,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -31,7 +34,13 @@ internal sealed interface MediaMutationState {
     data object Idle : MediaMutationState
     data object History : MediaMutationState
     data class Checking(val action: MutationAction) : MediaMutationState
-    data class Review(val review: MutationReview, val sequence: Long, val names: Map<MediaKey, String> = emptyMap()) : MediaMutationState
+    data class Review(
+        val review: MutationReview,
+        val sequence: Long,
+        val names: Map<MediaKey, String> = emptyMap(),
+        val offersOptOut: Boolean = false,
+        val dontAskAgain: Boolean = false,
+    ) : MediaMutationState
     data class Failure(val action: MutationAction, val keys: List<MediaKey>, val reason: MutationFailure) : MediaMutationState
     data class Operation(val operation: MutationOperation) : MediaMutationState
 }
@@ -40,6 +49,7 @@ internal sealed interface MediaMutationState {
 class MediaMutationViewModel @Inject constructor(
     private val coordinator: MutationCoordinator,
     private val savedState: SavedStateHandle,
+    private val preferences: PreferenceStore,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<MediaMutationState>(MediaMutationState.Idle)
     internal val state = mutableState.asStateFlow()
@@ -56,6 +66,9 @@ class MediaMutationViewModel @Inject constructor(
     private var allowConsent = false
     private var claiming = false
     private var dispatchReceipt: CompletableDeferred<Boolean>? = null
+    private val confirmTrash = preferences.state
+        .mapNotNull { (it as? PreferenceLoadState.Ready)?.preferences?.confirmTrash }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
     init {
         savedState.get<String>(OPERATION)?.let { OperationId.create(it).getOrNull() }?.let { observe(it, false) }
@@ -79,16 +92,27 @@ class MediaMutationViewModel @Inject constructor(
                     mutableState.value = MediaMutationState.Failure(action, keys, result.value)
                 }
                 is Either.Right -> if (sequence == request) {
-                    mutableState.value = MediaMutationState.Review(result.value, request, knownNames)
-                    if (!requireReview && !mutationNeedsReview(action, result.value.items.size, result.value.rejected.size)) confirm()
+                    val review = result.value
+                    val asks = confirmTrash.value
+                    mutableState.value = MediaMutationState.Review(review, request, knownNames,
+                        offersOptOut = asks && mutationOffersOptOut(action, review.items.size, review.rejected.size))
+                    if (!requireReview && !mutationNeedsReview(action, review.items.size, review.rejected.size, asks)) confirm()
                 }
             }
         }
     }
 
+    internal fun setDontAskAgain(checked: Boolean) {
+        val current = state.value as? MediaMutationState.Review ?: return
+        if (current.offersOptOut) mutableState.value = current.copy(dontAskAgain = checked)
+    }
+
     internal fun confirm() {
         val current = state.value as? MediaMutationState.Review ?: return
         if (current.review.items.isEmpty()) return
+        if (current.offersOptOut && current.dontAskAgain) viewModelScope.launch {
+            withContext(NonCancellable) { preferences.updateConfirmTrash(false) }
+        }
         mutableState.value = MediaMutationState.Checking(current.review.action)
         val request = sequence
         viewModelScope.launch {
@@ -257,5 +281,8 @@ internal fun permanentDeleteRemainingSeconds(count: Int, startedAtMillis: Long, 
     ((permanentDeleteDelayMillis(count) - (nowMillis - startedAtMillis).coerceAtLeast(0)).coerceAtLeast(0) + 999L)
         .div(1_000L).toInt()
 
-internal fun mutationNeedsReview(action: MutationAction, availableCount: Int, rejectedCount: Int): Boolean =
-    action == MutationAction.PERMANENT_DELETE || availableCount != 1 || rejectedCount != 0
+internal fun mutationNeedsReview(action: MutationAction, availableCount: Int, rejectedCount: Int, confirmTrash: Boolean): Boolean =
+    rejectedCount != 0 || availableCount == 0 || action != MutationAction.TRASH || confirmTrash
+
+internal fun mutationOffersOptOut(action: MutationAction, availableCount: Int, rejectedCount: Int): Boolean =
+    action == MutationAction.TRASH && availableCount > 0 && rejectedCount == 0

@@ -210,6 +210,14 @@ class AppLocalePolicyTest {
         override suspend fun updateNavigationAnimations(
             enabled: Boolean,
         ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
+        override suspend fun updateConfirmTrash(
+            enabled: Boolean,
+        ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
+        override suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
+        override suspend fun disableHideTip(): Either<PreferenceUpdateFailure, Unit> = error("Not used")
     }
 
     private companion object {

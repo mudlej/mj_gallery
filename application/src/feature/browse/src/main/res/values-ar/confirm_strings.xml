@@ -1,0 +1,22 @@
+<resources>
+    <string name="browse_confirm_trash_title">هل تريد النقل إلى المهملات؟</string>
+    <string name="browse_confirm_trash_action">نقل إلى المهملات</string>
+    <string name="browse_confirm_restore_title">هل تريد استعادة هذا العنصر؟</string>
+    <string name="browse_confirm_dont_ask">عدم السؤال مجددًا</string>
+    <plurals name="browse_confirm_unhide_title">
+        <item quantity="zero">هل تريد إظهار %1$s عنصر؟</item>
+        <item quantity="one">هل تريد إظهار عنصر واحد؟</item>
+        <item quantity="two">هل تريد إظهار عنصرين؟</item>
+        <item quantity="few">هل تريد إظهار %1$s عناصر؟</item>
+        <item quantity="many">هل تريد إظهار %1$s عنصرًا؟</item>
+        <item quantity="other">هل تريد إظهار %1$s عنصر؟</item>
+    </plurals>
+    <plurals name="browse_confirm_unhide_message">
+        <item quantity="zero">ستظهر مجددًا في المخطط الزمني وفي ألبوماتها.</item>
+        <item quantity="one">سيظهر مجددًا في المخطط الزمني وفي ألبومه.</item>
+        <item quantity="two">سيظهران مجددًا في المخطط الزمني وفي ألبوميهما.</item>
+        <item quantity="few">ستظهر مجددًا في المخطط الزمني وفي ألبوماتها.</item>
+        <item quantity="many">ستظهر مجددًا في المخطط الزمني وفي ألبوماتها.</item>
+        <item quantity="other">ستظهر مجددًا في المخطط الزمني وفي ألبوماتها.</item>
+    </plurals>
+</resources>

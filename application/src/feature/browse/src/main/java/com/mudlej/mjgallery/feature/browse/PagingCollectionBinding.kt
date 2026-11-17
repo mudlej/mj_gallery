@@ -24,3 +24,6 @@ internal fun <Identity, Item : Any> PagingCollection<Identity, Item>.collectAsPr
     val items = key(identity, pages) { pages.collectAsLazyPagingItems() }
     return remember(identity, items) { PresentedPagingCollection(identity, items) }
 }
+
+internal fun <T : Any> LazyPagingItems<T>.liveOr(index: Int, fallback: T?, sameEntry: (T) -> Boolean): T? =
+    if (index !in 0 until itemCount) fallback else get(index)?.takeIf(sameEntry) ?: fallback

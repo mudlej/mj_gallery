@@ -59,6 +59,7 @@ internal class TimelineViewModel private constructor(
     private val retryLibrary: () -> Unit,
     writeGridColumns: suspend (TimelineGridProfile, TimelineGridColumnChoice) -> Either<PreferenceUpdateFailure, Unit>,
     private val membership: MediaCollectionMembership = MediaCollectionMembership.Timeline,
+    private val notReadyGraceMillis: Long = TIMELINE_NOT_READY_GRACE_MILLIS,
 ) : ViewModel() {
     @Inject
     constructor(
@@ -77,8 +78,8 @@ internal class TimelineViewModel private constructor(
         coordinator::retry, source.writeGridColumns, source.membership)
 
     internal constructor(libraryStates: StateFlow<LibraryState>, timelineReader: TimelineReader, savedStateHandle: SavedStateHandle,
-        membership: MediaCollectionMembership = MediaCollectionMembership.Timeline) :
-        this(libraryStates, timelineReader, null, savedStateHandle, {}, {}, { _, _ -> Unit.right() }, membership)
+        membership: MediaCollectionMembership = MediaCollectionMembership.Timeline, grace: Long = TIMELINE_NOT_READY_GRACE_MILLIS) :
+        this(libraryStates, timelineReader, null, savedStateHandle, {}, {}, { _, _ -> Unit.right() }, membership, grace)
 
     private var anchor = savedStateHandle.readTimelineAnchor()
     private val query = MutableStateFlow(anchor?.generationIdentity?.query
@@ -335,7 +336,10 @@ internal class TimelineViewModel private constructor(
                 else {
                     pageLifetime?.cancel()
                     pageLifetime = null
-                    mutablePresentation.value = EMPTY_TIMELINE_PRESENTATION.copy(state = TimelineScreenState.Unavailable)
+                    val preparing = opened.leftOrNull() == TimelineReaderFailure.NOT_READY
+                    val unavailable = EMPTY_TIMELINE_PRESENTATION.copy(state = TimelineScreenState.Unavailable)
+                    mutablePresentation.value = if (preparing) unavailable.copy(state = TimelineScreenState.Opening) else unavailable
+                    if (preparing) { kotlinx.coroutines.delay(notReadyGraceMillis); mutablePresentation.value = unavailable }
                 }
                 return@launch
             }

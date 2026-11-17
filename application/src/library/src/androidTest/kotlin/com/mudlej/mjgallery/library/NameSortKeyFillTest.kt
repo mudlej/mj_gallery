@@ -13,12 +13,22 @@ import com.mudlej.mjgallery.library.db.LibraryDatabase
 import com.mudlej.mjgallery.library.db.ReconcileStagingEntity
 import com.mudlej.mjgallery.library.db.ReconcileState
 import com.mudlej.mjgallery.library.db.VolumeCheckpointEntity
+import com.mudlej.mjgallery.diagnostics.DiagnosticEvent
+import com.mudlej.mjgallery.diagnostics.DiagnosticSink
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -77,6 +87,61 @@ class NameSortKeyFillTest {
         assertFalse(NameSortKeyFill(database, MutableStateFlow(LibraryState.Bootstrapping), {}, Dispatchers.IO, 0).fill())
         assertEquals(revision, database.albumDao().presentationSnapshot()!!.presentationRevision)
         assertEquals(NAME_SORT_KEY_VERSION, database.nameSortKeyDao().version())
+    }
+
+    @Test fun aFailingWriteIsContainedLeavesTriggersOnAndTheNextStartFinishesTheFill(): Unit = runBlocking {
+        sql.execSQL("UPDATE media_item SET nameSortKey = ''")
+        sql.execSQL("UPDATE collection_projection_control SET mediaNameKeyVersion = ''")
+        countCollectionWrites()
+        sql.execSQL("CREATE TRIGGER fail BEFORE UPDATE OF nameSortKey ON media_item WHEN NEW.mediaStoreId = 300 BEGIN SELECT RAISE(ABORT, 'full'); END")
+        val uncaught = Collections.synchronizedList(ArrayList<Throwable>())
+        val ready = MutableStateFlow<LibraryState>(LibraryState.Ready(FULL, 2_500, 1, visibility = LibraryVisibility(1, emptyMap())))
+        val recorded = Collections.synchronizedList(ArrayList<DiagnosticEvent>())
+        val sink = object : DiagnosticSink { override fun record(event: DiagnosticEvent) { recorded += event } }
+
+        startAndJoin(NameSortKeyFill(database, ready, {}, Dispatchers.IO, 0, sink), uncaught)
+
+        assertTrue(uncaught.toString(), uncaught.isEmpty())
+        assertEquals(1, recorded.size)
+        assertNotEquals(NAME_SORT_KEY_VERSION, database.nameSortKeyDao().version())
+        assertEquals(1, count("collection_projection_control WHERE triggersEnabled = 1"))
+        assertEquals(NameSortKeyFill.WRITE_CHUNK, 2_500 - count("media_item WHERE nameSortKey = ''"))
+
+        sql.execSQL("DROP TRIGGER fail")
+        val republished = AtomicInteger()
+        startAndJoin(NameSortKeyFill(database, ready, { republished.incrementAndGet() }, Dispatchers.IO, 0, sink), uncaught)
+
+        assertTrue(uncaught.toString(), uncaught.isEmpty())
+        assertEquals(1, republished.get())
+        assertEquals(NAME_SORT_KEY_VERSION, database.nameSortKeyDao().version())
+        assertEquals(0, count("media_item WHERE nameSortKey = ''"))
+        (1L..2_500L step 97).forEach { assertEquals(mediaNameSortKey("IMG_$it.JPG"), key(it)) }
+        assertEquals(1, count("collection_projection_control WHERE triggersEnabled = 1"))
+        assertEquals(0, count("touched"))
+    }
+
+    @Test fun theFillNeverRunsTheCollectionTriggers(): Unit = runBlocking {
+        sql.execSQL("UPDATE media_item SET nameSortKey = ''")
+        countCollectionWrites()
+        assertTrue(NameSortKeyFill(database, MutableStateFlow(LibraryState.Bootstrapping), {}, Dispatchers.IO, 0).fill())
+        assertEquals(0, count("touched"))
+        assertEquals(1, count("collection_projection_control WHERE triggersEnabled = 1"))
+        sql.execSQL("UPDATE media_item SET displayName = displayName WHERE mediaStoreId = 1")
+        assertTrue("the counting triggers see an ordinary write", count("touched") > 0)
+    }
+
+    private fun countCollectionWrites() {
+        sql.execSQL("CREATE TABLE touched (name TEXT)")
+        for (table in listOf("album_aggregate", "folder_membership")) for (event in listOf("INSERT", "UPDATE", "DELETE")) {
+            sql.execSQL("CREATE TRIGGER count_${table}_$event AFTER $event ON $table BEGIN INSERT INTO touched VALUES ('$table'); END")
+        }
+    }
+
+    private suspend fun startAndJoin(fill: NameSortKeyFill, uncaught: MutableList<Throwable>) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, failure -> uncaught += failure })
+        fill.start(scope)
+        scope.coroutineContext.job.children.toList().forEach { it.join() }
+        scope.cancel()
     }
 
     private fun key(id: Long) = database.openHelper.readableDatabase

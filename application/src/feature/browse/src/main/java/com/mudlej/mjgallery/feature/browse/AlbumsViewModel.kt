@@ -135,7 +135,7 @@ internal class AlbumsViewModel private constructor(
             var result: Either<AlbumReaderFailure, AlbumCatalogGeneration>
             do {
                 requestedAnchor = anchor
-                result = reader.openCatalog(requestedAnchor?.let {
+                result = reader.openCatalog(requestedAnchor?.takeUnless { it.atCatalogStart() }?.let {
                     AlbumCatalogTarget(it.album, it.globalOrdinal, it.catalogPosition)
                 })
                 currentCoroutineContext().ensureActive()
@@ -227,6 +227,8 @@ internal class AlbumsViewModel private constructor(
         retryLibrary()
     }
 }
+
+private fun AlbumLandingAnchor.atCatalogStart() = globalOrdinal == 0 && pixelOffset >= 0
 
 private fun LibraryState.toAlbumsState(): AlbumsScreenState = when (this) {
     LibraryState.Bootstrapping -> AlbumsScreenState.Bootstrapping

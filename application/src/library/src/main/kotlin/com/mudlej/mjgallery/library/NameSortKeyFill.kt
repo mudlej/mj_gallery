@@ -1,6 +1,8 @@
 package com.mudlej.mjgallery.library
 
+import android.database.sqlite.SQLiteException
 import androidx.room.withTransaction
+import com.mudlej.mjgallery.diagnostics.DiagnosticSink
 import com.mudlej.mjgallery.domain.media.NAME_SORT_KEY_VERSION
 import com.mudlej.mjgallery.domain.media.mediaNameSortKey
 import com.mudlej.mjgallery.library.db.LibraryDatabase
@@ -25,9 +27,14 @@ class NameSortKeyFill internal constructor(
     private val republish: suspend () -> Unit,
     private val worker: CoroutineDispatcher,
     private val settleMillis: Long,
+    private val diagnostics: DiagnosticSink = IGNORED_DIAGNOSTICS,
 ) {
-    @Inject internal constructor(database: LibraryDatabase, coordinator: LibraryCoordinator, @LibraryIo io: CoroutineDispatcher) :
-        this(database, coordinator.state, coordinator::republish, io, STARTUP_SETTLE_MILLIS)
+    @Inject internal constructor(
+        database: LibraryDatabase,
+        coordinator: LibraryCoordinator,
+        @LibraryIo io: CoroutineDispatcher,
+        diagnostics: DiagnosticSink,
+    ) : this(database, coordinator.state, coordinator::republish, io, STARTUP_SETTLE_MILLIS, diagnostics)
 
     private val started = AtomicBoolean(false)
 
@@ -37,7 +44,11 @@ class NameSortKeyFill internal constructor(
             state.first { it is LibraryState.Ready && !it.refreshing }
             delay(settleMillis)
             state.first { it is LibraryState.Ready && !it.refreshing }
-            if (fill()) republish()
+            try {
+                if (fill()) republish()
+            } catch (_: SQLiteException) {
+                diagnostics.recordStorageFailure()
+            }
         }
     }
 

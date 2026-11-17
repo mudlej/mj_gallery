@@ -34,10 +34,10 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         state: TimelineDayStateEntity,
     )
     @Query("SELECT * FROM timeline_day_state WHERE singletonId = 1") internal abstract suspend fun timelineDayState(): TimelineDayStateEntity?
-    @Query("SELECT * FROM timeline_day_aggregate WHERE epochDay = :epochDay") internal abstract suspend fun timelineDay(
-        epochDay: Long,
-    ): TimelineDayAggregateEntity?
-    @Upsert internal abstract suspend fun upsertTimelineDays(rows: List<TimelineDayAggregateEntity>)
+    @Query("SELECT * FROM timeline_day_aggregate WHERE epochDay IN (:epochDays)") internal abstract suspend fun timelineDays(
+        epochDays: List<Long>,
+    ): List<TimelineDayAggregateEntity>
+    @Insert(onConflict = OnConflictStrategy.REPLACE) internal abstract suspend fun upsertTimelineDays(rows: List<TimelineDayAggregateEntity>)
     @Query(
         """
         UPDATE access_state
@@ -387,6 +387,7 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         else if (nextTrash != previousTrash) upsertTrashItem(nextTrash.copy(dateUnknown = if (nextTrash.trashedAtMillis == null) 1 else 0))
         if (nextTrash != previousTrash) advanceTrashRevision()
         val existing = mediaItem(expectedFence.volumeName, keyKind, keyId)
+        val previous = existing?.takeIf { it.accessEpoch == expectedEpoch && !it.hidden() }?.timelineInstant
         val presentationChanged = if (item == null) {
             existing?.accessEpoch == expectedEpoch
         } else {
@@ -408,13 +409,10 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         }
         if (presentationChanged) {
             publishMissingFolderSortKeys()
-            val previous = existing?.takeIf { it.accessEpoch == expectedEpoch }?.timelineInstant
-            advancePresentationRevision(
-                TimelineDayAdvance.Delta(
-                    previousTimelineInstants = listOfNotNull(previous),
-                    nextTimelineInstants = listOfNotNull(item?.timelineInstant),
-                ),
-            )
+            val next = item?.takeIf { !it.hidden() }?.timelineInstant
+            if (previous != null || next != null) {
+                advancePresentationRevision(TimelineDayAdvance.Delta(listOfNotNull(previous), listOfNotNull(next)))
+            }
         }
         return true
     }
@@ -461,10 +459,11 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
             val activeKindIds = activeIds[identity.kind] ?: return@forEach
             if (identity.mediaStoreId !in activeKindIds && !mediaItemNewerThan(volumeFence.volumeName, identity.kind,
                     identity.mediaStoreId, volumeFence.durableGeneration)) {
+                val visible = mediaItem(volumeFence.volumeName, identity.kind, identity.mediaStoreId)?.hidden() == false
                 deleteMediaItem(volumeFence.volumeName, identity.kind, identity.mediaStoreId)
                 if (currentReady) {
                     rowsChanged = true
-                    removedTimelineInstants += identity.timelineInstant
+                    if (visible) removedTimelineInstants += identity.timelineInstant
                 }
             }
         }
@@ -493,7 +492,7 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
                         previousTimelineInstants = stagedTimelineChanges.mapNotNull {
                             it.previousTimelineInstant
                         } + removedTimelineInstants,
-                        nextTimelineInstants = stagedTimelineChanges.map {
+                        nextTimelineInstants = stagedTimelineChanges.mapNotNull {
                             it.nextTimelineInstant
                         },
                     )
@@ -561,18 +560,9 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         return changed
     }
 
-    @Query(
-        """
-        SELECT COUNT(*) FROM media_item AS m
-        JOIN access_state AS a
-          ON a.singletonId = 1 AND a.phase = 'READY' AND a.accessEpoch = m.accessEpoch
-        JOIN volume_checkpoint AS v
-          ON v.volumeName = m.volumeName AND v.mounted = 1 AND v.reconcileState = 'READY'
-         AND v.committedAccessEpoch = a.accessEpoch
-        WHERE ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
-           OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
-        """ + NOT_HIDDEN,
-    )
+    @Query("SELECT (SELECT COUNT(*) FROM media_item AS m $ACTIVE_TIMELINE) - (SELECT COUNT(*) FROM hidden_item AS h " +
+        "CROSS JOIN media_item AS m ON m.volumeName = h.volumeName AND m.kind = h.kind AND m.mediaStoreId = h.mediaStoreId " +
+        "AND m.dateAdded = h.dateAdded $ACTIVE_TIMELINE) - (" + HIDDEN_ALBUM_COUNT + ")")
     abstract suspend fun timelineCount(): Int
 
     private suspend fun advancePresentationRevision(dayAdvance: TimelineDayAdvance = TimelineDayAdvance.Dirty) =
@@ -584,3 +574,10 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
     @Query("SELECT COUNT(*) FROM reconcile_staging WHERE runId = :runId")
     abstract suspend fun stagingCountForTest(runId: String): Int
 }
+
+private const val ACTIVE_TIMELINE = """
+    JOIN access_state AS a ON a.singletonId = 1 AND a.phase = 'READY' AND a.accessEpoch = m.accessEpoch
+    JOIN volume_checkpoint AS v ON v.volumeName = m.volumeName AND v.mounted = 1 AND v.reconcileState = 'READY'
+     AND v.committedAccessEpoch = a.accessEpoch
+    WHERE ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED') OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
+"""

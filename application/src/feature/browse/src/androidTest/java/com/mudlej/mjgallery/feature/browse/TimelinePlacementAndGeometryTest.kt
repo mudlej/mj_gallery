@@ -67,7 +67,7 @@ class TimelinePlacementAndGeometryTest {
     }
 
     @Test
-    fun deepScrubPlacesGlobalRowsWithoutNavigationRequests() = with(fixture) {
+    fun deepScrubPlacesGlobalRowsThroughOneAdmittedNavigationRequest() = with(fixture) {
         val selected = AtomicReference<TimelineNavigationRequest>()
         setTimeline(
             content(itemCount = 100_000),
@@ -96,11 +96,12 @@ class TimelinePlacementAndGeometryTest {
         )
         val target = model.target(0.875f)
         compose.onNodeWithTag("timeline-row:${target.globalOrdinal}").assertIsDisplayed()
-        assertEquals(null, selected.get())
+        assertEquals(target, selected.get().position)
+        assertEquals(0.875f, selected.get().contentFraction)
     }
 
     @Test
-    fun directScrollingDoesNotDependOnNavigationAdmission() = with(fixture) {
+    fun rejectedHandleRequestCannotScrollThePresentedWindow() = with(fixture) {
         val rejected = AtomicReference<TimelineNavigationRequest>()
         setTimeline(
             content(itemCount = 100_000),
@@ -118,15 +119,14 @@ class TimelinePlacementAndGeometryTest {
         compose.onNodeWithTag("timeline-scroll-handle")
             .performSemanticsAction(SemanticsActions.SetProgress) { action -> action(0.875f) }
 
-        assertEquals(null, rejected.get())
-        val range = compose.onNodeWithTag("timeline-scroll-handle")
-            .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
-        assertEquals(0.875f, range.current, 0.000001f)
+        assertNotNull(rejected.get())
+        assertEquals(0.875f, rejected.get().contentFraction)
+        compose.onNodeWithContentDescription("1, item 11 of 100000").assertIsDisplayed()
         Unit
     }
 
     @Test
-    fun retainedNavigationCursorDoesNotControlDirectScrolling() = with(fixture) {
+    fun remountedGridStartsAfterTheRetainedAcceptedRequestCursor() = with(fixture) {
         val selected = AtomicReference<TimelineNavigationRequest>()
         setTimeline(
             content(itemCount = 100_000).copy(acceptedRequestCursor = 70),
@@ -141,7 +141,7 @@ class TimelinePlacementAndGeometryTest {
                 assertTrue(action(0.875f))
             }
 
-        assertEquals(null, selected.get())
+        assertEquals(71L, selected.get().requestId)
         val range = compose.onNodeWithTag("timeline-scroll-handle")
             .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
         assertEquals(0.875f, range.current, 0.000001f)

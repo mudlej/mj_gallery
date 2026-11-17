@@ -96,6 +96,7 @@ class OrderedTimelineReader @Inject internal constructor(
     }
 
     private suspend fun days(query: TimelineQuery, snapshot: TimelinePresentationSnapshot): TimelineDayIndex {
+        checkField(query)
         val key = DaysKey(query.timeZoneId, snapshot.presentationRevision, snapshot.accessEpoch)
         synchronized(this) { cached?.takeIf { it.first == key }?.second }?.let { return it }
         val builder = TimelineDayIndex.Builder(snapshot.presentationRevision, query.timeZoneId)
@@ -108,8 +109,12 @@ class OrderedTimelineReader @Inject internal constructor(
     }
 
     private fun rows(query: TimelineQuery, revision: Long): OrderedMediaRows {
-        require(query.field == MediaSortField.DATE_ADDED)
+        checkField(query)
         return OrderedMediaRows(database.orderedMediaDao(), MediaScope.TIMELINE, query.field, query.direction, revision)
+    }
+
+    private fun checkField(query: TimelineQuery) {
+        if (query.field != MediaSortField.DATE_ADDED) throw ReadFailure(TimelineReaderFailure.UNSUPPORTED_DATE_ORDER)
     }
 
     private suspend fun readySnapshot(): TimelinePresentationSnapshot =

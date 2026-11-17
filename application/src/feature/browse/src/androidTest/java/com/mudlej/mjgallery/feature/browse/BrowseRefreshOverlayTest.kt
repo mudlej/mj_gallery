@@ -136,27 +136,31 @@ class BrowseRefreshOverlayTest(private val arabicExpanded: Boolean) {
                 compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it)
             }
         }
-        compose.onNodeWithText("Trips").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Trips", substring = true).assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertEquals(listOf(album), opened)
             state = cached.copy(refreshFailed = true)
         }
         compose.onNodeWithTag("browse-refresh-glow").assertDoesNotExist()
-        assertEquals(beforeBounds, grid.fetchSemanticsNode().boundsInRoot)
-        compose.onNodeWithText("Trips").assertIsDisplayed()
+        val notice = compose.onNodeWithText(localized.getString(R.string.browse_saved_refresh_failed))
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val failedBounds = grid.fetchSemanticsNode().boundsInRoot
+        assertEquals(beforeBounds.copy(top = failedBounds.top), failedBounds)
+        assertTrue(failedBounds.top >= notice.bottom && notice.top >= beforeBounds.top)
+        compose.onNodeWithText("Trips", substring = true).assertIsDisplayed()
 
         compose.runOnIdle {
             state = AlbumsScreenState.PermissionRequired(MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED))
         }
         compose.onNodeWithTag("browse-refresh-glow").assertDoesNotExist()
-        compose.onNodeWithText("Trips").assertDoesNotExist()
+        compose.onNodeWithText("Trips", substring = true).assertDoesNotExist()
 
         compose.runOnIdle { state = AlbumsScreenState.Opening }
         compose.onNodeWithText(localized.getString(com.mudlej.mjgallery.design.R.string.design_loading_title))
             .assertDoesNotExist()
         compose.onNodeWithTag("browse-refresh-glow").assertDoesNotExist()
         compose.onNodeWithText(localized.getString(R.string.browse_title_albums)).assertIsDisplayed()
-        compose.onNodeWithText("Trips").assertDoesNotExist()
+        compose.onNodeWithText("Trips", substring = true).assertDoesNotExist()
     }
 
     companion object {

@@ -129,6 +129,7 @@ class ViewerBrowserReturnInstalledTest {
                             val deadline = android.os.SystemClock.uptimeMillis() + 5000
                             while (selected == null && android.os.SystemClock.uptimeMillis() < deadline) {
                                 try {
+                                    instrumentation.uiAutomation.dropCachedTree()
                                     selected = device.findObjects(By.descContains("$token-")).map {
                                         it.contentDescription to it.visibleBounds
                                     }.firstOrNull { (_, bounds) ->

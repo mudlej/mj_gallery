@@ -193,6 +193,16 @@ fun AppearanceScreen(
                                 modifier = targetModifier,
                             )
                         }
+                        AppearanceTarget.CONFIRM_TRASH -> {
+                            SwitchSection(
+                                title = stringResource(item.titleResource),
+                                summary = stringResource(item.summaryResource),
+                                checked = state.confirmTrash,
+                                enabled = !state.updateInProgress,
+                                onCheckedChange = callbacks.onSetConfirmTrash,
+                                modifier = targetModifier,
+                            )
+                        }
                         AppearanceTarget.COMPACT_GRID -> {
                             GridChoiceSection(
                                 item, TimelineGridProfile.COMPACT,

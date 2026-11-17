@@ -140,7 +140,7 @@ internal class RoomCaptureDateStore @Inject constructor(
 
     override suspend fun hasPending() = dao.hasPending()
 
-    override suspend fun pendingCount(epoch: Long) = dao.pendingCount(epoch)
+    override suspend fun visiblePendingCount(epoch: Long) = dao.visiblePendingCount(epoch)
 
     override suspend fun applyPending(epoch: Long) = database.applyPendingDates(epoch)
 

@@ -25,7 +25,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.RestoreFromTrash
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.Info
@@ -33,7 +33,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -103,6 +107,7 @@ fun ViewerScreen(
     onMutation: (com.mudlej.mjgallery.library.MutationAction, com.mudlej.mjgallery.domain.media.MediaTile) -> Unit = { _, _ -> },
     onTransfer: ((com.mudlej.mjgallery.library.TransferKind, com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
     onDetails: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
+    snackbar: SnackbarHostState? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val stillState by model.stillState.collectAsStateWithLifecycle()
@@ -165,6 +170,10 @@ fun ViewerScreen(
         model.setForeground(onSelectedPage && !leaving && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED), swiping = leaving)
     }
     LaunchedEffect(chrome) { onChrome(chrome) }
+    val ownSnackbar = remember { SnackbarHostState() }
+    val messages = snackbar ?: ownSnackbar
+    ViewerMessages(model, messages)
+    ViewerUnhideConfirmation(model)
     BackHandler { close() }
     val move: (Int) -> Unit = { delta ->
         scope.launch { pager.animateScrollToPage((pager.currentPage + delta).coerceIn(0, shown.pages.lastIndex)) }
@@ -310,7 +319,7 @@ fun ViewerScreen(
             Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.85f))
                 .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                 val inTrash = request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash
-                val inHidden = request.collection.membership == com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Hidden
+                val inHidden = request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Hidden
                 val position = stringResource(R.string.viewer_position,
                     (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -325,17 +334,20 @@ fun ViewerScreen(
                         }
                     }
                     if (inTrash) {
-                        ViewerAction(Icons.Default.RestoreFromTrash, stringResource(R.string.viewer_restore), actionable) {
+                        ViewerAction(Icons.Outlined.Restore, stringResource(R.string.viewer_restore), actionable) {
                             onMutation(com.mudlej.mjgallery.library.MutationAction.RESTORE, request.item)
                         }
                         details()
-                        ViewerAction(Icons.Default.DeleteForever, stringResource(R.string.viewer_delete_forever), actionable) {
+                        ViewerAction(Icons.Default.DeleteForever, stringResource(R.string.viewer_delete_forever), actionable,
+                            tint = MaterialTheme.colorScheme.error) {
                             onMutation(com.mudlej.mjgallery.library.MutationAction.PERMANENT_DELETE, request.item)
                         }
                     } else if (inHidden) {
                         ViewerAction(Icons.Default.Share, stringResource(R.string.viewer_share), actionable) { onShare(request.item) }
                         details()
-                        ViewerAction(Icons.Default.Visibility, stringResource(R.string.viewer_unhide), actionable, model::unhide)
+                        if (request.collection.membership.unhidesItems()) {
+                            ViewerAction(Icons.Default.Visibility, stringResource(R.string.viewer_unhide), actionable, onClick = model::requestUnhide)
+                        }
                     } else {
                         ViewerAction(Icons.Default.Share, stringResource(R.string.viewer_share), actionable) { onShare(request.item) }
                         ViewerAction(Icons.Default.Delete, stringResource(R.string.viewer_trash), actionable) {
@@ -360,12 +372,19 @@ fun ViewerScreen(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (snackbar == null) SnackbarHost(ownSnackbar, Modifier.align(Alignment.BottomCenter)
+            .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)))
     }
 }
 
 @Composable
-private fun ViewerAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    MjTooltip(label) { IconButton(onClick = onClick, enabled = enabled) { Icon(icon, label) } }
+private fun ViewerAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean = true,
+    tint: Color = Color.Unspecified, onClick: () -> Unit) {
+    MjTooltip(label) {
+        IconButton(onClick = onClick, enabled = enabled) {
+            Icon(icon, label, tint = if (tint == Color.Unspecified || !enabled) LocalContentColor.current else tint)
+        }
+    }
 }
 
 @Composable

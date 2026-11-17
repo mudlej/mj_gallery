@@ -87,6 +87,12 @@ class LibraryReadIsolationTest {
                 val timeline = requireNotNull(RoomTimelineReader(database, database.timelineDao()).open(utc, TimelineTarget.Start).getOrNull())
                 assertEquals(40, timeline.itemCount)
                 timeline.pages.first()
+                val added = utc.copy(field = MediaSortField.DATE_ADDED)
+                val byAdded = OrderedTimelineReader(database, Dispatchers.IO)
+                val addedTimeline = requireNotNull(byAdded.open(added, TimelineTarget.Start).getOrNull())
+                assertEquals(40, addedTimeline.itemCount)
+                addedTimeline.pages.first()
+                assertEquals(40, byAdded.prepareNavigation(added).getOrNull()?.itemCount)
 
                 val albums = RoomAlbumReader(database, database.albumDao(), Dispatchers.IO)
                 val catalog = requireNotNull(albums.openCatalog().getOrNull())

@@ -55,6 +55,7 @@ class OrderedMediaReaderTest {
         val epoch = dao.beginScopeReplacement(MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL))
         dao.insertStaging(rows.map { it.copy(candidateAccessEpoch = epoch) })
         assertTrue(dao.publishSnapshot("sort", epoch, listOf(VolumeCheckpointEntity(VOLUME, "v1", 1, true, ReconcileState.READY, epoch))))
+        assertEquals(HIDDEN.size, RoomHiddenMedia(database) {}.hide(rows.filter { it.mediaStoreId in HIDDEN }.map { position(it).key }))
     }
 
     @After fun close() = database.close()
@@ -81,7 +82,7 @@ class OrderedMediaReaderTest {
         }
     }
 
-    @Test fun albumsAndNonRootFoldersReadTheirOrderIndexWithoutSorting(): Unit = runBlocking {
+    @Test fun albumsAndFoldersReadTheirOrderIndexWithoutSortingAndCountFromAnIndexAlone(): Unit = runBlocking {
         val revision = revision()
         val anchor = position(rows[40])
         for ((field, direction) in orders) {
@@ -92,14 +93,20 @@ class OrderedMediaReaderTest {
                 MediaSortField.SIZE -> "index_media_item_album_size"
             }
             val sql = OrderedMediaSql(MediaScope(VOLUME, MIX), field, direction, revision)
-            for (query in listOf(sql.start(60), sql.end(60), sql.after(anchor, 60), sql.before(anchor, 60), sql.atOrAfter(anchor, 60),
-                    sql.atOffset(30), sql.count(), sql.countBefore(anchor))) {
+            val root = OrderedMediaSql(MediaScope(VOLUME, "", folderRoot = true), field, direction, revision)
+            for (scoped in listOf(sql, root)) for (query in listOf(scoped.start(60), scoped.end(60), scoped.after(anchor, 60),
+                    scoped.before(anchor, 60), scoped.atOrAfter(anchor, 60), scoped.atOffset(30), scoped.countBefore(anchor),
+                    scoped.sectionStart(60))) {
                 val plan = database.plan(query)
                 assertTrue("$field $direction $plan", plan.any { "USING INDEX $index" in it || "USING COVERING INDEX $index" in it })
                 assertTrue("$field $direction $plan", plan.none { "TEMP B-TREE" in it || it.startsWith("SCAN m") })
+                if (scoped === root) assertEquals("$field $direction $plan", 2, plan.count { index in it && "relativePath" in it })
             }
-            val root = OrderedMediaSql(MediaScope(VOLUME, "", folderRoot = true), field, direction, revision)
-            Log.i("MJSortPlan", "root $field $direction start=${database.plan(root.start(60))}")
+            for (count in listOf(sql.count(), root.count())) {
+                val plan = database.plan(count)
+                assertTrue("$field $direction $plan", plan.any { "SEARCH m USING COVERING INDEX" in it })
+                assertTrue("$field $direction $plan", plan.none { "TEMP B-TREE" in it || it.startsWith("SCAN m") })
+            }
         }
         Log.i("MJSortPlan", "exact=${database.plan(OrderedMediaSql(MediaScope(VOLUME, MIX), MediaSortField.NAME,
             TimelineDirection.NEWEST_FIRST, revision).exact(VOLUME, MediaKind.IMAGE, 4))}")
@@ -140,7 +147,7 @@ class OrderedMediaReaderTest {
             val middle = items[97]
             val opened = reader.open(query, TimelineTarget.Media(middle.media.key, middle.position)).getOrNull()!!
             assertEquals(97, opened.resolvedTarget!!.globalOrdinal)
-            assertEquals(149, reader.open(query, TimelineTarget.End).getOrNull()!!.resolvedTarget!!.globalOrdinal)
+            assertEquals(expected.size - 1, reader.open(query, TimelineTarget.End).getOrNull()!!.resolvedTarget!!.globalOrdinal)
             if (field.grouped) {
                 val day = items[120].epochDay
                 val first = items.indexOfFirst { it.epochDay == day }
@@ -175,13 +182,13 @@ class OrderedMediaReaderTest {
             for (membership in listOf(MediaCollectionMembership.Album(AlbumId(VOLUME, MIX)),
                     MediaCollectionMembership.Folder(FolderId(VOLUME, MIX)))) {
                 val collection = MediaCollection(membership, direction, field)
-                for (index in listOf(0, 5, 77, 149)) {
+                for (index in listOf(0, 5, 77, expected.size - 1)) {
                     val window = viewer.observe(collection, media[index].item.position).first().getOrNull()!!
                     assertEquals("$field $direction $index", index, window.ordinal)
-                    assertEquals(150, window.count)
+                    assertEquals(expected.size, window.count)
                     assertEquals(expected[index].key, window.current?.key)
                     assertEquals(expected.subList(maxOf(0, index - 12), index).map { it.key }, window.before.map { it.key })
-                    assertEquals(expected.subList(index + 1, minOf(150, index + 13)).map { it.key }, window.after.map { it.key })
+                    assertEquals(expected.subList(index + 1, minOf(expected.size, index + 13)).map { it.key }, window.after.map { it.key })
                 }
                 val gone = media[77].item.position.copy(key = MediaKey.create(VOLUME, MediaKind.IMAGE, 9_999).getOrNull()!!)
                 val missing = viewer.observe(collection, gone).first().getOrNull()!!
@@ -219,6 +226,7 @@ class OrderedMediaReaderTest {
 
     private fun expected(scope: MediaScope, field: MediaSortField, direction: TimelineDirection): List<TimelinePosition> =
         rows.filter { if (scope.folderRoot) it.relativePath.isNullOrEmpty() else it.relativePath == scope.relativePath }
+            .filter { it.mediaStoreId !in HIDDEN }
             .map(::position).sortedWith(mediaPositionComparator(field, direction))
 
     private fun position(row: ReconcileStagingEntity) = TimelinePosition(row.timelineInstant, row.dateAdded,
@@ -239,5 +247,6 @@ class OrderedMediaReaderTest {
         const val VOLUME = "external_primary"
         const val MIX = "Pictures/Mix/"
         const val OTHER = "Pictures/Other/"
+        val HIDDEN = setOf(41L, 88L, 157L)
     }
 }

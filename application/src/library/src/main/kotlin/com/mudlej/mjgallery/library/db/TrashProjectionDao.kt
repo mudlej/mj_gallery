@@ -36,9 +36,15 @@ abstract class TrashProjectionDao {
     protected abstract suspend fun mediaItemNewerThan(volume: String, kind: MediaKind, id: Long, generation: Long): Boolean
     @Query(
         """
-        SELECT CASE WHEN m.accessEpoch = :expectedEpoch THEN m.timelineInstant ELSE NULL END
-                   AS previousTimelineInstant,
-               s.timelineInstant AS nextTimelineInstant
+        SELECT CASE WHEN m.accessEpoch = :expectedEpoch AND NOT EXISTS (SELECT 1 FROM hidden_item AS h
+                   WHERE h.volumeName = m.volumeName AND h.kind = m.kind AND h.mediaStoreId = m.mediaStoreId
+                     AND h.dateAdded = m.dateAdded) AND NOT EXISTS (SELECT 1 FROM hidden_album AS ha
+                   WHERE ha.volumeName = m.volumeName AND ha.relativePath = m.relativePath)
+                 THEN m.timelineInstant ELSE NULL END AS previousTimelineInstant,
+               CASE WHEN EXISTS (SELECT 1 FROM hidden_item AS h WHERE h.volumeName = s.volumeName AND h.kind = s.kind
+                   AND h.mediaStoreId = s.mediaStoreId AND h.dateAdded = s.dateAdded)
+                 OR EXISTS (SELECT 1 FROM hidden_album AS ha WHERE ha.volumeName = s.volumeName
+                   AND ha.relativePath = s.relativePath) THEN NULL ELSE s.timelineInstant END AS nextTimelineInstant
         FROM reconcile_staging AS s
         LEFT JOIN media_item AS m
           ON m.volumeName = s.volumeName
@@ -51,6 +57,11 @@ abstract class TrashProjectionDao {
     protected abstract suspend fun canonicalTimelineChanges(
         runId: String, volumeName: String, expectedEpoch: Long,
     ): List<CanonicalTimelineChangeRow>
+
+    @Query("""SELECT EXISTS (SELECT 1 FROM hidden_item WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id
+        AND dateAdded = :dateAdded) OR EXISTS (SELECT 1 FROM hidden_album WHERE volumeName = :volume AND relativePath = :path)""")
+    protected abstract suspend fun hiddenMatch(volume: String, kind: MediaKind, id: Long, dateAdded: Long, path: String?): Boolean
+    protected suspend fun MediaItemEntity.hidden() = hiddenMatch(volumeName, kind, mediaStoreId, dateAdded, relativePath)
 
     @Query("SELECT * FROM trash_item WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id")
     abstract suspend fun trashItem(volume: String, kind: MediaKind, id: Long): TrashItemEntity?
@@ -176,7 +187,7 @@ abstract class TrashProjectionDao {
     @Query("""
         SELECT m.timelineInstant FROM media_item m JOIN reconcile_staging s ON m.volumeName=s.volumeName
         AND m.kind=s.kind AND m.mediaStoreId=s.mediaStoreId WHERE s.runId=:run AND s.volumeName=:volume
-        AND m.accessEpoch=:epoch AND (s.isPending=1 OR s.isTrashed=1)
+        AND m.accessEpoch=:epoch AND (s.isPending=1 OR s.isTrashed=1) $NOT_HIDDEN $NOT_IN_HIDDEN_ALBUM
     """)
     protected abstract suspend fun stagedRemovedInstants(run: String, volume: String, epoch: Long): List<Long>
 }

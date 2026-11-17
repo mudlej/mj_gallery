@@ -23,6 +23,7 @@ class SettingsCatalogTest {
                 AppearanceTarget.THEME,
                 AppearanceTarget.COLOR_PALETTE,
                 AppearanceTarget.NAVIGATION_ANIMATIONS,
+                AppearanceTarget.CONFIRM_TRASH,
                 AppearanceTarget.COMPACT_GRID,
                 AppearanceTarget.EXPANDED_GRID,
                 AppearanceTarget.ALBUM_CONTENT_GRID,

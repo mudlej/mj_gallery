@@ -127,6 +127,9 @@ data class AppPreferences(
     val albumContentSortField: MediaSortField = MediaSortField.DATE_TAKEN,
     val timelineSortField: MediaSortField = MediaSortField.DATE_TAKEN,
     val navigationAnimations: Boolean = true,
+    val confirmTrash: Boolean = true,
+    val hideTipShown: Int = 0,
+    val hideTipEnabled: Boolean = true,
     val secondaryRoutes: List<SecondaryRouteDescriptor> = emptyList(),
 ) {
     fun timelineGridColumns(profile: TimelineGridProfile): TimelineGridColumnChoice = when (profile) {
@@ -209,4 +212,10 @@ interface PreferenceStore {
     ): Either<PreferenceUpdateFailure, Unit>
 
     suspend fun updateNavigationAnimations(enabled: Boolean): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun updateConfirmTrash(enabled: Boolean): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun disableHideTip(): Either<PreferenceUpdateFailure, Unit>
 }

@@ -1,0 +1,24 @@
+<resources>
+    <string name="browse_album_options">Album options</string>
+    <string name="browse_hide_album">Hide album</string>
+    <string name="browse_confirm_hide_album_title">Hide %1$s?</string>
+    <plurals name="browse_confirm_hide_album_message">
+        <item quantity="one">Its %1$s item, and anything added to it later, will only be visible in %2$s.</item>
+        <item quantity="other">Its %1$s items, and anything added to it later, will only be visible in %2$s.</item>
+    </plurals>
+    <string name="browse_hidden_section_albums">Albums</string>
+    <string name="browse_hidden_section_items">Items</string>
+    <string name="browse_unhide_album">Unhide album</string>
+    <string name="browse_confirm_unhide_album_title">Unhide %1$s?</string>
+    <plurals name="browse_confirm_unhide_album_message">
+        <item quantity="one">Its %1$s item shows again in the Timeline and Albums.</item>
+        <item quantity="other">Its %1$s items show again in the Timeline and Albums.</item>
+    </plurals>
+    <string name="browse_confirm_unhide_album_message_none">It shows again in Albums, with anything added to it later.</string>
+    <string name="browse_hidden_album_back">Back to Hidden</string>
+    <string name="browse_hidden_album_loading">Loading album…</string>
+    <string name="browse_hidden_album_empty_title">This album is empty</string>
+    <string name="browse_hidden_album_empty_message">Photos and videos saved to it later appear here.</string>
+    <string name="browse_hiding_album">Hiding album…</string>
+    <string name="browse_unhiding_album">Unhiding album…</string>
+</resources>

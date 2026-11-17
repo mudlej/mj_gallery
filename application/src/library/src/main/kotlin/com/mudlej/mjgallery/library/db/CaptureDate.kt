@@ -48,9 +48,9 @@ private const val PENDING_FOR_ITEM = """
       AND p.mediaStoreId = media_item.mediaStoreId
 """
 
-private const val EFFECTIVE = """
+internal const val EFFECTIVE = """
     FROM pending_date AS p
-    JOIN media_item AS m
+    CROSS JOIN media_item AS m
       ON m.volumeName = p.volumeName AND m.kind = p.kind AND m.mediaStoreId = p.mediaStoreId
     WHERE m.accessEpoch = :epoch AND m.generationModified = p.generationModified
       AND m.timelineInstant != p.timelineInstant AND p.timelineInstant >= 0
@@ -67,7 +67,40 @@ private const val VISIBLE_PENDING = """
           WHERE v.volumeName = m.volumeName AND v.mounted = 1 AND v.reconcileState = 'READY'
             AND v.committedAccessEpoch = m.accessEpoch
       )
-""" + NOT_HIDDEN
+""" + NOT_HIDDEN_MEDIA + NOT_IN_HIDDEN_ALBUM
+
+internal const val INDEXED_DATES = """
+    SELECT mediaStoreId, timelineInstant, generationModified FROM media_item
+    WHERE volumeName = :volume AND kind = :kind AND +accessEpoch = :epoch AND mediaStoreId IN (:ids)
+"""
+
+internal const val MOVE_PENDING = """
+    UPDATE media_item
+    SET timelineInstant = (SELECT p.timelineInstant $PENDING_FOR_ITEM),
+        timelineSortInstant = 9223372036854775807 - (SELECT p.timelineInstant $PENDING_FOR_ITEM)
+    WHERE (volumeName, kind, mediaStoreId) IN (SELECT volumeName, kind, mediaStoreId FROM pending_date)
+      AND +accessEpoch = :epoch AND EXISTS (
+        SELECT 1 $PENDING_FOR_ITEM
+          AND p.generationModified = media_item.generationModified
+          AND p.timelineInstant != media_item.timelineInstant AND p.timelineInstant >= 0
+    )
+"""
+
+private const val APPLIED_FOR_STAGED = """
+    FROM pending_date AS p CROSS JOIN media_item AS m
+      ON m.volumeName = p.volumeName AND m.kind = p.kind AND m.mediaStoreId = p.mediaStoreId
+    WHERE p.volumeName = reconcile_staging.volumeName AND p.kind = reconcile_staging.kind
+      AND p.mediaStoreId = reconcile_staging.mediaStoreId AND p.generationModified = reconcile_staging.generationModified
+      AND m.generationModified = p.generationModified AND m.timelineInstant = p.timelineInstant
+      AND m.accessEpoch = reconcile_staging.candidateAccessEpoch
+"""
+
+internal const val CARRY_APPLIED_INTO_STAGING = """
+    UPDATE reconcile_staging SET timelineInstant = (SELECT p.timelineInstant $APPLIED_FOR_STAGED)
+    WHERE isPending = 0 AND isTrashed = 0 AND EXISTS (
+        SELECT 1 $APPLIED_FOR_STAGED AND p.timelineInstant != reconcile_staging.timelineInstant
+    )
+"""
 
 @Dao
 abstract class CaptureDateDao {
@@ -82,13 +115,16 @@ abstract class CaptureDateDao {
 
     @Upsert abstract suspend fun upsert(rows: List<CaptureDateEntity>)
 
-    @Query("DELETE FROM capture_date WHERE volumeName = :volume AND kind = :kind AND mediaStoreId IN (:ids)")
+    @Query("""
+        DELETE FROM capture_date WHERE volumeName = :volume AND kind = :kind AND mediaStoreId IN (:ids)
+          AND NOT EXISTS (
+              SELECT 1 FROM trash_item AS t WHERE t.volumeName = capture_date.volumeName AND t.kind = capture_date.kind
+                AND t.mediaStoreId = capture_date.mediaStoreId
+          )
+    """)
     abstract suspend fun delete(volume: String, kind: MediaKind, ids: List<Long>)
 
-    @Query("""
-        SELECT mediaStoreId, timelineInstant, generationModified FROM media_item
-        WHERE volumeName = :volume AND kind = :kind AND accessEpoch = :epoch AND mediaStoreId IN (:ids)
-    """)
+    @Query(INDEXED_DATES)
     abstract suspend fun indexed(volume: String, kind: MediaKind, epoch: Long, ids: List<Long>): List<IndexedDate>
 
     @Upsert abstract suspend fun upsertPending(rows: List<PendingDateEntity>)
@@ -100,20 +136,15 @@ abstract class CaptureDateDao {
 
     @Query("SELECT COUNT(*) $EFFECTIVE") abstract suspend fun pendingCount(epoch: Long): Int
 
+    @Query("SELECT COUNT(*) $EFFECTIVE $VISIBLE_PENDING") abstract suspend fun visiblePendingCount(epoch: Long): Int
+
     @Query("SELECT m.timelineInstant AS previous, p.timelineInstant AS next $EFFECTIVE $VISIBLE_PENDING")
     internal abstract suspend fun visiblePendingMoves(epoch: Long): List<PendingDateMove>
 
-    @Query("""
-        UPDATE media_item
-        SET timelineInstant = (SELECT p.timelineInstant $PENDING_FOR_ITEM),
-            timelineSortInstant = 9223372036854775807 - (SELECT p.timelineInstant $PENDING_FOR_ITEM)
-        WHERE accessEpoch = :epoch AND EXISTS (
-            SELECT 1 $PENDING_FOR_ITEM
-              AND p.generationModified = media_item.generationModified
-              AND p.timelineInstant != media_item.timelineInstant AND p.timelineInstant >= 0
-        )
-    """)
+    @Query(MOVE_PENDING)
     internal abstract suspend fun movePending(epoch: Long): Int
+
+    @Query(CARRY_APPLIED_INTO_STAGING) internal abstract suspend fun carryAppliedIntoStaging(): Int
 
     @Query("DELETE FROM pending_date") abstract suspend fun clearPending()
 
@@ -142,6 +173,7 @@ internal suspend fun LibraryDatabase.applyPendingDates(expectedEpoch: Long): Boo
         library.advancePresentationRevisionTransaction(
             TimelineDayAdvance.Delta(moves.map(PendingDateMove::previous), moves.map(PendingDateMove::next)),
         )
+        dates.carryAppliedIntoStaging()
     }
     dates.clearPending()
     changed

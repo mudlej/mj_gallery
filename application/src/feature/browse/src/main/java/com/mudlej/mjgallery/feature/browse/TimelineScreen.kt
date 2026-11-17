@@ -50,7 +50,6 @@ import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
 import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
-import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
@@ -94,6 +93,7 @@ fun TimelineScreen(
         layoutRegions = layoutRegions,
         ready = false,
         modifier = modifier,
+        flowAcrossVerticalHinge = true,
         header = {
             if (selectionBar != null) selectionBar() else MjTopAppBar(
                 title = chrome.title ?: stringResource(R.string.browse_title_timeline),
@@ -123,13 +123,13 @@ fun TimelineScreen(
                         contentDescription = stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
                         onClick = callbacks.onOpenSettings,
                     )
-                    MjOverflowMenu(chrome.overflow)
+                    MjOverflowMenu(chrome.overflow, inTopAppBar = true)
                 },
             )
         },
     ) { _, _, bottomOverlayClearanceDp, regionModifier ->
-        BrowseRefreshOverlay(contentState?.refreshing == true && !pagingRefreshFailed, regionModifier) { bodyModifier ->
-            TimelineBody(
+        BrowseRefreshOverlay(contentState?.refreshing == true && !pagingRefreshFailed, regionModifier) { overlaid ->
+            TimelineBeforeHinge(overlaid, active = state !is TimelineScreenState.Content) { bodyModifier -> TimelineBody(
                 state,
                 items,
                 pagingGenerationIdentity,
@@ -142,7 +142,7 @@ fun TimelineScreen(
                 bodyModifier,
                 neighborLookup,
                 returnedKey,
-            )
+            ) }
         }
     }
 }
@@ -308,11 +308,7 @@ internal fun TimelineTile(
 ) {
     val tile = item.media
     val isolatedName = BidiFormatter.getInstance().unicodeWrap(tile.displayName)
-    val mediaDescription = if (tile.key.kind == MediaKind.VIDEO) {
-        stringResource(R.string.browse_timeline_video_description, isolatedName)
-    } else {
-        isolatedName
-    }
+    val mediaDescription = mediaTypeDescription(tile, isolatedName)
     val positionedDescription = stringResource(
         R.string.browse_timeline_item_position,
         mediaDescription,

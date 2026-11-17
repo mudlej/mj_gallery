@@ -175,8 +175,7 @@ class LibraryCoordinator @Inject internal constructor(
             }
             throw cancelled
         } finally {
-            val ready = mutableState.value as? LibraryState.Ready
-            if (ready?.refreshing == true) mutableState.value = ready.copy(refreshing = false)
+            mutableState.update { (it as? LibraryState.Ready)?.takeIf(LibraryState.Ready::refreshing)?.copy(refreshing = false) ?: it }
         }
     }
 
@@ -188,8 +187,8 @@ class LibraryCoordinator @Inject internal constructor(
         var published = dao.readPublishedProjection()
         val cachedProjection = published
         if (cachedProjection?.scope == initialScope && !cachedProjection.albumMetadataReady) {
-            mutableState.value = LibraryState.Ready(initialScope, cachedProjection.itemCount,
-                cachedProjection.presentationRevision, refreshing = true, visibility = cachedProjection.visibility())
+            publish(LibraryState.Ready(initialScope, cachedProjection.itemCount,
+                cachedProjection.presentationRevision, refreshing = true, visibility = cachedProjection.visibility()))
             if (dao.rebuildCachedCollectionProjectionIfRequired()) published = dao.readPublishedProjection()
         }
 
@@ -224,14 +223,14 @@ class LibraryCoordinator @Inject internal constructor(
                 backgroundProjection.compatibleWith(fence.value, initialVolumes, selectedRetry)
             ) {
                 updateRegistrations(initialScope, initialVolumes)
-                mutableState.value = LibraryState.Ready(
+                publish(LibraryState.Ready(
                     scope = initialScope,
                     itemCount = backgroundProjection.itemCount,
                     presentationRevision = backgroundProjection.presentationRevision,
                     refreshFailed = (mutableState.value as? LibraryState.Ready)?.refreshFailed == true,
                     refreshing = true,
                     visibility = backgroundProjection.visibility(),
-                )
+                ))
                 return reconcileCanonicalBatch(initialVolumes)
             }
         }
@@ -517,10 +516,7 @@ class LibraryCoordinator @Inject internal constructor(
                 }
             }
         } catch (cancelled: CancellationException) {
-            val ready = mutableState.value as? LibraryState.Ready
-            if (ready != null && failureObserved.get()) {
-                mutableState.value = ready.copy(refreshFailed = true)
-            }
+            if (failureObserved.get()) mutableState.update { (it as? LibraryState.Ready)?.copy(refreshFailed = true) ?: it }
             throw cancelled
         }
         if (outcomes.all { it == ReconciliationOutcome.COMPLETE } && volumeNames.containsAll(mountedVolumeNames.get())) dao.markTrashInitialized()
@@ -547,7 +543,7 @@ class LibraryCoordinator @Inject internal constructor(
         }
         val readyVolumes = projection.readyVolumeNames(mountedVolumeNames.get())
         updateRegistrations(projection.scope, readyVolumes)
-        mutableState.value = if (scope.bothDenied) {
+        publish(if (scope.bothDenied) {
             LibraryState.Denied(scope)
         } else if (refreshFailed && projection.itemCount == 0) {
             LibraryState.Unavailable(projection.scope, null)
@@ -560,14 +556,10 @@ class LibraryCoordinator @Inject internal constructor(
                 refreshing = refreshing,
                 visibility = projection.visibility(),
             )
-        }
+        })
     }
 
-    private fun <T> drainSet(values: MutableSet<T>): Set<T> = buildSet {
-        values.forEach { value ->
-            if (values.remove(value)) add(value)
-        }
-    }
+    private fun publish(candidate: LibraryState) = mutableState.update { it.keepingNewerRevision(candidate) }
 
     private fun drainExact(volumeName: String): Set<MediaKey> = buildSet {
         exactInvalidations.forEach { key ->

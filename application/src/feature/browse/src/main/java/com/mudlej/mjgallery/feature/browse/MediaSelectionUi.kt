@@ -104,7 +104,7 @@ internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, 
                     add(MjOverflowItem(stringResource(R.string.browse_details), target != null) { target?.let(onDetails) })
                 }
             }
-            if (overflow.isNotEmpty()) MjOverflowMenu(overflow)
+            if (overflow.isNotEmpty()) MjOverflowMenu(overflow, inTopAppBar = true)
         },
     )
 }

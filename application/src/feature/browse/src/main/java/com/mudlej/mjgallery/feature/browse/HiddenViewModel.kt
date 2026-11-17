@@ -4,67 +4,149 @@ import android.database.sqlite.SQLiteException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.ViewerReturnOutcome
 import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
+import com.mudlej.mjgallery.library.HiddenAlbum
+import com.mudlej.mjgallery.library.HiddenContent
 import com.mudlej.mjgallery.library.HiddenMedia
 import com.mudlej.mjgallery.library.HiddenMediaItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 internal sealed interface HiddenState {
     data object Loading : HiddenState
     data object Failed : HiddenState
-    data class Ready(val items: List<HiddenMediaItem>) : HiddenState
+    data class Ready(
+        val albums: List<HiddenAlbum>,
+        val items: List<HiddenMediaItem>,
+        val nameCollisions: List<AlbumId> = emptyList(),
+    ) : HiddenState {
+        val empty get() = albums.isEmpty() && items.isEmpty()
+    }
 }
 
+internal sealed interface HiddenAlbumState {
+    data object Loading : HiddenAlbumState
+    data object Failed : HiddenAlbumState
+    data class Ready(val items: List<MediaTile>, val unhideCount: Int) : HiddenAlbumState
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class HiddenViewModel @Inject constructor(private val hidden: HiddenMedia) : ViewModel() {
     private val mutableState = MutableStateFlow<HiddenState>(HiddenState.Loading)
     internal val state: StateFlow<HiddenState> = mutableState.asStateFlow()
     private val mutableReceipt = MutableStateFlow<ViewerReturnReceipt?>(null)
     val receipt: StateFlow<ViewerReturnReceipt?> = mutableReceipt.asStateFlow()
+    private val openAlbum = MutableStateFlow<AlbumId?>(null)
+    internal val album: StateFlow<AlbumId?> = openAlbum.asStateFlow()
+    private val albumAttempt = MutableStateFlow(0)
+    internal val albumState: StateFlow<HiddenAlbumState> = combine(openAlbum, albumAttempt) { album, _ -> album }
+        .flatMapLatest { album ->
+            if (album == null) flowOf(HiddenAlbumState.Loading)
+            else hidden.observeAlbum(album).map { result ->
+                when (result) {
+                    is Either.Left -> HiddenAlbumState.Failed
+                    is Either.Right -> HiddenAlbumState.Ready(result.value.items, result.value.unhideCount)
+                }
+            }.onStart { emit(HiddenAlbumState.Loading) }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, HiddenAlbumState.Loading)
 
-    init {
-        viewModelScope.launch {
+    private val failures = Channel<Unit>(Channel.CONFLATED)
+    internal val unhideFailed: Flow<Unit> = failures.receiveAsFlow()
+    private val mutableWorking = MutableStateFlow(false)
+    internal val working: StateFlow<Boolean> = mutableWorking.asStateFlow()
+    private var observing: Job? = null
+
+    init { observe() }
+
+    internal fun retry() {
+        mutableState.value = HiddenState.Loading
+        observe()
+    }
+
+    internal fun retryAlbum() {
+        albumAttempt.value++
+    }
+
+    internal fun openAlbum(album: AlbumId) {
+        openAlbum.value = album
+    }
+
+    internal fun closeAlbum(): Boolean {
+        if (openAlbum.value == null) return false
+        openAlbum.value = null
+        return true
+    }
+
+    private fun observe() {
+        observing?.cancel()
+        observing = viewModelScope.launch {
             try { hidden.prune() } catch (_: SQLiteException) {}
             hidden.observe().collect { result ->
                 mutableState.value = when (result) {
                     is Either.Left -> HiddenState.Failed
-                    is Either.Right -> HiddenState.Ready(result.value)
+                    is Either.Right -> result.value.ready().also { ready ->
+                        val open = openAlbum.value
+                        if (open != null && ready.albums.none { it.album == open }) openAlbum.value = null
+                    }
                 }
             }
         }
     }
 
+    private fun HiddenContent.ready() = HiddenState.Ready(albums, items,
+        collidingAlbums((catalogAlbums + albums.map { it.album } + items.mapNotNull { it.album }).distinct()))
+
     fun unhide(items: List<MediaTile>, done: () -> Unit) {
         viewModelScope.launch {
             try {
                 hidden.unhide(items.map { it.key })
-                done()
-            } catch (_: SQLiteException) {}
+            } catch (_: SQLiteException) {
+                failures.trySend(Unit)
+                return@launch
+            }
+            done()
+        }
+    }
+
+    internal fun unhideAlbum(album: AlbumId) {
+        viewModelScope.launch {
+            mutableWorking.value = true
+            try {
+                hidden.unhideAlbum(album)
+            } catch (_: SQLiteException) {
+                failures.trySend(Unit)
+                return@launch
+            } finally {
+                mutableWorking.value = false
+            }
+            if (openAlbum.value == album) openAlbum.value = null
         }
     }
 
     internal fun placed(request: ViewerReturnRequest, exact: Boolean) {
         mutableReceipt.value = ViewerReturnReceipt(request.id,
             if (exact) ViewerReturnOutcome.PLACED else ViewerReturnOutcome.TERMINAL_FALLBACK)
-    }
-}
-
-@HiltViewModel
-class MediaHideViewModel @Inject constructor(private val hidden: HiddenMedia) : ViewModel() {
-    fun hide(items: List<MediaTile>, done: () -> Unit) {
-        viewModelScope.launch {
-            try {
-                hidden.hide(items.map { it.key })
-                done()
-            } catch (_: SQLiteException) {}
-        }
     }
 }

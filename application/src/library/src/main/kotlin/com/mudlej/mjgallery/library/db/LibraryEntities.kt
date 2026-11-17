@@ -363,7 +363,7 @@ data class TimelineSeekRow(
 
 data class CanonicalTimelineChangeRow(
     val previousTimelineInstant: Long?,
-    val nextTimelineInstant: Long,
+    val nextTimelineInstant: Long?,
 )
 
 internal fun descendingTimelineComponent(value: Long): Long {
