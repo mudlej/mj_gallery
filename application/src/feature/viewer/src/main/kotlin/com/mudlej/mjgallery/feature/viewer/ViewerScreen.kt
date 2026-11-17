@@ -58,6 +58,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -315,65 +316,77 @@ fun ViewerScreen(
                 }
             }
         }
-        if (chrome) {
-            Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.85f))
-                .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-                val inTrash = request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash
-                val inHidden = request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Hidden
-                val position = stringResource(R.string.viewer_position,
-                    (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    ViewerAction(Icons.AutoMirrored.Default.ArrowBack, stringResource(R.string.viewer_close), onClick = close)
-                    Text(BidiFormatter.getInstance().unicodeWrap(request.item.displayName),
-                        Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val actionable = state.confirmed && !pager.isScrollInProgress &&
-                        state.pages.any { it.media.key == request.item.key && it.available }
-                    val details: @Composable () -> Unit = {
-                        if (onDetails != null) ViewerAction(Icons.Outlined.Info, stringResource(R.string.viewer_details), actionable) {
-                            onDetails(request.item)
-                        }
-                    }
-                    if (inTrash) {
-                        ViewerAction(Icons.Outlined.Restore, stringResource(R.string.viewer_restore), actionable) {
-                            onMutation(com.mudlej.mjgallery.library.MutationAction.RESTORE, request.item)
-                        }
-                        details()
-                        ViewerAction(Icons.Default.DeleteForever, stringResource(R.string.viewer_delete_forever), actionable,
-                            tint = MaterialTheme.colorScheme.error) {
-                            onMutation(com.mudlej.mjgallery.library.MutationAction.PERMANENT_DELETE, request.item)
-                        }
-                    } else if (inHidden) {
-                        ViewerAction(Icons.Default.Share, stringResource(R.string.viewer_share), actionable) { onShare(request.item) }
-                        details()
-                        if (request.collection.membership.unhidesItems()) {
-                            ViewerAction(Icons.Default.Visibility, stringResource(R.string.viewer_unhide), actionable, onClick = model::requestUnhide)
-                        }
-                    } else {
-                        ViewerAction(Icons.Default.Share, stringResource(R.string.viewer_share), actionable) { onShare(request.item) }
-                        ViewerAction(Icons.Default.Delete, stringResource(R.string.viewer_trash), actionable) {
-                            onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, request.item)
-                        }
-                        details()
-                        MjOverflowMenu(buildList {
-                            if (onTransfer != null) {
-                                add(MjOverflowItem(stringResource(R.string.viewer_copy), actionable) {
-                                    onTransfer(com.mudlej.mjgallery.library.TransferKind.COPY, request.item)
-                                })
-                                add(MjOverflowItem(stringResource(R.string.viewer_move), actionable) {
-                                    onTransfer(com.mudlej.mjgallery.library.TransferKind.MOVE, request.item)
-                                })
-                            }
-                            add(MjOverflowItem(stringResource(R.string.viewer_hide), actionable, model::hide))
-                        })
-                    }
-                    if (inTrash) Text(position, Modifier.padding(8.dp))
+        val inTrash = request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash
+        val inHidden = request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Hidden
+        val actionable = state.confirmed && !pager.isScrollInProgress &&
+            state.pages.any { it.media.key == request.item.key && it.available }
+        val videoState = model.video?.state?.collectAsStateWithLifecycle()?.value
+        val playing = request.item.key.kind == com.mudlej.mjgallery.domain.media.MediaKind.VIDEO &&
+            videoState?.key == request.item.key && videoState.playbackRequested
+        val details = onDetails?.let { open -> ViewerCommand(Icons.Outlined.Info, stringResource(R.string.viewer_details)) { open(request.item) } }
+        val share = ViewerCommand(Icons.Default.Share, stringResource(R.string.viewer_share)) { onShare(request.item) }
+        val primary = when {
+            inTrash -> listOfNotNull(
+                ViewerCommand(Icons.Outlined.Restore, stringResource(R.string.viewer_restore)) {
+                    onMutation(com.mudlej.mjgallery.library.MutationAction.RESTORE, request.item)
+                },
+                details,
+                ViewerCommand(Icons.Default.DeleteForever, stringResource(R.string.viewer_delete_forever), destructive = true) {
+                    onMutation(com.mudlej.mjgallery.library.MutationAction.PERMANENT_DELETE, request.item)
+                },
+            )
+            inHidden -> listOfNotNull(share, details,
+                if (request.collection.membership.unhidesItems())
+                    ViewerCommand(Icons.Default.Visibility, stringResource(R.string.viewer_unhide), onClick = model::requestUnhide)
+                else null)
+            else -> listOfNotNull(share, details,
+                ViewerCommand(Icons.Default.Delete, stringResource(R.string.viewer_trash)) {
+                    onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, request.item)
+                })
+        }
+        val menu = buildList {
+            if (playing) primary.forEach { add(MjOverflowItem(it.label, actionable, it.onClick)) }
+            if (!inTrash && !inHidden) {
+                if (onTransfer != null) {
+                    add(MjOverflowItem(stringResource(R.string.viewer_copy), actionable) {
+                        onTransfer(com.mudlej.mjgallery.library.TransferKind.COPY, request.item)
+                    })
+                    add(MjOverflowItem(stringResource(R.string.viewer_move), actionable) {
+                        onTransfer(com.mudlej.mjgallery.library.TransferKind.MOVE, request.item)
+                    })
                 }
-                if (!inTrash) Text(position, Modifier.fillMaxWidth().padding(start = 48.dp, end = 8.dp, bottom = 8.dp),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                add(MjOverflowItem(stringResource(R.string.viewer_hide), actionable, model::hide))
+            }
+        }
+        if (chrome) {
+            val position = stringResource(R.string.viewer_position,
+                (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count)
+            Row(Modifier.fillMaxWidth().align(Alignment.TopCenter)
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)))
+                .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 28.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                ViewerAction(Icons.AutoMirrored.Default.ArrowBack, stringResource(R.string.viewer_close), onClick = close)
+                Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                    Text(BidiFormatter.getInstance().unicodeWrap(request.item.displayName), color = Color.White,
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(position, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                MjOverflowMenu(menu)
+            }
+            if (!playing) ViewerActionIsland(Modifier.align(Alignment.BottomCenter)
+                .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                .padding(bottom = 16.dp)) {
+                primary.forEach { command ->
+                    ViewerAction(command.icon, command.label, actionable,
+                        tint = if (command.destructive) MaterialTheme.colorScheme.error else Color.Unspecified, onClick = command.onClick)
+                }
             }
         }
         if (snackbar == null) SnackbarHost(ownSnackbar, Modifier.align(Alignment.BottomCenter)
-            .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)))
+            .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .padding(bottom = if (chrome && !playing) ISLAND_CLEARANCE else 0.dp))
     }
 }
 
@@ -386,6 +399,21 @@ private fun ViewerAction(icon: androidx.compose.ui.graphics.vector.ImageVector, 
         }
     }
 }
+
+private class ViewerCommand(val icon: androidx.compose.ui.graphics.vector.ImageVector, val label: String,
+    val destructive: Boolean = false, val onClick: () -> Unit)
+
+@Composable
+private fun ViewerActionIsland(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit) {
+    androidx.compose.material3.Surface(modifier.testTag("viewer-actions"), shape = androidx.compose.foundation.shape.CircleShape,
+        color = Color.Black.copy(alpha = 0.72f), contentColor = Color.White,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalAlignment = Alignment.CenterVertically, content = content)
+    }
+}
+
+private val ISLAND_CLEARANCE = 88.dp
 
 @Composable
 private fun ViewerFailure(onRetry: () -> Unit) {
