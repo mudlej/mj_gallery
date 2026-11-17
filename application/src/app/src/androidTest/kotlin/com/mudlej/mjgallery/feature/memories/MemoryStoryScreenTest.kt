@@ -1,0 +1,267 @@
+package com.mudlej.mjgallery.feature.memories
+
+import android.content.res.Configuration
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.mudlej.mjgallery.design.MjGalleryTheme
+import com.mudlej.mjgallery.design.MjPalette
+import com.mudlej.mjgallery.design.MjThemeMode
+import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.memories.MemoryCohort
+import com.mudlej.mjgallery.domain.memories.MemoryMilestone
+import com.mudlej.mjgallery.domain.memories.MemoryMilestoneUnit
+import com.mudlej.mjgallery.media.PreviewLoader
+import com.mudlej.mjgallery.media.ViewerFrame
+import com.mudlej.mjgallery.media.ViewerMediaFailure
+import arrow.core.Either
+import arrow.core.left
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
+class MemoryStoryScreenTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val calls = mutableListOf<String>()
+    private val actions = MemoryStoryActions(
+        next = { calls += "next" },
+        previous = { calls += "previous" },
+        togglePlay = { calls += "play" },
+        holdStarted = {},
+        holdEnded = {},
+        dragStarted = {},
+        dragEnded = {},
+        toggleMute = { calls += "mute" },
+        close = { calls += "close" },
+        share = { calls += "share ${it.key.mediaStoreId}" },
+        openInViewer = { calls += "viewer ${it.key.mediaStoreId}" },
+    )
+
+    @Test
+    fun everyActionHasALabelledButtonAndTheStoryDescribesItsItemAndPosition() {
+        show(state(PHOTO, ordinal = 3, count = 9))
+
+        compose.onNodeWithTag(MEMORY_STORY_PROGRESS_TEST_TAG).assertContentDescriptionEquals("Item 4 of 9")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(4f, 1f..9f)))
+        compose.onNodeWithTag(MEMORY_STORY_COUNTER_TEST_TAG).assertTextEquals("4 / 9")
+        compose.onNodeWithText("3 months ago").assertIsDisplayed()
+        compose.onNodeWithTag(MEMORY_STORY_MEDIA_TEST_TAG)
+            .assert(descriptionStartsWith("Photo, August 16, 2026 · "))
+            .assert(SemanticsMatcher.keyNotDefined(androidx.compose.ui.semantics.SemanticsActions.OnClick))
+        compose.onNodeWithContentDescription("Mute").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Unmute").assertDoesNotExist()
+        listOf("Previous", "Pause", "Next", "Share", "Open in Viewer", "Close").forEach {
+            compose.onNodeWithContentDescription(it).assertHasClickAction().performClick()
+        }
+        compose.runOnIdle {
+            assertEquals(listOf("previous", "play", "next", "share 7", "viewer 7", "close"), calls)
+        }
+    }
+
+    @Test
+    fun aVideoOffersMuteAndAPausedStoryOffersPlay() {
+        show(state(VIDEO, ordinal = 0, count = 2, kind = StoryMediaKind.VIDEO, playing = false, muted = true))
+
+        compose.onNodeWithTag(MEMORY_STORY_MEDIA_TEST_TAG).assert(descriptionStartsWith("Video, August 16, 2026 · "))
+        compose.onNodeWithContentDescription("Pause").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Play").performClick()
+        compose.onNodeWithContentDescription("Unmute").performClick()
+        compose.runOnIdle { assertEquals(listOf("play", "mute"), calls) }
+    }
+
+    @Test
+    fun tapsOnTheStartThirdGoBackAndElsewhereGoForward() {
+        show(state(PHOTO, 3, 9))
+
+        val media = compose.onNodeWithTag(MEMORY_STORY_MEDIA_TEST_TAG)
+        media.performTouchInput { click(Offset(width * 0.2f, height * 0.5f)) }
+        media.performTouchInput { click(Offset(width * 0.5f, height * 0.5f)) }
+        media.performTouchInput { click(Offset(width * 0.8f, height * 0.5f)) }
+        compose.runOnIdle { assertEquals(listOf("previous", "next", "next"), calls) }
+    }
+
+    @Test
+    fun arabicMirrorsTheTapZonesAndLocalizesEveryLabel() {
+        compose.setContent { Localized("ar-EG", LayoutDirection.Rtl) { Story(state(PHOTO, 3, 9)) } }
+
+        val media = compose.onNodeWithTag(MEMORY_STORY_MEDIA_TEST_TAG)
+        media.performTouchInput { click(Offset(width * 0.8f, height * 0.5f)) }
+        media.performTouchInput { click(Offset(width * 0.5f, height * 0.5f)) }
+        media.performTouchInput { click(Offset(width * 0.2f, height * 0.5f)) }
+        compose.runOnIdle { assertEquals(listOf("previous", "next", "next"), calls) }
+        listOf("السابق", "إيقاف مؤقت", "التالي", "مشاركة", "فتح في العارض", "إغلاق").forEach {
+            compose.onNodeWithContentDescription(it).assertHasClickAction()
+        }
+        compose.onNodeWithTag(MEMORY_STORY_PROGRESS_TEST_TAG).assert(descriptionStartsWith("العنصر "))
+        compose.onNodeWithTag(MEMORY_STORY_MEDIA_TEST_TAG).assert(descriptionStartsWith("صورة، "))
+        val previous = compose.onNodeWithContentDescription("السابق").fetchSemanticsNode().boundsInRoot
+        val next = compose.onNodeWithContentDescription("التالي").fetchSemanticsNode().boundsInRoot
+        assertTrue(previous.left > next.right)
+    }
+
+    @Test
+    fun keysStepToggleAndClose() {
+        show(state(PHOTO, 3, 9))
+
+        val media = compose.onNodeWithTag(MEMORY_STORY_MEDIA_TEST_TAG)
+        media.performKeyInput {
+            pressKey(Key.DirectionRight)
+            pressKey(Key.DirectionLeft)
+            pressKey(Key.Spacebar)
+            pressKey(Key.MediaPlayPause)
+            pressKey(Key.Escape)
+        }
+        compose.runOnIdle { assertEquals(listOf("next", "previous", "play", "play", "close"), calls) }
+    }
+
+    @Test
+    fun anUnavailableItemSaysSoAndOffersOnlyStepping() {
+        show(state(PHOTO, 3, 9, frame = false, unavailable = true, playing = false))
+
+        compose.onNodeWithText("This item is no longer available").assertIsDisplayed()
+        compose.onNodeWithTag(MEMORY_STORY_MEDIA_TEST_TAG).assertContentDescriptionEquals("This item is no longer available")
+        compose.onNodeWithTag(MEMORY_STORY_PROGRESS_TEST_TAG).assertContentDescriptionEquals("Item 4 of 9")
+        listOf("Play", "Share", "Open in Viewer").forEach { compose.onNodeWithContentDescription(it).assertIsNotEnabled() }
+        compose.onNodeWithContentDescription("Next").performClick()
+        compose.onNodeWithContentDescription("Previous").performClick()
+        compose.runOnIdle { assertEquals(listOf("next", "previous"), calls) }
+    }
+
+    @Test
+    fun aLargeMemoryKeepsTheExactPositionOnOneContinuousBar() {
+        show(state(PHOTO, ordinal = 15, count = 31))
+
+        compose.onNodeWithTag(MEMORY_STORY_PROGRESS_TEST_TAG).assertContentDescriptionEquals("Item 16 of 31")
+        compose.onNodeWithTag(MEMORY_STORY_COUNTER_TEST_TAG).assertTextEquals("16 / 31")
+    }
+
+    private fun show(state: MemoryStoryState) = compose.setContent { Localized("en-US", LayoutDirection.Ltr) { Story(state) } }
+
+    @Composable
+    private fun Story(state: MemoryStoryState) {
+        MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = MjPalette.VIOLET) {
+            MaterialTheme(colorScheme = darkColorScheme(), typography = MaterialTheme.typography) {
+                MemoryStoryScreen(
+                    state = state,
+                    progress = { 0.4f },
+                    actions = actions,
+                    images = FakeImages,
+                    video = null,
+                    gif = null,
+                    onExited = {},
+                    touchExploration = false,
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun Localized(languageTag: String, direction: LayoutDirection, content: @Composable () -> Unit) {
+        val configuration = Configuration(LocalConfiguration.current).apply { setLocale(Locale.forLanguageTag(languageTag)) }
+        val context = LocalContext.current.createConfigurationContext(configuration)
+        CompositionLocalProvider(
+            LocalContext provides context,
+            LocalConfiguration provides configuration,
+            LocalLayoutDirection provides direction,
+            content = content,
+        )
+    }
+
+    private fun descriptionStartsWith(prefix: String) = SemanticsMatcher("description starts with $prefix") { node ->
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.startsWith(prefix) }
+    }
+
+    private class FakeFrame(override val source: MediaTile) : ViewerFrame {
+        override fun fits(width: Int, height: Int) = true
+    }
+
+    private object FakeImages : PreviewLoader {
+        override fun offerOpening(frame: ViewerFrame): String = ""
+        override fun takeOpening(id: String?, source: MediaTile): ViewerFrame? = null
+        override fun discardOpening(id: String?) = Unit
+        override fun cached(source: MediaTile, width: Int, height: Int): ViewerFrame? = null
+        override suspend fun prepare(source: MediaTile, width: Int, height: Int): Either<ViewerMediaFailure, ViewerFrame> =
+            ViewerMediaFailure.UNAVAILABLE.left()
+
+        @Composable
+        override fun Fit(frame: ViewerFrame, modifier: Modifier) = Box(modifier.background(Color(0xFF35506B)))
+    }
+
+    private companion object {
+        val ZONE: ZoneId = ZoneId.of("America/Los_Angeles")
+        val TARGET: LocalDate = LocalDate.of(2026, 8, 16)
+        val COHORT = MemoryCohort(MemoryMilestone(MemoryMilestoneUnit.MONTHS, 3), TARGET.toEpochDay(), ZONE.id)
+        val PHOTO = tile(7, MediaKind.IMAGE, "image/jpeg")
+        val VIDEO = tile(8, MediaKind.VIDEO, "video/mp4")
+
+        fun tile(id: Long, kind: MediaKind, mime: String) = MediaTile(
+            requireNotNull(MediaKey.create("external_primary", kind, id).getOrNull()),
+            "$id", mime, 4000, 3000, 0, TARGET.atTime(10, 14).atZone(ZONE).toInstant().toEpochMilli(), 0, 1, 1,
+        )
+
+        fun state(
+            item: MediaTile,
+            ordinal: Int,
+            count: Int,
+            kind: StoryMediaKind = StoryMediaKind.STILL,
+            frame: Boolean = true,
+            unavailable: Boolean = false,
+            playing: Boolean = true,
+            muted: Boolean = true,
+        ) = MemoryStoryState(
+            cohort = COHORT,
+            item = item,
+            kind = kind,
+            ordinal = ordinal,
+            count = count,
+            frame = if (frame) FakeFrame(item) else null,
+            unavailable = unavailable,
+            playing = playing,
+            muted = muted,
+        )
+    }
+}

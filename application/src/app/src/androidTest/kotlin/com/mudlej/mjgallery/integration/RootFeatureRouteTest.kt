@@ -1,5 +1,7 @@
 package com.mudlej.mjgallery.integration
 
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
@@ -59,6 +61,19 @@ class RootFeatureRouteTest {
             RootDestination.MEMORIES to MemoriesR.string.memories_title,
             RootDestination.TRASH to BrowseR.string.browse_title_trash,
         )
+        val deniedBrowse: @Composable (BrowseRoot) -> Unit = { root ->
+            BrowseScreen(
+                BrowseState<Any>(
+                    root,
+                    BrowseLayout.GRID,
+                    BrowseContent.PermissionRequired(com.mudlej.mjgallery.design.MjPermissionScope.IMAGES_AND_VIDEOS),
+                ),
+                BrowseCallbacks(
+                    {}, {}, {}, {}, { settingsRequests.incrementAndGet() }, {}, {}, {}, {}, {},
+                    { requests.incrementAndGet() }, {},
+                ),
+            )
+        }
         compose.setContent {
             val items = remember { flowOf(PagingData.empty<TimelinePagingItem>()) }
                 .collectAsLazyPagingItems()
@@ -80,21 +95,9 @@ class RootFeatureRouteTest {
                             EMPTY_PREFETCH,
                         )
                     },
-                    albumsContent = {
-                        BrowseScreen(
-                            BrowseState<Any>(
-                                BrowseRoot.ALBUMS,
-                                BrowseLayout.GRID,
-                                BrowseContent.PermissionRequired(
-                                    com.mudlej.mjgallery.design.MjPermissionScope.IMAGES_AND_VIDEOS,
-                                ),
-                            ),
-                            BrowseCallbacks(
-                                {}, {}, {}, {}, { settingsRequests.incrementAndGet() }, {}, {}, {}, {}, {},
-                                { requests.incrementAndGet() }, {},
-                            ),
-                        )
-                    },
+                    albumsContent = { deniedBrowse(BrowseRoot.ALBUMS) },
+                    foldersContent = { deniedBrowse(BrowseRoot.FOLDERS) },
+                    trashContent = { deniedBrowse(BrowseRoot.TRASH) },
                     onRequestDeferredMediaAccess = { requests.incrementAndGet() },
                     onOpenSettings = { settingsRequests.incrementAndGet() },
                 )
@@ -180,6 +183,26 @@ class RootFeatureRouteTest {
             compose.onNodeWithText(context.getString(BrowseR.string.browse_empty_trash_title)).assertDoesNotExist()
             compose.onNodeWithText(context.getString(MemoriesR.string.memories_empty_title)).assertDoesNotExist()
         }
+    }
+
+    @Test
+    fun memoriesRouteContentReplacesThePlaceholder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.setContent {
+            MjGalleryTheme {
+                RootFeatureRoute(
+                    destination = RootDestination.MEMORIES,
+                    deferredMediaAccessAvailable = false,
+                    timelineContent = {},
+                    memoriesContent = { Text("memories-route") },
+                    onRequestDeferredMediaAccess = {},
+                    onOpenSettings = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("memories-route").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(DesignR.string.design_permission_action)).assertDoesNotExist()
     }
 
     private fun callbacks(

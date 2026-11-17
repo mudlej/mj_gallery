@@ -13,6 +13,7 @@ import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.feature.browse.AlbumsRoute
 import com.mudlej.mjgallery.feature.browse.FoldersRoute
 import com.mudlej.mjgallery.feature.browse.TimelineRoute
+import com.mudlej.mjgallery.feature.memories.MemoriesRoute
 import com.mudlej.mjgallery.feature.settings.AboutCallbacks
 import com.mudlej.mjgallery.feature.settings.AboutScreen
 import com.mudlej.mjgallery.feature.settings.AboutState
@@ -152,6 +153,15 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                         onSearchActiveChanged = { inputs.onSearchActiveChanged(root, it) },
                         viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(root) },
                         onViewerReturnPlaced = inputs.viewer.returnPlaced,
+                    )
+                },
+                memoriesContent = {
+                    MemoriesRoute(
+                        hiltViewModelFactory = inputs.factory,
+                        previewRenderer = inputs.preview,
+                        onOpenMemory = rememberMemoryStoryNavigation(inputs.activity, inputs.factory),
+                        onOpenSettings = { inputs.navigate(SettingsKey) },
+                        layoutRegions = inputs.rootRegions,
                     )
                 },
                 onRequestDeferredMediaAccess = inputs.requestDeferredMediaAccess,

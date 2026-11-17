@@ -27,6 +27,11 @@
             android:colorMode="hdr"
             android:theme="@style/mj_Theme_MJGallery_Viewer" />
         <activity
+            android:name=".MemoryStoryActivity"
+            android:exported="false"
+            android:colorMode="hdr"
+            android:theme="@style/mj_Theme_MJGallery_Story" />
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>

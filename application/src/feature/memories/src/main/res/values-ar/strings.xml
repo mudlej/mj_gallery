@@ -3,8 +3,54 @@
     <string name="memories_title">الذكريات</string>
     <string name="memories_empty_title">لا توجد مناسبات اليوم</string>
     <string name="memories_empty_message">تظهر الذكريات فقط عندما تحتوي مكتبتك المتاحة على وسائط من مناسبة تطابق 3 أو 6 أو 9 أشهر بالضبط أو ذكرى سنوية.</string>
+    <string name="memories_loading">جارٍ تحميل الذكريات.</string>
+    <string name="memories_unavailable">الذكريات غير متاحة.</string>
+    <string name="memories_on_this_day">في مثل هذا اليوم · %1$s</string>
+    <plurals name="memories_months_ago">
+        <item quantity="zero">قبل %1$s شهر</item>
+        <item quantity="one">قبل شهر واحد</item>
+        <item quantity="two">قبل شهرين</item>
+        <item quantity="few">قبل %1$s أشهر</item>
+        <item quantity="many">قبل %1$s شهرًا</item>
+        <item quantity="other">قبل %1$s شهر</item>
+    </plurals>
+    <plurals name="memories_years_ago">
+        <item quantity="zero">قبل %1$s سنة</item>
+        <item quantity="one">قبل سنة واحدة</item>
+        <item quantity="two">قبل سنتين</item>
+        <item quantity="few">قبل %1$s سنوات</item>
+        <item quantity="many">قبل %1$s سنة</item>
+        <item quantity="other">قبل %1$s سنة</item>
+    </plurals>
+    <plurals name="memories_item_count">
+        <item quantity="zero">%1$s عنصر</item>
+        <item quantity="one">عنصر واحد</item>
+        <item quantity="two">عنصران</item>
+        <item quantity="few">%1$s عناصر</item>
+        <item quantity="many">%1$s عنصرًا</item>
+        <item quantity="other">%1$s عنصر</item>
+    </plurals>
     <string name="memories_seen">تمت المشاهدة</string>
-    <string name="memories_not_seen">لم تتم المشاهدة</string>
-    <string name="memories_open">فتح الذكرى</string>
-    <string name="memories_preview_unavailable">معاينات الذكرى غير متاحة</string>
+    <string name="memories_continue">متابعة · %1$s من %2$s</string>
+    <string name="memories_continue_description">متابعة، العنصر %1$s من %2$s</string>
+    <string name="memories_play">تشغيل الذكرى</string>
+    <string name="memories_card_description">%1$s، %2$s، %3$s</string>
+    <string name="memories_card_description_status">%1$s، %2$s، %3$s، %4$s</string>
+    <string name="memories_story_previous">السابق</string>
+    <string name="memories_story_next">التالي</string>
+    <string name="memories_story_play">تشغيل</string>
+    <string name="memories_story_pause">إيقاف مؤقت</string>
+    <string name="memories_story_close">إغلاق</string>
+    <string name="memories_story_mute">كتم الصوت</string>
+    <string name="memories_story_unmute">إلغاء كتم الصوت</string>
+    <string name="memories_story_share">مشاركة</string>
+    <string name="memories_story_open_in_viewer">فتح في العارض</string>
+    <string name="memories_story_unavailable">لم يعد هذا العنصر متاحًا</string>
+    <string name="memories_story_loading">جارٍ التحميل</string>
+    <string name="memories_story_position">العنصر %1$s من %2$s</string>
+    <string name="memories_story_counter">%1$s / %2$s</string>
+    <string name="memories_story_date_time">%1$s · %2$s</string>
+    <string name="memories_story_photo">صورة، %1$s</string>
+    <string name="memories_story_video">فيديو، %1$s</string>
+    <string name="memories_story_animation">GIF، %1$s</string>
 </resources>

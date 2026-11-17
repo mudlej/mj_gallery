@@ -19,6 +19,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ExactTombstoneEntity::class,
         HiddenItemEntity::class,
         HiddenAlbumEntity::class,
+        MemoryProgressEntity::class,
+        MemorySeenItemEntity::class,
         CaptureDateEntity::class,
         PendingDateEntity::class,
         DateRuleStateEntity::class,
@@ -36,7 +38,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FolderSortKeyEntity::class,
         CollectionProjectionControlEntity::class,
     ],
-    version = 16,
+    version = 17,
     exportSchema = true,
 )
 @TypeConverters(LibraryTypeConverters::class)
@@ -49,6 +51,7 @@ abstract class LibraryDatabase : RoomDatabase() {
     abstract fun albumDao(): AlbumDao
     abstract fun folderDao(): FolderDao
     abstract fun hiddenDao(): HiddenDao
+    abstract fun memoryDao(): MemoryDao
     abstract fun captureDateDao(): CaptureDateDao
     abstract fun orderedMediaDao(): OrderedMediaDao
     abstract fun nameSortKeyDao(): NameSortKeyDao

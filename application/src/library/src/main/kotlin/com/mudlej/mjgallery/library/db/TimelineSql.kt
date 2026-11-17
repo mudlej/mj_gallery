@@ -1,7 +1,7 @@
 package com.mudlej.mjgallery.library.db
 
 internal object TimelineSql {
-    private const val ACTIVE_MEMBERSHIP = """
+    const val ACTIVE_MEMBERSHIP = """
         FROM media_item AS m
         JOIN access_state AS a
           ON a.singletonId = 1
@@ -17,20 +17,20 @@ internal object TimelineSql {
             OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
     """ + NOT_HIDDEN_MEDIA
 
-    private const val ACTIVE_ROWS = ACTIVE_MEMBERSHIP + NOT_IN_HIDDEN_ALBUM
+    const val ACTIVE_ROWS = ACTIVE_MEMBERSHIP + NOT_IN_HIDDEN_ALBUM
 
-    private const val SELECT_ACTIVE = """
+    const val SELECT_ACTIVE = """
         SELECT m.volumeName, m.kind, m.mediaStoreId, m.displayName, m.mimeType,
                m.width, m.height, m.durationMillis, m.timelineInstant, m.dateAdded,
                m.generationModified, m.size
     """ + ACTIVE_ROWS
 
-    private const val NEWEST_ORDER = """
+    const val NEWEST_ORDER = """
         ORDER BY m.timelineSortInstant ASC, m.dateAddedSortValue ASC,
                  m.volumeName ASC, m.kind ASC, m.mediaStoreIdSortValue ASC
     """
 
-    private const val OLDEST_ORDER = """
+    const val OLDEST_ORDER = """
         ORDER BY m.timelineSortInstant DESC, m.dateAddedSortValue DESC,
                  m.volumeName DESC, m.kind DESC, m.mediaStoreIdSortValue DESC
     """

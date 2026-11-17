@@ -1,0 +1,162 @@
+package com.mudlej.mjgallery.library
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import androidx.sqlite.db.SimpleSQLiteQuery
+import androidx.test.core.app.ApplicationProvider
+import arrow.core.right
+import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.memories.MemoryMilestone
+import com.mudlej.mjgallery.domain.memories.MemoryMilestoneUnit
+import com.mudlej.mjgallery.domain.memories.memoryCohorts
+import com.mudlej.mjgallery.library.db.LibraryDatabase
+import com.mudlej.mjgallery.library.db.MemorySql
+import com.mudlej.mjgallery.library.db.ReconcileState
+import com.mudlej.mjgallery.library.db.VolumeCheckpointEntity
+import com.mudlej.mjgallery.library.db.buildLibraryDatabase
+import com.mudlej.mjgallery.library.db.descendingTimelineComponent
+import java.time.LocalDate
+import java.time.ZoneId
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MemoriesScaleTest {
+    private val context get() = ApplicationProvider.getApplicationContext<Context>()
+    private val name = "memories-scale.db"
+    private val volume = "external_primary"
+    private val zone = ZoneId.of("Asia/Kolkata")
+    private val today = LocalDate.of(2026, 11, 17)
+    private val bigDay = today.minusYears(1)
+
+    @After fun delete() { context.deleteDatabase(name) }
+
+    @Test fun cardsStoryAndCompletionStayIndexedAndShortOnALargeLibrary(): Unit = runBlocking {
+        context.deleteDatabase(name)
+        val database = buildLibraryDatabase(context, name)
+        try {
+            publish(database)
+            val hiddenKeys = (1..HIDDEN / 2).flatMap { listOf(it * 10L, BIG + it * 250L) }.map { key(volume, MediaKind.IMAGE, it) }
+            assertEquals(HIDDEN, RoomHiddenMedia(database) {}.hide(hiddenKeys))
+            val reader = RoomMemoriesReader(database)
+            val store = RoomMemoryProgressStore(database, IGNORED_DIAGNOSTICS)
+            val cohort = memoryCohorts(today, 2019, zone.id).single { it.milestone == MemoryMilestone(MemoryMilestoneUnit.YEARS, 1) }
+            val span = cohort.sortSpan()!!
+            val revision = database.timelineDao().presentationSnapshot()!!.presentationRevision
+            val members = database.query("""
+                SELECT COUNT(*) FROM media_item AS m WHERE m.timelineInstant >= ${cohort.instantRange().startMillis}
+                  AND m.timelineInstant < ${cohort.instantRange().endMillisExclusive} AND NOT EXISTS (
+                    SELECT 1 FROM hidden_item AS h WHERE h.kind = m.kind AND h.mediaStoreId = m.mediaStoreId)
+            """.trimIndent(), emptyArray()).use { cursor -> cursor.moveToFirst(); cursor.getInt(0) }
+            assertTrue("$members", members in BIG - HIDDEN / 2..BIG + 40)
+
+            val cardsMillis = median {
+                val cards = reader.observeCards(today, zone).first().getOrNull()!!
+                assertEquals(10, cards.size)
+                assertEquals(members, cards.single { it.cohort == cohort }.count)
+                assertEquals(4, cards.single { it.cohort == cohort }.covers.size)
+            }
+            val anchor = database.memoryDao().playRows(revision, span.afterSort, span.throughSort, 1, DEEP).single().position()
+            val storyMillis = median {
+                val window = reader.observeStory(cohort, anchor).first().getOrNull()!!
+                assertEquals(anchor.key, window.current?.key)
+                assertEquals(DEEP to members, window.ordinal to window.count)
+                assertEquals(12 to 12, window.before.size to window.after.size)
+            }
+            store.saveResume(cohort, today, anchor.key, 1_000)
+            val keys = database.memoryDao().playRows(revision, span.afterSort, span.throughSort, members, 0).map { it.media().key }
+            val seenAllMillis = timedNanos { assertEquals(Unit.right(), store.markSeen(cohort, today, keys)) } / 1e6
+            val seenOneMillis = median { store.markSeen(cohort, today, listOf(anchor.key)) }
+            val completeMillis = timedNanos { assertEquals(Unit.right(), store.markCompleted(cohort, today)) } / 1e6
+            val repeatMillis = timedNanos { store.markCompleted(cohort, today) } / 1e6
+            val seenCardsMillis = median { assertTrue(reader.observeCards(today, zone).first().getOrNull()!!.single { it.cohort == cohort }.seen) }
+            Log.i(TAG, "items=$COUNT cohort=$members hidden=$HIDDEN cards=${cardsMillis}ms cardsWithSeenCheck=${seenCardsMillis}ms " +
+                "storyWindowAtOrdinal$DEEP=${storyMillis}ms markSeenAll=${seenAllMillis}ms markSeenOne=${seenOneMillis}ms " +
+                "markCompleted=${completeMillis}ms markCompletedAgain=${repeatMillis}ms")
+
+            val plans = plans(database, revision, span, cohort.id)
+            plans.forEach { (query, plan) -> Log.i(TAG, "plan $query=$plan") }
+            for ((query, plan) in plans) {
+                assertTrue("$query $plan", plan.none { it.startsWith("SCAN m") || "TEMP B-TREE" in it || "AUTOMATIC" in it })
+                assertTrue("$query $plan", plan.any { SEEK_INDEX in it || query == "member" && "sqlite_autoindex_media_item_1" in it })
+            }
+            for (query in listOf("count", "countBefore")) {
+                assertTrue("$query ${plans[query]}", plans.getValue(query).any { "SEARCH m USING INDEX $SEEK_INDEX" in it })
+            }
+            for (query in listOf("before", "after", "countBefore")) {
+                assertTrue("$query ${plans[query]}", plans.getValue(query).any { ROW_VALUE_SEEK in it })
+            }
+
+            assertTrue("cards $cardsMillis", cardsMillis < CARDS_LIMIT_MILLIS)
+            assertTrue("cards with seen check $seenCardsMillis", seenCardsMillis < CARDS_LIMIT_MILLIS)
+            assertTrue("story $storyMillis", storyMillis < STORY_LIMIT_MILLIS)
+            assertTrue("markCompleted $completeMillis", completeMillis < COMPLETE_LIMIT_MILLIS)
+            assertTrue("markSeen one $seenOneMillis", seenOneMillis < COMPLETE_LIMIT_MILLIS)
+        } finally { database.close() }
+    }
+
+    private fun plans(database: LibraryDatabase, revision: Long, span: MemorySortSpan, cohortId: String): Map<String, List<String>> {
+        val day = arrayOf<Any>(revision, span.afterSort, span.throughSort)
+        val anchor = arrayOf<Any>(span.throughSort - 1_000, descendingTimelineComponent(100), volume, "IMAGE", descendingTimelineComponent(100))
+        return mapOf(
+            "count" to SimpleSQLiteQuery(MemorySql.COUNT, day),
+            "play" to SimpleSQLiteQuery(MemorySql.PLAY, arrayOf(*day, 1, 3_000)),
+            "newest" to SimpleSQLiteQuery(MemorySql.NEWEST, arrayOf(*day, 12)),
+            "member" to SimpleSQLiteQuery(MemorySql.MEMBER, arrayOf(*day, volume, "IMAGE", 100)),
+            "before" to SimpleSQLiteQuery(MemorySql.BEFORE, arrayOf(revision, span.throughSort, *anchor, 12)),
+            "after" to SimpleSQLiteQuery(MemorySql.AFTER, arrayOf(revision, span.afterSort, *anchor, 12)),
+            "countBefore" to SimpleSQLiteQuery(MemorySql.COUNT_BEFORE, arrayOf(revision, span.throughSort, *anchor)),
+            "hasUnseen" to SimpleSQLiteQuery(MemorySql.HAS_UNSEEN, arrayOf(*day, cohortId)),
+        ).mapValues { (_, query) -> database.plan(query) }
+    }
+
+    private suspend fun median(block: suspend () -> Unit): Double {
+        repeat(2) { block() }
+        val samples = (1..RUNS).map { timedNanos { block() } / 1e6 }
+        return samples.sorted()[samples.size / 2]
+    }
+
+    private inline fun timedNanos(block: () -> Unit): Long {
+        val start = SystemClock.elapsedRealtimeNanos()
+        block()
+        return SystemClock.elapsedRealtimeNanos() - start
+    }
+
+    private suspend fun publish(database: LibraryDatabase) {
+        val dao = database.libraryDao()
+        val epoch = dao.beginScopeReplacement(FULL_ACCESS)
+        val bigStart = bigDay.atStartOfDay(zone).toInstant().toEpochMilli()
+        val spreadStart = LocalDate.of(2019, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        database.openHelper.writableDatabase.execSQL("""
+            WITH RECURSIVE n(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM n WHERE value < $COUNT)
+            INSERT INTO reconcile_staging (runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
+                height, durationMillis, timelineInstant, dateAdded, generationModified, size, isPending, isTrashed,
+                candidateAccessEpoch, seenInFinalFence, nameSortKey)
+            SELECT 'seed', '$volume', 'IMAGE', value, 'Pictures/A' || (value % 60) || '/',
+                'IMG_' || value || '.jpg', 'image/jpeg', 1, 1, 0,
+                CASE WHEN value <= $BIG THEN $bigStart + value * 10000 ELSE $spreadStart + (value - $BIG) * $SPREAD_STEP_MILLIS END,
+                value, 1, value, 0, 0, $epoch, 0, '1img_0' || length(value) || value || '.jpg'
+            FROM n
+        """.trimIndent())
+        assertTrue(dao.publishSnapshot("seed", epoch, listOf(VolumeCheckpointEntity(volume, "v1", 1, true, ReconcileState.READY, epoch))))
+    }
+
+    private companion object {
+        const val TAG = "MJMemoriesScale"
+        const val SEEK_INDEX = "index_media_item_active_timeline_seek"
+        const val ROW_VALUE_SEEK = "(timelineSortInstant,dateAddedSortValue,volumeName,kind,mediaStoreIdSortValue)"
+        const val COUNT = 50_000
+        const val BIG = 5_000
+        const val DEEP = 3_000
+        const val HIDDEN = 300
+        const val SPREAD_STEP_MILLIS = 5_400_000L
+        const val RUNS = 9
+        const val CARDS_LIMIT_MILLIS = 300.0
+        const val STORY_LIMIT_MILLIS = 100.0
+        const val COMPLETE_LIMIT_MILLIS = 500.0
+    }
+}

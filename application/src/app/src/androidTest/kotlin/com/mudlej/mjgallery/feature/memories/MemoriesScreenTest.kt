@@ -1,25 +1,63 @@
 package com.mudlej.mjgallery.feature.memories
 
+import android.content.res.Configuration
+import android.icu.text.NumberFormat
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjLayoutBounds
 import com.mudlej.mjgallery.design.MjRootLayoutRegion
-import java.util.concurrent.atomic.AtomicInteger
+import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.memories.MemoryCohort
+import com.mudlej.mjgallery.domain.memories.MemoryMilestone
+import com.mudlej.mjgallery.domain.memories.MemoryMilestoneUnit
+import com.mudlej.mjgallery.library.MemoryCard
+import com.mudlej.mjgallery.library.MemoryResume
+import com.mudlej.mjgallery.media.PreviewRenderer
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -27,86 +65,85 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalComposeUiApi::class)
 class MemoriesScreenTest {
     @get:Rule
     val compose = createComposeRule()
 
     @Test
-    fun authorityUnavailableMountsOnlyRootHeader() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+    fun readyCardsAreSingleButtonsThatAnnounceTheirStateAndOpenTheirCohort() {
+        val opened = mutableListOf<Pair<MemoryCohort, LocalDate>>()
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         compose.setContent {
-            MjGalleryTheme {
-                MemoriesScreen(
-                    state = MemoriesState(MemoriesContent.AuthorityUnavailable),
-                    callbacks = callbacks(),
-                    layoutRegions = listOf(
-                        MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 360f, 100f), 0f),
-                        MjRootLayoutRegion(MjLayoutBounds(0f, 140f, 360f, 700f), 0f),
-                    ),
-                )
-            }
+            Localized("en-US", LayoutDirection.Ltr) { Screen(MemoriesScreenState.Ready(DAY, CARDS), onOpenMemory = { card, today -> opened += card.cohort to today }) }
         }
 
-        compose.onNodeWithText(context.getString(R.string.memories_title)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.memories_empty_title)).assertDoesNotExist()
-        compose.onAllNodes(hasClickAction(), useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText("On this day · Monday, November 16").assertIsDisplayed()
+        val unfinished = compose.onNodeWithContentDescription("3 months ago, Sunday, August 16, 2026, 9 items, Continue, item 4 of 9")
+        val seen = compose.onNodeWithContentDescription("1 year ago, Sunday, November 16, 2025, 1 item, Seen")
+        val fresh = compose.onNodeWithContentDescription("2 years ago, Saturday, November 16, 2024, 2 items")
+        val grid = compose.onNodeWithTag(MEMORIES_GRID_TEST_TAG)
+        listOf("2 years ago", "1 year ago", "3 months ago").forEach { grid.performScrollToNode(hasContentDescription(it, substring = true)) }
+        listOf(fresh, seen, unfinished).forEach {
+            it.performScrollTo().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).assert(hasClickAction())
+        }
+        compose.onAllNodes(hasAnyAncestor(hasClickAction() and hasAnyAncestor(hasTestTag(MEMORIES_GRID_TEST_TAG))))
+            .assertCountEquals(0)
+        listOf("9 items", "3 months ago", "Continue · 4 of 9", "Seen").forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+        assertEquals(
+            "Play memory",
+            unfinished.fetchSemanticsNode().config[SemanticsActions.OnClick].label,
+        )
+
+        unfinished.performClick()
+        compose.runOnIdle { assertEquals(listOf(CARDS[0].cohort to TODAY), opened) }
+
+        unfinished.performSemanticsAction(SemanticsActions.RequestFocus)
+        unfinished.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        unfinished.performKeyInput { pressKey(Key.Spacebar) }
+        compose.runOnIdle { assertEquals(List(3) { CARDS[0].cohort to TODAY }, opened) }
     }
 
     @Test
-    fun memoryCardMergesStateWithExactlyOneVisibleOpenAction() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val opens = AtomicInteger()
-        compose.setContent {
-            MjGalleryTheme {
-                MemoriesScreen(
-                    state = MemoriesState(
-                        MemoriesContent.Ready(
-                            listOf(
-                                MemoryCard(
-                                    cohortId = "last-year",
-                                    milestone = "One year ago",
-                                    exactDate = "August 17, 2025",
-                                    localizedItemCount = "2 items",
-                                    orderedMediaKeys = listOf("first", "second"),
-                                    mosaicPreviews = emptyList(),
-                                    seen = true,
-                                ),
-                            ),
-                        ),
-                    ),
-                    callbacks = callbacks { _, _ -> opens.incrementAndGet() },
-                )
-            }
-        }
+    fun emptyLibraryDayKeepsTheMilestoneMessage() {
+        compose.setContent { Localized("en-US", LayoutDirection.Ltr) { Screen(MemoriesScreenState.Empty) } }
 
-        compose.onNodeWithText(context.getString(R.string.memories_open)).assertIsDisplayed()
-        compose.onAllNodes(hasClickAction(), useUnmergedTree = true).assertCountEquals(1)
-        compose.onNode(
-            hasClickAction() and SemanticsMatcher.expectValue(
-                SemanticsProperties.StateDescription,
-                context.getString(R.string.memories_seen),
-            ),
-        ).performClick()
-        compose.runOnIdle { assertEquals(1, opens.get()) }
+        compose.onNodeWithText("Memories").assertIsDisplayed()
+        compose.onNodeWithText("No milestones today").assertIsDisplayed()
+        compose.onAllNodes(hasTestTag(MEMORIES_GRID_TEST_TAG)).assertCountEquals(0)
     }
 
     @Test
-    fun verticalHingeKeepsCompactHeaderAndFlowsCardsThroughSafeRegions() {
+    fun arabicCardsUseArabicPluralsDatesAndRightToLeftLayout() {
+        val arabic = Locale.forLanguageTag("ar")
+        val numbers = NumberFormat.getIntegerInstance(arabic)
+        compose.setContent { Localized("ar", LayoutDirection.Rtl) { Screen(MemoriesScreenState.Ready(DAY, CARDS)) } }
+
+        compose.onNodeWithText("الذكريات").assertIsDisplayed()
+        compose.onNodeWithText("في مثل هذا اليوم", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("قبل ${numbers.format(3)} أشهر", substring = true)
+            .assert(descriptionContains("${numbers.format(9)} عناصر"))
+            .assert(descriptionContains("متابعة، العنصر ${numbers.format(4)} من ${numbers.format(9)}"))
+            .assert(descriptionContains("أغسطس"))
+        val grid = compose.onNodeWithTag(MEMORIES_GRID_TEST_TAG)
+        grid.performScrollToNode(hasContentDescription("قبل سنة واحدة", substring = true))
+        compose.onNodeWithContentDescription("قبل سنة واحدة", substring = true)
+            .assert(descriptionContains("عنصر واحد"))
+            .assert(descriptionContains("تمت المشاهدة"))
+        grid.performScrollToNode(hasContentDescription("قبل سنتين", substring = true))
+        compose.onNodeWithContentDescription("قبل سنتين", substring = true).assert(descriptionContains("عنصران"))
+        val title = compose.onNodeWithText("الذكريات").getUnclippedBoundsInRoot()
+        val settings = compose.onNodeWithContentDescription("الإعدادات").getUnclippedBoundsInRoot()
+        assertTrue(settings.right <= title.left)
+    }
+
+    @Test
+    fun verticalHingeFlowsCardsThroughBothSafeRegions() {
         compose.setContent {
-            MjGalleryTheme {
-                MemoriesScreen(
-                    state = MemoriesState(
-                        MemoriesContent.Ready(
-                            listOf(
-                                memoryCard("first", "One year ago"),
-                                memoryCard("second", "Two years ago"),
-                            ),
-                        ),
-                    ),
-                    callbacks = callbacks(),
-                    modifier = Modifier
-                        .wrapContentSize(Alignment.TopStart, unbounded = true)
-                        .requiredSize(700.dp, 800.dp),
+            Localized("en-US", LayoutDirection.Ltr) {
+                Screen(
+                    MemoriesScreenState.Ready(DAY, CARDS),
+                    modifier = Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(700.dp, 800.dp),
                     layoutRegions = listOf(
                         MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 340f, 800f), 152f),
                         MjRootLayoutRegion(MjLayoutBounds(360f, 0f, 700f, 800f), 0f),
@@ -115,31 +152,82 @@ class MemoriesScreenTest {
             }
         }
 
-        val firstBounds = compose.onNodeWithText("One year ago").getUnclippedBoundsInRoot()
-        val secondBounds = compose.onNodeWithText("Two years ago").getUnclippedBoundsInRoot()
-        assertTrue(firstBounds.right <= 340.dp)
-        assertTrue(firstBounds.bottom <= 800.dp)
-        assertTrue(secondBounds.left >= 360.dp)
-        compose.onNodeWithText("One year ago").assertExists()
-        compose.onNodeWithText("Two years ago").assertExists()
+        val first = compose.onNodeWithContentDescription("3 months ago", substring = true).getUnclippedBoundsInRoot()
+        val second = compose.onNodeWithContentDescription("1 year ago", substring = true).getUnclippedBoundsInRoot()
+        assertTrue(first.left >= 0.dp && first.right <= 340.dp)
+        assertTrue(second.left >= 360.dp && second.right <= 700.dp)
+        compose.onAllNodes(hasTestTag(MEMORIES_GRID_TEST_TAG)).assertCountEquals(2)
     }
 
-    private fun memoryCard(cohortId: String, milestone: String) = MemoryCard(
-        cohortId = cohortId,
-        milestone = milestone,
-        exactDate = "August 17, 2025",
-        localizedItemCount = "2 items",
-        orderedMediaKeys = listOf("$cohortId-first", "$cohortId-second"),
-        mosaicPreviews = emptyList(),
-        seen = true,
-    )
+    @Composable
+    private fun Screen(
+        state: MemoriesScreenState,
+        modifier: Modifier = Modifier,
+        layoutRegions: List<MjRootLayoutRegion> = emptyList(),
+        onOpenMemory: (MemoryCard, LocalDate) -> Unit = { _, _ -> },
+    ) {
+        MjGalleryTheme {
+            MemoriesScreen(
+                state = state,
+                previewRenderer = PreviewRenderer { _, tileModifier -> Box(tileModifier) },
+                onOpenMemory = onOpenMemory,
+                onRequestAccess = {},
+                onRetry = {},
+                onOpenSettings = {},
+                modifier = modifier,
+                layoutRegions = layoutRegions,
+            )
+        }
+    }
 
-    private fun callbacks(
-        onOpenMemory: (String, String) -> Unit = { _, _ -> },
-    ): MemoriesCallbacks<String> = MemoriesCallbacks(
-        onOpenMemory = onOpenMemory,
-        onRetry = {},
-        onRequestPermission = {},
-        onOpenSettings = {},
-    )
+    @Composable
+    private fun Localized(languageTag: String, direction: LayoutDirection, content: @Composable () -> Unit) {
+        val configuration = Configuration(LocalConfiguration.current).apply { setLocale(Locale.forLanguageTag(languageTag)) }
+        val context = LocalContext.current.createConfigurationContext(configuration)
+        CompositionLocalProvider(
+            LocalContext provides context,
+            LocalConfiguration provides configuration,
+            LocalLayoutDirection provides direction,
+            content = content,
+        )
+    }
+
+    private fun descriptionContains(part: String) = SemanticsMatcher("description contains $part") { node ->
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { part in it }
+    }
+
+    private companion object {
+        val ZONE: ZoneId = ZoneId.of("America/Los_Angeles")
+        val TODAY: LocalDate = LocalDate.of(2026, 11, 16)
+        val DAY = MemoryDay(TODAY, ZONE)
+        val CARDS = listOf(
+            card(MemoryMilestoneUnit.MONTHS, 3, TODAY.minusMonths(3), count = 9, covers = 4, seen = true, resumeOrdinal = 3),
+            card(MemoryMilestoneUnit.YEARS, 1, TODAY.minusYears(1), count = 1, covers = 1, seen = true),
+            card(MemoryMilestoneUnit.YEARS, 2, TODAY.minusYears(2), count = 2, covers = 2),
+        )
+
+        fun card(
+            unit: MemoryMilestoneUnit,
+            amount: Int,
+            date: LocalDate,
+            count: Int,
+            covers: Int,
+            seen: Boolean = false,
+            resumeOrdinal: Int? = null,
+        ): MemoryCard {
+            val tiles = List(covers) { tile(amount * 100L + it + if (unit == MemoryMilestoneUnit.YEARS) 10_000L else 0L) }
+            return MemoryCard(
+                cohort = MemoryCohort(MemoryMilestone(unit, amount), date.toEpochDay(), ZONE.id),
+                count = count,
+                covers = tiles,
+                seen = seen,
+                resume = resumeOrdinal?.let { MemoryResume(tiles.first().key, it, 0L, tiles.first()) },
+            )
+        }
+
+        fun tile(id: Long) = MediaTile(
+            requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull()),
+            "$id.jpg", "image/jpeg", 4000, 3000, 0, 0, 0, 1, 1,
+        )
+    }
 }

@@ -1,218 +1,154 @@
 package com.mudlej.mjgallery.feature.memories
 
-import android.text.BidiFormatter
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjEmptyState
 import com.mudlej.mjgallery.design.MjErrorState
-import com.mudlej.mjgallery.design.MjLoadingState
-import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjIconGlyph
-import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
+import com.mudlej.mjgallery.design.MjLoadingState
+import com.mudlej.mjgallery.design.MjPermissionScope
 import com.mudlej.mjgallery.design.MjPermissionState
-import com.mudlej.mjgallery.design.MjSizes
-import com.mudlej.mjgallery.design.MjSpacing
+import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
+import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
+import com.mudlej.mjgallery.library.MemoryCard
+import com.mudlej.mjgallery.media.PreviewRenderer
+import java.time.LocalDate
+
+const val MEMORIES_GRID_TEST_TAG = "memories-grid"
 
 @Composable
-fun <K : Any> MemoriesScreen(
-    state: MemoriesState<K>,
-    callbacks: MemoriesCallbacks<K>,
+fun MemoriesScreen(
+    state: MemoriesScreenState,
+    previewRenderer: PreviewRenderer,
+    onOpenMemory: (MemoryCard, LocalDate) -> Unit,
+    onRequestAccess: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     layoutRegions: List<MjRootLayoutRegion> = emptyList(),
 ) {
     MjRegionAwareRootLayout(
         layoutRegions = layoutRegions,
-        ready = state.content is MemoriesContent.Ready,
+        ready = state is MemoriesScreenState.Ready,
         modifier = modifier,
-        header = { MemoriesHeader(callbacks.onOpenSettings) },
-    ) { regionIndex, regionCount, bottomOverlayClearanceDp, regionModifier ->
-        MemoriesBody(
-            state,
-            callbacks,
-            regionIndex,
-            regionCount,
-            bottomOverlayClearanceDp,
-            regionModifier,
-        )
-    }
-}
-
-@Composable
-private fun MemoriesHeader(
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    MjTopAppBar(
-        title = stringResource(R.string.memories_title),
-        modifier = modifier,
-        actions = {
-            MjTopAppBarIconButton(
-                glyph = MjIconGlyph.SETTINGS,
-                contentDescription = stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
-                onClick = onOpenSettings,
+        header = {
+            MjTopAppBar(
+                title = stringResource(R.string.memories_title),
+                actions = {
+                    MjTopAppBarIconButton(
+                        glyph = MjIconGlyph.SETTINGS,
+                        contentDescription = stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
+                        onClick = onOpenSettings,
+                    )
+                },
             )
         },
-    )
-}
-
-@Composable
-private fun <K : Any> MemoriesBody(
-    state: MemoriesState<K>,
-    callbacks: MemoriesCallbacks<K>,
-    regionIndex: Int,
-    regionCount: Int,
-    bottomOverlayClearanceDp: Float,
-    modifier: Modifier,
-) {
-    when (val content = state.content) {
-        MemoriesContent.AuthorityUnavailable -> Unit
-        is MemoriesContent.Loading -> MjLoadingState(
-            status = isolate(content.status),
-            progress = content.progress,
-            modifier = modifier,
-        )
-        MemoriesContent.Empty -> MjEmptyState(
-            title = stringResource(R.string.memories_empty_title),
-            message = stringResource(R.string.memories_empty_message),
-            modifier = modifier,
-        )
-        is MemoriesContent.PermissionRequired -> MjPermissionState(
-            scope = content.scope,
-            onRequestAccess = callbacks.onRequestPermission,
-            modifier = modifier,
-        )
-        is MemoriesContent.Error -> MjErrorState(
-            message = isolate(content.message),
-            onRetry = callbacks.onRetry,
-            modifier = modifier,
-        )
-        is MemoriesContent.Ready -> MemoryCards(
-            cards = content.cards.filterIndexed { index, _ -> index % regionCount == regionIndex },
-            callbacks = callbacks,
-            bottomOverlayClearanceDp = bottomOverlayClearanceDp,
-            modifier = modifier,
-        )
-    }
-}
-
-
-@Composable
-private fun <K : Any> MemoryCards(
-    cards: List<MemoryCard<K>>,
-    callbacks: MemoriesCallbacks<K>,
-    bottomOverlayClearanceDp: Float,
-    modifier: Modifier,
-) {
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(
-            start = MjSpacing.md,
-            top = MjSpacing.md,
-            end = MjSpacing.md,
-            bottom = bottomOverlayClearanceDp.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(MjSpacing.lg),
-    ) {
-        items(cards, key = { it.cohortId }) { card ->
-            MemoryCard(card, callbacks)
+    ) { regionIndex, regionCount, bottomOverlayClearanceDp, regionModifier ->
+        when (state) {
+            MemoriesScreenState.Opening -> Box(regionModifier)
+            MemoriesScreenState.Loading -> MjLoadingState(stringResource(R.string.memories_loading), regionModifier)
+            MemoriesScreenState.PermissionRequired ->
+                MjPermissionState(MjPermissionScope.IMAGES_AND_VIDEOS, onRequestAccess, regionModifier)
+            MemoriesScreenState.Empty -> MjEmptyState(
+                title = stringResource(R.string.memories_empty_title),
+                message = stringResource(R.string.memories_empty_message),
+                modifier = regionModifier,
+            )
+            MemoriesScreenState.Unavailable ->
+                MjErrorState(stringResource(R.string.memories_unavailable), onRetry, regionModifier)
+            is MemoriesScreenState.Ready -> MemoryCardGrid(
+                state = state,
+                regionIndex = regionIndex,
+                regionCount = regionCount,
+                bottomOverlayClearanceDp = bottomOverlayClearanceDp,
+                renderer = previewRenderer,
+                onOpenMemory = onOpenMemory,
+                modifier = regionModifier,
+            )
         }
     }
 }
 
 @Composable
-private fun <K : Any> MemoryCard(card: MemoryCard<K>, callbacks: MemoriesCallbacks<K>) {
-    val seenDescription = stringResource(if (card.seen) R.string.memories_seen else R.string.memories_not_seen)
-    ElevatedCard(
-        onClick = { callbacks.onOpenMemory(card.cohortId, card.orderedMediaKeys.first()) },
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) { stateDescription = seenDescription },
-    ) {
-        Column {
-            MemoryMosaic(card, Modifier.fillMaxWidth().aspectRatio(1.6f))
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(MjSpacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(MjSpacing.xxs)) {
-                    Text(isolate(card.milestone), style = MaterialTheme.typography.titleLarge)
-                    Text(isolate(card.exactDate), style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(isolate(card.localizedItemCount), style = MaterialTheme.typography.labelLarge)
-                    if (card.seen) {
-                        Text(stringResource(R.string.memories_seen), style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary)
-                    }
+private fun MemoryCardGrid(
+    state: MemoriesScreenState.Ready,
+    regionIndex: Int,
+    regionCount: Int,
+    bottomOverlayClearanceDp: Float,
+    renderer: PreviewRenderer,
+    onOpenMemory: (MemoryCard, LocalDate) -> Unit,
+    modifier: Modifier,
+) {
+    val cards = remember(state.cards, regionIndex, regionCount) {
+        state.cards.filterIndexed { index, _ -> index % regionCount == regionIndex }
+    }
+    val locale = LocalConfiguration.current.locales[0]
+    val formats = remember(locale) { MemoryFormats(locale) }
+    val grid = rememberLazyGridState()
+    val leading = regionIndex == 0
+    BoxWithConstraints(modifier) {
+        val spec = remember(maxWidth, maxHeight) { memoryGridSpec(maxWidth.value, maxHeight.value) }
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(spec.columns),
+            state = grid,
+            modifier = Modifier.fillMaxSize().testTag(MEMORIES_GRID_TEST_TAG),
+            contentPadding = PaddingValues(
+                start = MEMORY_GRID_SIDE_PADDING_DP.dp,
+                top = if (leading) 0.dp else MEMORY_GRID_GAP_DP.dp,
+                end = MEMORY_GRID_SIDE_PADDING_DP.dp,
+                bottom = bottomOverlayClearanceDp.coerceAtLeast(MEMORY_GRID_GAP_DP).dp,
+            ),
+            horizontalArrangement = Arrangement.spacedBy(MEMORY_GRID_GAP_DP.dp),
+            verticalArrangement = Arrangement.spacedBy(MEMORY_GRID_GAP_DP.dp),
+        ) {
+            if (leading) {
+                item(key = "today", span = { GridItemSpan(maxLineSpan) }, contentType = "today") {
+                    Text(
+                        text = stringResource(R.string.memories_on_this_day, formats.today(state.day.today)),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                    )
                 }
-                Text(
-                    text = stringResource(R.string.memories_open),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(MjSpacing.sm),
+            }
+            items(
+                count = cards.size,
+                key = { cards[it].cohort.id },
+                span = { GridItemSpan(if (leading && it == 0) maxLineSpan else 1) },
+                contentType = { if (leading && it == 0) "hero" else "card" },
+            ) { index ->
+                val card = cards[index]
+                val hero = leading && index == 0
+                MemoryCardView(
+                    card = card,
+                    labels = memoryCardLabels(card, formats),
+                    hero = hero,
+                    width = (if (hero) spec.heroWidthDp else spec.cardWidthDp).dp,
+                    height = (if (hero) spec.heroHeightDp else spec.cardHeightDp).dp,
+                    renderer = renderer,
+                    onOpen = { onOpenMemory(card, state.day.today) },
                 )
             }
         }
     }
 }
-
-@Composable
-private fun <K : Any> MemoryMosaic(card: MemoryCard<K>, modifier: Modifier) {
-    val previews = card.mosaicPreviews
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        if (previews.isEmpty()) {
-            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surfaceContainerHighest) {}
-            Icon(
-                imageVector = Icons.Outlined.PhotoLibrary,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(MjSizes.preferredTouchTarget),
-            )
-        } else if (previews.size == 1) {
-            Image(previews.first(), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        } else {
-            Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(MjSizes.gridGap)) {
-                previews.chunked(2).forEach { rowImages ->
-                    Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(MjSizes.gridGap)) {
-                        rowImages.forEach { image ->
-                            Image(image, contentDescription = null, contentScale = ContentScale.Crop,
-                                modifier = Modifier.weight(1f).fillMaxSize())
-                        }
-                        if (rowImages.size == 1) Box(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun isolate(value: String): String = BidiFormatter.getInstance().unicodeWrap(value)

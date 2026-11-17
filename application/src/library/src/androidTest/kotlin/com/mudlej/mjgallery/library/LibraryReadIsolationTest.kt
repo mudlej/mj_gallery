@@ -14,6 +14,8 @@ import com.mudlej.mjgallery.domain.media.TimelineQuery
 import com.mudlej.mjgallery.library.db.LibraryDatabase
 import com.mudlej.mjgallery.library.db.buildLibraryDatabase
 import com.mudlej.mjgallery.library.db.keepScreenTablesObserved
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -116,6 +118,14 @@ class LibraryReadIsolationTest {
                     "en", "UTC", field = MediaSortField.NAME)).getOrNull()!!.pages.first()
 
                 assertTrue(RoomHiddenMedia(database) {}.observe().first().isRight())
+
+                val memories = RoomMemoriesReader(database)
+                val firstDay = LocalDate.ofEpochDay(0)
+                val cards = memories.observeCards(firstDay.plusYears(1), ZoneId.of("UTC")).first().getOrNull()
+                assertEquals(listOf(40), cards?.map { it.count })
+                val story = memories.observeStory(cards!!.single().cohort, null).first().getOrNull()
+                assertEquals(1L, story?.current?.key?.mediaStoreId)
+                assertEquals(12, story?.after?.size)
         }
         val loaded = try {
             withTimeoutOrNull(20_000) { loads.await() }

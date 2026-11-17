@@ -33,6 +33,7 @@ data class ViewerVideoState(
     val failed: Boolean = false,
     val playbackRequested: Boolean = false,
     val playWhenReady: Boolean = false,
+    val firstFrames: Int = 0,
 )
 
 @Singleton
@@ -69,7 +70,8 @@ internal class ViewerVideo(context: Context, private val positions: MutableMap<M
         player.clearMediaItems()
         selected = source
         mutableState.value = ViewerVideoState(key = source?.key, muted = state.value.muted,
-            positionMs = source?.let { positions[it.key] } ?: 0, durationMs = source?.durationMillis ?: 0)
+            positionMs = source?.let { positions[it.key] } ?: 0, durationMs = source?.durationMillis ?: 0,
+            firstFrames = state.value.firstFrames)
         if (source != null) {
             val identity = "${source.key}|${source.generationModified}|${source.size}"
             val generation = callbacks.generation
@@ -77,7 +79,7 @@ internal class ViewerVideo(context: Context, private val positions: MutableMap<M
                 private fun current() = callbacks.accepts(generation) && player.currentMediaItem?.mediaId == identity
                 override fun onEvents(player: Player, events: Player.Events) { if (current()) sample() }
                 override fun onRenderedFirstFrame() {
-                    if (current()) mutableState.value = state.value.copy(firstFrame = true)
+                    if (current()) mutableState.value = state.value.copy(firstFrame = true, firstFrames = state.value.firstFrames + 1)
                 }
                 override fun onPlayerError(error: PlaybackException) {
                     if (current()) mutableState.value = state.value.copy(failed = true, playing = false)
@@ -124,7 +126,8 @@ internal class ViewerVideo(context: Context, private val positions: MutableMap<M
 
     override fun seek(position: Long) {
         if (closed) return
-        player.seekTo(position.coerceIn(0, state.value.durationMs.coerceAtLeast(0)))
+        val end = state.value.durationMs
+        player.seekTo(if (end > 0) position.coerceIn(0, end) else position.coerceAtLeast(0))
         sample()
     }
 

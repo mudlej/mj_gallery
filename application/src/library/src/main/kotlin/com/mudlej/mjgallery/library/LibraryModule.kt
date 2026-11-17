@@ -56,6 +56,8 @@ abstract class LibraryAuthorityBindings {
     @Binds abstract fun bindStartupPreviewWarmupReader(reader: RoomStartupPreviewWarmupReader): StartupPreviewWarmupReader
     @Binds abstract fun bindViewerReader(reader: RoomViewerReader): ViewerReader
     @Binds abstract fun bindHiddenMedia(media: RoomHiddenMedia): HiddenMedia
+    @Binds abstract fun bindMemoriesReader(reader: RoomMemoriesReader): MemoriesReader
+    @Binds abstract fun bindMemoryProgressStore(store: RoomMemoryProgressStore): MemoryProgressStore
     @Binds abstract fun bindDateCorrections(resolver: CaptureDateResolver): DateCorrections
 }
 
