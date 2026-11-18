@@ -33,11 +33,14 @@ internal class MemoryFormats(locale: Locale) {
     private val numbers = NumberFormat.getIntegerInstance(locale)
     private val bidi = BidiFormatter.getInstance(locale)
     private val targetDates = dateFormat(DateFormat.YEAR_MONTH_WEEKDAY_DAY)
+    private val shortTargetDates = dateFormat(DateFormat.YEAR_ABBR_MONTH_DAY)
     private val todayDates = dateFormat(DateFormat.MONTH_WEEKDAY_DAY)
 
     fun number(value: Int): String = numbers.format(value.toLong())
 
     fun targetDate(date: LocalDate): String = bidi.unicodeWrap(targetDates.format(date.atUtcMidnight()))
+
+    fun shortTargetDate(date: LocalDate): String = bidi.unicodeWrap(shortTargetDates.format(date.atUtcMidnight()))
 
     fun today(date: LocalDate): String = bidi.unicodeWrap(todayDates.format(date.atUtcMidnight()))
 
@@ -73,7 +76,7 @@ internal fun memoryMilestoneLabel(milestone: MemoryMilestone, formats: MemoryFor
 @Composable
 internal fun memoryCardLabels(card: MemoryCard, formats: MemoryFormats): MemoryCardLabels {
     val milestone = memoryMilestoneLabel(card.cohort.milestone, formats)
-    val date = formats.targetDate(card.cohort.targetDate)
+    val spokenDate = formats.targetDate(card.cohort.targetDate)
     val total = formats.number(card.count)
     val count = pluralStringResource(R.plurals.memories_item_count, card.count, total)
     val resumeNumber = card.resumeItemNumber()?.let(formats::number)
@@ -87,9 +90,9 @@ internal fun memoryCardLabels(card: MemoryCard, formats: MemoryFormats): MemoryC
         else -> status
     }
     val description = if (spokenStatus == null) {
-        stringResource(R.string.memories_card_description, milestone, date, count)
+        stringResource(R.string.memories_card_description, milestone, spokenDate, count)
     } else {
-        stringResource(R.string.memories_card_description_status, milestone, date, count, spokenStatus)
+        stringResource(R.string.memories_card_description_status, milestone, spokenDate, count, spokenStatus)
     }
-    return MemoryCardLabels(milestone, date, count, status, description)
+    return MemoryCardLabels(milestone, formats.shortTargetDate(card.cohort.targetDate), count, status, description)
 }

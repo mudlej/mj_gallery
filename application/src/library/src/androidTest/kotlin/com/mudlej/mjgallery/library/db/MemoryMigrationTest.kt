@@ -48,4 +48,34 @@ class MemoryMigrationTest {
             context.deleteDatabase(name)
         }
     }
+
+    @Test fun upgradeFromSeventeenAddsEmptySourceTablesAndKeepsProgress() {
+        val name = "library-v17-v18"
+        helper.createDatabase(name, 17).use { db ->
+            db.execSQL("INSERT INTO memory_progress (cohortId, localEpochDay, timeZoneId, completed) VALUES ('M3:20000', 20092, 'UTC', 1)")
+            db.execSQL("INSERT INTO memory_seen_item VALUES ('M3:20000', 'external_primary', 'IMAGE', 4)")
+        }
+        helper.runMigrationsAndValidate(name, 18, true, MIGRATION_17_18).use { db ->
+            db.query("SELECT (SELECT COUNT(*) FROM memory_source_state), (SELECT COUNT(*) FROM memory_source_album)").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(listOf(0, 0), listOf(it.getInt(0), it.getInt(1)))
+            }
+            db.execSQL("INSERT INTO memory_source_state VALUES (1)")
+            db.execSQL("INSERT INTO memory_source_album VALUES ('external_primary', 'DCIM/Camera/')")
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.databaseBuilder(context, LibraryDatabase::class.java, name)
+            .addCallback(COLLECTION_PROJECTION_CALLBACK).addMigrations(*LIBRARY_MIGRATIONS).build()
+        try {
+            runBlocking {
+                assertEquals(MemoryProgressEntity("M3:20000", 20092, "UTC", completed = true), database.memoryDao().progressOf("M3:20000"))
+                assertEquals(1, database.memorySourceDao().customized())
+                database.memorySourceDao().clearCustomized()
+                assertEquals(0, database.memorySourceDao().customized())
+            }
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
 }

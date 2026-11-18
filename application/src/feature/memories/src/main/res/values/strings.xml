@@ -2,7 +2,7 @@
 <resources>
     <string name="memories_title">Memories</string>
     <string name="memories_empty_title">No milestones today</string>
-    <string name="memories_empty_message">Memories appear only when your accessible library has media from an exact 3, 6, or 9 month milestone or a yearly anniversary.</string>
+    <string name="memories_empty_message">Nothing from the albums in Memories was taken around this day a month or more ago. You can choose which albums Memories use.</string>
     <string name="memories_loading">Loading memories.</string>
     <string name="memories_unavailable">Memories are unavailable.</string>
     <string name="memories_on_this_day">On this day · %1$s</string>
@@ -41,4 +41,12 @@
     <string name="memories_story_photo">Photo, %1$s</string>
     <string name="memories_story_video">Video, %1$s</string>
     <string name="memories_story_animation">GIF, %1$s</string>
+    <string name="memories_choose_albums">Choose albums</string>
+    <string name="memories_albums_title">Albums in Memories</string>
+    <string name="memories_albums_message">Memories use these albums.</string>
+    <string name="memories_albums_reset">Reset to Camera and Screenshots</string>
+    <string name="memories_albums_loading">Loading albums.</string>
+    <string name="memories_albums_unavailable">Albums are unavailable.</string>
+    <string name="memories_albums_none">No albums yet.</string>
+    <string name="memories_album_internal_storage">Internal storage</string>
 </resources>

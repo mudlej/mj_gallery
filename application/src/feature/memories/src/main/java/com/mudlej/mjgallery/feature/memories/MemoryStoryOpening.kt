@@ -84,7 +84,7 @@ class MemoryStoryOpeningViewModel @Inject constructor(private val images: Previe
     fun open(card: MemoryCard, today: LocalDate, width: Int, height: Int): Boolean {
         if (open) return false
         open = true
-        val first = card.resume?.media ?: card.covers.first()
+        val first = card.resume?.media ?: card.start
         val pending = MemoryStoryLaunch(card.cohort, today, card.resume?.media, card.resume?.positionMillis ?: 0L, null)
         if (width <= 0 || height <= 0) {
             mutableLaunch.value = pending

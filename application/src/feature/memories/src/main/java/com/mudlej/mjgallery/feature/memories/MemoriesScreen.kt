@@ -24,6 +24,8 @@ import com.mudlej.mjgallery.design.MjEmptyState
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjIconGlyph
 import com.mudlej.mjgallery.design.MjLoadingState
+import com.mudlej.mjgallery.design.MjOverflowItem
+import com.mudlej.mjgallery.design.MjOverflowMenu
 import com.mudlej.mjgallery.design.MjPermissionScope
 import com.mudlej.mjgallery.design.MjPermissionState
 import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
@@ -46,7 +48,9 @@ fun MemoriesScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     layoutRegions: List<MjRootLayoutRegion> = emptyList(),
+    onChooseAlbums: () -> Unit = {},
 ) {
+    val chooseAlbums = stringResource(R.string.memories_choose_albums)
     MjRegionAwareRootLayout(
         layoutRegions = layoutRegions,
         ready = state is MemoriesScreenState.Ready,
@@ -60,6 +64,7 @@ fun MemoriesScreen(
                         contentDescription = stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
                         onClick = onOpenSettings,
                     )
+                    MjOverflowMenu(listOf(MjOverflowItem(chooseAlbums, onClick = onChooseAlbums)), inTopAppBar = true)
                 },
             )
         },
@@ -73,6 +78,8 @@ fun MemoriesScreen(
                 title = stringResource(R.string.memories_empty_title),
                 message = stringResource(R.string.memories_empty_message),
                 modifier = regionModifier,
+                actionLabel = chooseAlbums,
+                onAction = onChooseAlbums,
             )
             MemoriesScreenState.Unavailable ->
                 MjErrorState(stringResource(R.string.memories_unavailable), onRetry, regionModifier)
@@ -107,7 +114,7 @@ private fun MemoryCardGrid(
     val grid = rememberLazyGridState()
     val leading = regionIndex == 0
     BoxWithConstraints(modifier) {
-        val spec = remember(maxWidth, maxHeight) { memoryGridSpec(maxWidth.value, maxHeight.value) }
+        val spec = remember(maxWidth) { memoryGridSpec(maxWidth.value) }
         LazyVerticalGrid(
             columns = GridCells.Fixed(spec.columns),
             state = grid,
@@ -131,20 +138,12 @@ private fun MemoryCardGrid(
                     )
                 }
             }
-            items(
-                count = cards.size,
-                key = { cards[it].cohort.id },
-                span = { GridItemSpan(if (leading && it == 0) maxLineSpan else 1) },
-                contentType = { if (leading && it == 0) "hero" else "card" },
-            ) { index ->
+            items(count = cards.size, key = { cards[it].cohort.id }, contentType = { "card" }) { index ->
                 val card = cards[index]
-                val hero = leading && index == 0
                 MemoryCardView(
                     card = card,
                     labels = memoryCardLabels(card, formats),
-                    hero = hero,
-                    width = (if (hero) spec.heroWidthDp else spec.cardWidthDp).dp,
-                    height = (if (hero) spec.heroHeightDp else spec.cardHeightDp).dp,
+                    height = spec.cardHeightDp.dp,
                     renderer = renderer,
                     onOpen = { onOpenMemory(card, state.day.today) },
                 )

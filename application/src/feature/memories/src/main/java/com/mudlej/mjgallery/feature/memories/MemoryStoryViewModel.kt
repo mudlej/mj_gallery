@@ -460,6 +460,3 @@ class MemoryStoryViewModel internal constructor(
         const val PREPARE_LIMIT_MILLIS = 10_000L
     }
 }
-
-private fun TimelineReaderFailure.isTransient() =
-    this == TimelineReaderFailure.NOT_READY || this == TimelineReaderFailure.STALE_GENERATION

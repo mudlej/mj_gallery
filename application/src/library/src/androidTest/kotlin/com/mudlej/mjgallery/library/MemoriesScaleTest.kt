@@ -49,16 +49,19 @@ class MemoriesScaleTest {
             val revision = database.timelineDao().presentationSnapshot()!!.presentationRevision
             val members = database.query("""
                 SELECT COUNT(*) FROM media_item AS m WHERE m.timelineInstant >= ${cohort.instantRange().startMillis}
-                  AND m.timelineInstant < ${cohort.instantRange().endMillisExclusive} AND NOT EXISTS (
+                  AND m.timelineInstant < ${cohort.instantRange().endMillisExclusive} AND m.relativePath = 'DCIM/Camera/' AND NOT EXISTS (
                     SELECT 1 FROM hidden_item AS h WHERE h.kind = m.kind AND h.mediaStoreId = m.mediaStoreId)
             """.trimIndent(), emptyArray()).use { cursor -> cursor.moveToFirst(); cursor.getInt(0) }
-            assertTrue("$members", members in BIG - HIDDEN / 2..BIG + 40)
+            assertTrue("$members", members in BIG * 9 / 10 - HIDDEN / 2..BIG + 40)
 
+            val oldest = database.memoryDao().playRows(revision, span.afterSort, span.throughSort, 1, 0).single().media()
             val cardsMillis = median {
                 val cards = reader.observeCards(today, zone).first().getOrNull()!!
-                assertEquals(10, cards.size)
+                assertEquals(CARDS, cards.size)
                 assertEquals(members, cards.single { it.cohort == cohort }.count)
-                assertEquals(4, cards.single { it.cohort == cohort }.covers.size)
+                val card = cards.single { it.cohort == cohort }
+                assertEquals(oldest, card.start)
+                assertEquals(oldest, card.cover)
             }
             val anchor = database.memoryDao().playRows(revision, span.afterSort, span.throughSort, 1, DEEP).single().position()
             val storyMillis = median {
@@ -74,6 +77,12 @@ class MemoriesScaleTest {
             val completeMillis = timedNanos { assertEquals(Unit.right(), store.markCompleted(cohort, today)) } / 1e6
             val repeatMillis = timedNanos { store.markCompleted(cohort, today) } / 1e6
             val seenCardsMillis = median { assertTrue(reader.observeCards(today, zone).first().getOrNull()!!.single { it.cohort == cohort }.seen) }
+            RoomMemorySources(database).setIncluded(com.mudlej.mjgallery.domain.media.AlbumId(volume, "Pictures/WhatsApp/"), true)
+            val customizedCardsMillis = median {
+                val count = reader.observeCards(today, zone).first().getOrNull()!!.single { it.cohort == cohort }.count
+                assertTrue("$count", count >= members + BIG / 10)
+            }
+            Log.i(TAG, "customizedCards=${customizedCardsMillis}ms")
             Log.i(TAG, "items=$COUNT cohort=$members hidden=$HIDDEN cards=${cardsMillis}ms cardsWithSeenCheck=${seenCardsMillis}ms " +
                 "storyWindowAtOrdinal$DEEP=${storyMillis}ms markSeenAll=${seenAllMillis}ms markSeenOne=${seenOneMillis}ms " +
                 "markCompleted=${completeMillis}ms markCompletedAgain=${repeatMillis}ms")
@@ -81,7 +90,7 @@ class MemoriesScaleTest {
             val plans = plans(database, revision, span, cohort.id)
             plans.forEach { (query, plan) -> Log.i(TAG, "plan $query=$plan") }
             for ((query, plan) in plans) {
-                assertTrue("$query $plan", plan.none { it.startsWith("SCAN m") || "TEMP B-TREE" in it || "AUTOMATIC" in it })
+                assertTrue("$query $plan", plan.none { it == "SCAN m" || it.startsWith("SCAN m ") || "TEMP B-TREE" in it || "AUTOMATIC" in it })
                 assertTrue("$query $plan", plan.any { SEEK_INDEX in it || query == "member" && "sqlite_autoindex_media_item_1" in it })
             }
             for (query in listOf("count", "countBefore")) {
@@ -93,6 +102,7 @@ class MemoriesScaleTest {
 
             assertTrue("cards $cardsMillis", cardsMillis < CARDS_LIMIT_MILLIS)
             assertTrue("cards with seen check $seenCardsMillis", seenCardsMillis < CARDS_LIMIT_MILLIS)
+            assertTrue("customized cards $customizedCardsMillis", customizedCardsMillis < CARDS_LIMIT_MILLIS)
             assertTrue("story $storyMillis", storyMillis < STORY_LIMIT_MILLIS)
             assertTrue("markCompleted $completeMillis", completeMillis < COMPLETE_LIMIT_MILLIS)
             assertTrue("markSeen one $seenOneMillis", seenOneMillis < COMPLETE_LIMIT_MILLIS)
@@ -106,6 +116,7 @@ class MemoriesScaleTest {
             "count" to SimpleSQLiteQuery(MemorySql.COUNT, day),
             "play" to SimpleSQLiteQuery(MemorySql.PLAY, arrayOf(*day, 1, 3_000)),
             "newest" to SimpleSQLiteQuery(MemorySql.NEWEST, arrayOf(*day, 12)),
+            "firstCamera" to SimpleSQLiteQuery(MemorySql.FIRST_CAMERA, day),
             "member" to SimpleSQLiteQuery(MemorySql.MEMBER, arrayOf(*day, volume, "IMAGE", 100)),
             "before" to SimpleSQLiteQuery(MemorySql.BEFORE, arrayOf(revision, span.throughSort, *anchor, 12)),
             "after" to SimpleSQLiteQuery(MemorySql.AFTER, arrayOf(revision, span.afterSort, *anchor, 12)),
@@ -136,7 +147,9 @@ class MemoriesScaleTest {
             INSERT INTO reconcile_staging (runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
                 height, durationMillis, timelineInstant, dateAdded, generationModified, size, isPending, isTrashed,
                 candidateAccessEpoch, seenInFinalFence, nameSortKey)
-            SELECT 'seed', '$volume', 'IMAGE', value, 'Pictures/A' || (value % 60) || '/',
+            SELECT 'seed', '$volume', 'IMAGE', value,
+                CASE WHEN value % 10 = 5 THEN 'Pictures/WhatsApp/' WHEN value % 2 = 0 OR value <= $BIG THEN 'DCIM/Camera/'
+                    ELSE 'Pictures/A' || (value % 60) || '/' END,
                 'IMG_' || value || '.jpg', 'image/jpeg', 1, 1, 0,
                 CASE WHEN value <= $BIG THEN $bigStart + value * 10000 ELSE $spreadStart + (value - $BIG) * $SPREAD_STEP_MILLIS END,
                 value, 1, value, 0, 0, $epoch, 0, '1img_0' || length(value) || value || '.jpg'
@@ -150,6 +163,7 @@ class MemoriesScaleTest {
         const val SEEK_INDEX = "index_media_item_active_timeline_seek"
         const val ROW_VALUE_SEEK = "(timelineSortInstant,dateAddedSortValue,volumeName,kind,mediaStoreIdSortValue)"
         const val COUNT = 50_000
+        const val CARDS = 16
         const val BIG = 5_000
         const val DEEP = 3_000
         const val HIDDEN = 300

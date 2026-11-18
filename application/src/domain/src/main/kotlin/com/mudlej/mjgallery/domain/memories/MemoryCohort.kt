@@ -60,4 +60,11 @@ fun memoryCohorts(today: LocalDate, earliestYear: Int, timeZoneId: String): List
     }
 }
 
-private val MONTH_MILESTONES = listOf(3, 6, 9)
+fun memoryDayCandidates(targetEpochDay: Long): List<Long> =
+    listOf(targetEpochDay) + (1..MEMORY_DAY_REACH).flatMap { listOf(targetEpochDay - it, targetEpochDay + it) }
+
+fun MemoryCohort.onDay(epochDay: Long): MemoryCohort = copy(targetEpochDay = epochDay)
+
+const val MEMORY_DAY_REACH = 3
+
+private val MONTH_MILESTONES = 1..11

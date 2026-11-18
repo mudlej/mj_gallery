@@ -34,25 +34,28 @@ internal object MemorySql {
     private const val AFTER_BOUND = " AND m.timelineSortInstant > :afterSort"
     private const val THROUGH_BOUND = " AND m.timelineSortInstant <= :throughSort"
     private const val DAY = AFTER_BOUND + THROUGH_BOUND
+    private const val ROWS = TimelineSql.ACTIVE_ROWS + MemorySourceSql.SOURCE_ROW
+    private const val SELECT = TimelineSql.SELECT_ACTIVE + MemorySourceSql.SOURCE_ROW
     private const val TUPLE = "(m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind, m.mediaStoreIdSortValue)"
     private const val ANCHOR = "(:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind, :mediaStoreIdSortValue)"
 
-    const val COUNT = "SELECT COUNT(*) " + TimelineSql.ACTIVE_ROWS + DAY
-    const val PLAY = TimelineSql.SELECT_ACTIVE + DAY + TimelineSql.OLDEST_ORDER + " LIMIT :limit OFFSET :offset"
-    const val NEWEST = TimelineSql.SELECT_ACTIVE + DAY + TimelineSql.NEWEST_ORDER + " LIMIT :limit"
-    const val MEMBER = TimelineSql.SELECT_ACTIVE + DAY +
+    const val COUNT = "SELECT COUNT(*) " + ROWS + DAY
+    const val PLAY = SELECT + DAY + TimelineSql.OLDEST_ORDER + " LIMIT :limit OFFSET :offset"
+    const val FIRST_CAMERA = SELECT + DAY + " AND " + MemorySourceSql.CAMERA_ROW + TimelineSql.OLDEST_ORDER + " LIMIT 1"
+    const val NEWEST = SELECT + DAY + TimelineSql.NEWEST_ORDER + " LIMIT :limit"
+    const val MEMBER = SELECT + DAY +
         " AND m.volumeName = :volumeName AND m.kind = :kind AND m.mediaStoreId = :mediaStoreId LIMIT 1"
 
-    const val BEFORE = TimelineSql.SELECT_ACTIVE + THROUGH_BOUND + " AND $TUPLE > $ANCHOR" + TimelineSql.NEWEST_ORDER + " LIMIT :limit"
-    const val AFTER = TimelineSql.SELECT_ACTIVE + AFTER_BOUND + " AND $TUPLE < $ANCHOR" + TimelineSql.OLDEST_ORDER + " LIMIT :limit"
-    const val COUNT_BEFORE = "SELECT COUNT(*) " + TimelineSql.ACTIVE_ROWS + THROUGH_BOUND + " AND $TUPLE > $ANCHOR"
+    const val BEFORE = SELECT + THROUGH_BOUND + " AND $TUPLE > $ANCHOR" + TimelineSql.NEWEST_ORDER + " LIMIT :limit"
+    const val AFTER = SELECT + AFTER_BOUND + " AND $TUPLE < $ANCHOR" + TimelineSql.OLDEST_ORDER + " LIMIT :limit"
+    const val COUNT_BEFORE = "SELECT COUNT(*) " + ROWS + THROUGH_BOUND + " AND $TUPLE > $ANCHOR"
 
     private const val NOT_SEEN = """
         AND NOT EXISTS (SELECT 1 FROM memory_seen_item AS s WHERE s.cohortId = :cohortId
             AND s.volumeName = m.volumeName AND s.kind = m.kind
             AND s.mediaStoreId = 9223372036854775807 - m.mediaStoreIdSortValue)
     """
-    const val HAS_UNSEEN = "SELECT EXISTS (SELECT 1 " + TimelineSql.ACTIVE_ROWS + DAY + NOT_SEEN + ")"
+    const val HAS_UNSEEN = "SELECT EXISTS (SELECT 1 " + ROWS + DAY + NOT_SEEN + ")"
 }
 
 @Dao
@@ -62,6 +65,9 @@ abstract class MemoryDao {
 
     @Query(MemorySql.PLAY)
     abstract suspend fun playRows(expectedRevision: Long, afterSort: Long, throughSort: Long, limit: Int, offset: Int): List<TimelinePageRow>
+
+    @Query(MemorySql.FIRST_CAMERA)
+    abstract suspend fun firstCameraRow(expectedRevision: Long, afterSort: Long, throughSort: Long): TimelinePageRow?
 
     @Query(MemorySql.NEWEST)
     abstract suspend fun newestRows(expectedRevision: Long, afterSort: Long, throughSort: Long, limit: Int): List<TimelinePageRow>

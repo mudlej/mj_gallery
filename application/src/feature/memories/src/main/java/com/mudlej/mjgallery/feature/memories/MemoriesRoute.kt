@@ -5,6 +5,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModelProvider
@@ -33,6 +36,7 @@ fun MemoriesRoute(
     val accessLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { model.permissionResult() }
+    var choosingAlbums by rememberSaveable { mutableStateOf(false) }
     MemoriesScreen(
         state = state,
         previewRenderer = previewRenderer,
@@ -48,5 +52,17 @@ fun MemoriesRoute(
         onOpenSettings = onOpenSettings,
         modifier = modifier,
         layoutRegions = layoutRegions,
+        onChooseAlbums = { choosingAlbums = true },
     )
+    if (choosingAlbums) {
+        val sources: MemorySourcesViewModel = viewModel(factory = hiltViewModelFactory)
+        val sourcesState by sources.state.collectAsStateWithLifecycle()
+        MemoryAlbumsSheet(
+            state = sourcesState,
+            renderer = previewRenderer,
+            onToggle = sources::setIncluded,
+            onReset = sources::resetToDefault,
+            onDismiss = { choosingAlbums = false },
+        )
+    }
 }

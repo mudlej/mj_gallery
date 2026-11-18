@@ -126,6 +126,7 @@ class LibraryReadIsolationTest {
                 val story = memories.observeStory(cards!!.single().cohort, null).first().getOrNull()
                 assertEquals(1L, story?.current?.key?.mediaStoreId)
                 assertEquals(12, story?.after?.size)
+                assertTrue(RoomMemorySources(database).observeChoices().first().isRight())
         }
         val loaded = try {
             withTimeoutOrNull(20_000) { loads.await() }

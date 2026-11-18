@@ -34,7 +34,7 @@ class MemoriesReaderTest {
         val library = MemoriesTestLibrary()
         try {
             val day = today.minusYears(1)
-            val secret = "Pictures/Secret/"
+            val secret = "Pictures/Secret/Camera/"
             library.publish(listOf(
                 library.row(1, library.at(day) - 1),
                 library.row(2, library.at(day)),
@@ -69,7 +69,7 @@ class MemoriesReaderTest {
             assertEquals(listOf(2L, 8L, 3L), library.play(cohort).map { it.key.mediaStoreId })
             val card = library.cards(today).single()
             assertEquals(3, card.count)
-            assertEquals(listOf(2L, 8L, 3L), card.covers.map { it.key.mediaStoreId })
+            assertEquals(2L to 2L, card.cover.key.mediaStoreId to card.start.key.mediaStoreId)
 
             val utc = ZoneId.of("UTC")
             assertEquals(listOf(8L, 3L, 4L), library.play(library.cohort(YEARS, 1, today, utc)).map { it.key.mediaStoreId })
@@ -131,15 +131,27 @@ class MemoriesReaderTest {
                 library.row(2, library.at(today.minusYears(3).plusDays(1))),
             ))
             val cards = library.cards(today)
-            assertEquals(sizes, cards.map { it.cohort.milestone to it.count })
-            assertEquals(listOf(listOf(0), listOf(0, 1), listOf(0, 1, 2, 3), listOf(0, 1, 2, 4), listOf(0, 3, 6, 9), listOf(0)).zip(sizes)
-                .map { (ordinals, size) -> ordinals.map { members.getValue(size.first)[it].mediaStoreId } },
-                cards.map { card -> card.covers.map { it.key.mediaStoreId } })
-            for (card in cards) {
+            val sixMonths = library.cohort(MONTHS, 6, today)
+            val threeYears = library.cohort(YEARS, 3, today)
+            val nearby = mapOf(sixMonths.milestone to sixMonths.targetEpochDay - 1, threeYears.milestone to threeYears.targetEpochDay + 1)
+            assertEquals(
+                listOf(sizes[0], MemoryMilestone(MONTHS, 6) to 1, sizes[1], sizes[2], sizes[3], MemoryMilestone(YEARS, 3) to 1,
+                    sizes[4], sizes[5]),
+                cards.map { it.cohort.milestone to it.count },
+            )
+            val exact = cards.filter { it.cohort.milestone !in nearby }
+            assertEquals(sizes.map { members.getValue(it.first).first().mediaStoreId }, exact.map { it.start.key.mediaStoreId })
+            assertEquals(exact.map { it.start }, exact.map { it.cover })
+            for (card in exact) {
                 assertEquals(library.cohort(card.cohort.milestone.unit, card.cohort.milestone.amount, today), card.cohort)
                 assertEquals(members.getValue(card.cohort.milestone).map { it.mediaStoreId }, library.play(card.cohort).map { it.key.mediaStoreId })
                 assertFalse(card.seen)
                 assertNull(card.resume)
+            }
+            for (card in cards.filter { it.cohort.milestone in nearby }) {
+                assertEquals(nearby.getValue(card.cohort.milestone), card.cohort.targetEpochDay)
+                assertEquals(library.play(card.cohort).map { it.key }, listOf(card.start.key))
+                assertEquals(card.start, card.cover)
             }
             assertTrue(library.cards(LocalDate.of(2020, 11, 18)).isEmpty())
         } finally { library.close() }

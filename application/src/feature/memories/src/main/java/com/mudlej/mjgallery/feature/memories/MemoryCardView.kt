@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,6 +49,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -60,27 +60,26 @@ import com.mudlej.mjgallery.library.MemoryCard
 import com.mudlej.mjgallery.media.PreviewRenderer
 import kotlin.coroutines.coroutineContext
 
-private val CardShape = RoundedCornerShape(28.dp)
-private val PillColor = Color.Black.copy(alpha = 0.45f)
-private val ScrimColor = Color.Black.copy(alpha = 0.70f)
+private val CardCorner = 20.dp
+private val CardShape = RoundedCornerShape(CardCorner)
+private val PillColor = Color.Black.copy(alpha = 0.40f)
+private val ScrimColor = Color.Black.copy(alpha = 0.62f)
 private val SecondaryText = Color.White.copy(alpha = 0.85f)
 private val ProgressTrack = Color.White.copy(alpha = 0.30f)
-private val PlayGlyph = Color(0xFF1C1B1F)
-private val PillInset = 12.dp
-private val ProgressStroke = 3.dp
-private val ProgressBottomGap = 8.dp
 private val EdgeHairline = Color.White.copy(alpha = 0.10f)
+private val CardInset = 12.dp
+private val PillInset = 8.dp
+private val ProgressStroke = 2.dp
+private val ProgressBottomGap = 6.dp
 private val PressSpring = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium)
-private const val PRESSED_SCALE = 0.98f
-private const val SCRIM_SHARE = 0.60f
+private const val PRESSED_SCALE = 0.97f
+private const val SCRIM_SHARE = 0.50f
 private const val WRAPPING_FONT_SCALE = 1.15f
 
 @Composable
 internal fun MemoryCardView(
     card: MemoryCard,
     labels: MemoryCardLabels,
-    hero: Boolean,
-    width: Dp,
     height: Dp,
     renderer: PreviewRenderer,
     onOpen: () -> Unit,
@@ -117,18 +116,18 @@ internal fun MemoryCardView(
             )
             .clearAndSetSemantics { contentDescription = labels.description },
     ) {
-        MemoryMosaic(card.covers, width, height, renderer, Modifier.matchParentSize())
+        MemoryCover(card.cover, height, renderer, Modifier.matchParentSize())
         Box(
             Modifier.matchParentSize().drawWithCache {
                 val scrimTop = size.height * (1f - SCRIM_SHARE)
                 val scrim = Brush.verticalGradient(listOf(Color.Transparent, ScrimColor), startY = scrimTop, endY = size.height)
                 val stroke = ProgressStroke.toPx()
-                val inset = (if (hero) 20.dp else 16.dp).toPx()
+                val inset = CardInset.toPx()
                 val lineTop = size.height - ProgressBottomGap.toPx() - stroke
                 val lineWidth = (size.width - 2 * inset).coerceAtLeast(0f)
                 val cap = CornerRadius(stroke / 2)
                 val hairline = 1.dp.toPx()
-                val corner = CornerRadius(28.dp.toPx() - hairline / 2)
+                val corner = CornerRadius(CardCorner.toPx() - hairline / 2)
                 onDrawBehind {
                     drawRect(scrim, topLeft = Offset(0f, scrimTop), size = Size(size.width, size.height - scrimTop))
                     drawRoundRect(
@@ -163,60 +162,49 @@ internal fun MemoryCardView(
                         MemoryMark.NONE -> Unit
                     }
                 }
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(4.dp))
                 OverlayPill(labels.count)
             }
-            MemoryCardCaption(labels, hero)
+            MemoryCardCaption(labels)
         }
     }
 }
 
 @Composable
-private fun MemoryCardCaption(labels: MemoryCardLabels, hero: Boolean) {
-    val wraps = LocalDensity.current.fontScale > WRAPPING_FONT_SCALE
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(if (hero) 20.dp else 16.dp),
-        verticalAlignment = Alignment.Bottom,
+private fun MemoryCardCaption(labels: MemoryCardLabels) {
+    val lines = if (LocalDensity.current.fontScale > WRAPPING_FONT_SCALE) 2 else 1
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(start = CardInset, end = CardInset, top = CardInset, bottom = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = labels.milestone,
-                style = if (hero) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
-                color = MjMediaOverlay.content,
-                maxLines = if (wraps) 2 else 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = labels.date,
-                style = MaterialTheme.typography.bodyMedium,
-                color = SecondaryText,
-                maxLines = if (wraps) 2 else 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        PlayBadge(if (hero) 48.dp else 40.dp)
-    }
-}
-
-@Composable
-private fun PlayBadge(size: Dp) {
-    Box(Modifier.size(size).background(MjMediaOverlay.content, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(Icons.Rounded.PlayArrow, null, tint = PlayGlyph, modifier = Modifier.size(size * 0.58f))
+        Text(
+            text = labels.milestone,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MjMediaOverlay.content,
+            maxLines = lines,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = labels.date,
+            style = MaterialTheme.typography.bodySmall,
+            color = SecondaryText,
+            maxLines = lines,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
 private fun OverlayPill(text: String, icon: ImageVector? = null) {
     Row(
-        modifier = Modifier.background(PillColor, CircleShape).padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier = Modifier.background(PillColor, CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        if (icon != null) Icon(icon, null, tint = MjMediaOverlay.content, modifier = Modifier.size(14.dp))
+        if (icon != null) Icon(icon, null, tint = MjMediaOverlay.content, modifier = Modifier.size(12.dp))
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = MjMediaOverlay.content,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

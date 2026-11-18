@@ -9,6 +9,8 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.memories.MemoryCohort
 import com.mudlej.mjgallery.domain.memories.memoryCohorts
+import com.mudlej.mjgallery.domain.memories.memoryDayCandidates
+import com.mudlej.mjgallery.domain.memories.onDay
 import com.mudlej.mjgallery.library.db.AccessPhase
 import com.mudlej.mjgallery.library.db.LibraryDatabase
 import com.mudlej.mjgallery.library.db.MemoryProgressEntity
@@ -29,13 +31,13 @@ data class MemoryResume(val key: MediaKey, val ordinal: Int, val positionMillis:
 data class MemoryCard(
     val cohort: MemoryCohort,
     val count: Int,
-    val covers: List<MediaTile>,
+    val cover: MediaTile,
+    val start: MediaTile,
     val seen: Boolean,
     val resume: MemoryResume?,
 ) {
     init {
         require(count > 0)
-        require(covers.size in 1..MEMORY_COVER_LIMIT)
     }
 }
 
@@ -53,7 +55,6 @@ interface MemoriesReader {
     fun observeStory(cohort: MemoryCohort, anchor: TimelinePosition?): Flow<Either<TimelineReaderFailure, MemoryStoryWindow>>
 }
 
-internal const val MEMORY_COVER_LIMIT = 4
 private const val STORY_SIDE_LIMIT = 12
 
 internal data class MemorySortSpan(val afterSort: Long, val throughSort: Long)
@@ -78,6 +79,7 @@ class RoomMemoriesReader @Inject constructor(private val database: LibraryDataba
 
     private fun changes() = database.invalidationTracker.createFlow(
         "media_item", "hidden_item", "hidden_album", "access_state", "volume_checkpoint", "memory_progress", "memory_seen_item",
+        *MEMORY_SOURCE_TABLES,
     )
 
     private suspend fun <T> fenced(read: suspend (revision: Long, itemCount: Int) -> T): Either<TimelineReaderFailure, T> = try {
@@ -97,27 +99,35 @@ class RoomMemoriesReader @Inject constructor(private val database: LibraryDataba
         val oldest = (if (itemCount == 0) null else database.timelineDao().oldestRows(revision, 1).firstOrNull()) ?: return emptyList()
         val earliestYear = Instant.ofEpochMilli(oldest.timelineInstant).atZone(zone).year
         val progress = dao.progress(today.toEpochDay(), zone.id).associateBy(MemoryProgressEntity::cohortId)
-        return memoryCohorts(today, earliestYear, zone.id).mapNotNull { card(it, revision, progress[it.id]) }
+        return memoryCohorts(today, earliestYear, zone.id).mapNotNull { milestone ->
+            for (day in memoryDayCandidates(milestone.targetEpochDay)) {
+                val cohort = milestone.onDay(day)
+                val span = cohort.sortSpan() ?: continue
+                val count = dao.count(revision, span.afterSort, span.throughSort)
+                if (count > 0) return@mapNotNull card(cohort, span, count, revision, progress[cohort.id])
+            }
+            null
+        }
     }
 
-    private suspend fun card(cohort: MemoryCohort, revision: Long, progress: MemoryProgressEntity?): MemoryCard? {
-        val span = cohort.sortSpan() ?: return null
-        val count = dao.count(revision, span.afterSort, span.throughSort)
-        if (count == 0) return null
-        val covers = if (count <= MEMORY_COVER_LIMIT) {
-            dao.playRows(revision, span.afterSort, span.throughSort, MEMORY_COVER_LIMIT, 0)
-        } else {
-            listOf(0, (count - 1) / 3, 2 * (count - 1) / 3).flatMap { dao.playRows(revision, span.afterSort, span.throughSort, 1, it) } +
-                dao.newestRows(revision, span.afterSort, span.throughSort, 1)
-        }
-        if (covers.isEmpty()) return null
+    private suspend fun card(
+        cohort: MemoryCohort,
+        span: MemorySortSpan,
+        count: Int,
+        revision: Long,
+        progress: MemoryProgressEntity?,
+    ): MemoryCard? {
+        val camera = dao.firstCameraRow(revision, span.afterSort, span.throughSort)
+        val start = if (camera != null && count == 1) camera
+            else dao.playRows(revision, span.afterSort, span.throughSort, 1, 0).firstOrNull() ?: return null
         val resume = progress?.resumeKey()?.let { key ->
             dao.member(revision, span.afterSort, span.throughSort, key.volumeName, key.kind, key.mediaStoreId)?.let { row ->
                 MemoryResume(key, countBefore(revision, span, row.position()), progress.resumePositionMillis, row.media())
             }
         }
         val seen = progress?.completed == true && !dao.hasUnseen(revision, span.afterSort, span.throughSort, cohort.id)
-        return MemoryCard(cohort, count, covers.map(TimelinePageRow::media), seen, resume)
+        val startTile = start.media()
+        return MemoryCard(cohort, count, camera?.media() ?: startTile, startTile, seen, resume)
     }
 
     private suspend fun story(cohort: MemoryCohort, anchor: TimelinePosition?, revision: Long): MemoryStoryWindow {

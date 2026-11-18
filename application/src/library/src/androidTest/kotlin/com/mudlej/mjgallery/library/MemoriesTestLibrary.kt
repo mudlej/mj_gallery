@@ -21,6 +21,7 @@ internal class MemoriesTestLibrary(val zone: ZoneId = ZoneId.of("Asia/Kolkata"))
     val reader = RoomMemoriesReader(database)
     val progress = RoomMemoryProgressStore(database, IGNORED_DIAGNOSTICS)
     val hidden = RoomHiddenMedia(database) {}
+    val sources = RoomMemorySources(database)
     private var epoch = 0L
 
     fun close() = fixture.close()
@@ -49,6 +50,8 @@ internal class MemoriesTestLibrary(val zone: ZoneId = ZoneId.of("Asia/Kolkata"))
 
     suspend fun story(cohort: MemoryCohort, anchor: TimelinePosition?): MemoryStoryWindow =
         requireNotNull(reader.observeStory(cohort, anchor).first().getOrNull())
+
+    suspend fun choices(): List<MemoryAlbumChoice> = requireNotNull(sources.observeChoices().first().getOrNull())
 
     suspend fun play(cohort: MemoryCohort): List<MediaTile> {
         val played = ArrayList<MediaTile>()

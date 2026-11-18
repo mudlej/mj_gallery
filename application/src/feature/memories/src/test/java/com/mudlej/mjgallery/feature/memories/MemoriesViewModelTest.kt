@@ -210,7 +210,8 @@ class MemoriesViewModelTest {
         fun card(months: Int) = MemoryCard(
             cohort = MemoryCohort(MemoryMilestone(MemoryMilestoneUnit.MONTHS, months), TODAY.minusMonths(months.toLong()).toEpochDay(), ZONE.id),
             count = 2,
-            covers = listOf(memoryTestTile(months.toLong())),
+            cover = memoryTestTile(months.toLong()),
+            start = memoryTestTile(months.toLong()),
             seen = false,
             resume = null,
         )

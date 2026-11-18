@@ -29,6 +29,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -41,6 +42,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.design.MjGalleryTheme
@@ -105,12 +108,48 @@ class MemoriesScreenTest {
     }
 
     @Test
-    fun emptyLibraryDayKeepsTheMilestoneMessage() {
-        compose.setContent { Localized("en-US", LayoutDirection.Ltr) { Screen(MemoriesScreenState.Empty) } }
+    fun emptyDayExplainsTheAlbumsAndOffersToChooseThem() {
+        var choosing = 0
+        compose.setContent { Localized("en-US", LayoutDirection.Ltr) { Screen(MemoriesScreenState.Empty, onChooseAlbums = { choosing++ }) } }
 
         compose.onNodeWithText("Memories").assertIsDisplayed()
         compose.onNodeWithText("No milestones today").assertIsDisplayed()
+        compose.onNodeWithText("albums in Memories", substring = true).assertIsDisplayed()
         compose.onAllNodes(hasTestTag(MEMORIES_GRID_TEST_TAG)).assertCountEquals(0)
+        compose.onNode(hasText("Choose albums") and hasClickAction()).performClick()
+        compose.runOnIdle { assertEquals(1, choosing) }
+    }
+
+    @Test
+    fun theOverflowMenuOpensTheAlbumChooser() {
+        var choosing = 0
+        compose.setContent {
+            Localized("en-US", LayoutDirection.Ltr) { Screen(MemoriesScreenState.Ready(DAY, CARDS), onChooseAlbums = { choosing++ }) }
+        }
+
+        compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Choose albums").performClick()
+        compose.runOnIdle { assertEquals(1, choosing) }
+    }
+
+    @Test
+    fun aPhoneShowsTwoCompactPortraitCardsPerRow() {
+        compose.setContent {
+            Localized("en-US", LayoutDirection.Ltr) {
+                Screen(
+                    MemoriesScreenState.Ready(DAY, CARDS),
+                    modifier = Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).requiredSize(360.dp, 800.dp),
+                )
+            }
+        }
+
+        val first = compose.onNodeWithContentDescription("3 months ago", substring = true).getUnclippedBoundsInRoot()
+        val second = compose.onNodeWithContentDescription("1 year ago", substring = true).getUnclippedBoundsInRoot()
+        assertEquals(first.top, second.top)
+        assertTrue(second.left > first.right)
+        assertEquals(158f, first.width.value, 1f)
+        assertEquals(158f * 4f / 3f, first.height.value, 1f)
     }
 
     @Test
@@ -165,6 +204,7 @@ class MemoriesScreenTest {
         modifier: Modifier = Modifier,
         layoutRegions: List<MjRootLayoutRegion> = emptyList(),
         onOpenMemory: (MemoryCard, LocalDate) -> Unit = { _, _ -> },
+        onChooseAlbums: () -> Unit = {},
     ) {
         MjGalleryTheme {
             MemoriesScreen(
@@ -176,6 +216,7 @@ class MemoriesScreenTest {
                 onOpenSettings = {},
                 modifier = modifier,
                 layoutRegions = layoutRegions,
+                onChooseAlbums = onChooseAlbums,
             )
         }
     }
@@ -201,9 +242,9 @@ class MemoriesScreenTest {
         val TODAY: LocalDate = LocalDate.of(2026, 11, 16)
         val DAY = MemoryDay(TODAY, ZONE)
         val CARDS = listOf(
-            card(MemoryMilestoneUnit.MONTHS, 3, TODAY.minusMonths(3), count = 9, covers = 4, seen = true, resumeOrdinal = 3),
-            card(MemoryMilestoneUnit.YEARS, 1, TODAY.minusYears(1), count = 1, covers = 1, seen = true),
-            card(MemoryMilestoneUnit.YEARS, 2, TODAY.minusYears(2), count = 2, covers = 2),
+            card(MemoryMilestoneUnit.MONTHS, 3, TODAY.minusMonths(3), count = 9, seen = true, resumeOrdinal = 3),
+            card(MemoryMilestoneUnit.YEARS, 1, TODAY.minusYears(1), count = 1, seen = true),
+            card(MemoryMilestoneUnit.YEARS, 2, TODAY.minusYears(2), count = 2),
         )
 
         fun card(
@@ -211,15 +252,15 @@ class MemoriesScreenTest {
             amount: Int,
             date: LocalDate,
             count: Int,
-            covers: Int,
             seen: Boolean = false,
             resumeOrdinal: Int? = null,
         ): MemoryCard {
-            val tiles = List(covers) { tile(amount * 100L + it + if (unit == MemoryMilestoneUnit.YEARS) 10_000L else 0L) }
+            val tiles = List(minOf(count, 2)) { tile(amount * 100L + it + if (unit == MemoryMilestoneUnit.YEARS) 10_000L else 0L) }
             return MemoryCard(
                 cohort = MemoryCohort(MemoryMilestone(unit, amount), date.toEpochDay(), ZONE.id),
                 count = count,
-                covers = tiles,
+                cover = tiles.last(),
+                start = tiles.first(),
                 seen = seen,
                 resume = resumeOrdinal?.let { MemoryResume(tiles.first().key, it, 0L, tiles.first()) },
             )

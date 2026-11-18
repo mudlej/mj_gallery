@@ -2,7 +2,7 @@
 <resources>
     <string name="memories_title">الذكريات</string>
     <string name="memories_empty_title">لا توجد مناسبات اليوم</string>
-    <string name="memories_empty_message">تظهر الذكريات فقط عندما تحتوي مكتبتك المتاحة على وسائط من مناسبة تطابق 3 أو 6 أو 9 أشهر بالضبط أو ذكرى سنوية.</string>
+    <string name="memories_empty_message">لا توجد وسائط من ألبومات الذكريات التُقطت في مثل هذه الأيام قبل شهر أو أكثر. يمكنك اختيار الألبومات التي تستخدمها الذكريات.</string>
     <string name="memories_loading">جارٍ تحميل الذكريات.</string>
     <string name="memories_unavailable">الذكريات غير متاحة.</string>
     <string name="memories_on_this_day">في مثل هذا اليوم · %1$s</string>
@@ -53,4 +53,12 @@
     <string name="memories_story_photo">صورة، %1$s</string>
     <string name="memories_story_video">فيديو، %1$s</string>
     <string name="memories_story_animation">GIF، %1$s</string>
+    <string name="memories_choose_albums">اختيار الألبومات</string>
+    <string name="memories_albums_title">الألبومات في الذكريات</string>
+    <string name="memories_albums_message">تستخدم الذكريات هذه الألبومات.</string>
+    <string name="memories_albums_reset">إعادة التعيين إلى الكاميرا ولقطات الشاشة</string>
+    <string name="memories_albums_loading">جارٍ تحميل الألبومات.</string>
+    <string name="memories_albums_unavailable">الألبومات غير متاحة.</string>
+    <string name="memories_albums_none">لا توجد ألبومات بعد.</string>
+    <string name="memories_album_internal_storage">وحدة التخزين الداخلية</string>
 </resources>

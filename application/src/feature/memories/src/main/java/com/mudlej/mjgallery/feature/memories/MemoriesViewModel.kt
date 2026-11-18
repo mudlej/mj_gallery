@@ -114,5 +114,5 @@ internal class MemoriesViewModel(
     }
 }
 
-private fun TimelineReaderFailure.isTransient() =
+internal fun TimelineReaderFailure.isTransient() =
     this == TimelineReaderFailure.NOT_READY || this == TimelineReaderFailure.STALE_GENERATION
