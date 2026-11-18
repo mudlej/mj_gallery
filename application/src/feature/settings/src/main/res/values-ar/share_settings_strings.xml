@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_ask_share">السؤال عن طريقة المشاركة</string>
+    <string name="settings_ask_share_summary">السؤال عمّا إذا كنت تريد مشاركة الملف الأصلي أو نسخة دون بيانات وصفية. لإيقاف السؤال، حدّد «تذكّر اختياري» عند المشاركة.</string>
+</resources>

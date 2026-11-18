@@ -10,7 +10,7 @@ import com.mudlej.mjgallery.library.db.TimelinePresentationSnapshot
 import com.mudlej.mjgallery.library.db.TimelineSeekRow
 import com.mudlej.mjgallery.library.db.TimelineSeekStatus
 import com.mudlej.mjgallery.library.db.descendingTimelineComponent
-import java.time.Instant
+import com.mudlej.mjgallery.domain.media.localCaptureEpochDay
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -38,21 +38,21 @@ internal class TimelineNavigationMetadata(
             }
             cached?.takeIf {
                 it.presentationRevision == snapshot.presentationRevision &&
-                    it.timeZoneId == query.timeZoneId &&
+                    it.timeZoneId == query.dayZoneId &&
                     it.itemCount == snapshot.itemCount &&
                     cachedAccessEpoch == snapshot.accessEpoch
             }?.let { return@withContext it }
 
             counters.navigationBuilds.incrementAndGet()
             val state = dao.dayState()
-            if (state.readyFor(query, snapshot)) {
+            if (state.readyFor(snapshot)) {
                 val readyState = requireNotNull(state)
                 val prepared = cached?.takeIf {
                     cachedAccessEpoch == snapshot.accessEpoch &&
-                        it.timeZoneId == query.timeZoneId &&
+                        it.timeZoneId == query.dayZoneId &&
                         it.presentationRevision in readyState.baseRevision..snapshot.presentationRevision
                 }?.let { applyChanges(it, readyState, snapshot) }
-                    ?: readAggregate(readyState, snapshot)
+                    ?: readAggregate(query, readyState, snapshot)
                 if (prepared != null) {
                     cached = prepared
                     cachedAccessEpoch = snapshot.accessEpoch
@@ -82,6 +82,7 @@ internal class TimelineNavigationMetadata(
     }
 
     private suspend fun readAggregate(
+        query: TimelineQuery,
         state: TimelineDayStateEntity,
         snapshot: TimelinePresentationSnapshot,
     ): TimelineDayIndex? {
@@ -90,7 +91,7 @@ internal class TimelineNavigationMetadata(
         counters.navigationAggregateRows.addAndGet(rows.size.toLong())
         readObserver().reached(TimelineGenerationReadBoundary.AFTER_NAVIGATION_AGGREGATE)
         if (dao.dayState() != state || !dao.presentationSnapshot().matches(snapshot)) return null
-        return rows.toIndex(snapshot.presentationRevision, state.timeZoneId)
+        return rows.toIndex(snapshot.presentationRevision, query.dayZoneId)
             .takeIf { it.itemCount == snapshot.itemCount }
     }
 
@@ -100,8 +101,7 @@ internal class TimelineNavigationMetadata(
     ): TimelineDayIndex {
         cached = null
         cachedAccessEpoch = null
-        val builder = TimelineDayIndex.Builder(snapshot.presentationRevision, query.timeZoneId)
-        val zone = query.zoneId()
+        val builder = TimelineDayIndex.Builder(snapshot.presentationRevision, query.dayZoneId)
         var after: TimelineSeekRow? = null
         var count = 0
         var previousEpochDay = Long.MIN_VALUE
@@ -123,7 +123,7 @@ internal class TimelineNavigationMetadata(
             counters.navigationQueries.incrementAndGet()
             counters.navigationScalarRows.addAndGet(batch.size.toLong())
             for (row in batch) {
-                val epochDay = Instant.ofEpochMilli(row.timelineInstant).atZone(zone).toLocalDate().toEpochDay()
+                val epochDay = localCaptureEpochDay(row.timelineInstant)
                 if (epochDay < previousEpochDay) throw UnsupportedTimelineDateOrderException
                 builder.append(epochDay, 1)
                 previousEpochDay = epochDay
@@ -148,7 +148,6 @@ internal class TimelineNavigationMetadata(
                 snapshot.presentationRevision,
                 snapshot.accessEpoch,
                 snapshot.itemCount,
-                query.timeZoneId,
                 rows,
             )
         ) throw TimelineGenerationChangedException
@@ -157,11 +156,10 @@ internal class TimelineNavigationMetadata(
 }
 
 private fun TimelineDayStateEntity?.readyFor(
-    query: TimelineQuery,
     snapshot: TimelinePresentationSnapshot,
 ): Boolean = this != null && status == TimelineSeekStatus.READY &&
     presentationRevision == snapshot.presentationRevision && accessEpoch == snapshot.accessEpoch &&
-    itemCount == snapshot.itemCount && timeZoneId == query.timeZoneId && baseRevision <= presentationRevision
+    itemCount == snapshot.itemCount && baseRevision <= presentationRevision
 
 private fun List<TimelineDayAggregateEntity>.toIndex(revision: Long, timeZoneId: String): TimelineDayIndex =
     TimelineDayIndex.Builder(revision, timeZoneId).also { builder ->

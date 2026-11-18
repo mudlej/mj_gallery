@@ -7,7 +7,6 @@ import com.mudlej.mjgallery.domain.media.EmbeddedCaptureDate
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.library.db.LibraryDatabase
 import com.mudlej.mjgallery.library.db.buildLibraryDatabase
-import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -69,10 +68,10 @@ class DateCorrectionRelaunchTest {
             permissions = FakePermission(FULL),
             mounts = FakeVolumes(setOf(volume)),
             source = object : CaptureDateSource {
-                override fun rows(volumeName: String, kind: MediaKind, undatedOnly: Boolean, generationAfter: Long?) =
+                override fun rows(volumeName: String, kind: MediaKind, generationAfter: Long?) =
                     if (kind != MediaKind.IMAGE) emptyList() else ids.filter { generationAfter == null || 1 > generationAfter }
                         .map { DateRow(MediaKind.IMAGE, it, "$it", "image/jpeg", 1, 0, it, it, 1) }
-                override fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long, zone: ZoneId) =
+                override fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long) =
                     CaptureProbe.Read(EmbeddedCaptureDate(embedded, weak = false))
             },
             store = RoomCaptureDateStore(database),

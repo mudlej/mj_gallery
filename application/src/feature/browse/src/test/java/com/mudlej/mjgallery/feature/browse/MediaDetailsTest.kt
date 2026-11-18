@@ -60,11 +60,11 @@ class MediaDetailsTest {
     @Test fun `recorded taken time keeps wall clock and reports its offset`() {
         val format = detailsFormatter("MMM d, y, h:mm:ss a", Locale.US, DateTimeFormatter.ISO_LOCAL_DATE_TIME)
         val utc = ZoneId.of("UTC")
-        val (time, offset) = takenText(TakenTime.Recorded(LocalDateTime.of(2024, 6, 1, 18, 30), ZoneOffset.ofHours(3)), format, utc)
+        val (time, offset) = takenText(TakenTime.Recorded(LocalDateTime.of(2024, 6, 1, 18, 30), ZoneOffset.ofHours(3)), format)
         assertEquals("Jun 1, 2024, 6:30:00 PM", time)
         assertEquals("+03:00", offset)
-        assertEquals("+00:00", takenText(TakenTime.Recorded(LocalDateTime.of(2024, 6, 1, 18, 30), ZoneOffset.UTC), format, utc).second)
-        assertNull(takenText(TakenTime.Instant(0), format, utc).second)
+        assertEquals("+00:00", takenText(TakenTime.Recorded(LocalDateTime.of(2024, 6, 1, 18, 30), ZoneOffset.UTC), format).second)
+        assertNull(takenText(TakenTime.Recorded(LocalDateTime.of(2024, 6, 1, 18, 30), null), format).second)
         assertEquals("Jan 1, 1970, 12:00:00 AM", dateTimeText(0, format, utc))
     }
 
@@ -98,7 +98,8 @@ class MediaDetailsTest {
         probe.result.complete(ProbedMetadata(location = LocationDetails.PermissionNeeded))
         val ready = model.state.value as MediaDetailsState.Ready
         assertEquals("DCIM/", ready.details.file.relativePath)
-        assertEquals(TakenTime.Instant(42), ready.details.dates.taken)
+        assertEquals(TakenTime.Recorded(LocalDateTime.ofEpochSecond(a.timelineInstant / 1_000L, 0, ZoneOffset.UTC), null),
+            ready.details.dates.taken)
         assertEquals(LocationDetails.PermissionNeeded, ready.details.location)
         model.dismiss()
         assertEquals(MediaDetailsState.Idle, model.state.value)

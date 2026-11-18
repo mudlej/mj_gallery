@@ -16,11 +16,12 @@ data class CaptureDateEntity(
     val mediaStoreId: Long,
     val dateModifiedSeconds: Long,
     val size: Long,
-    val instant: Long?,
+    val localMillis: Long?,
     val weak: Boolean,
+    val offsetSeconds: Int? = null,
 ) {
     fun embeddedFor(dateModifiedSeconds: Long, size: Long): EmbeddedCaptureDate? =
-        if (matches(dateModifiedSeconds, size)) instant?.let { EmbeddedCaptureDate(it, weak) } else null
+        if (matches(dateModifiedSeconds, size)) localMillis?.let { EmbeddedCaptureDate(it, weak, offsetSeconds) } else null
 
     fun matches(dateModifiedSeconds: Long, size: Long): Boolean =
         this.dateModifiedSeconds == dateModifiedSeconds && this.size == size
@@ -100,6 +101,18 @@ internal const val CARRY_APPLIED_INTO_STAGING = """
     WHERE isPending = 0 AND isTrashed = 0 AND EXISTS (
         SELECT 1 $APPLIED_FOR_STAGED AND p.timelineInstant != reconcile_staging.timelineInstant
     )
+"""
+
+private const val INDEXED_FOR_STAGED = """
+    FROM media_item AS m
+    WHERE m.volumeName = reconcile_staging.volumeName AND m.kind = reconcile_staging.kind
+      AND m.mediaStoreId = reconcile_staging.mediaStoreId AND m.generationModified = reconcile_staging.generationModified
+"""
+
+internal const val CARRY_INDEXED_INTO_STAGING = """
+    UPDATE reconcile_staging SET timelineInstant = (SELECT m.timelineInstant $INDEXED_FOR_STAGED)
+    WHERE runId = :runId AND volumeName = :volume AND kind = :kind AND mediaStoreId IN (:ids)
+      AND EXISTS (SELECT 1 $INDEXED_FOR_STAGED AND m.timelineInstant != reconcile_staging.timelineInstant)
 """
 
 @Dao

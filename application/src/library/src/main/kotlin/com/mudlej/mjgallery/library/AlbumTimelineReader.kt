@@ -30,12 +30,12 @@ class AlbumTimelineReader(
                 }
             }
         }
-        val opened = when (val result = albums.openAlbum(album, query.timeZoneId, albumTarget, query.direction, query.field)) {
+        val opened = when (val result = albums.openAlbum(album, query.dayZoneId, albumTarget, query.direction, query.field)) {
             is Either.Left -> return result.value.toTimelineFailure().left()
             is Either.Right -> result.value
         }
-        if (opened.album != album || opened.timeZoneId != query.timeZoneId || navigationIndex?.let {
-                it.presentationRevision != opened.presentationRevision || it.itemCount != opened.itemCount || it.timeZoneId != query.timeZoneId
+        if (opened.album != album || opened.timeZoneId != query.dayZoneId || navigationIndex?.let {
+                it.presentationRevision != opened.presentationRevision || it.itemCount != opened.itemCount || it.timeZoneId != query.dayZoneId
             } == true) return TimelineReaderFailure.STALE_GENERATION.left()
         val snapshot = TimelineReaderSnapshot(query, opened.presentationRevision, opened.itemCount)
         if (target is TimelineTarget.Ordinal && target.snapshot != snapshot) return TimelineReaderFailure.STALE_GENERATION.left()
@@ -48,7 +48,7 @@ class AlbumTimelineReader(
     }
 
     override suspend fun prepareNavigation(query: TimelineQuery): Either<TimelineReaderFailure, TimelineDayIndex> =
-        albums.albumDays(album, query.timeZoneId, query.field).mapLeft { it.toTimelineFailure() }
+        albums.albumDays(album, query.dayZoneId, query.field).mapLeft { it.toTimelineFailure() }
 
     override fun counters() = TimelineReaderCounters(0, 0, 0, 0, 0, 0, 0, 0, 0)
 

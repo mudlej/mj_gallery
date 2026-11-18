@@ -1,10 +1,7 @@
 package com.mudlej.mjgallery.library.db
 
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
-import java.time.DateTimeException
-import java.time.Instant
-import java.time.LocalTime
-import java.time.ZoneId
+import com.mudlej.mjgallery.domain.media.localCaptureEpochDay
 
 internal sealed interface TimelineDayAdvance {
     data object Dirty : TimelineDayAdvance
@@ -69,7 +66,6 @@ internal suspend fun LibraryProjectionDao.beginScopeReplacementTransaction(
             presentationRevision = presentationRevision,
             accessEpoch = epoch,
             itemCount = 0,
-            timeZoneId = "",
             baseRevision = presentationRevision,
             status = TimelineSeekStatus.DIRTY,
         ),
@@ -113,14 +109,12 @@ private suspend fun LibraryProjectionDao.advanceTimelineDayState(
         it.status == TimelineSeekStatus.READY &&
             it.presentationRevision == current.presentationRevision &&
             it.accessEpoch == current.accessEpoch &&
-            it.itemCount == current.timelineItemCount &&
-            it.timeZoneId.isNotEmpty()
+            it.itemCount == current.timelineItemCount
     }
     val advanced = when (advance) {
         TimelineDayAdvance.Dirty -> false
         TimelineDayAdvance.Unchanged -> ready != null && itemCount == current.timelineItemCount
         is TimelineDayAdvance.Delta -> ready != null && applyTimelineDayDelta(
-            requireNotNull(ready),
             current.timelineItemCount,
             nextRevision,
             itemCount,
@@ -138,7 +132,6 @@ private suspend fun LibraryProjectionDao.advanceTimelineDayState(
                 presentationRevision = nextRevision,
                 accessEpoch = current.accessEpoch,
                 itemCount = itemCount,
-                timeZoneId = state?.timeZoneId.orEmpty(),
                 baseRevision = state?.baseRevision ?: nextRevision,
                 status = TimelineSeekStatus.DIRTY,
             )
@@ -147,7 +140,6 @@ private suspend fun LibraryProjectionDao.advanceTimelineDayState(
 }
 
 private suspend fun LibraryProjectionDao.applyTimelineDayDelta(
-    state: TimelineDayStateEntity,
     previousItemCount: Int,
     nextRevision: Long,
     nextItemCount: Int,
@@ -156,20 +148,9 @@ private suspend fun LibraryProjectionDao.applyTimelineDayDelta(
     if (previousItemCount.toLong() - delta.previousTimelineInstants.size +
         delta.nextTimelineInstants.size != nextItemCount.toLong()
     ) return false
-    val zone = try {
-        ZoneId.of(state.timeZoneId)
-    } catch (_: DateTimeException) {
-        return false
-    }
-    val windows = backwardDateWindows(zone)
-    if (windows.isNotEmpty() && (delta.previousTimelineInstants.asSequence() + delta.nextTimelineInstants).any { instant ->
-            windows.any { instant in it }
-        }
-    ) return false
-    val rules = zone.rules
     val changes = LinkedHashMap<Long, Int>()
     fun count(instant: Long, change: Int) {
-        val day = Math.floorDiv(instant + rules.getOffset(Instant.ofEpochMilli(instant)).totalSeconds * 1_000L, DAY_MILLIS)
+        val day = localCaptureEpochDay(instant)
         changes[day] = (changes[day] ?: 0) + change
     }
     delta.previousTimelineInstants.forEach { count(it, -1) }
@@ -187,14 +168,4 @@ private suspend fun LibraryProjectionDao.applyTimelineDayDelta(
     return true
 }
 
-private fun backwardDateWindows(zone: ZoneId): List<LongRange> = zone.rules.transitions
-    .filter { it.dateTimeBefore.toLocalDate() > it.dateTimeAfter.toLocalDate() && it.dateTimeBefore.toLocalTime() != LocalTime.MIDNIGHT }
-    .map { transition ->
-        val at = transition.toEpochSecond() * 1_000
-        val before = transition.dateTimeBefore.toLocalTime().toNanoOfDay() / 1_000_000
-        val after = DAY_MILLIS - transition.dateTimeAfter.toLocalTime().toNanoOfDay() / 1_000_000
-        (at - before) until (at + after)
-    }
-
 private const val DAY_CHUNK = 900
-private const val DAY_MILLIS = 86_400_000L

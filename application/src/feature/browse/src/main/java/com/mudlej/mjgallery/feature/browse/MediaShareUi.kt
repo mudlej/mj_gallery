@@ -2,7 +2,27 @@ package com.mudlej.mjgallery.feature.browse
 
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.Surface
+import androidx.compose.ui.window.Dialog
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.Dp
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Spacer
@@ -45,24 +65,17 @@ fun MediaShareDialogs(model: MediaShareViewModel) {
         }
     }
     if (state == MediaShareState.Idle) return
+    (state as? MediaShareState.Review)?.let { review ->
+        ShareChoiceDialog(review, pluralStringResource(R.plurals.browse_share_choice_count, review.items.size,
+            numbers.format(review.items.size)), model)
+        return
+    }
     AlertDialog(
         onDismissRequest = model::dismiss,
-        title = { Text((state as? MediaShareState.Review)?.let {
-            pluralStringResource(R.plurals.browse_share_choice_count, it.items.size, numbers.format(it.items.size))
-        } ?: title) },
+        title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when (val current = state) {
-                    is MediaShareState.Review -> {
-                        Text(stringResource(R.string.browse_share_choice_notice))
-                        Spacer(Modifier.height(16.dp))
-                        OutlinedButton(onClick = { model.confirm(MediaShareMode.ORIGINAL) }, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.browse_share_original))
-                        }
-                        OutlinedButton(onClick = { model.confirm(MediaShareMode.PRIVATE) }, modifier = Modifier.fillMaxWidth()) {
-                            Text(stringResource(R.string.browse_share_without_metadata))
-                        }
-                    }
                     is MediaShareState.Checking, is MediaShareState.Ready -> {
                         Text(stringResource(R.string.browse_share_checking))
                         CircularProgressIndicator()
@@ -103,4 +116,54 @@ fun MediaShareDialogs(model: MediaShareViewModel) {
         },
         dismissButton = { TextButton(onClick = model::dismiss) { Text(stringResource(R.string.browse_share_cancel)) } },
     )
+}
+
+@Composable
+private fun RememberShareChoice(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.heightIn(min = 48.dp).testTag("share-remember")
+        .toggleable(checked, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+            Checkbox(checked = checked, onCheckedChange = null)
+        }
+        Text(stringResource(R.string.browse_share_remember), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun ShareChoiceDialog(review: MediaShareState.Review, title: String, model: MediaShareViewModel) {
+    Dialog(onDismissRequest = model::dismiss) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(Modifier.height(16.dp))
+                Text(stringResource(R.string.browse_share_choice_notice), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(20.dp))
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ShareModeButton(stringResource(R.string.browse_share_original), Modifier.weight(1f)) {
+                        model.confirm(MediaShareMode.ORIGINAL)
+                    }
+                    ShareModeButton(stringResource(R.string.browse_share_without_metadata), Modifier.weight(1f)) {
+                        model.confirm(MediaShareMode.PRIVATE)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        if (review.offerRemember) RememberShareChoice(review.remember, model::setRemember)
+                    }
+                    TextButton(onClick = model::dismiss) { Text(stringResource(R.string.browse_share_cancel)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShareModeButton(label: String, modifier: Modifier, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = modifier.fillMaxHeight().heightIn(min = 48.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
+        Text(label, textAlign = TextAlign.Center)
+    }
 }

@@ -137,6 +137,8 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
     }
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertStaging(items: List<ReconcileStagingEntity>)
+    @Query(CARRY_INDEXED_INTO_STAGING)
+    abstract suspend fun carryIndexedDates(runId: String, volume: String, kind: MediaKind, ids: List<Long>)
     @Query("SELECT n.volumeName, n.relativePath, n.parentPath, n.displayName FROM folder_node AS n LEFT JOIN folder_sort_key AS s ON s.volumeName = n.volumeName AND s.relativePath = n.relativePath WHERE (s.volumeName IS NULL OR s.keysReady = 0 OR s.keyVersion != :keyVersion) AND (n.volumeName, n.relativePath) > (:afterVolume, :afterPath) ORDER BY n.volumeName, n.relativePath LIMIT :limit")
     abstract suspend fun missingFolderSortKeys(keyVersion: String, afterVolume: String, afterPath: String, limit: Int): List<FolderSortKeyInput>
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -387,31 +389,35 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         else if (nextTrash != previousTrash) upsertTrashItem(nextTrash.copy(dateUnknown = if (nextTrash.trashedAtMillis == null) 1 else 0))
         if (nextTrash != previousTrash) advanceTrashRevision()
         val existing = mediaItem(expectedFence.volumeName, keyKind, keyId)
+        val next = item?.let { candidate ->
+            existing?.takeIf { it.generationModified == candidate.generationModified && it.timelineInstant != candidate.timelineInstant }
+                ?.let { candidate.copy(timelineInstant = it.timelineInstant, timelineSortInstant = it.timelineSortInstant) } ?: candidate
+        }
         val previous = existing?.takeIf { it.accessEpoch == expectedEpoch && !it.hidden() }?.timelineInstant
-        val presentationChanged = if (item == null) {
+        val presentationChanged = if (next == null) {
             existing?.accessEpoch == expectedEpoch
         } else {
             require(
-                item.volumeName == expectedFence.volumeName &&
-                    item.kind == keyKind &&
-                    item.mediaStoreId == keyId &&
-                    item.accessEpoch == expectedEpoch,
+                next.volumeName == expectedFence.volumeName &&
+                    next.kind == keyKind &&
+                    next.mediaStoreId == keyId &&
+                    next.accessEpoch == expectedEpoch,
             )
-            existing?.copy(nameSortKey = item.nameSortKey) != item
+            existing?.copy(nameSortKey = next.nameSortKey) != next
         }
-        if (item == null && existing != null) {
+        if (next == null && existing != null) {
             deleteMediaItem(expectedFence.volumeName, keyKind, keyId)
-        } else if (item != null && presentationChanged) {
-            upsertMediaItem(item)
+        } else if (next != null && presentationChanged) {
+            upsertMediaItem(next)
         }
-        if (item == null && trashItem == null) {
+        if (next == null && trashItem == null) {
             upsertExactTombstone(ExactTombstoneEntity(expectedFence.volumeName, keyKind, keyId, expectedFence.durableGeneration))
         }
         if (presentationChanged) {
             publishMissingFolderSortKeys()
-            val next = item?.takeIf { !it.hidden() }?.timelineInstant
-            if (previous != null || next != null) {
-                advancePresentationRevision(TimelineDayAdvance.Delta(listOfNotNull(previous), listOfNotNull(next)))
+            val shown = next?.takeIf { !it.hidden() }?.timelineInstant
+            if (previous != null || shown != null) {
+                advancePresentationRevision(TimelineDayAdvance.Delta(listOfNotNull(previous), listOfNotNull(shown)))
             }
         }
         return true

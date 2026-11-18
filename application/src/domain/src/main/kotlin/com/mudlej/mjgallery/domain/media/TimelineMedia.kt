@@ -39,12 +39,14 @@ data class TimelineQuery(
 ) {
     private val resolvedZoneId: ZoneId
 
+    val dayZoneId: String get() = this.field.dayZoneId(timeZoneId)
+
     init {
         require(timeZoneId.isNotBlank())
         resolvedZoneId = ZoneId.of(timeZoneId)
     }
 
-    fun zoneId(): ZoneId = resolvedZoneId
+    fun zoneId(): ZoneId = if (field == MediaSortField.DATE_TAKEN) LOCAL_CAPTURE_ZONE else resolvedZoneId
 
     fun sectionDay(position: TimelinePosition): Long = field.sectionDay(position, resolvedZoneId)
 }

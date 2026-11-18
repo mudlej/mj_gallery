@@ -106,6 +106,27 @@ class SettingsWorkflowViewModelTest {
     }
 
     @Test
+    fun `turning on ask how to share clears a remembered choice and cannot turn it off`() = runTest(main.dispatcher.scheduler) {
+        val store = FakePreferenceStore()
+        val model = AppearanceViewModel(store, FakeLocaleAdapter())
+        runCurrent()
+
+        model.setAskHowToShare(true)
+        model.setAskHowToShare(false)
+        runCurrent()
+        assertEquals(emptyList<String>(), store.calls)
+
+        store.emit(PreferenceLoadState.Ready(AppPreferences(shareChoice = com.mudlej.mjgallery.preferences.ShareChoice.ORIGINAL)))
+        runCurrent()
+        model.setAskHowToShare(false)
+        runCurrent()
+        model.setAskHowToShare(true)
+        runCurrent()
+
+        assertEquals(listOf("share-choice:null"), store.calls)
+    }
+
+    @Test
     fun `feature locale action persists before applying locale`() = runTest(main.dispatcher.scheduler) {
         val effects = mutableListOf<String>()
         val store = FakePreferenceStore(effects)
@@ -311,6 +332,13 @@ class SettingsWorkflowViewModelTest {
             enabled: Boolean,
         ): Either<PreferenceUpdateFailure, Unit> {
             calls += "confirm-trash:$enabled"
+            return nextWrite.await()
+        }
+
+        override suspend fun updateShareChoice(
+            choice: com.mudlej.mjgallery.preferences.ShareChoice?,
+        ): Either<PreferenceUpdateFailure, Unit> {
+            calls += "share-choice:$choice"
             return nextWrite.await()
         }
 

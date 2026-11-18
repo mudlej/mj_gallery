@@ -99,7 +99,7 @@ class OrderedTimelineReader @Inject internal constructor(
         checkField(query)
         val key = DaysKey(query.timeZoneId, snapshot.presentationRevision, snapshot.accessEpoch)
         synchronized(this) { cached?.takeIf { it.first == key }?.second }?.let { return it }
-        val builder = TimelineDayIndex.Builder(snapshot.presentationRevision, query.timeZoneId)
+        val builder = TimelineDayIndex.Builder(snapshot.presentationRevision, query.dayZoneId)
         appendSectionDays(rows(query.copy(direction = TimelineDirection.OLDEST_FIRST), snapshot.presentationRevision),
             query.field, ZoneId.of(query.timeZoneId), builder)
         ensureCurrent(snapshot)

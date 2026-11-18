@@ -139,13 +139,13 @@ class AndroidMediaStoreGateway @Inject constructor(
                 } else {
                     val nowMillis = System.currentTimeMillis()
                     val zone = ZoneId.systemDefault()
-                    val undated = ArrayList<UndatedImage>(1)
-                    val row = cursor.toStagedMedia(key.volumeName, key.kind, nowMillis, zone, 0, undated)
+                    val images = ArrayList<StagedImage>(1)
+                    val row = cursor.toStagedMedia(key.volumeName, key.kind, nowMillis, zone, 0, images)
                         ?: return@withCursor MediaStoreFailure.MalformedRow(
                             key.volumeName,
                             key.kind,
                         ).left()
-                    val embedded = undated.firstOrNull()?.let { image ->
+                    val embedded = images.firstOrNull()?.let { image ->
                         captureDates.find(key.volumeName, MediaKind.IMAGE, row.mediaStoreId)
                             ?.embeddedFor(image.sources.dateModifiedSeconds, row.size)
                             ?.takeIf { captureDates.pendingIn(key.volumeName, MediaKind.IMAGE, listOf(row.mediaStoreId)).isEmpty() }
@@ -277,16 +277,16 @@ class AndroidMediaStoreGateway @Inject constructor(
             includeInactive = true,
         ) { cursor ->
             val rows = ArrayList<StagedMedia>(BATCH_SIZE)
-            val undated = ArrayList<UndatedImage>()
+            val images = ArrayList<StagedImage>()
             val held = ArrayList<StagedMedia>()
             val nowMillis = System.currentTimeMillis()
             val zone = ZoneId.systemDefault()
             suspend fun stage() {
-                if (undated.isNotEmpty()) {
-                    val ids = undated.map { rows[it.index].mediaStoreId }
+                if (images.isNotEmpty()) {
+                    val ids = images.map { rows[it.index].mediaStoreId }
                     val cached = captureDates.findIn(volume, MediaKind.IMAGE, ids).associateBy { it.mediaStoreId }
                     val waiting = if (cached.isEmpty()) emptySet() else captureDates.pendingIn(volume, MediaKind.IMAGE, ids).toSet()
-                    for (image in undated) {
+                    for (image in images) {
                         val row = rows[image.index]
                         val embedded = cached[row.mediaStoreId]
                             ?.embeddedFor(image.sources.dateModifiedSeconds, row.size) ?: continue
@@ -295,7 +295,7 @@ class AndroidMediaStoreGateway @Inject constructor(
                         )
                         if (row.mediaStoreId in waiting) held += dated else rows[image.index] = dated
                     }
-                    undated.clear()
+                    images.clear()
                 }
                 runSink.stage(rows)
                 rows.clear()
@@ -307,7 +307,7 @@ class AndroidMediaStoreGateway @Inject constructor(
             }
             while (cursor.moveToNext()) {
                 currentCoroutineContext().ensureActive()
-                val row = cursor.toStagedMedia(volume, kind, nowMillis, zone, rows.size, undated)
+                val row = cursor.toStagedMedia(volume, kind, nowMillis, zone, rows.size, images)
                     ?: return@withCursor MediaStoreFailure.MalformedRow(volume, kind).left()
                 rows += row
                 if (rows.size == BATCH_SIZE) stage()
@@ -387,7 +387,7 @@ class AndroidMediaStoreGateway @Inject constructor(
         }
     }
 
-    private class UndatedImage(val index: Int, val sources: TimelineDateSources)
+    private class StagedImage(val index: Int, val sources: TimelineDateSources)
 
     private fun Cursor.toStagedMedia(
         volume: String,
@@ -395,7 +395,7 @@ class AndroidMediaStoreGateway @Inject constructor(
         nowMillis: Long,
         zone: ZoneId,
         index: Int,
-        undated: MutableList<UndatedImage>,
+        images: MutableList<StagedImage>,
     ): StagedMedia? {
         val id = getLong(getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
         val dateTaken = getLong(getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_TAKEN))
@@ -408,7 +408,7 @@ class AndroidMediaStoreGateway @Inject constructor(
             dateAddedSeconds = dateAdded,
             displayName = displayName,
         )
-        if (kind == MediaKind.IMAGE && dateTaken <= 0L) undated += UndatedImage(index, sources)
+        if (kind == MediaKind.IMAGE) images += StagedImage(index, sources)
         val instant = timelineInstant(sources, nowMillis, zone)
         return StagedMedia(
             volumeName = volume,

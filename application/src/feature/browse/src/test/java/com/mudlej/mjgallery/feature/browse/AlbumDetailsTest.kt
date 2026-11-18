@@ -9,7 +9,6 @@ import com.mudlej.mjgallery.library.AlbumDetailsReader
 import com.mudlej.mjgallery.library.AlbumReaderFailure
 import com.mudlej.mjgallery.library.StorageVolumeLabels
 import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
@@ -22,22 +21,20 @@ class AlbumDetailsTest {
     companion object { init { System.setProperty("kotlinx.coroutines.fast.service.loader", "false") } }
     private val camera = AlbumId("external_primary", "DCIM/Camera/")
     private val trips = AlbumId("external_primary", "Pictures/Trips/")
-    private val utc = ZoneId.of("UTC")
     private val us = detailsFormatter("MMM d, y", Locale.US, java.time.format.DateTimeFormatter.ISO_LOCAL_DATE)
 
     @Test fun `date range collapses to one date on the same day`() {
         val morning = millis(2024, 6, 1, 8)
         val night = millis(2024, 6, 1, 23)
-        assertEquals("Jun 1, 2024" to null, albumDateRange(morning, night, us, utc))
-        assertEquals("Jan 2, 2023" to "Jun 1, 2024", albumDateRange(millis(2023, 1, 2, 12), night, us, utc))
-        assertNull(albumDateRange(null, null, us, utc))
+        assertEquals("Jun 1, 2024" to null, albumDateRange(morning, night, us))
+        assertEquals("Jan 2, 2023" to "Jun 1, 2024", albumDateRange(millis(2023, 1, 2, 12), night, us))
+        assertNull(albumDateRange(null, null, us))
     }
 
-    @Test fun `date range uses the device zone for day boundaries`() {
+    @Test fun `date range reads local capture days without a device zone`() {
         val late = millis(2024, 6, 1, 23)
         val next = millis(2024, 6, 2, 1)
-        assertEquals("Jun 1, 2024" to "Jun 2, 2024", albumDateRange(late, next, us, utc))
-        assertEquals("Jun 2, 2024" to null, albumDateRange(late, next, us, ZoneId.of("Asia/Beirut")))
+        assertEquals("Jun 1, 2024" to "Jun 2, 2024", albumDateRange(late, next, us))
     }
 
     @Test fun `details load then dismiss`() = runBlocking {

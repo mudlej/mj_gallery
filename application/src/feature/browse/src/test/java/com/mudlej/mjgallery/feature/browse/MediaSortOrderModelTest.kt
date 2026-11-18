@@ -95,6 +95,7 @@ class MediaSortOrderModelTest {
         override suspend fun updateAlbumsLayout(layout: CollectionLayout) = Unit.right()
         override suspend fun updateFoldersLayout(layout: CollectionLayout) = Unit.right()
         override suspend fun updateNavigationAnimations(enabled: Boolean) = Unit.right()
+        override suspend fun updateShareChoice(choice: com.mudlej.mjgallery.preferences.ShareChoice?) = Unit.right()
         override suspend fun updateConfirmTrash(enabled: Boolean) = Unit.right()
         override suspend fun recordHideTipShown() = Unit.right()
         override suspend fun disableHideTip() = Unit.right()

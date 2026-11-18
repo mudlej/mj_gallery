@@ -21,15 +21,13 @@ import androidx.room.withTransaction
 import com.mudlej.mjgallery.domain.media.TIMELINE_DATE_RULE_VERSION
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
-import java.time.ZoneId
 import javax.inject.Inject
 
 internal class AndroidCaptureDateSource @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : CaptureDateSource {
-    override fun rows(volumeName: String, kind: MediaKind, undatedOnly: Boolean, generationAfter: Long?): List<DateRow>? = try {
-        val selection = ACTIVE + (if (undatedOnly) " AND $UNDATED" else "") +
-            if (generationAfter != null) " AND ${MediaStore.MediaColumns.GENERATION_MODIFIED} > ?" else ""
+    override fun rows(volumeName: String, kind: MediaKind, generationAfter: Long?): List<DateRow>? = try {
+        val selection = ACTIVE + if (generationAfter != null) " AND ${MediaStore.MediaColumns.GENERATION_MODIFIED} > ?" else ""
         context.contentResolver.query(
             if (kind == MediaKind.IMAGE) MediaStore.Images.Media.getContentUri(volumeName)
             else MediaStore.Video.Media.getContentUri(volumeName),
@@ -69,7 +67,7 @@ internal class AndroidCaptureDateSource @Inject constructor(
         null
     }
 
-    override fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long, zone: ZoneId): CaptureProbe = try {
+    override fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long): CaptureProbe = try {
         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.getContentUri(volumeName), mediaStoreId)
         context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
             val exif = ExifInterface(descriptor.fileDescriptor)
@@ -84,7 +82,6 @@ internal class AndroidCaptureDateSource @Inject constructor(
                         modifiedOffset = exif.getAttribute(ExifInterface.TAG_OFFSET_TIME),
                     ),
                     nowMillis,
-                    zone,
                 ),
             )
         } ?: CaptureProbe.Failed
@@ -96,7 +93,6 @@ internal class AndroidCaptureDateSource @Inject constructor(
 
     private companion object {
         const val ACTIVE = "${MediaStore.MediaColumns.IS_PENDING} = 0 AND ${MediaStore.MediaColumns.IS_TRASHED} = 0"
-        const val UNDATED = "(${MediaStore.MediaColumns.DATE_TAKEN} IS NULL OR ${MediaStore.MediaColumns.DATE_TAKEN} <= 0)"
         val PROJECTION = arrayOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,

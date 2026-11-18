@@ -65,8 +65,11 @@ fun compareNameSortKeys(left: String, right: String): Int {
     return (left.length - i).compareTo(right.length - j)
 }
 
+fun MediaSortField.dayZoneId(deviceZoneId: String): String =
+    if (this == MediaSortField.DATE_TAKEN) LOCAL_CAPTURE_ZONE.id else deviceZoneId
+
 fun MediaSortField.sectionDay(position: TimelinePosition, zone: ZoneId): Long = when (this) {
-    MediaSortField.DATE_TAKEN -> Instant.ofEpochMilli(position.timelineInstant).atZone(zone).toLocalDate().toEpochDay()
+    MediaSortField.DATE_TAKEN -> localCaptureEpochDay(position.timelineInstant)
     MediaSortField.DATE_ADDED -> Instant.ofEpochSecond(position.dateAdded.coerceAtMost(MAX_DATE_ADDED_SECONDS))
         .atZone(zone).toLocalDate().toEpochDay()
     MediaSortField.NAME, MediaSortField.SIZE -> UNGROUPED_SECTION_DAY

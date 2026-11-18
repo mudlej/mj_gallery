@@ -44,8 +44,8 @@ internal sealed interface CaptureProbe {
 }
 
 internal interface CaptureDateSource {
-    fun rows(volumeName: String, kind: MediaKind, undatedOnly: Boolean, generationAfter: Long?): List<DateRow>?
-    fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long, zone: ZoneId): CaptureProbe
+    fun rows(volumeName: String, kind: MediaKind, generationAfter: Long?): List<DateRow>?
+    fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long): CaptureProbe
 }
 
 internal interface CaptureDateStore {
@@ -167,12 +167,12 @@ class CaptureDateResolver internal constructor(
         val complete = full || volume !in completed
         val after = if (complete) null else highestGeneration[volume]
         val rows = ArrayList<DateRow>()
-        if (!scope.imagesDenied) rows += source.rows(volume, MediaKind.IMAGE, !full, after) ?: return true
-        if (full && !scope.videosDenied) rows += source.rows(volume, MediaKind.VIDEO, false, null) ?: return true
+        if (!scope.imagesDenied) rows += source.rows(volume, MediaKind.IMAGE, after) ?: return true
+        if (full && !scope.videosDenied) rows += source.rows(volume, MediaKind.VIDEO, null) ?: return true
         if (rows.isEmpty() && !complete) return true
-        val undated = rows.filter(DateRow::undatedImage).map(DateRow::mediaStoreId)
-        val cached = store.cached(volume, if (complete) null else undated)
-        if (complete && !scope.imagesDenied) store.prune(volume, (cached.keys - undated.toSet()).toList())
+        val images = rows.filter { it.kind == MediaKind.IMAGE }.map(DateRow::mediaStoreId)
+        val cached = store.cached(volume, if (complete) null else images)
+        if (complete && !scope.imagesDenied) store.prune(volume, (cached.keys - images.toSet()).toList())
         var top = if (complete) -1L else highestGeneration[volume] ?: -1L
         val now = nowMillis()
         val zone = zone()
@@ -183,12 +183,12 @@ class CaptureDateResolver internal constructor(
             for (row in chunk) {
                 currentCoroutineContext().ensureActive()
                 top = maxOf(top, row.generationModified)
-                val embedded = if (row.undatedImage) embedded(volume, row, cached, cache, now, zone) else null
+                val embedded = if (row.kind == MediaKind.IMAGE) embedded(volume, row, cached, cache, now) else null
                 val sources = TimelineDateSources(
-                    row.dateTakenMillis, row.dateModifiedSeconds, row.dateAddedSeconds, row.displayName,
+                    row.dateTakenMillis, row.dateModifiedSeconds, row.dateAddedSeconds, row.displayName, embedded,
                 )
-                val instant = timelineInstant(sources.copy(embedded = embedded), now, zone)
-                val decides = embedded != null && instant != timelineInstant(sources, now, zone)
+                val instant = timelineInstant(sources, now, zone)
+                val decides = embedded != null && instant == embedded.localMillis
                 if (!decides && !full) continue
                 if (decides) embeddedIds += row.mediaStoreId
                 wanted += PendingDateEntity(volume, row.kind, row.mediaStoreId, row.generationModified, instant)
@@ -214,15 +214,14 @@ class CaptureDateResolver internal constructor(
         cached: Map<Long, CaptureDateEntity>,
         cache: MutableList<CaptureDateEntity>,
         now: Long,
-        zone: ZoneId,
     ): EmbeddedCaptureDate? {
         val known = cached[row.mediaStoreId]?.takeIf { it.matches(row.dateModifiedSeconds, row.size) }
         if (known != null) return known.embeddedFor(row.dateModifiedSeconds, row.size)
         if (row.mimeType.lowercase() in UNPROBED_MIME_TYPES) return null
-        val probe = source.probe(volume, row.mediaStoreId, now, zone) as? CaptureProbe.Read ?: return null
+        val probe = source.probe(volume, row.mediaStoreId, now) as? CaptureProbe.Read ?: return null
         cache += CaptureDateEntity(
             volume, MediaKind.IMAGE, row.mediaStoreId, row.dateModifiedSeconds, row.size,
-            probe.date?.instantMillis, probe.date?.weak == true,
+            probe.date?.localMillis, probe.date?.weak == true, probe.date?.offsetSeconds,
         )
         return probe.date
     }
@@ -241,8 +240,6 @@ class CaptureDateResolver internal constructor(
         val UNPROBED_MIME_TYPES = setOf("image/gif", "image/bmp", "image/x-ms-bmp", "image/svg+xml")
     }
 }
-
-private val DateRow.undatedImage get() = kind == MediaKind.IMAGE && dateTakenMillis <= 0L
 
 private fun PendingDateEntity.needed(indexed: IndexedDate?, fromFile: Boolean): Boolean = when {
     indexed == null || indexed.generationModified < generationModified -> fromFile

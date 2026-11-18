@@ -53,6 +53,17 @@ class ConfirmationAndHideTipPreferenceTest {
     }
 
     @Test
+    fun `a share choice is saved, read back, and cleared`() = runBlocking {
+        val store = store(file("share"))
+
+        assertEquals(null, ready(store).shareChoice)
+        assertTrue(store.updateShareChoice(ShareChoice.WITHOUT_METADATA).isRight())
+        assertEquals(ShareChoice.WITHOUT_METADATA, ready(store).shareChoice)
+        assertTrue(store.updateShareChoice(null).isRight())
+        assertEquals(null, ready(store).shareChoice)
+    }
+
+    @Test
     fun `each recorded showing increments the count`() = runBlocking {
         val store = store(file("count"))
 

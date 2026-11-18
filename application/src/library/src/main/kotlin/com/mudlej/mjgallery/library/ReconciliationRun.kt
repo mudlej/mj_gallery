@@ -16,6 +16,9 @@ internal abstract class ReconciliationRun(
         if (rows.isEmpty()) return
         roomWrite {
             dao.insertStaging(rows.map { row -> row.toStaging(id, accessEpoch) })
+            rows.groupBy { it.volumeName to it.kind }.forEach { (key, group) ->
+                group.map(StagedMedia::mediaStoreId).chunked(CARRY_CHUNK).forEach { dao.carryIndexedDates(id, key.first, key.second, it) }
+            }
         }
     }
 
@@ -135,3 +138,5 @@ internal fun StagedMedia.toTrashItem(epoch: Long, knownTrashedAtMillis: Long? = 
         volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height, durationMillis,
         timelineInstant, dateAdded, generationModified, size, epoch, generationAdded, expiresAtSeconds, knownTrashedAtMillis,
     )
+
+private const val CARRY_CHUNK = 900

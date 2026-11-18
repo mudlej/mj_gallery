@@ -32,8 +32,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.mudlej.mjgallery.design.LocalMjVerticalHinge
+import com.mudlej.mjgallery.domain.media.LOCAL_CAPTURE_ZONE
 import com.mudlej.mjgallery.domain.media.MediaKey
-import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.domain.media.TimelineDirection
@@ -42,10 +42,9 @@ import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.TimelinePositionComparator
 import com.mudlej.mjgallery.domain.media.TimelineQuery
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
-import com.mudlej.mjgallery.domain.media.sectionDay
+import com.mudlej.mjgallery.domain.media.localCaptureEpochDay
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
-import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -59,16 +58,16 @@ internal class HiddenAlbumPages(val pages: List<TimelinePageItem>, val days: Tim
     fun ordinalOf(key: MediaKey): Int = ordinals[key] ?: -1
 }
 
-internal fun hiddenAlbumPages(items: List<MediaTile>, zone: ZoneId): HiddenAlbumPages {
+internal fun hiddenAlbumPages(items: List<MediaTile>): HiddenAlbumPages {
     val positions = items.map { TimelinePosition(it.timelineInstant, it.dateAdded, it.key) }
     val ordered = if (positions.zipWithNext().all { (a, b) -> TimelinePositionComparator.compare(a, b) <= 0 }) items.indices.toList()
         else items.indices.sortedWith { a, b -> TimelinePositionComparator.compare(positions[a], positions[b]) }
     val pages = ArrayList<TimelinePageItem>(items.size)
     ordered.forEachIndexed { ordinal, index ->
-        val day = MediaSortField.DATE_TAKEN.sectionDay(positions[index], zone)
+        val day = localCaptureEpochDay(positions[index].timelineInstant)
         pages += TimelinePageItem(items[index], positions[index], ordinal, 0L, day, day != pages.lastOrNull()?.epochDay)
     }
-    val builder = TimelineDayIndex.Builder(0L, zone.id)
+    val builder = TimelineDayIndex.Builder(0L, LOCAL_CAPTURE_ZONE.id)
     var end = pages.size
     while (end > 0) {
         val day = pages[end - 1].epochDay
@@ -125,7 +124,7 @@ internal fun HiddenAlbumGrid(
             val width = ((gutter?.startWidthPx ?: (constraints.maxWidth - 2 * padding)) - with(density) { 16.dp.roundToPx() })
                 .coerceAtLeast(1)
             prepared = withContext(Dispatchers.Default) {
-                val pages = hiddenAlbumPages(items, ZoneId.systemDefault())
+                val pages = hiddenAlbumPages(items)
                 val days = pages.days
                 val heights = IntArray(days.size) { displayDay ->
                     ensureActive()

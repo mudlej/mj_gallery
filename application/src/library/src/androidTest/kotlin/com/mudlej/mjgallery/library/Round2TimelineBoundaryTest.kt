@@ -6,6 +6,7 @@ import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.mudlej.mjgallery.domain.media.LOCAL_CAPTURE_ZONE
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
@@ -155,10 +156,10 @@ class Round2TimelineBoundaryTest {
     fun dateSeekUsesLocalDayAcrossDstAndDirectionWithoutChangingChronology() = runTest {
         val zone = ZoneId.of("America/New_York")
         val dstDate = LocalDate.of(2026, 3, 8)
-        val previous = dstDate.minusDays(1).atTime(23, 30).atZone(zone).toInstant().toEpochMilli()
-        val early = dstDate.atTime(1, 30).atZone(zone).toInstant().toEpochMilli()
-        val late = dstDate.atTime(3, 30).atZone(zone).toInstant().toEpochMilli()
-        val next = dstDate.plusDays(1).atTime(0, 30).atZone(zone).toInstant().toEpochMilli()
+        val previous = dstDate.minusDays(1).atTime(23, 30).atZone(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
+        val early = dstDate.atTime(1, 30).atZone(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
+        val late = dstDate.atTime(3, 30).atZone(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
+        val next = dstDate.plusDays(1).atTime(0, 30).atZone(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
         publish(
             listOf(
                 staged("external_primary", MediaKind.IMAGE, 4, next, 4),

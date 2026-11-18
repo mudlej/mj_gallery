@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.feature.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
+import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.MediaShareFailure
 import com.mudlej.mjgallery.library.MediaShareLaunchFailure
@@ -13,16 +14,29 @@ import com.mudlej.mjgallery.library.MediaShareValidator
 import com.mudlej.mjgallery.media.privacy.PrivateShareCopy
 import com.mudlej.mjgallery.media.privacy.PrivateShareExporter
 import com.mudlej.mjgallery.media.privacy.PrivateShareSource
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
+import com.mudlej.mjgallery.preferences.ShareChoice
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class MediaShareMode { ORIGINAL, PRIVATE }
+
+internal const val REMEMBERED_SHARE_VIDEO_LIMIT = 5L * 1024 * 1024
+
+internal fun shareChoiceApplies(items: List<MediaTile>): Boolean =
+    items.isNotEmpty() && items.all { it.key.kind == MediaKind.IMAGE || it.size < REMEMBERED_SHARE_VIDEO_LIMIT }
 
 internal data class MediaShareClaim(val items: List<MediaTile>, val mode: MediaShareMode, val copies: List<PrivateShareCopy> = emptyList()) {
     fun payload(): MediaSharePayload = if (mode == MediaShareMode.PRIVATE) {
@@ -32,7 +46,7 @@ internal data class MediaShareClaim(val items: List<MediaTile>, val mode: MediaS
 
 internal sealed interface MediaShareState {
     data object Idle : MediaShareState
-    data class Review(val items: List<MediaTile>) : MediaShareState
+    data class Review(val items: List<MediaTile>, val offerRemember: Boolean = false, val remember: Boolean = false) : MediaShareState
     data class Checking(val id: Long, val mode: MediaShareMode) : MediaShareState
     data class Stripping(val id: Long, val done: Int, val total: Int) : MediaShareState
     data class Partial(val result: MediaShareValidation, val mode: MediaShareMode = MediaShareMode.ORIGINAL,
@@ -47,7 +61,11 @@ internal sealed interface MediaShareState {
 class MediaShareViewModel @Inject constructor(
     private val validator: MediaShareValidator,
     private val exporter: PrivateShareExporter,
+    private val preferences: PreferenceStore,
 ) : ViewModel() {
+    private val storedChoice = preferences.state
+        .map { (it as? PreferenceLoadState.Ready)?.preferences?.shareChoice }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private val mutableState = MutableStateFlow<MediaShareState>(MediaShareState.Idle)
     internal val state = mutableState.asStateFlow()
     private var nextId = 0L
@@ -60,13 +78,24 @@ class MediaShareViewModel @Inject constructor(
         if (state.value != MediaShareState.Idle || items.isEmpty() || unlock?.value == false) return
         lockWatch?.cancel()
         this.unlock = unlock
-        mutableState.value = MediaShareState.Review(items.distinctBy { it.key })
+        val distinct = items.distinctBy { it.key }
+        val remembered = storedChoice.value?.takeIf { shareChoiceApplies(distinct) }
+        if (remembered == null) mutableState.value = reviewOf(distinct) else check(distinct, remembered.mode())
         if (unlock != null) lockWatch = viewModelScope.launch { unlock.first { !it }; dismiss() }
     }
 
+    internal fun setRemember(remember: Boolean) {
+        mutableState.value = (state.value as? MediaShareState.Review)?.takeIf { it.offerRemember }?.copy(remember = remember) ?: return
+    }
+
+    private fun reviewOf(items: List<MediaTile>) = MediaShareState.Review(items, offerRemember = shareChoiceApplies(items))
+
     internal fun confirm(mode: MediaShareMode = MediaShareMode.ORIGINAL) {
         when (val current = state.value) {
-            is MediaShareState.Review -> check(current.items, mode)
+            is MediaShareState.Review -> {
+                if (current.offerRemember && current.remember) remember(mode)
+                check(current.items, mode)
+            }
             is MediaShareState.Partial -> when {
                 current.result.readable.isEmpty() -> Unit
                 current.copies.isNotEmpty() -> ready(current.result.readable, current.copies)
@@ -109,7 +138,7 @@ class MediaShareViewModel @Inject constructor(
 
     private fun ready(items: List<MediaTile>, copies: List<PrivateShareCopy>) {
         mutableState.value = if (exporter.available(copies)) MediaShareState.Ready(++nextId, items, MediaShareMode.PRIVATE, copies)
-            else MediaShareState.Review(items)
+            else reviewOf(items)
     }
 
     internal suspend fun claim(id: Long): MediaShareClaim? {
@@ -118,7 +147,7 @@ class MediaShareViewModel @Inject constructor(
         if (ready.id != id || claimingId == id) return null
         if (ready.mode == MediaShareMode.PRIVATE) {
             if (!exporter.available(ready.copies)) {
-                mutableState.value = MediaShareState.Review(ready.items)
+                mutableState.value = reviewOf(ready.items)
                 return null
             }
             mutableState.value = MediaShareState.Idle
@@ -150,6 +179,13 @@ class MediaShareViewModel @Inject constructor(
         unlock = null
         mutableState.value = MediaShareState.Idle
     }
+
+    private fun remember(mode: MediaShareMode) {
+        val choice = if (mode == MediaShareMode.PRIVATE) ShareChoice.WITHOUT_METADATA else ShareChoice.ORIGINAL
+        viewModelScope.launch { withContext(NonCancellable) { preferences.updateShareChoice(choice) } }
+    }
+
+    private fun ShareChoice.mode() = if (this == ShareChoice.WITHOUT_METADATA) MediaShareMode.PRIVATE else MediaShareMode.ORIGINAL
 
     private fun locked(): Boolean = (unlock?.value == false).also { if (it) dismiss() }
 }

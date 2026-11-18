@@ -22,7 +22,6 @@ data class FileDetails(
 
 sealed interface TakenTime {
     data class Recorded(val dateTime: LocalDateTime, val offset: ZoneOffset?) : TakenTime
-    data class Instant(val epochMillis: Long) : TakenTime
 }
 
 data class DateDetails(val taken: TakenTime? = null, val addedMillis: Long? = null, val modifiedMillis: Long? = null)
@@ -91,7 +90,9 @@ fun MediaTile.tileDetails(): MediaDetails = MediaDetails(
 
 fun MediaTile.details(store: MediaStoreDetails?, probed: ProbedMetadata?): MediaDetails {
     val base = tileDetails()
-    val taken = probed?.recorded ?: store?.dateTakenMillis?.takeIf { it > 0L }?.let(TakenTime::Instant)
+    val taken = probed?.recorded ?: store?.dateTakenMillis?.takeIf { it > 0L }?.let {
+        TakenTime.Recorded(LocalDateTime.ofEpochSecond(Math.floorDiv(timelineInstant, 1_000L), 0, ZoneOffset.UTC), null)
+    }
     val orientation = probed?.orientation ?: store?.orientationDegrees?.let { ImageOrientation(it, false) }
     val video = base.video?.let { tile ->
         val probe = probed?.video ?: return@let tile

@@ -115,6 +115,7 @@ internal sealed interface AppearanceAction {
     ) : AppearanceAction
     data class NavigationAnimations(val enabled: Boolean) : AppearanceAction
     data class ConfirmTrash(val enabled: Boolean) : AppearanceAction
+    data object AskHowToShare : AppearanceAction
 }
 
 internal data class AppearanceWorkflowState(
@@ -183,6 +184,10 @@ internal class AppearanceViewModel @Inject constructor(
 
     fun setConfirmTrash(enabled: Boolean) = admit(AppearanceAction.ConfirmTrash(enabled))
 
+    fun setAskHowToShare(enabled: Boolean) {
+        if (enabled && mutableState.value.preferences?.shareChoice != null) admit(AppearanceAction.AskHowToShare)
+    }
+
     fun retry() {
         if (mutableState.value.readFailure != null) {
             observePreferences()
@@ -209,6 +214,7 @@ internal class AppearanceViewModel @Inject constructor(
                 is AppearanceAction.MediaGrid -> store.updateMediaGridDensity(action.surface, action.profile, action.value)
                 is AppearanceAction.NavigationAnimations -> store.updateNavigationAnimations(action.enabled)
                 is AppearanceAction.ConfirmTrash -> store.updateConfirmTrash(action.enabled)
+                AppearanceAction.AskHowToShare -> store.updateShareChoice(null)
             }
             mutableState.update {
                 it.copy(
@@ -273,6 +279,7 @@ fun AppearanceRoute(
             expandedFolderMediaGridDensity = preferences.expandedFolderMediaGridDensity,
             navigationAnimations = preferences.navigationAnimations,
             confirmTrash = preferences.confirmTrash,
+            askHowToShare = preferences.shareChoice == null,
             loading = workflow.loading,
             updateInProgress = workflow.updating,
             failureMessage = failureId?.let {
@@ -291,6 +298,7 @@ fun AppearanceRoute(
             onSelectMediaGridDensity = model::selectMediaGrid,
             onSetNavigationAnimations = model::setNavigationAnimations,
             onSetConfirmTrash = model::setConfirmTrash,
+            onSetAskHowToShare = model::setAskHowToShare,
             onRetry = model::retry,
         ),
     )

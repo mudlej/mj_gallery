@@ -22,6 +22,7 @@ import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePosition
@@ -46,7 +47,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class TimelineTimeZoneEffectTest {
     @Test
-    fun broadcastAndForegroundResamplePreserveDirectionRejectOldIndexAndDisposeReceiver() = runBlocking {
+    fun dateAddedBroadcastAndForegroundResamplePreserveDirectionRejectOldIndexAndDisposeReceiver() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = RecordingContext(instrumentation.targetContext)
         val owner = object : LifecycleOwner {
@@ -61,7 +62,7 @@ class TimelineTimeZoneEffectTest {
             owner.lifecycle.currentState = Lifecycle.State.CREATED
             model = TimelineViewModel(MutableStateFlow(LibraryState.Ready(MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL), 100, 7)), reader, SavedStateHandle())
             store.put("timeline", model)
-            model.updateQuery(TimelineQuery(TimelineDirection.OLDEST_FIRST, zone))
+            model.updateQuery(TimelineQuery(TimelineDirection.OLDEST_FIRST, zone, MediaSortField.DATE_ADDED))
         }
         try {
             ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
@@ -103,6 +104,46 @@ class TimelineTimeZoneEffectTest {
         } finally { instrumentation.runOnMainSync { store.clear() } }
     }
 
+    @Test
+    fun aZoneChangeLeavesDateTakenDaysAndTheOpenGenerationAlone() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = RecordingContext(instrumentation.targetContext)
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry.createUnsafe(this)
+        }
+        val reader = Reader()
+        val store = ViewModelStore()
+        var zone = "America/Los_Angeles"
+        lateinit var model: TimelineViewModel
+        instrumentation.runOnMainSync {
+            owner.lifecycle.currentState = Lifecycle.State.CREATED
+            model = TimelineViewModel(MutableStateFlow(LibraryState.Ready(MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL), 100, 7)), reader, SavedStateHandle())
+            store.put("timeline", model)
+            model.updateQuery(TimelineQuery(TimelineDirection.NEWEST_FIRST, zone))
+        }
+        try {
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.setContent { TimelineTimeZoneEffect(context, owner.lifecycle, model::updateTimeZone) { zone } }
+                    owner.lifecycle.currentState = Lifecycle.State.STARTED
+                }
+                val before = awaitContent(model, zone, false)
+                assertEquals("UTC", before.navigationIndex!!.timeZoneId)
+                withTimeout(5_000) { while (context.receiver == null) delay(10) }
+                instrumentation.runOnMainSync {
+                    zone = "America/New_York"
+                    context.receiver!!.onReceive(context, Intent(Intent.ACTION_TIMEZONE_CHANGED))
+                    owner.lifecycle.currentState = Lifecycle.State.CREATED
+                    owner.lifecycle.currentState = Lifecycle.State.STARTED
+                }
+                delay(500)
+                val after = model.presentation.value.state as TimelineScreenState.Content
+                assertEquals(before.generationIdentity, after.generationIdentity)
+                assertSame(before.navigationIndex, after.navigationIndex)
+            }
+        } finally { instrumentation.runOnMainSync { store.clear() } }
+    }
+
     private suspend fun awaitContent(model: TimelineViewModel, zone: String, unavailable: Boolean) = withTimeout(5_000) {
         model.presentation.first {
             val content = it.state as? TimelineScreenState.Content
@@ -131,7 +172,7 @@ class TimelineTimeZoneEffectTest {
     private class Reader : SingleDayTimelineReader() {
         var returnOldIndex = false
         override suspend fun prepareNavigation(query: TimelineQuery) =
-            TimelineDayIndex.Builder(7, if (returnOldIndex) "UTC" else query.timeZoneId).apply { append(0, 100) }.build().right()
+            TimelineDayIndex.Builder(7, if (returnOldIndex) "UTC" else query.dayZoneId).apply { append(0, 100) }.build().right()
         override suspend fun open(query: TimelineQuery, target: TimelineTarget) = run {
             val key = requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull())
             val position = TimelinePosition(1_000, 1, key)

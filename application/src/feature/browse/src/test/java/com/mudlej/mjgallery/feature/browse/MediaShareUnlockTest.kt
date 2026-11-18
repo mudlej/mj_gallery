@@ -30,7 +30,7 @@ class MediaShareUnlockTest {
 
     @Test fun `the unlock ending while metadata is removed ends the share and nothing is claimed later`() = runBlocking {
         val exporter = Exporter().apply { pending = CompletableDeferred() }
-        val model = MediaShareViewModel(Validator(), exporter)
+        val model = MediaShareViewModel(Validator(), exporter, ConfirmStore())
         try {
             model.review(listOf(a, b), unlocked); model.confirm(MediaShareMode.PRIVATE)
             assertTrue(model.state.value is MediaShareState.Stripping)
@@ -45,7 +45,7 @@ class MediaShareUnlockTest {
 
     @Test fun `the unlock ending while checking ends the share and nothing is claimed later`() = runBlocking {
         val validator = Validator().apply { pending = CompletableDeferred() }
-        val model = MediaShareViewModel(validator, Exporter())
+        val model = MediaShareViewModel(validator, Exporter(), ConfirmStore())
         try {
             model.review(listOf(a), unlocked); model.confirm(MediaShareMode.ORIGINAL)
             assertTrue(model.state.value is MediaShareState.Checking)
@@ -59,7 +59,7 @@ class MediaShareUnlockTest {
 
     @Test fun `the unlock ending closes a ready, partial or review share`() = runBlocking {
         val exporter = Exporter()
-        val model = MediaShareViewModel(Validator(), exporter)
+        val model = MediaShareViewModel(Validator(), exporter, ConfirmStore())
         try {
             model.review(listOf(a), unlocked); model.confirm(MediaShareMode.PRIVATE)
             assertTrue(model.state.value is MediaShareState.Ready)
@@ -82,7 +82,7 @@ class MediaShareUnlockTest {
     }
 
     @Test fun `a share is refused when the unlock has already ended`() = runBlocking {
-        val model = MediaShareViewModel(Validator(), Exporter())
+        val model = MediaShareViewModel(Validator(), Exporter(), ConfirmStore())
         unlocked.value = false
         model.review(listOf(a), unlocked)
         assertEquals(MediaShareState.Idle, model.state.value)
@@ -95,7 +95,7 @@ class MediaShareUnlockTest {
             override val replayCache get() = listOf(value)
             override suspend fun collect(collector: FlowCollector<Boolean>): Nothing = awaitCancellation()
         }
-        val model = MediaShareViewModel(Validator(), Exporter())
+        val model = MediaShareViewModel(Validator(), Exporter(), ConfirmStore())
         try {
             model.review(listOf(a), silent); model.confirm(MediaShareMode.PRIVATE)
             val ready = model.state.value as MediaShareState.Ready
@@ -106,7 +106,7 @@ class MediaShareUnlockTest {
     }
 
     @Test fun `a share outside Hidden is unaffected by the unlock`() = runBlocking {
-        val model = MediaShareViewModel(Validator(), Exporter())
+        val model = MediaShareViewModel(Validator(), Exporter(), ConfirmStore())
         try {
             model.review(listOf(a)); model.confirm(MediaShareMode.PRIVATE)
             val ready = model.state.value as MediaShareState.Ready

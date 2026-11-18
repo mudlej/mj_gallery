@@ -192,7 +192,7 @@ class TimelineCollectionStateTest {
                 flowOf(PagingData.empty())).right()
         }
 
-        override suspend fun prepareNavigation(query: TimelineQuery) = TimelineDayIndex.Builder(revision, query.timeZoneId).apply {
+        override suspend fun prepareNavigation(query: TimelineQuery) = TimelineDayIndex.Builder(revision, query.dayZoneId).apply {
             val items = indexCount ?: count
             if (items > 0) append(0, items)
         }.build().right()

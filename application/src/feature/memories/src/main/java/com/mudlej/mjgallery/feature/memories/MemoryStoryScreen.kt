@@ -196,8 +196,7 @@ fun MemoryStoryScreen(
     )
     val locale = LocalConfiguration.current.locales[0]
     val context = LocalContext.current
-    val zoneId = state.cohort?.timeZoneId ?: "UTC"
-    val formats = remember(locale, zoneId, context) { MemoryStoryFormats(locale, zoneId, DateFormat.is24HourFormat(context)) }
+    val formats = remember(locale, context) { MemoryStoryFormats(locale, DateFormat.is24HourFormat(context)) }
     val cardFormats = remember(locale) { MemoryFormats(locale) }
     val labels = memoryStoryLabels(state, formats, cardFormats)
     val chromeShown = touchExploration || !gestures.holding

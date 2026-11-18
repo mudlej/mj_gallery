@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.library
 
+import com.mudlej.mjgallery.domain.media.LOCAL_CAPTURE_ZONE
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelinePosition
@@ -26,7 +27,7 @@ internal class MemoriesTestLibrary(val zone: ZoneId = ZoneId.of("Asia/Kolkata"))
 
     fun close() = fixture.close()
 
-    fun at(date: LocalDate, offsetMillis: Long = 0L): Long = date.atStartOfDay(zone).toInstant().toEpochMilli() + offsetMillis
+    fun at(date: LocalDate, offsetMillis: Long = 0L): Long = date.atStartOfDay(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli() + offsetMillis
 
     fun row(id: Long, instant: Long, added: Long = id, kind: MediaKind = MediaKind.IMAGE, volume: String = PRIMARY,
         path: String? = CAMERA) = fixture.staged(volume, kind, id, instant, added).copy(relativePath = path)

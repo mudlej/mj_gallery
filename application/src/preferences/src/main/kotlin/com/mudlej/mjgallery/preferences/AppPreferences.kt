@@ -107,6 +107,12 @@ enum class CollectionLayout {
 }
 
 @Serializable
+enum class ShareChoice {
+    ORIGINAL,
+    WITHOUT_METADATA,
+}
+
+@Serializable
 data class AppPreferences(
     val selectedRoot: RootDestination = RootDestination.TIMELINE,
     val locale: AppLocale = AppLocale.SYSTEM,
@@ -128,6 +134,7 @@ data class AppPreferences(
     val timelineSortField: MediaSortField = MediaSortField.DATE_TAKEN,
     val navigationAnimations: Boolean = true,
     val confirmTrash: Boolean = true,
+    val shareChoice: ShareChoice? = null,
     val hideTipShown: Int = 0,
     val hideTipEnabled: Boolean = true,
     val secondaryRoutes: List<SecondaryRouteDescriptor> = emptyList(),
@@ -214,6 +221,8 @@ interface PreferenceStore {
     suspend fun updateNavigationAnimations(enabled: Boolean): Either<PreferenceUpdateFailure, Unit>
 
     suspend fun updateConfirmTrash(enabled: Boolean): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun updateShareChoice(choice: ShareChoice?): Either<PreferenceUpdateFailure, Unit>
 
     suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit>
 

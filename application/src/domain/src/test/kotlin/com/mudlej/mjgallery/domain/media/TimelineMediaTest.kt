@@ -71,7 +71,9 @@ class TimelineMediaTest {
     @Test
     fun `timeline query rejects invalid time zone identity`() {
         val query = TimelineQuery(TimelineDirection.NEWEST_FIRST, "UTC")
-        assertEquals("UTC", query.zoneId().id)
+        assertEquals("UTC", query.copy(timeZoneId = "Asia/Tokyo").zoneId().id)
+        assertEquals("UTC", query.copy(timeZoneId = "Asia/Tokyo").dayZoneId)
+        assertEquals("UTC", query.copy(field = MediaSortField.DATE_ADDED).zoneId().id)
         assertThrows<IllegalArgumentException> { TimelineQuery(TimelineDirection.NEWEST_FIRST, "") }
         assertThrows<java.time.DateTimeException> {
             TimelineQuery(TimelineDirection.NEWEST_FIRST, "Not/AZone")

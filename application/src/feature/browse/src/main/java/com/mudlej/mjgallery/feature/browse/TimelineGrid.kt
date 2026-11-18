@@ -148,7 +148,7 @@ internal fun TimelineGrid(
         val fallback = remember(localLayout, columns, edge, constraints.maxHeight, bottom, header, direction, grouped) {
             val values = localLayout.slots.filterIsInstance<TimelineLocalSlot.Media>().map { it.item }
             if (values.isEmpty()) null else {
-                val builder = TimelineDayIndex.Builder(content.presentationRevision, content.generationIdentity.query.timeZoneId)
+                val builder = TimelineDayIndex.Builder(content.presentationRevision, content.generationIdentity.query.dayZoneId)
                 values.groupingBy { it.epochDay }.eachCount().toSortedMap().forEach { (day, count) -> builder.append(day, count) }
                 TimelineNavigation(builder.build(), direction, columns, edge.toFloat(), constraints.maxHeight.toFloat(),
                     gap.toFloat(), bottom.toFloat(), header.toFloat(), gap.toFloat(), values.first().globalOrdinal, grouped = grouped)

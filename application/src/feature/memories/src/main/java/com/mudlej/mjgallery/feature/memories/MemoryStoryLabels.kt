@@ -11,9 +11,8 @@ import androidx.compose.ui.res.stringResource
 import java.util.Date
 import java.util.Locale
 
-internal class MemoryStoryFormats(locale: Locale, zoneId: String, twentyFourHour: Boolean) {
+internal class MemoryStoryFormats(locale: Locale, twentyFourHour: Boolean) {
     private val calendarLocale = ULocale.forLocale(locale).setKeywordValue("calendar", "gregorian")
-    private val zone = TimeZone.getTimeZone(zoneId)
     private val numbers = NumberFormat.getIntegerInstance(locale)
     private val bidi = BidiFormatter.getInstance(locale)
     private val dates = format(DateFormat.YEAR_MONTH_DAY)
@@ -26,7 +25,7 @@ internal class MemoryStoryFormats(locale: Locale, zoneId: String, twentyFourHour
     fun time(instantMillis: Long): String = bidi.unicodeWrap(times.format(Date(instantMillis)))
 
     private fun format(skeleton: String) =
-        DateFormat.getInstanceForSkeleton(skeleton, calendarLocale).apply { timeZone = zone }
+        DateFormat.getInstanceForSkeleton(skeleton, calendarLocale).apply { timeZone = TimeZone.GMT_ZONE }
 }
 
 @Immutable

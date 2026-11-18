@@ -1,16 +1,17 @@
 package com.mudlej.mjgallery.library
 
-import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import android.database.sqlite.SQLiteException
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.MediaSortField
-import com.mudlej.mjgallery.domain.media.UNGROUPED_SECTION_DAY
-import com.mudlej.mjgallery.domain.media.sectionDay
+import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePosition
+import com.mudlej.mjgallery.domain.media.UNGROUPED_SECTION_DAY
+import com.mudlej.mjgallery.domain.media.localCaptureEpochDay
+import com.mudlej.mjgallery.domain.media.sectionDay
 import com.mudlej.mjgallery.library.db.AccessPhase
 import com.mudlej.mjgallery.library.db.AlbumDao
 import com.mudlej.mjgallery.library.db.AlbumDayRow
@@ -179,7 +180,7 @@ class RoomAlbumReader @Inject internal constructor(
             ensureCurrent(snapshot)
             for (row in batch) {
                 context.ensureActive()
-                val epochDay = java.time.Instant.ofEpochMilli(row.timelineInstant).atZone(zone).toLocalDate().toEpochDay()
+                val epochDay = localCaptureEpochDay(row.timelineInstant)
                 if (epochDay != day && count > 0) { builder.append(day, count); count = 0 }
                 day = epochDay
                 count++

@@ -5,7 +5,6 @@ import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import java.time.LocalDate
-import java.time.ZoneOffset
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
@@ -20,7 +19,7 @@ class HiddenAlbumPagesTest {
     @Test
     fun `the album groups into its date taken days newest first`() {
         val items = listOf(tile(1, 2, 3), tile(2, 2, 2), tile(3, 0, 5), tile(4, 0, 4), tile(5, 0, 3))
-        val pages = hiddenAlbumPages(items, ZoneOffset.UTC)
+        val pages = hiddenAlbumPages(items)
 
         assertEquals(items, pages.pages.map { it.media })
         assertEquals((0..4).toList(), pages.pages.map { it.globalOrdinal })
@@ -33,7 +32,7 @@ class HiddenAlbumPagesTest {
     @Test
     fun `content out of date order is put in the album order instead of failing`() {
         val items = listOf(tile(1, 0), tile(2, 3), tile(3, 1))
-        assertEquals(listOf(2L, 3L, 1L), hiddenAlbumPages(items, ZoneOffset.UTC).pages.map { it.media.key.mediaStoreId })
+        assertEquals(listOf(2L, 3L, 1L), hiddenAlbumPages(items).pages.map { it.media.key.mediaStoreId })
     }
 
     @Test
@@ -61,7 +60,7 @@ class HiddenAlbumPagesTest {
     }
 
     private fun layout(items: List<MediaTile>): HiddenAlbumLayout {
-        val pages = hiddenAlbumPages(items, ZoneOffset.UTC)
+        val pages = hiddenAlbumPages(items)
         return HiddenAlbumLayout(pages, TimelineNavigation(pages.days, TimelineDirection.NEWEST_FIRST, 2, 100f, 500f, 4f, 4f,
             40f, 4f))
     }

@@ -150,7 +150,7 @@ class TimelineCachedRefreshTest {
             return TimelineGeneration(snapshot, TimelineResolvedTarget(position, 0, snapshot), flowOf(PagingData.empty())).right()
         }
         override suspend fun prepareNavigation(query: TimelineQuery) = TimelineDayIndex.Builder(
-            (library.value as LibraryState.Ready).presentationRevision, query.timeZoneId,
+            (library.value as LibraryState.Ready).presentationRevision, query.dayZoneId,
         ).apply { append(0, (library.value as LibraryState.Ready).itemCount) }.build().right()
         override fun counters() = TimelineReaderCounters(0, 0, 0, 0, 0, 0, 0, 0, 0)
     }

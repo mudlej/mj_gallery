@@ -254,7 +254,7 @@ class MediaSortViewModelTest {
         }
 
         override suspend fun prepareNavigation(query: TimelineQuery) =
-            TimelineDayIndex.Builder(7, query.timeZoneId).apply { append(0, 100) }.build().right()
+            TimelineDayIndex.Builder(7, query.dayZoneId).apply { append(0, 100) }.build().right()
 
         override fun counters() = TimelineReaderCounters(0, 0, 0, 0, 0, 0, 0, 0, 0)
     }

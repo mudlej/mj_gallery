@@ -72,7 +72,7 @@ class MemoriesReaderTest {
             assertEquals(2L to 2L, card.cover.key.mediaStoreId to card.start.key.mediaStoreId)
 
             val utc = ZoneId.of("UTC")
-            assertEquals(listOf(8L, 3L, 4L), library.play(library.cohort(YEARS, 1, today, utc)).map { it.key.mediaStoreId })
+            assertEquals(listOf(2L, 8L, 3L), library.play(library.cohort(YEARS, 1, today, utc)).map { it.key.mediaStoreId })
             assertEquals(3, library.cards(today, utc).single().count)
 
             library.fixture.publication.beginScopeReplacement(FULL_ACCESS)

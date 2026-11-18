@@ -253,7 +253,7 @@ sealed interface TimelineScreenState {
             require(acceptedRequestCursor >= 0L)
             require(navigationIndex == null || (
                 navigationIndex.presentationRevision == presentationRevision &&
-                    navigationIndex.timeZoneId == generationIdentity.query.timeZoneId &&
+                    navigationIndex.timeZoneId == generationIdentity.query.dayZoneId &&
                     navigationIndex.itemCount == itemCount
                 ))
             require(

@@ -215,8 +215,8 @@ class HiddenAlbumScaleTest {
             database.openHelper.writableDatabase
             (SystemClock.elapsedRealtime() - start).also {
                 assertEquals(0, count("hidden_item", database))
-                assertEquals(30_000, database.timelineDao().presentationSnapshot()!!.itemCount)
-                assertEquals(20_000, count("folder_membership WHERE folderRelativePath = '$private'", database))
+                assertEquals(1, count("hidden_album", database))
+                assertEquals(0, count("media_item", database))
             }
         } finally { database.close() }
     }

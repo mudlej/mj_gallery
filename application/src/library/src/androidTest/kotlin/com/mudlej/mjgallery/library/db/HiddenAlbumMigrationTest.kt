@@ -45,13 +45,11 @@ class HiddenAlbumMigrationTest {
         val name = "library-a-to-b.db"
         context.deleteDatabase(name)
         var before = emptyList<List<String>>()
-        var projection = emptyList<List<String>>()
         buildLibraryDatabase(context, name).let { database ->
             try {
                 seed(database)
                 RoomHiddenMedia(database) {}.hide(listOf(com.mudlej.mjgallery.domain.media.MediaKey.create(VOLUME, MediaKind.IMAGE, 2).getOrNull()!!))
                 RoomHiddenMedia(database) {}.hideAlbum(AlbumId(VOLUME, PRIVATE))
-                projection = PROJECTION.map { rows(database, it) }
                 before = VISIBLE.map { rows(database, it) }
                 asDesignA(database)
                 assertEquals(before, VISIBLE.map { rows(database, it) })
@@ -59,12 +57,12 @@ class HiddenAlbumMigrationTest {
         }
         buildLibraryDatabase(context, name).let { database ->
             try {
-                assertEquals(18, database.openHelper.readableDatabase.version)
+                assertEquals(19, database.openHelper.readableDatabase.version)
                 assertEquals(listOf<String>(), rows(database, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%hidden_album%'"))
                 assertEquals(listOf("2"), rows(database, "SELECT mediaStoreId FROM hidden_item"))
-                assertEquals(projection, PROJECTION.map { rows(database, it) })
-                assertEquals(before, VISIBLE.map { rows(database, it) })
-                assertEquals(listOf("READY"), rows(database, "SELECT status FROM timeline_day_state"))
+                assertEquals(listOf(PRIVATE), rows(database, "SELECT relativePath FROM hidden_album"))
+                assertEquals(listOf("0"), rows(database, "SELECT COUNT(*) FROM media_item"))
+                assertEquals(listOf("EVALUATING"), rows(database, "SELECT phase FROM access_state"))
             } finally {
                 database.close()
                 context.deleteDatabase(name)

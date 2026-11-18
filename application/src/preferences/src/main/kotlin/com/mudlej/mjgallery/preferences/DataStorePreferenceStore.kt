@@ -347,6 +347,12 @@ internal class DataStorePreferenceStore(
         enabled: Boolean,
     ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.confirmTrash] = enabled }
 
+    override suspend fun updateShareChoice(
+        choice: ShareChoice?,
+    ): Either<PreferenceUpdateFailure, Unit> = update {
+        if (choice == null) it.remove(Keys.shareChoice) else it[Keys.shareChoice] = choice.name
+    }
+
     override suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit> = update {
         it[Keys.hideTipShown] = (it[Keys.hideTipShown] ?: 0).coerceAtLeast(0).let { shown ->
             if (shown == Int.MAX_VALUE) shown else shown + 1
@@ -421,6 +427,7 @@ internal class DataStorePreferenceStore(
                 .takeIf { it in TIMELINE_SORT_FIELDS } ?: MediaSortField.DATE_TAKEN,
             navigationAnimations = stored[Keys.navigationAnimations] ?: true,
             confirmTrash = stored[Keys.confirmTrash] ?: true,
+            shareChoice = stored[Keys.shareChoice]?.let { value -> ShareChoice.entries.firstOrNull { it.name == value } },
             hideTipShown = (stored[Keys.hideTipShown] ?: 0).coerceAtLeast(0),
             hideTipEnabled = stored[Keys.hideTipEnabled] ?: true,
             secondaryRoutes = secondaryRoutes,
@@ -476,6 +483,7 @@ internal class DataStorePreferenceStore(
         val timelineSortField = stringPreferencesKey("timeline_sort_field")
         val navigationAnimations = booleanPreferencesKey("navigation_animations")
         val confirmTrash = booleanPreferencesKey("confirm_trash")
+        val shareChoice = stringPreferencesKey("share_choice")
         val hideTipShown = intPreferencesKey("hide_tip_shown")
         val hideTipEnabled = booleanPreferencesKey("hide_tip_enabled")
 

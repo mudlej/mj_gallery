@@ -7,12 +7,14 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-internal fun fileNameInstant(displayName: String, zone: ZoneId, fileTimeMillis: Long?): Long? =
-    dateTimeInstant(displayName, zone)
-        ?: whatsAppInstant(displayName, zone, fileTimeMillis)
-        ?: FACEBOOK_EPOCH.find(displayName)?.let { it.groupValues[1].toLong() }
+internal class FileNameTime(val localMillis: Long, val wallClock: Boolean)
 
-private fun dateTimeInstant(displayName: String, zone: ZoneId): Long? {
+internal fun fileNameTime(displayName: String, zone: ZoneId, fileTimeMillis: Long?): FileNameTime? =
+    dateTimeName(displayName, zone)
+        ?: whatsAppName(displayName, zone, fileTimeMillis)
+        ?: FACEBOOK_EPOCH.find(displayName)?.let { FileNameTime(localCaptureMillis(it.groupValues[1].toLong(), zone), false) }
+
+internal fun dateTimeName(displayName: String, zone: ZoneId): FileNameTime? {
     val match = DATE_TIME.find(displayName) ?: return null
     val groups = match.groupValues
     val dateTime = try {
@@ -23,12 +25,12 @@ private fun dateTimeInstant(displayName: String, zone: ZoneId): Long? {
     } catch (_: DateTimeException) {
         return null
     }
-    val nameZone = if (displayName.startsWith("PXL_")) ZoneOffset.UTC else zone
-    val millis = groups[9].ifEmpty { "0" }.toLong()
-    return dateTime.atZone(nameZone).toInstant().toEpochMilli() + millis
+    val millis = dateTime.toInstant(ZoneOffset.UTC).toEpochMilli() + groups[9].ifEmpty { "0" }.toLong()
+    return if (displayName.startsWith("PXL_")) FileNameTime(localCaptureMillis(millis, zone), false)
+    else FileNameTime(millis, true)
 }
 
-private fun whatsAppInstant(displayName: String, zone: ZoneId, fileTimeMillis: Long?): Long? {
+private fun whatsAppName(displayName: String, zone: ZoneId, fileTimeMillis: Long?): FileNameTime? {
     val groups = WHATSAPP.find(displayName)?.groupValues ?: return null
     val digits = groups[1]
     val date = try {
@@ -37,9 +39,9 @@ private fun whatsAppInstant(displayName: String, zone: ZoneId, fileTimeMillis: L
         return null
     }
     if (fileTimeMillis != null && Instant.ofEpochMilli(fileTimeMillis).atZone(zone).toLocalDate() == date) {
-        return fileTimeMillis
+        return FileNameTime(localCaptureMillis(fileTimeMillis, zone), false)
     }
-    return date.atStartOfDay(zone).toInstant().toEpochMilli() + groups[2].toLong() * 1_000L
+    return FileNameTime(date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() + groups[2].toLong() * 1_000L, false)
 }
 
 private val DATE_TIME = Regex(

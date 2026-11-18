@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_ask_share">Ask how to share</string>
+    <string name="settings_ask_share_summary">Ask whether to share the original or a copy without metadata. To stop asking, tick “Remember my choice” when sharing.</string>
+</resources>

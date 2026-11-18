@@ -15,7 +15,7 @@ internal abstract class SingleDayTimelineReader(private val instant: Long = 1_00
     protected open val itemCount = 100
 
     override suspend fun prepareNavigation(query: TimelineQuery) =
-        TimelineDayIndex.Builder(presentationRevision, query.timeZoneId).apply {
+        TimelineDayIndex.Builder(presentationRevision, query.dayZoneId).apply {
             append(
                 Instant.ofEpochMilli(instant).atZone(query.zoneId()).toLocalDate().toEpochDay(),
                 itemCount,

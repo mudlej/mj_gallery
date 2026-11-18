@@ -181,7 +181,7 @@ class TimelineGenerationSwapCrashTest {
 
     private class GenerationSwapReader : TimelineReader {
         override suspend fun prepareNavigation(query: TimelineQuery) =
-            com.mudlej.mjgallery.domain.media.TimelineDayIndex.Builder(REVISION, query.timeZoneId).apply {
+            com.mudlej.mjgallery.domain.media.TimelineDayIndex.Builder(REVISION, query.dayZoneId).apply {
                 append(DAY.minusDays(1).toEpochDay(), TOTAL_ITEM_COUNT - STALE_GLOBAL_ORDINAL)
                 append(DAY.toEpochDay(), STALE_GLOBAL_ORDINAL)
             }.build().right()

@@ -1,7 +1,6 @@
 package com.mudlej.mjgallery.domain.memories
 
 import java.time.LocalDate
-import java.time.ZoneId
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -105,20 +104,15 @@ class MemoryCohortTest {
     }
 
     @Test
-    fun `the instant range is the half open local day across daylight saving changes`() {
-        val berlin = ZoneId.of(zone)
-        fun range(date: LocalDate) = MemoryCohort(years(1), date.toEpochDay(), zone).instantRange()
-        fun hours(range: MemoryInstantRange) = (range.endMillisExclusive - range.startMillis) / 3_600_000.0
-
-        val spring = range(LocalDate.of(2025, 3, 30))
-        assertEquals(23.0, hours(spring))
-        assertEquals(LocalDate.of(2025, 3, 30).atStartOfDay(berlin).toInstant().toEpochMilli(), spring.startMillis)
-        assertEquals(LocalDate.of(2025, 3, 31).atStartOfDay(berlin).toInstant().toEpochMilli(), spring.endMillisExclusive)
-        assertEquals(25.0, hours(range(LocalDate.of(2025, 10, 26))))
-        assertEquals(24.0, hours(range(LocalDate.of(2025, 6, 1))))
+    fun `the range is the local capture day whatever the device zone`() {
+        fun range(date: LocalDate, zone: String = this.zone) = MemoryCohort(years(1), date.toEpochDay(), zone).instantRange()
+        val utc = java.time.ZoneOffset.UTC
+        for (date in listOf(LocalDate.of(2025, 3, 30), LocalDate.of(2025, 10, 26), LocalDate.of(2026, 7, 4))) {
+            assertEquals(date.atStartOfDay(utc).toInstant().toEpochMilli(), range(date).startMillis)
+            assertEquals(date.plusDays(1).atStartOfDay(utc).toInstant().toEpochMilli(), range(date).endMillisExclusive)
+            assertEquals(range(date), range(date, "Asia/Kolkata"))
+            assertEquals(range(date), range(date, "America/Los_Angeles"))
+        }
         assertEquals(range(LocalDate.of(2025, 10, 26)).endMillisExclusive, range(LocalDate.of(2025, 10, 27)).startMillis)
-
-        val kolkata = MemoryCohort(years(1), LocalDate.of(2025, 6, 1).toEpochDay(), "Asia/Kolkata").instantRange()
-        assertEquals(range(LocalDate.of(2025, 6, 1)).startMillis - 12_600_000L, kolkata.startMillis)
     }
 }

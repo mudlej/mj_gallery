@@ -121,7 +121,7 @@ private fun MediaDetailsSections(details: MediaDetails, primaryVolume: Boolean, 
     val dates = details.dates
     MjDetailsSection(stringResource(R.string.browse_details_section_dates), listOf(
         MjDetail(stringResource(R.string.browse_details_taken), dates.taken?.let {
-            val (time, offset) = takenText(it, dateTimes, zone)
+            val (time, offset) = takenText(it, dateTimes)
             if (offset == null) time else stringResource(R.string.browse_details_taken_offset, time, ltrIsolated(offset))
         }),
         MjDetail(stringResource(R.string.browse_details_added), dates.addedMillis?.let { dateTimeText(it, dateTimes, zone) }),

@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteException
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
+import com.mudlej.mjgallery.domain.media.LOCAL_CAPTURE_ZONE
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelinePosition
@@ -97,7 +98,7 @@ class RoomMemoriesReader @Inject constructor(private val database: LibraryDataba
 
     private suspend fun cards(today: LocalDate, zone: ZoneId, revision: Long, itemCount: Int): List<MemoryCard> {
         val oldest = (if (itemCount == 0) null else database.timelineDao().oldestRows(revision, 1).firstOrNull()) ?: return emptyList()
-        val earliestYear = Instant.ofEpochMilli(oldest.timelineInstant).atZone(zone).year
+        val earliestYear = Instant.ofEpochMilli(oldest.timelineInstant).atZone(LOCAL_CAPTURE_ZONE).year
         val progress = dao.progress(today.toEpochDay(), zone.id).associateBy(MemoryProgressEntity::cohortId)
         return memoryCohorts(today, earliestYear, zone.id).mapNotNull { milestone ->
             for (day in memoryDayCandidates(milestone.targetEpochDay)) {

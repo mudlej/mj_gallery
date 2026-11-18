@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.domain.memories
 
+import com.mudlej.mjgallery.domain.media.LOCAL_CAPTURE_ZONE
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -19,7 +20,9 @@ data class MemoryMilestone(val unit: MemoryMilestoneUnit, val amount: Int) {
 data class MemoryInstantRange(val startMillis: Long, val endMillisExclusive: Long)
 
 data class MemoryCohort(val milestone: MemoryMilestone, val targetEpochDay: Long, val timeZoneId: String) {
-    private val zone: ZoneId = ZoneId.of(timeZoneId)
+    init {
+        ZoneId.of(timeZoneId)
+    }
 
     val id: String
         get() = "${if (milestone.unit == MemoryMilestoneUnit.MONTHS) 'M' else 'Y'}${milestone.amount}:$targetEpochDay"
@@ -27,8 +30,8 @@ data class MemoryCohort(val milestone: MemoryMilestone, val targetEpochDay: Long
     val targetDate: LocalDate get() = LocalDate.ofEpochDay(targetEpochDay)
 
     fun instantRange(): MemoryInstantRange = MemoryInstantRange(
-        startMillis = targetDate.atStartOfDay(zone).toInstant().toEpochMilli(),
-        endMillisExclusive = targetDate.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),
+        startMillis = targetDate.atStartOfDay(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli(),
+        endMillisExclusive = targetDate.plusDays(1).atStartOfDay(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli(),
     )
 
     companion object {

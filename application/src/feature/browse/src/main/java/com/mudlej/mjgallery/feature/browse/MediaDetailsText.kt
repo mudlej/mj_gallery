@@ -7,8 +7,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import com.mudlej.mjgallery.design.ltrIsolated
 import com.mudlej.mjgallery.domain.media.TakenTime
+import com.mudlej.mjgallery.domain.media.localCaptureEpochDay
 import java.text.NumberFormat
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.DecimalStyle
@@ -51,16 +53,15 @@ internal fun localizedDigits(text: String, locale: Locale): String {
 internal fun dateTimeText(epochMillis: Long, format: DateTimeFormatter, zone: ZoneId): String =
     format.format(Instant.ofEpochMilli(epochMillis).atZone(zone))
 
-internal fun takenText(taken: TakenTime, format: DateTimeFormatter, zone: ZoneId): Pair<String, String?> = when (taken) {
+internal fun takenText(taken: TakenTime, format: DateTimeFormatter): Pair<String, String?> = when (taken) {
     is TakenTime.Recorded -> format.format(taken.dateTime) to taken.offset?.id?.let { if (it == "Z") "+00:00" else it }
         ?.let { localizedDigits(it, format.locale) }
-    is TakenTime.Instant -> dateTimeText(taken.epochMillis, format, zone) to null
 }
 
-internal fun albumDateRange(oldest: Long?, newest: Long?, format: DateTimeFormatter, zone: ZoneId): Pair<String, String?>? {
+internal fun albumDateRange(oldest: Long?, newest: Long?, format: DateTimeFormatter): Pair<String, String?>? {
     if (oldest == null || newest == null) return null
-    val first = Instant.ofEpochMilli(oldest).atZone(zone).toLocalDate()
-    val last = Instant.ofEpochMilli(newest).atZone(zone).toLocalDate()
+    val first = LocalDate.ofEpochDay(localCaptureEpochDay(oldest))
+    val last = LocalDate.ofEpochDay(localCaptureEpochDay(newest))
     return format.format(first) to last.takeIf { it != first }?.let(format::format)
 }
 

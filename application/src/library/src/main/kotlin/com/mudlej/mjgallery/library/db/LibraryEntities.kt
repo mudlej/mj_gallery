@@ -220,7 +220,6 @@ data class TimelineDayStateEntity(
     val presentationRevision: Long,
     val accessEpoch: Long,
     val itemCount: Int,
-    val timeZoneId: String,
     val baseRevision: Long,
     val status: TimelineSeekStatus,
 )

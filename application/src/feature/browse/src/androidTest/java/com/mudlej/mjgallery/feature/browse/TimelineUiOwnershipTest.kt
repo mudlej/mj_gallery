@@ -238,7 +238,7 @@ class TimelineUiOwnershipTest {
             val media = MediaTile(key, "ownership-$ordinal", "image/jpeg", 10, 10, 0, instant, 1, 1, 1)
             TimelinePageItem(media, TimelinePosition(instant, 1, key), ordinal, 7, date.toEpochDay(), ordinal % 12 == 0)
         }
-        override suspend fun prepareNavigation(query: TimelineQuery) = TimelineDayIndex.Builder(7, query.timeZoneId).apply {
+        override suspend fun prepareNavigation(query: TimelineQuery) = TimelineDayIndex.Builder(7, query.dayZoneId).apply {
             values.map { it.epochDay }.distinct().sorted().forEach { append(it, 12) }
         }.build().right()
         override suspend fun open(query: TimelineQuery, target: TimelineTarget) = run {

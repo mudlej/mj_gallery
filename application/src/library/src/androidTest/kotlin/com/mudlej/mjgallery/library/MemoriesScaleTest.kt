@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.sqlite.db.SimpleSQLiteQuery
 import androidx.test.core.app.ApplicationProvider
 import arrow.core.right
+import com.mudlej.mjgallery.domain.media.LOCAL_CAPTURE_ZONE
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.memories.MemoryMilestone
 import com.mudlej.mjgallery.domain.memories.MemoryMilestoneUnit
@@ -140,8 +141,8 @@ class MemoriesScaleTest {
     private suspend fun publish(database: LibraryDatabase) {
         val dao = database.libraryDao()
         val epoch = dao.beginScopeReplacement(FULL_ACCESS)
-        val bigStart = bigDay.atStartOfDay(zone).toInstant().toEpochMilli()
-        val spreadStart = LocalDate.of(2019, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val bigStart = bigDay.atStartOfDay(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
+        val spreadStart = LocalDate.of(2019, 1, 1).atStartOfDay(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
         database.openHelper.writableDatabase.execSQL("""
             WITH RECURSIVE n(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM n WHERE value < $COUNT)
             INSERT INTO reconcile_staging (runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,

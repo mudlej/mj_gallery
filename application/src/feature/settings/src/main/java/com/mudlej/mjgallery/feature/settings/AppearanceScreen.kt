@@ -193,14 +193,20 @@ fun AppearanceScreen(
                                 modifier = targetModifier,
                             )
                         }
-                        AppearanceTarget.CONFIRM_TRASH -> {
+                        AppearanceTarget.CONFIRM_TRASH -> Column(targetModifier, verticalArrangement = Arrangement.spacedBy(MjSpacing.sm)) {
                             SwitchSection(
                                 title = stringResource(item.titleResource),
                                 summary = stringResource(item.summaryResource),
                                 checked = state.confirmTrash,
                                 enabled = !state.updateInProgress,
                                 onCheckedChange = callbacks.onSetConfirmTrash,
-                                modifier = targetModifier,
+                            )
+                            SwitchSection(
+                                title = stringResource(R.string.settings_ask_share),
+                                summary = stringResource(R.string.settings_ask_share_summary),
+                                checked = state.askHowToShare,
+                                enabled = !state.updateInProgress && !state.askHowToShare,
+                                onCheckedChange = callbacks.onSetAskHowToShare,
                             )
                         }
                         AppearanceTarget.COMPACT_GRID -> {

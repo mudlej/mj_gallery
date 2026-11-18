@@ -23,7 +23,6 @@ import com.mudlej.mjgallery.design.MjDetail
 import com.mudlej.mjgallery.design.MjDetailsSection
 import com.mudlej.mjgallery.design.MjDetailsSheet
 import java.text.NumberFormat
-import java.time.ZoneId
 
 @Composable
 fun AlbumDetailsSheet(model: AlbumDetailsViewModel) {
@@ -57,7 +56,7 @@ fun AlbumDetailsSheet(model: AlbumDetailsViewModel) {
                 if (primary) internalStorage else if (shown is AlbumDetailsState.Loading) null else storage ?: fallbackStorage),
         ))
         val details = (shown as? AlbumDetailsState.Ready)?.details ?: return@MjDetailsSheet
-        val range = albumDateRange(details.oldestInstant, details.newestInstant, dates, ZoneId.systemDefault())
+        val range = albumDateRange(details.oldestInstant, details.newestInstant, dates)
         MjDetailsSection(stringResource(R.string.browse_album_details_section_contents), listOf(
             MjDetail(stringResource(R.string.browse_album_details_items), integers.format(details.items)),
             MjDetail(stringResource(R.string.browse_album_details_photos), details.photos.takeIf { it > 0 }?.let(integers::format)),

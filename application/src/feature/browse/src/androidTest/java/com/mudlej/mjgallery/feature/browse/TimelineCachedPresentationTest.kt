@@ -116,7 +116,7 @@ class TimelineCachedPresentationTest {
                     awaitCancellation()
                 }, initialItems = rows.take(60)).right()
             }
-            override suspend fun prepareNavigation(query: TimelineQuery) = TimelineDayIndex.Builder(1, query.timeZoneId)
+            override suspend fun prepareNavigation(query: TimelineQuery) = TimelineDayIndex.Builder(1, query.dayZoneId)
                 .apply { append(0, 120) }.build().right()
             override fun counters() = TimelineReaderCounters(0, 0, 0, 0, 0, 0, 0, 0, 0)
         }

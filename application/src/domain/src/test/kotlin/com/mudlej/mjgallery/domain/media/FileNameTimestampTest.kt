@@ -9,15 +9,19 @@ import org.junit.jupiter.api.Test
 
 class FileNameTimestampTest {
     private val zone = ZoneId.of("Asia/Amman")
-    private val local = at(zone, 2024, 3, 15, 14, 30, 22)
+    private val local = wall(2024, 3, 15, 14, 30, 22)
 
     private fun at(zone: ZoneId, year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int): Long =
         LocalDateTime.of(year, month, day, hour, minute, second).atZone(zone).toInstant().toEpochMilli()
 
-    private fun parse(name: String, fileTime: Long? = null): Long? = fileNameInstant(name, zone, fileTime)
+    private fun wall(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int): Long =
+        at(ZoneOffset.UTC, year, month, day, hour, minute, second)
+
+    private fun parse(name: String, fileTime: Long? = null, zone: ZoneId = this.zone): Long? =
+        fileNameTime(name, zone, fileTime)?.localMillis
 
     @Test
-    fun `date time names resolve in the device zone`() {
+    fun `date time names are the wall clock whatever the device zone`() {
         listOf(
             "IMG_20240315_143022.jpg",
             "VID_20240315_143022.mp4",
@@ -35,30 +39,29 @@ class FileNameTimestampTest {
             "2024-03-15 14.30.22.jpg",
             "IMG_20240315_143022",
             "copy1_20240315_143022_20200101_000000.jpg",
-        ).forEach { name -> assertEquals(local, parse(name), name) }
+        ).forEach { name ->
+            assertEquals(local, parse(name), name)
+            assertEquals(local, parse(name, zone = ZoneId.of("America/Los_Angeles")), name)
+            assertEquals(true, fileNameTime(name, zone, null)?.wallClock, name)
+        }
     }
 
     @Test
-    fun `milliseconds are kept and pixel names are utc`() {
-        val utc = at(ZoneOffset.UTC, 2024, 3, 15, 14, 30, 22)
+    fun `milliseconds are kept and pixel names are utc in the device zone`() {
+        val utc = wall(2024, 3, 15, 17, 30, 22)
         assertEquals(utc + 123L, parse("PXL_20240315_143022123.jpg"))
         assertEquals(utc + 123L, parse("PXL_20240315_143022123.MP.jpg"))
         assertEquals(utc, parse("PXL_20240315_143022.jpg"))
         assertEquals(local + 123L, parse("IMG_20240315_143022123.jpg"))
         assertEquals(local, parse("pxl_20240315_143022.jpg"))
+        assertEquals(false, fileNameTime("PXL_20240315_143022.jpg", zone, null)?.wallClock)
     }
 
     @Test
-    fun `zone rules apply on the named date`() {
+    fun `pixel names take the device zone rules on the named date`() {
         val berlin = ZoneId.of("Europe/Berlin")
-        assertEquals(
-            LocalDateTime.of(2024, 7, 1, 10, 0, 0).toInstant(ZoneOffset.ofHours(2)).toEpochMilli(),
-            fileNameInstant("IMG_20240701_100000.jpg", berlin, null),
-        )
-        assertEquals(
-            LocalDateTime.of(2024, 1, 1, 10, 0, 0).toInstant(ZoneOffset.ofHours(1)).toEpochMilli(),
-            fileNameInstant("IMG_20240101_100000.jpg", berlin, null),
-        )
+        assertEquals(wall(2024, 7, 1, 12, 0, 0), parse("PXL_20240701_100000.jpg", zone = berlin))
+        assertEquals(wall(2024, 1, 1, 11, 0, 0), parse("PXL_20240101_100000.jpg", zone = berlin))
     }
 
     @Test
@@ -101,14 +104,14 @@ class FileNameTimestampTest {
 
     @Test
     fun `out of range years parse and are left to the plausibility check`() {
-        assertEquals(at(zone, 1989, 12, 31, 23, 59, 59), parse("IMG_19891231_235959.jpg"))
-        assertEquals(at(zone, 2999, 1, 1, 0, 0, 0), parse("IMG_29990101_000000.jpg"))
+        assertEquals(wall(1989, 12, 31, 23, 59, 59), parse("IMG_19891231_235959.jpg"))
+        assertEquals(wall(2999, 1, 1, 0, 0, 0), parse("IMG_29990101_000000.jpg"))
     }
 
     @Test
-    fun `facebook names are epoch milliseconds`() {
-        assertEquals(1_710_513_022_123L, parse("FB_IMG_1710513022123.jpg"))
-        assertEquals(1_710_513_022_123L, fileNameInstant("FB_IMG_1710513022123.jpg", ZoneOffset.UTC, null))
+    fun `facebook names are epoch milliseconds in the device zone`() {
+        assertEquals(1_710_513_022_123L + 3 * 3_600_000L, parse("FB_IMG_1710513022123.jpg"))
+        assertEquals(1_710_513_022_123L, parse("FB_IMG_1710513022123.jpg", zone = ZoneOffset.UTC))
     }
 
     @Test
@@ -117,16 +120,15 @@ class FileNameTimestampTest {
         val sameDay = at(zone, 2024, 3, 15, 23, 59, 59)
         val nextDay = at(zone, 2024, 3, 16, 0, 0, 0)
         val previousDay = startOfDay - 1L
-        assertEquals(sameDay, parse("IMG-20240315-WA0012.jpg", sameDay))
-        assertEquals(startOfDay, parse("VID-20240315-WA0012.mp4", startOfDay))
-        assertEquals(startOfDay + 12_000L, parse("IMG-20240315-WA0012.jpg", nextDay))
-        assertEquals(startOfDay + 12_000L, parse("IMG-20240315-WA0012.jpg", previousDay))
-        assertEquals(startOfDay + 12_000L, parse("VID-20240315-WA0012.mp4", null))
-        assertEquals(startOfDay + 9_999_000L, parse("IMG-20240315-WA9999.jpg", null))
-        assertEquals(nextDay, fileNameInstant("IMG-20240315-WA0001.jpg", ZoneOffset.UTC, nextDay))
-        assertEquals(
-            at(ZoneOffset.UTC, 2024, 3, 15, 0, 0, 0) + 1_000L,
-            fileNameInstant("IMG-20240315-WA0001.jpg", ZoneOffset.UTC, startOfDay),
-        )
+        val wallStart = wall(2024, 3, 15, 0, 0, 0)
+        assertEquals(wall(2024, 3, 15, 23, 59, 59), parse("IMG-20240315-WA0012.jpg", sameDay))
+        assertEquals(wallStart, parse("VID-20240315-WA0012.mp4", startOfDay))
+        assertEquals(wallStart + 12_000L, parse("IMG-20240315-WA0012.jpg", nextDay))
+        assertEquals(wallStart + 12_000L, parse("IMG-20240315-WA0012.jpg", previousDay))
+        assertEquals(wallStart + 12_000L, parse("VID-20240315-WA0012.mp4", null))
+        assertEquals(wallStart + 9_999_000L, parse("IMG-20240315-WA9999.jpg", null))
+        assertEquals(nextDay, parse("IMG-20240315-WA0001.jpg", nextDay, ZoneOffset.UTC))
+        assertEquals(wallStart + 1_000L, parse("IMG-20240315-WA0001.jpg", startOfDay, ZoneOffset.UTC))
+        assertEquals(false, fileNameTime("IMG-20240315-WA0001.jpg", zone, null)?.wallClock)
     }
 }

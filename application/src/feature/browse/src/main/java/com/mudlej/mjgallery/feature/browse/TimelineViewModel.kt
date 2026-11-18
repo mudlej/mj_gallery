@@ -526,11 +526,11 @@ internal class TimelineViewModel private constructor(
         this.query.value = query
     }
 
-    fun updateTimeZone(timeZoneId: String) = updateQuery(query.value.copy(timeZoneId = timeZoneId))
+    fun updateTimeZone(timeZoneId: String) = query.value.copy(timeZoneId = timeZoneId).let { if (it.dayZoneId != query.value.dayZoneId) updateQuery(it) }
 
     fun updateSort(field: MediaSortField, direction: TimelineDirection) {
         savedStateHandle.writeTimelineSort(field, direction)
-        updateQuery(query.value.copy(direction = direction, field = field), fromStart = true)
+        updateQuery(query.value.copy(direction = direction, field = field, timeZoneId = ZoneId.systemDefault().id), fromStart = true)
     }
 
     fun requestAccessKinds(): Set<MediaAccessKind> = state.value.requiredAccessKinds()

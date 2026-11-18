@@ -7,7 +7,6 @@ import com.mudlej.mjgallery.domain.media.EmbeddedCaptureDate
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.library.db.CaptureDateEntity
 import com.mudlej.mjgallery.library.db.PendingDateEntity
-import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,9 +33,9 @@ class CaptureDateContainmentTest {
                 permissions = FakePermission(FULL),
                 mounts = FakeVolumes(setOf(volume)),
                 source = object : CaptureDateSource {
-                    override fun rows(volumeName: String, kind: MediaKind, undatedOnly: Boolean, generationAfter: Long?) =
+                    override fun rows(volumeName: String, kind: MediaKind, generationAfter: Long?) =
                         if (kind == MediaKind.IMAGE) listOf(row) else emptyList()
-                    override fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long, zone: ZoneId) =
+                    override fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long) =
                         CaptureProbe.Read(EmbeddedCaptureDate(1_500_000_000_000L, weak = false))
                 },
                 store = store,

@@ -19,7 +19,8 @@ class MediaDetailsTest {
     @Test fun `taken comes from exif first then media store date taken`() {
         val recorded = TakenTime.Recorded(LocalDateTime.of(2024, 1, 2, 3, 4, 5), null)
         assertEquals(recorded, tile.details(MediaStoreDetails(dateTakenMillis = 9), ProbedMetadata(recorded = recorded)).dates.taken)
-        assertEquals(TakenTime.Instant(9), tile.details(MediaStoreDetails(dateTakenMillis = 9), null).dates.taken)
+        assertEquals(TakenTime.Recorded(LocalDateTime.ofEpochSecond(tile.timelineInstant / 1_000L, 0, java.time.ZoneOffset.UTC), null),
+            tile.details(MediaStoreDetails(dateTakenMillis = 9), null).dates.taken)
         assertNull(tile.details(MediaStoreDetails(dateTakenMillis = 0), null).dates.taken)
     }
 
