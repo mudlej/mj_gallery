@@ -352,19 +352,21 @@ class LibraryCoordinatorTest {
     }
 
     @Test
-    fun relativePathFlowsThroughFullCanonicalAndExactPublication() = runTest {
+    fun relativePathAndSearchNameFlowThroughFullCanonicalAndExactPublication() = runTest {
         mediaStore.rows = listOf(
-            row("external_primary", MediaKind.IMAGE, 1).copy(relativePath = "Pictures/Full/"),
+            row("external_primary", MediaKind.IMAGE, 1).copy(relativePath = "Pictures/Full/", displayName = "Été.JPG"),
         )
         coordinator.start(this)
         coordinator.state.first { it is LibraryState.Ready && it.itemCount == 1 }
         assertEquals("Pictures/Full/", database.libraryDao().mediaRowsForTest().single().relativePath)
+        assertEquals("ete.jpg", database.libraryDao().mediaRowsForTest().single().displayNameSearch)
         assertTrue(requireNotNull(database.libraryDao().accessState()).albumMetadataReady)
 
         mediaStore.rows = listOf(
             row("external_primary", MediaKind.IMAGE, 1).copy(
                 relativePath = "Pictures/Canonical/",
                 generationModified = 2,
+                displayName = "İSTANBUL.jpg",
             ),
         )
         mediaStore.fence = mediaStore.fence.withFence("external_primary", "v1", 2)
@@ -372,11 +374,13 @@ class LibraryCoordinatorTest {
         awaitCondition {
             database.libraryDao().mediaRowsForTest().single().relativePath == "Pictures/Canonical/"
         }
+        assertEquals("istanbul.jpg", database.libraryDao().mediaRowsForTest().single().displayNameSearch)
 
         mediaStore.rows = listOf(
             row("external_primary", MediaKind.IMAGE, 1).copy(
                 relativePath = "Pictures/Exact/",
                 generationModified = 3,
+                displayName = "أحمد.jpg",
             ),
         )
         mediaStore.fence = mediaStore.fence.withFence("external_primary", "v1", 3)
@@ -384,6 +388,7 @@ class LibraryCoordinatorTest {
         awaitCondition {
             database.libraryDao().mediaRowsForTest().single().relativePath == "Pictures/Exact/"
         }
+        assertEquals("احمد.jpg", database.libraryDao().mediaRowsForTest().single().displayNameSearch)
         assertTrue(mediaStore.exactCalls > 0)
         assertTrue(mediaStore.canonicalCalls > 0)
     }

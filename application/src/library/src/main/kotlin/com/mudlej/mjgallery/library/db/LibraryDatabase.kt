@@ -40,7 +40,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FolderSortKeyEntity::class,
         CollectionProjectionControlEntity::class,
     ],
-    version = 21,
+    version = 22,
     exportSchema = true,
 )
 @TypeConverters(LibraryTypeConverters::class)

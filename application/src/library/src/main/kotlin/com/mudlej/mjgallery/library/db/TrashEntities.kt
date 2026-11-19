@@ -6,6 +6,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.mediaNameSortKey
+import com.mudlej.mjgallery.domain.media.searchFold
 
 @Entity(tableName = "trash_item", primaryKeys = ["volumeName", "kind", "mediaStoreId"],
     indices = [
@@ -31,8 +32,8 @@ data class TrashItemEntity(
     val generationAdded: Long?,
     val expiresAtSeconds: Long?,
     val trashedAtMillis: Long?,
-    val displayNameSearch: String = trashSearchName(displayName),
-    val displayNameTurkic: String = trashSearchName(displayName, true),
+    val displayNameSearch: String = searchFold(displayName),
+    val displayNameTurkic: String = "",
     val dateUnknown: Int = if (trashedAtMillis == null) 1 else 0,
     val dateTakenMillis: Long? = null,
     @ColumnInfo(defaultValue = "''") val nameSortKey: String = mediaNameSortKey(displayName),
@@ -40,8 +41,3 @@ data class TrashItemEntity(
 
 @Entity(tableName = "trash_state")
 data class TrashStateEntity(@PrimaryKey val singletonId: Int = 1, val initialized: Boolean = false, val revision: Long = 0)
-
-internal fun trashSearchName(name: String, turkic: Boolean = false): String =
-    java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFKC).lowercase(
-        if (turkic) java.util.Locale.forLanguageTag("tr") else java.util.Locale.ROOT,
-    )

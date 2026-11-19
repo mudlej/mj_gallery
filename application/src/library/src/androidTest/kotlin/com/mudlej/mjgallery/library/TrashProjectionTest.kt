@@ -141,11 +141,24 @@ class TrashProjectionTest {
         assertTombstonesCleared()
     }
 
-    @Test fun filenameSearchUsesUnicodeNormalizationAndEscapesWildcards() = runBlocking {
-        fixture.publish(listOf(row(1, 100).copy(displayName = "ÉTÉ_100%.jpg", displayNameSearch = trashSearchName("ÉTÉ_100%.jpg"))))
-        assertEquals(1, reader.observe("été_").first().getOrNull()!!.count)
-        assertEquals(1, reader.observe("100%").first().getOrNull()!!.count)
-        assertEquals(0, reader.observe("200%").first().getOrNull()!!.count)
+    @Test fun filenameSearchFoldsAccentsCaseAndArabicAndTakesWildcardsLiterally() = runBlocking {
+        val names = listOf("ÉTÉ_100%.jpg", "eteX1000.jpg", "İSTANBUL.jpg", "أحمد.jpg", "مدرسة.png")
+        fixture.publish(names.mapIndexed { index, name -> row(index + 1L, 100L + index).copy(displayName = name, displayNameSearch = searchFold(name)) })
+        suspend fun found(query: String) =
+            reader.tiles(query, TrashSortField.DATE_DELETED, TimelineDirection.NEWEST_FIRST).getOrNull()!!.map { it.displayName }.toSet()
+        assertEquals(setOf("ÉTÉ_100%.jpg", "eteX1000.jpg"), found("ete"))
+        assertEquals(setOf("ÉTÉ_100%.jpg"), found("été_"))
+        assertEquals(setOf("ÉTÉ_100%.jpg"), found("E_1"))
+        assertEquals(setOf("ÉTÉ_100%.jpg"), found("100%"))
+        assertEquals(emptySet<String>(), found("200%"))
+        assertEquals(emptySet<String>(), found("%".repeat(2)))
+        assertEquals(setOf("İSTANBUL.jpg"), found("istanbul"))
+        assertEquals(setOf("İSTANBUL.jpg"), found("ISTANBUL"))
+        assertEquals(setOf("أحمد.jpg"), found("احمد"))
+        assertEquals(setOf("مدرسة.png"), found("مدرسه"))
+        assertEquals(names.toSet(), found("  "))
+        assertEquals(names.toSet(), found("ـ"))
+        assertEquals(1, reader.observe(" Istanbul ").first().getOrNull()!!.count)
     }
 
     @Test fun viewerWindowAndPagingRemainBoundedAndFencedAfterAccessLoss() = runBlocking {

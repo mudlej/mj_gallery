@@ -22,7 +22,7 @@ val MIGRATION_18_19 = object : Migration(18, 19) {
     }
 }
 
-private val COLLECTION_TRIGGER_NAMES = listOf(
+internal val COLLECTION_TRIGGER_NAMES = listOf(
     "media_item_collection_insert", "media_item_collection_delete", "media_item_collection_update",
     "folder_node_collection_delete", "folder_sort_key_collection_insert",
 )

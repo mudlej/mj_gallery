@@ -117,8 +117,9 @@ class RoomTrashReader @Inject constructor(private val database: LibraryDatabase)
     private suspend fun <T> read(block: suspend () -> Either<TimelineReaderFailure,T>): Either<TimelineReaderFailure,T> =
         try { database.withTransaction { block() } } catch (failure: SQLiteException) { (failure.toTimelineReaderFailure() ?: throw failure).left() }
 }
-internal fun filteredTrash(query: String) = TRASH_FROM + if (query.isBlank()) "" else " AND m.${if (turkicSearch()) "displayNameTurkic" else "displayNameSearch"} LIKE ? ESCAPE '\\'"
-internal fun trashArgs(query: String): Array<Any> = if (query.isBlank()) emptyArray() else arrayOf("%" + trashSearchName(query, turkicSearch()).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%")
+internal fun filteredTrash(query: String) = TRASH_FROM + if (trashQuery(query).isEmpty()) "" else " AND instr(m.displayNameSearch, ?) > 0"
+internal fun trashArgs(query: String): Array<Any> = trashQuery(query).let { if (it.isEmpty()) emptyArray() else arrayOf(it) }
+private fun trashQuery(query: String) = searchFold(query.trim())
 internal fun TrashItemEntity.item(): TrashItem {
     val key = requireNotNull(MediaKey.create(volumeName, kind, mediaStoreId).getOrNull())
     return TrashItem(MediaTile(key,displayName,mimeType,width,height,durationMillis,timelineInstant,dateAdded,
@@ -127,4 +128,3 @@ internal fun TrashItemEntity.item(): TrashItem {
         trashedAtMillis,expiresAtSeconds)
 }
 
-private fun turkicSearch() = java.util.Locale.getDefault().language in setOf("tr", "az")

@@ -105,11 +105,13 @@ class MemoriesScaleTest {
                 assertTrue("$query $plan", plan.none {
                     it == "SCAN m" || it.startsWith("SCAN m ") || "AUTOMATIC" in it || "TEMP B-TREE" in it && !(grouping && "GROUP BY" in it)
                 })
-                assertTrue("$query $plan", plan.any { SEEK_INDEX in it || query in BY_KEY && "sqlite_autoindex_media_item_1" in it })
+                assertTrue("$query $plan", plan.any { SEEK_INDEX in it || COVERING_SEARCH in it ||
+                    query in BY_KEY && "sqlite_autoindex_media_item_1" in it })
             }
-            for (query in listOf("dayCounts", "dayKeys", "countBefore")) {
+            for (query in listOf("dayCounts", "dayKeys")) {
                 assertTrue("$query ${plans[query]}", plans.getValue(query).any { "SEARCH m USING INDEX $SEEK_INDEX" in it })
             }
+            assertTrue("countBefore ${plans["countBefore"]}", plans.getValue("countBefore").any { COVERING_SEARCH in it })
             assertTrue("countBefore ${plans["countBefore"]}", plans.getValue("countBefore").any { ROW_VALUE_SEEK in it })
 
             assertTrue("cards $cardsMillis", cardsMillis < CARDS_LIMIT_MILLIS)
@@ -169,13 +171,13 @@ class MemoriesScaleTest {
             WITH RECURSIVE n(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM n WHERE value < $COUNT)
             INSERT INTO reconcile_staging (runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
                 height, durationMillis, timelineInstant, dateAdded, generationModified, size, isPending, isTrashed,
-                candidateAccessEpoch, seenInFinalFence, nameSortKey)
+                candidateAccessEpoch, seenInFinalFence, nameSortKey, displayNameSearch)
             SELECT 'seed', '$volume', 'IMAGE', value,
                 CASE WHEN value % 10 = 5 THEN 'Pictures/WhatsApp/' WHEN value % 2 = 0 OR value <= $BIG THEN 'DCIM/Camera/'
                     ELSE 'Pictures/A' || (value % 60) || '/' END,
                 'IMG_' || value || '.jpg', 'image/jpeg', 1, 1, 0,
                 CASE WHEN value <= $BIG THEN $bigStart + value * 10000 ELSE $spreadStart + (value - $BIG) * $SPREAD_STEP_MILLIS END,
-                value, 1, value, 0, 0, $epoch, 0, '1img_0' || length(value) || value || '.jpg'
+                value, 1, value, 0, 0, $epoch, 0, '1img_0' || length(value) || value || '.jpg', 'img_' || value || '.jpg'
             FROM n
         """.trimIndent())
         assertTrue(dao.publishSnapshot("seed", epoch, listOf(VolumeCheckpointEntity(volume, "v1", 1, true, ReconcileState.READY, epoch))))
@@ -185,6 +187,7 @@ class MemoriesScaleTest {
         const val TAG = "MJMemoriesScale"
         const val SEEK_INDEX = "index_media_item_active_timeline_seek"
         const val ROW_VALUE_SEEK = "(timelineSortInstant,dateAddedSortValue,volumeName,kind,mediaStoreIdSortValue)"
+        const val COVERING_SEARCH = "SEARCH m USING COVERING INDEX index_media_item_search"
         const val COUNT = 50_000
         const val CARDS = 16
         const val BIG = 5_000
