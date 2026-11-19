@@ -99,7 +99,7 @@ class VideoEditMediaStoreTest {
         for (recipe in listOf(trim, EditRecipe(EditCrop(0, 0, 320, 180), video = VideoEdit(500, duration)))) {
             val progress = mutableListOf<Int?>()
             val staged = engine.export(tile, recipe) { progress += it }.value()
-            assertNull(EditExports.running.value)
+            assertTrue(EditExports.activity.value.idle)
             assertTrue("$progress", progress.isNotEmpty() && progress.filterNotNull().all { it in 0..100 })
             val copy = insert(staged.file, created * 1000)
             assertEquals("$recipe DATE_TAKEN", row.dateTaken, copy.dateTaken)

@@ -29,6 +29,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -207,7 +208,7 @@ class EditCommitDeviceTest {
         diedWhileWriting(tile, edited, original)
         write(uri, edited.copyOf(edited.size / 3))
         val coordinator = coordinator()
-        val stuck = withTimeout(30_000) { coordinator.interrupted().first { it.isNotEmpty() } }.single()
+        val stuck = withTimeout(30_000) { coordinator.interrupted().first { list -> list.any { it.phase == EditCommitPhase.NEEDS_RESTORE } } }.single()
         assertEquals(EditCommitPhase.NEEDS_RESTORE, stuck.phase)
         assertFalse(stuck.originalKept)
         assertEquals(Either.Right(Unit), coordinator.restore(stuck.id))
@@ -231,6 +232,45 @@ class EditCommitDeviceTest {
         assertArrayEquals(edited, read(uri))
     }
 
+    @Test fun theVolumeGateIsFreeWhileTheReplacementBytesAreCopied() = runBlocking {
+        val uri = insert("mj-edit-gate-$token.jpg", "image/jpeg", jpeg(0xff336699.toInt(), 64), MediaKind.IMAGE)
+        val tile = source(uri, MediaKind.IMAGE)
+        val edited = ByteArray(8 * 1024 * 1024) { (it * 31).toByte() }
+        var gateFree: Boolean? = null
+        storage.onChunk = {
+            if (gateFree == null) gateFree = withTimeoutOrNull(5_000) { fixture.gates.withVolume(MediaStore.VOLUME_EXTERNAL_PRIMARY) { true } } ?: false
+        }
+        val done = run(coordinator(), request(tile, EditCommitMode.REPLACE, edited))
+        storage.onChunk = null
+        assertEquals(done.failure?.name, EditCommitPhase.DONE, done.phase)
+        assertEquals(true, gateFree)
+        assertArrayEquals(edited, read(uri))
+    }
+
+    @Test fun aSourceDeletedAfterACrashIsRestoredAsANewItem() = runBlocking {
+        val original = jpeg(0xff336699.toInt(), 64)
+        val uri = insert("mj-edit-gone-$token.jpg", "image/jpeg", original, MediaKind.IMAGE)
+        val tile = source(uri, MediaKind.IMAGE)
+        diedWhileWriting(tile, jpeg(0xff119944.toInt(), 80), original)
+        resolver.delete(uri, null, null)
+        val coordinator = coordinator()
+        val stuck = withTimeout(30_000) { coordinator.interrupted().first { list -> list.any { it.phase == EditCommitPhase.NEEDS_RESTORE } } }.single()
+        assertEquals(EditCommitPhase.NEEDS_RESTORE, stuck.phase)
+        assertEquals(EditCommitFailure.SOURCE_UNAVAILABLE, stuck.failure)
+        assertEquals(Either.Right(Unit), coordinator.restore(stuck.id))
+        val kept = finished(coordinator, stuck.id)
+        assertEquals(EditCommitPhase.FAILED, kept.phase)
+        assertTrue(kept.originalKept)
+        val copy = checkNotNull(kept.result).also { owned += it.shareUri() }
+        resolver.query(copy.shareUri(), arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)!!.use {
+            assertTrue(it.moveToFirst())
+            assertEquals("mj-edit-gone-$token.jpg", it.getString(0))
+            assertEquals(EDIT_COPY_ALBUM_PATH, it.getString(1))
+        }
+        assertArrayEquals(original, read(copy.shareUri()))
+        assertTrue(File(context.noBackupFilesDir, "edit-commit").list().isNullOrEmpty())
+    }
+
     private suspend fun diedWhileWriting(tile: MediaTile, edited: ByteArray, original: ByteArray): OperationId {
         val id = UUID.randomUUID().toString()
         val directory = File(context.noBackupFilesDir, "edit-commit/$id").apply { mkdirs() }
@@ -240,7 +280,7 @@ class EditCommitDeviceTest {
         fixture.database.editDao().put(EditCommitEntity(id, EditCommitMode.REPLACE.name, EditStep.WRITING.name, tile.key.volumeName,
             tile.key.kind.name, tile.key.mediaStoreId, tile.displayName, version, tile.generationModified, tile.size,
             dateTaken(tile.key.shareUri()), "image/jpeg", "jpg", stagedFile.path, edited.size.toLong(), sha(edited),
-            backupFile.path, sha(original), createdAtMillis = System.currentTimeMillis()))
+            backupFile.path, sha(original), createdAtMillis = System.currentTimeMillis(), observedGeneration = tile.generationModified))
         return OperationId.create(id).getOrNull()!!
     }
 

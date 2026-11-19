@@ -269,7 +269,7 @@ class EditorViewModelTest {
         val saved = SavedStateHandle()
         val first = opened(saved)
         (1..45).forEach { first.setTone(ToneField.TINT, it); first.commitTone() }
-        assertEquals(30 * 16, saved.get<IntArray>("editor.undo")?.size)
+        assertEquals(30 * 17, saved.get<IntArray>("editor.undo")?.size)
         val second = opened(SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
         var undos = 0
         while (second.state.value.canUndo) { second.undo(); undos++ }
@@ -336,7 +336,28 @@ class EditorViewModelTest {
         models.clear()
         assertTrue(engine.sessions.single().closed)
     }
+
+    @Test fun `the aspect choice is part of each history entry and of the saved history`() {
+        val saved = SavedStateHandle()
+        val model = opened(saved)
+        model.setAspect(EditorAspect.SQUARE)
+        model.setAspect(EditorAspect.FREE)
+        model.cropEdge(CropEdge.LEFT, 80); model.commitCrop()
+        model.undo()
+        assertEquals(EditorAspect.FREE, model.state.value.aspect)
+        model.undo()
+        assertEquals(EditorAspect.SQUARE, model.state.value.aspect)
+        assertEquals(EditCrop(50, 0, 350, 300), model.display)
+        val restored = opened(SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+        assertEquals(EditorAspect.SQUARE, restored.state.value.aspect)
+        restored.undo()
+        assertEquals(EditorAspect.FREE, restored.state.value.aspect)
+        assertEquals(EditCrop(0, 0, 400, 300), restored.display)
+        restored.redo(); restored.redo()
+        assertEquals(EditorAspect.FREE, restored.state.value.aspect)
+    }
 }
+
 
 private object EditGeometryCheck {
     fun toSource(display: EditCrop, orientation: EditOrientation) =

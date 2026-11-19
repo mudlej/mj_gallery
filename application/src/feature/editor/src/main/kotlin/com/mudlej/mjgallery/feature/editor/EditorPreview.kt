@@ -173,12 +173,15 @@ internal fun CropOverlay(display: PixelSize, crop: EditCrop, onCropDrag: (CropHa
             val fit = cropFit(size.width.toFloat(), size.height.toFloat(), currentDisplay, PREVIEW_INSET.toPx())
             val handle = cropHandleAt(down.position, fit.screen(currentCrop), HANDLE_TOLERANCE.toPx()) ?: return@awaitEachGesture
             val slop = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
-            dragTo(handle, (slop.position.x - down.position.x) / fit.scale, (slop.position.y - down.position.y) / fit.scale)
-            drag(slop.id) { change ->
-                change.consume()
-                dragTo(handle, (change.position.x - down.position.x) / fit.scale, (change.position.y - down.position.y) / fit.scale)
+            try {
+                dragTo(handle, (slop.position.x - down.position.x) / fit.scale, (slop.position.y - down.position.y) / fit.scale)
+                drag(slop.id) { change ->
+                    change.consume()
+                    dragTo(handle, (change.position.x - down.position.x) / fit.scale, (change.position.y - down.position.y) / fit.scale)
+                }
+            } finally {
+                dragEnd()
             }
-            dragEnd()
         }
     }) {
         val fit = cropFit(size.width, size.height, display, PREVIEW_INSET.toPx())

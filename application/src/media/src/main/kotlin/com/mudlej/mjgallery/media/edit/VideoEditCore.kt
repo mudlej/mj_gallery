@@ -5,6 +5,13 @@ import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.media.metrics.LogSessionId
+import android.util.Log
+import androidx.media3.common.Format
+import androidx.media3.transformer.Codec
+import com.google.common.collect.ImmutableList
+import kotlin.math.abs
+import kotlin.math.max
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Effect
@@ -82,8 +89,13 @@ internal class VideoEditCore(private val context: Context) {
         try {
             guarded(EditFailure.UNREADABLE) {
                 val probed = withContext(Dispatchers.IO) { VideoSourceProbe.probe(context, uri, original) }
-                val plan = VideoExportPlanner.plan(probed.facts, recipe).getOrElse { throw Refusal(it) }
-                if (plan.isIdentity) throw Refusal(EditFailure.UNSUPPORTED)
+                val planned = VideoExportPlanner.plan(probed.facts, recipe).getOrElse { throw Refusal(it) }
+                if (planned.isIdentity) throw Refusal(EditFailure.UNSUPPORTED)
+                val encoder = if (planned.transcodeVideo) {
+                    VideoEncoders.choose(planned.videoMimeType, planned.width, planned.height,
+                        probed.hdrColor.takeIf { planned.hdr == VideoHdrMode.KEEP }) ?: throw Refusal(EditFailure.UNSUPPORTED)
+                } else null
+                val plan = encoder?.let { VideoExportPlanner.forEncoder(planned, it.bitrates) } ?: planned
                 val file = withContext(Dispatchers.IO) {
                     val usable = staging.usableSpace
                     if (plan.stagingBytes > usable) throw Refusal(EditError(EditFailure.NO_SPACE, plan.stagingBytes, usable))
@@ -91,7 +103,7 @@ internal class VideoEditCore(private val context: Context) {
                 }
                 target = file
                 onProgress(null)
-                val result = transform(probed, plan, file, onProgress)
+                val result = transform(probed, plan, encoder, file, onProgress)
                 val sha = withContext(Dispatchers.IO) {
                     phase(EditFailure.VERIFY_FAILED) {
                         VideoExportVerifier.verify(file, probed, plan, result)
@@ -116,7 +128,16 @@ internal class VideoEditCore(private val context: Context) {
         class Failed(val error: EditError) : Outcome
     }
 
-    private suspend fun transform(probed: ProbedVideo, plan: VideoExportPlan, file: File, onProgress: (Int?) -> Unit): ExportResult {
+    private class Capturing(private val delegate: Codec.EncoderFactory) : Codec.EncoderFactory by delegate {
+        @Volatile var video: Format? = null
+
+        override fun createForVideoEncoding(format: Format, logSessionId: LogSessionId?): Codec =
+            delegate.createForVideoEncoding(format, logSessionId).also { video = it.configurationFormat }
+    }
+
+    private suspend fun transform(probed: ProbedVideo, plan: VideoExportPlan, encoder: VideoEncoderChoice?, file: File,
+        onProgress: (Int?) -> Unit): ExportResult {
+        val encoders = Capturing(encoders(plan, encoder))
         val thread = HandlerThread("mj-video-export").apply { start() }
         val handler = Handler(thread.looper)
         val outcome = CompletableDeferred<Outcome>()
@@ -140,7 +161,7 @@ internal class VideoEditCore(private val context: Context) {
         try {
             handler.post {
                 try {
-                    transformer = transformer(probed, plan, thread.looper, listener).also { it.start(composition(probed, plan), file.path) }
+                    transformer = transformer(probed, plan, encoders, thread.looper, listener).also { it.start(composition(probed, plan), file.path) }
                 } catch (failure: RuntimeException) {
                     finished = true
                     outcome.complete(Outcome.Failed(EditError(EditFailure.ENCODE_FAILED)))
@@ -168,7 +189,17 @@ internal class VideoEditCore(private val context: Context) {
                 }
             }
             return when (done) {
-                is Outcome.Done -> done.result
+                is Outcome.Done -> done.result.also { result ->
+                    if (encoder != null) {
+                        val configured = encoders.video?.averageBitrate
+                        val expected = checkNotNull(plan.videoBitrate)
+                        if (result.videoEncoderName != encoder.info.name || configured == null ||
+                            abs(configured - expected) > max(BITRATE_TOLERANCE, expected / 100)) {
+                            Log.w(TAG, "encoder ${result.videoEncoderName} at $configured, planned ${encoder.info.name} at $expected")
+                            throw Refusal(EditFailure.VERIFY_FAILED)
+                        }
+                    }
+                }
                 is Outcome.Failed -> throw Refusal(done.error)
             }
         } finally {
@@ -179,12 +210,18 @@ internal class VideoEditCore(private val context: Context) {
         }
     }
 
-    private fun transformer(probed: ProbedVideo, plan: VideoExportPlan, looper: Looper, listener: Transformer.Listener): Transformer {
-        val encoders = DefaultEncoderFactory.Builder(context)
+    private fun encoders(plan: VideoExportPlan, encoder: VideoEncoderChoice?): Codec.EncoderFactory =
+        DefaultEncoderFactory.Builder(context)
             .setEnableFallback(true)
             .setEnableFormatFallback(false)
-            .apply { plan.videoBitrate?.let { setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(it).build()) } }
+            .apply {
+                encoder?.let { choice -> setVideoEncoderSelector { ImmutableList.of(choice.info) } }
+                plan.videoBitrate?.let { setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(it).build()) }
+            }
             .build()
+
+    private fun transformer(probed: ProbedVideo, plan: VideoExportPlan, encoders: Codec.EncoderFactory, looper: Looper,
+        listener: Transformer.Listener): Transformer {
         val metadata = probed.metadata
         val located = probed.facts.locationReadable
         val muxer = InAppMp4Muxer.Factory { entries ->
@@ -288,6 +325,8 @@ internal class VideoEditCore(private val context: Context) {
     }
 
     private companion object {
+        const val TAG = "VideoEditCore"
+        const val BITRATE_TOLERANCE = 1_000
         const val STAGING = "video-edit-staging"
         const val SPACE_MARGIN = 8L shl 20
         const val PROGRESS_INTERVAL_MS = 250L

@@ -30,7 +30,7 @@ class EditCommitCoordinatorTest {
             assertEquals(copy.id, first.result!!.mediaStoreId)
             assertTrue(first.originalKept)
             assertTrue(first.result in storage.projected)
-            assertFalse("overwrite" in storage.calls || "backup" in storage.calls)
+            assertFalse("write" in storage.calls || "backup" in storage.calls)
             assertOriginalIntact()
             assertClean()
             state(coordinator, commit(coordinator, EditCommitMode.SAVE_COPY))
@@ -48,7 +48,7 @@ class EditCommitCoordinatorTest {
             assertArrayEquals(edited, storage.bytes)
             assertEquals(11L, storage.generation)
             assertTrue(storage.key in storage.projected)
-            assertTrue(storage.calls.indexOf("backup") < storage.calls.indexOf("overwrite"))
+            assertTrue(storage.calls.indexOf("backup") < storage.calls.indexOf("prepare"))
             assertClean()
         }
     }
@@ -138,8 +138,7 @@ class EditCommitCoordinatorTest {
             "backup fails" to { storage.faults["backup"] = Fault.FAIL },
             "source changes after backup" to { storage.onCall = { if (it == "backup") storage.generation++ } },
             "write denied" to { storage.writeDenied = true },
-            "write fails midway" to { storage.faults["overwrite"] = Fault.PARTIAL_FAIL },
-            "verification fails" to { storage.faults["verify"] = Fault.FAIL },
+            "write fails midway" to { storage.faults["write"] = Fault.PARTIAL_FAIL },
         )
         for ((name, arrange) in cases) {
             with(EditCommitHarness(File(root, name).apply { mkdirs() })) {
@@ -151,6 +150,7 @@ class EditCommitCoordinatorTest {
                 assertOriginalIntact()
                 assertClean()
                 if (name == "write denied") assertEquals(EditCommitFailure.WRITE_DENIED, failed.failure)
+                if (name == "source changes after backup") assertFalse("write" in storage.calls)
                 if (name == "write fails midway") assertTrue("restore" in storage.calls)
             }
         }
@@ -158,7 +158,7 @@ class EditCommitCoordinatorTest {
 
     @Test fun `a failed rollback keeps the backup and asks for a restore`() = runTest {
         with(harness) {
-            storage.faults["overwrite"] = Fault.PARTIAL_FAIL
+            storage.faults["write"] = Fault.PARTIAL_FAIL
             storage.faults["restore"] = Fault.PARTIAL_FAIL
             val coordinator = process()
             val id = commit(coordinator, EditCommitMode.REPLACE)
@@ -206,6 +206,65 @@ class EditCommitCoordinatorTest {
             advanceUntilIdle()
             assertFalse(id.value in journal.rows.value)
             assertFalse("orphan" in storage.operationDirectories())
+        }
+    }
+
+    @Test fun `another app's change during the backup fails cleanly and keeps the newer bytes`() = runTest {
+        with(harness) {
+            val newer = ByteArray(original.size) { 5 }
+            storage.onCall = { if (it == "backup") storage.externalWrite(newer) }
+            val coordinator = process()
+            val failed = state(coordinator, commit(coordinator, EditCommitMode.REPLACE))
+            assertEquals(EditCommitPhase.FAILED, failed.phase)
+            assertEquals(EditCommitFailure.SOURCE_CHANGED, failed.failure)
+            assertArrayEquals(newer, storage.bytes)
+            assertFalse("write" in storage.calls || "restore" in storage.calls)
+            assertClean()
+        }
+    }
+
+    @Test fun `a mismatch after a complete write waits for the user instead of rolling back`() = runTest {
+        with(harness) {
+            val newer = ByteArray(6000) { 6 }
+            storage.onCall = { if (it == "verify") storage.externalWrite(newer) }
+            val coordinator = process()
+            val id = commit(coordinator, EditCommitMode.REPLACE)
+            assertEquals(EditCommitPhase.NEEDS_RESTORE, state(coordinator, id).phase)
+            assertArrayEquals(newer, storage.bytes)
+            assertFalse("restore" in storage.calls)
+            assertEquals(listOf(id), coordinator.interrupted().first().map { it.id })
+        }
+    }
+
+    @Test fun `working covers acceptance to the end of the work, recovery and restore`() = runTest {
+        with(harness) {
+            storage.holdAt = "backup"
+            val coordinator = process()
+            advanceUntilIdle()
+            assertFalse(coordinator.working().first())
+            val id = coordinator.commit(request(EditCommitMode.REPLACE)).getOrNull()!!
+            assertTrue(coordinator.working().first())
+            advanceUntilIdle()
+            assertTrue(coordinator.working().first())
+            storage.release.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(EditCommitPhase.DONE, state(coordinator, id).phase)
+            assertFalse(coordinator.working().first())
+        }
+        with(EditCommitHarness(File(root, "parked").apply { mkdirs() })) {
+            storage.faults["write"] = Fault.PARTIAL_FAIL
+            storage.faults["restore"] = Fault.PARTIAL_FAIL
+            val coordinator = process()
+            val id = commit(coordinator, EditCommitMode.REPLACE)
+            assertEquals(EditCommitPhase.NEEDS_RESTORE, state(coordinator, id).phase)
+            assertFalse(coordinator.working().first())
+            storage.holdAt = "providerState"
+            val next = process()
+            advanceUntilIdle()
+            assertTrue(next.working().first())
+            storage.release.complete(Unit)
+            advanceUntilIdle()
+            assertFalse(next.working().first())
         }
     }
 }

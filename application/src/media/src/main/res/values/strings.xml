@@ -9,4 +9,5 @@
     <string name="media_edit_export_title">Saving edited video</string>
     <string name="media_edit_export_progress">%1$d%%</string>
     <string name="media_edit_export_cancel">Cancel</string>
+    <string name="media_edit_keep_alive_title">Saving your edit</string>
 </resources>

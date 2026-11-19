@@ -34,6 +34,7 @@ data class EditCommitEntity(
     val originalKept: Boolean = true,
     val acknowledged: Boolean = false,
     val createdAtMillis: Long,
+    val observedGeneration: Long? = null,
 )
 
 @Dao
@@ -42,7 +43,7 @@ interface EditJournalDao {
     @Query("SELECT * FROM edit_commit WHERE operationId = :id") fun observe(id: String): Flow<EditCommitEntity?>
     @Query("SELECT * FROM edit_commit WHERE phase NOT IN ('DONE', 'FAILED') ORDER BY createdAtMillis")
     suspend fun active(): List<EditCommitEntity>
-    @Query("SELECT * FROM edit_commit WHERE phase = 'NEEDS_RESTORE' ORDER BY createdAtMillis")
+    @Query("SELECT * FROM edit_commit WHERE phase IN ('WRITING', 'VERIFYING', 'RESTORING', 'NEEDS_RESTORE') ORDER BY createdAtMillis")
     fun observeInterrupted(): Flow<List<EditCommitEntity>>
     @Upsert suspend fun put(row: EditCommitEntity)
     @Query("DELETE FROM edit_commit WHERE acknowledged = 1 AND phase IN ('DONE', 'FAILED') AND createdAtMillis < :before")

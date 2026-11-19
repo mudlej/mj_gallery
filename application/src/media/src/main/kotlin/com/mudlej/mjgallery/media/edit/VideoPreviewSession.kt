@@ -52,6 +52,7 @@ internal class VideoPreviewSession(
     private var muted = false
     private var volume = VIDEO_FULL_VOLUME
     private var parked = 0L
+    private var pinned: Long? = null
     private var message: PlayerMessage? = null
     private var closed = false
 
@@ -67,6 +68,7 @@ internal class VideoPreviewSession(
 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             main.removeCallbacks(ticker)
+            if (isPlaying) pinned = null
             if (isPlaying) main.postDelayed(ticker, TICK_MS)
         }
     }
@@ -87,6 +89,7 @@ internal class VideoPreviewSession(
         player.prepare()
         players.value = player
         arm(player)
+        pinned = position
         state.value = VideoPlayback(positionMs = position)
     }
 
@@ -107,15 +110,19 @@ internal class VideoPreviewSession(
         player.pause()
         val last = lastRetained()
         if (player.currentPosition != last) player.seekTo(last)
+        pinned = last
         state.value = state.value.copy(positionMs = last, playing = false)
     }
+
+    private fun position(player: ExoPlayer): Long =
+        pinned?.takeUnless { player.isPlaying } ?: player.currentPosition.coerceIn(0, source.durationMs)
 
     private fun lastRetained() = max(rangeStart, rangeEnd - ceil(source.frameDurationMs).toLong())
 
     private fun sample() {
         val player = players.value ?: return
         state.value = VideoPlayback(
-            positionMs = player.currentPosition.coerceIn(0, source.durationMs),
+            positionMs = position(player),
             playing = player.isPlaying,
             ready = player.playbackState == Player.STATE_READY,
         )
@@ -132,6 +139,7 @@ internal class VideoPreviewSession(
         val player = players.value ?: return@onMain
         val position = positionMs.coerceIn(0, source.durationMs)
         player.seekTo(position)
+        pinned = position
         state.value = state.value.copy(positionMs = position)
     }
 
@@ -140,6 +148,7 @@ internal class VideoPreviewSession(
         val position = player.currentPosition
         if (player.playbackState == Player.STATE_ENDED || position < rangeStart || position >= lastRetained()) {
             player.seekTo(rangeStart)
+            pinned = rangeStart
             state.value = state.value.copy(positionMs = rangeStart)
         }
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
@@ -212,7 +221,7 @@ internal class VideoPreviewSession(
         val player = players.value ?: return
         main.removeCallbacks(ticker)
         player.pause()
-        parked = player.currentPosition.coerceIn(0, source.durationMs)
+        parked = position(player)
         message?.cancel()
         message = null
         player.removeListener(listener)

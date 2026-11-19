@@ -58,6 +58,13 @@ class VideoEditSessionTest {
             }
             main { session.seekTo(99_999) }
             assertEquals(session.source.durationMs, session.playback.value.positionMs)
+            withTimeout(10_000) { session.playback.first { it.ready } }
+            Thread.sleep(300)
+            assertEquals(session.source.durationMs, session.playback.value.positionMs)
+            main { session.seekTo(1234) }
+            withTimeout(10_000) { session.playback.first { it.ready } }
+            Thread.sleep(300)
+            assertEquals(1234L, session.playback.value.positionMs)
         } finally {
             main { session.close() }
         }
@@ -78,6 +85,8 @@ class VideoEditSessionTest {
             val ticks = mutableListOf<Long>()
             val stopped = withTimeout(10_000) { session.playback.first { ticks += it.positionMs; !it.playing && it.positionMs > 1000 } }
             assertEquals(1466L, stopped.positionMs)
+            Thread.sleep(300)
+            assertEquals(1466L, session.playback.value.positionMs)
             assertTrue("ticks $ticks", ticks.all { it in 500..1500 })
             main { session.play() }
             assertEquals(500L, session.playback.value.positionMs)
@@ -132,6 +141,8 @@ class VideoEditSessionTest {
             session.setAudio(true, 0)
             session.resumeAfterExport()
         }
+        Thread.sleep(1_000)
+        assertFalse(session.playback.value.ready)
         session.suspendForExport()
         assertEquals(emptyList<Any>(), session.thumbnails(4, 32))
         assertFalse(session.playback.value.playing)

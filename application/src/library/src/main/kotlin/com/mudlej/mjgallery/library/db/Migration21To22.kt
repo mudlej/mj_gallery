@@ -12,6 +12,6 @@ val MIGRATION_21_22 = object : Migration(21, 22) {
             sourceDateTaken INTEGER, mimeType TEXT NOT NULL, extension TEXT NOT NULL, stagedPath TEXT NOT NULL,
             stagedBytes INTEGER NOT NULL, stagedSha256 TEXT NOT NULL, backupPath TEXT, backupSha256 TEXT,
             outputUri TEXT, outputId INTEGER, failure TEXT, originalKept INTEGER NOT NULL,
-            acknowledged INTEGER NOT NULL, createdAtMillis INTEGER NOT NULL)""")
+            acknowledged INTEGER NOT NULL, createdAtMillis INTEGER NOT NULL, observedGeneration INTEGER)""")
     }
 }

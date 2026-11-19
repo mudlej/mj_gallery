@@ -72,6 +72,7 @@ internal data class VideoExportPlan(
     val warnings: Set<EditWarning>,
     val stagingBytes: Long,
     val isIdentity: Boolean,
+    val rangeUs: Long = 0,
 )
 
 internal object VideoExportPlanner {
@@ -141,7 +142,7 @@ internal object VideoExportPlanner {
             if (hdr == VideoHdrMode.TONE_MAP_TO_SDR) add(EditWarning.HDR_NOT_KEPT)
         }
         val staging = if (transcode) {
-            ((checkNotNull(bitrate) + AUDIO_ALLOWANCE_BPS) * (rangeUs / 1e6) / 8 * 1.2).roundToLong() + STAGING_MARGIN
+            transcodeStaging(checkNotNull(bitrate), rangeUs)
         } else {
             (facts.sizeBytes * (rangeUs.toDouble() / (facts.durationMs * 1000)) * 1.1).roundToLong() + STAGING_MARGIN
         }
@@ -165,8 +166,18 @@ internal object VideoExportPlanner {
             warnings = warnings,
             stagingBytes = staging,
             isIdentity = identity,
+            rangeUs = rangeUs,
         ).right()
     }
+
+    fun forEncoder(plan: VideoExportPlan, supported: IntRange): VideoExportPlan {
+        val bitrate = plan.videoBitrate ?: return plan
+        val clamped = bitrate.coerceIn(supported.first, supported.last)
+        return plan.copy(videoBitrate = clamped, stagingBytes = transcodeStaging(clamped, plan.rangeUs))
+    }
+
+    private fun transcodeStaging(bitrate: Int, rangeUs: Long) =
+        ((bitrate + AUDIO_ALLOWANCE_BPS) * (rangeUs / 1e6) / 8 * 1.2).roundToLong() + STAGING_MARGIN
 
     fun bitrate(facts: VideoFacts, width: Int, height: Int): Int {
         val area = width.toDouble() * height

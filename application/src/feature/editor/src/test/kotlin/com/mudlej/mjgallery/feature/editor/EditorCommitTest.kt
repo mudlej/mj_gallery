@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -275,5 +276,79 @@ class EditorCommitTest {
         model.chooseCopy()
         idle()
         assertEquals(EditorCommitStage.Committing(EditCommitMode.SAVE_COPY, id), model.state.value.commit)
+    }
+
+    @Test fun `while the staged file is handed over the save shows Saving and cannot be cancelled`() {
+        val gate = CompletableDeferred<Unit>()
+        coordinator.commitGate = gate
+        val model = edited()
+        model.requestSave(); model.chooseCopy(); idle()
+        assertEquals(EditorCommitStage.Saving(EditCommitMode.SAVE_COPY), model.state.value.commit)
+        assertTrue(model.state.value.busy)
+        model.cancelExport()
+        model.back()
+        assertEquals(EditorCommitStage.Saving(EditCommitMode.SAVE_COPY), model.state.value.commit)
+        gate.complete(Unit)
+        idle()
+        assertEquals(EditorCommitStage.Committing(EditCommitMode.SAVE_COPY, id), model.state.value.commit)
+        assertTrue(engine.discarded.isEmpty())
+    }
+
+    @Test fun `a consent result that arrives after the process was recreated is accepted once`() {
+        val saved = SavedStateHandle()
+        val first = edited(saved)
+        first.requestSave(); first.chooseReplace(); idle()
+        assertSame(SENDER, first.takeConsent())
+        val restored = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) })
+        val second = models.editor(engine, coordinator, restored).apply { open(item); setViewport(800, 600) }
+        idle()
+        assertEquals(EditorCommitStage.ConsentPending, second.state.value.commit)
+        second.consentResult(true)
+        second.consentResult(true)
+        idle()
+        assertEquals(EditCommitMode.REPLACE, coordinator.requests.single().mode)
+        assertNull(restored.get<Boolean>("editor.commit.consent"))
+        val third = models.editor(engine, coordinator, SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+        third.back()
+        assertEquals(EditorCommitStage.None, third.state.value.commit)
+        third.consentResult(true)
+        idle()
+        assertEquals(1, coordinator.requests.size)
+    }
+
+    @Test fun `Replace without location access asks for it first and continues once it is granted`() {
+        val model = edited()
+        model.requestSave()
+        model.chooseReplace(locationGranted = false)
+        assertEquals(EditorCommitStage.Choosing, model.state.value.commit)
+        assertEquals(ReplaceLocation.REQUESTED, model.state.value.replaceLocation)
+        assertTrue(model.takeLocationRequest())
+        assertFalse(model.takeLocationRequest())
+        idle()
+        assertTrue(coordinator.consents.isEmpty())
+        model.locationResult(true)
+        assertEquals(EditorCommitStage.RequestingConsent, model.state.value.commit)
+        idle()
+        assertEquals(listOf(item.key), coordinator.consents)
+        assertEquals(ReplaceLocation.NONE, model.state.value.replaceLocation)
+    }
+
+    @Test fun `a refused location access keeps the sheet open with Save as copy still available`() {
+        val model = edited()
+        model.requestSave()
+        model.locationResult(false)
+        assertEquals(ReplaceLocation.NONE, model.state.value.replaceLocation)
+        model.chooseReplace(locationGranted = false)
+        model.takeLocationRequest()
+        model.locationResult(false)
+        idle()
+        assertEquals(EditorCommitStage.Choosing, model.state.value.commit)
+        assertEquals(ReplaceLocation.DENIED, model.state.value.replaceLocation)
+        assertTrue(coordinator.consents.isEmpty() && engine.exports.isEmpty())
+        model.chooseCopy()
+        idle()
+        assertEquals(EditCommitMode.SAVE_COPY, coordinator.requests.single().mode)
+        model.dismissCommit()
+        assertEquals(ReplaceLocation.NONE, model.state.value.replaceLocation)
     }
 }

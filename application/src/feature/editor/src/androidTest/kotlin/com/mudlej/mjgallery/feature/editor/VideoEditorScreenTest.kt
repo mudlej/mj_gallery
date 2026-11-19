@@ -123,11 +123,11 @@ class VideoEditorScreenTest {
         compose.onNode(hasContentDescription("Move start back one frame")).performClick()
         compose.onNode(hasContentDescription("Move start back one frame")).performClick()
         compose.waitForIdle()
-        assertEquals(1_967L, trim().trimStartMs)
+        assertEquals(1_966L, trim().trimStartMs)
         compose.onNode(hasContentDescription("Move end back one frame")).performScrollTo().performClick()
         compose.waitForIdle()
-        assertEquals(9_967L, trim().trimEndMs)
-        assertEquals(9_934L, engine.session.seeks.last())
+        assertEquals(9_966L, trim().trimEndMs)
+        assertEquals(9_933L, engine.session.seeks.last())
     }
 
     @Test fun theEndCannotPassTheStart() {
@@ -232,5 +232,21 @@ class VideoEditorScreenTest {
         compose.onNodeWithText("This video is saved as MP4 because its format cannot be kept.").assertIsDisplayed()
         compose.onNodeWithText("This HDR video is converted to standard range, so its extra brightness is not kept.").assertIsDisplayed()
         compose.onNodeWithTag("editor-save-copy").assertIsEnabled()
+    }
+
+    @Test fun aSaveCancelledFromTheNotificationStaysOnScreenAsAMessage() {
+        show()
+        engine.cancelledOutside = true
+        compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(1_000f) }
+        compose.onNodeWithTag("editor-save").performClick()
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag("editor-save-copy").performClick()
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Saving was cancelled. Nothing was changed.").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.onNodeWithText("Saving was cancelled. Nothing was changed.").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(EditorCommitStage.None, model.state.value.commit) }
+        compose.mainClock.autoAdvance = true
     }
 }

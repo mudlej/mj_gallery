@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.editor
 
+import androidx.lifecycle.SavedStateHandle
 import arrow.core.left
 import com.mudlej.mjgallery.library.EditCommit
 import com.mudlej.mjgallery.library.EditCommitFailure
@@ -40,7 +41,7 @@ class EditRecoveryViewModelTest {
 
     private fun model(): EditRecoveryViewModel {
         coordinator.interruptedEntries.value = listOf(first, second)
-        return models.create(EditRecoveryViewModel::class.java) { EditRecoveryViewModel(coordinator) }.also { idle() }
+        return models.create(EditRecoveryViewModel::class.java) { EditRecoveryViewModel(SavedStateHandle(), coordinator) }.also { idle() }
     }
 
     @Test fun `restore asks Android for the item, launches once and reports the result`() {
@@ -85,7 +86,7 @@ class EditRecoveryViewModelTest {
         idle()
         assertNull(model.state.value.entry)
         assertTrue(coordinator.consents.isEmpty() && coordinator.acknowledged.isEmpty())
-        val fresh = models.create(EditRecoveryViewModel::class.java) { EditRecoveryViewModel(coordinator) }
+        val fresh = models.create(EditRecoveryViewModel::class.java) { EditRecoveryViewModel(SavedStateHandle(), coordinator) }
         idle()
         assertEquals(first, fresh.state.value.entry)
     }
@@ -95,9 +96,14 @@ class EditRecoveryViewModelTest {
         val model = model()
         model.restore(); idle(); model.takeConsent(); model.consentResult(true); idle()
         assertEquals(RecoveryPhase.Unavailable, model.state.value.phase)
+        assertTrue(model.state.value.gone)
         model.discardBackup()
         idle()
-        assertEquals(listOf(first.id), coordinator.acknowledged)
+        assertEquals(RecoveryPhase.ConfirmingDiscard, model.state.value.phase)
+        assertTrue(coordinator.acknowledged.isEmpty())
+        model.confirmDiscard()
+        idle()
+        assertEquals(listOf(first.id, first.id), coordinator.acknowledged)
         assertEquals(second, model.state.value.entry)
     }
 
@@ -114,5 +120,80 @@ class EditRecoveryViewModelTest {
         idle()
         assertEquals(RecoveryMessage.FAILED, model.state.value.message)
         assertEquals(second.id, model.state.value.retry)
+    }
+
+    @Test fun `a second Restore while one is running is refused`() {
+        val model = model()
+        model.restore()
+        model.restore()
+        idle()
+        assertEquals(listOf(first.source), coordinator.consents)
+    }
+
+    @Test fun `a consent result after the process was recreated is accepted once`() {
+        val saved = SavedStateHandle()
+        coordinator.interruptedEntries.value = listOf(first, second)
+        val before = models.create(EditRecoveryViewModel::class.java) { EditRecoveryViewModel(saved, coordinator) }
+        idle()
+        before.restore(); idle()
+        assertSame(SENDER, before.takeConsent())
+        val after = models.create(EditRecoveryViewModel::class.java) {
+            EditRecoveryViewModel(SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }), coordinator)
+        }
+        idle()
+        assertEquals(RecoveryPhase.ConsentPending, after.state.value.phase)
+        after.restore()
+        idle()
+        assertEquals(1, coordinator.consents.size)
+        after.consentResult(true)
+        after.consentResult(true)
+        idle()
+        assertEquals(listOf(first.id), coordinator.restores)
+        assertEquals(RecoveryMessage.RESTORED, after.state.value.message)
+    }
+
+    @Test fun `an item that no longer exists saves its original as a new item without asking Android`() {
+        val gone = first.copy(failure = EditCommitFailure.SOURCE_UNAVAILABLE)
+        coordinator.interruptedEntries.value = listOf(gone, second)
+        val model = models.create(EditRecoveryViewModel::class.java) { EditRecoveryViewModel(SavedStateHandle(), coordinator) }
+        idle()
+        assertTrue(model.state.value.gone)
+        model.restore()
+        model.restore()
+        idle()
+        assertTrue(coordinator.consents.isEmpty())
+        assertEquals(listOf(gone.id), coordinator.restores)
+        assertEquals(RecoveryMessage.SAVED_AS_NEW, model.state.value.message)
+        assertNull(model.state.value.retry)
+        assertEquals(second, model.state.value.entry)
+    }
+
+    @Test fun `discarding the only kept original is confirmed once more and can be called off`() {
+        val gone = first.copy(failure = EditCommitFailure.SOURCE_UNAVAILABLE)
+        coordinator.interruptedEntries.value = listOf(gone, second)
+        val model = models.create(EditRecoveryViewModel::class.java) { EditRecoveryViewModel(SavedStateHandle(), coordinator) }
+        idle()
+        model.discardBackup()
+        idle()
+        assertEquals(RecoveryPhase.ConfirmingDiscard, model.state.value.phase)
+        model.keepBackup()
+        idle()
+        assertEquals(RecoveryPhase.Unavailable, model.state.value.phase)
+        assertTrue(coordinator.acknowledged.isEmpty())
+        model.discardBackup(); idle()
+        model.confirmDiscard(); idle()
+        assertEquals(listOf(gone.id, gone.id), coordinator.acknowledged)
+        assertTrue(coordinator.restores.isEmpty())
+        assertEquals(second, model.state.value.entry)
+        model.discardBackup()
+        idle()
+        assertEquals(RecoveryPhase.Asking, model.state.value.phase)
+    }
+
+    @Test fun `a restore the coordinator saved as a new item says so`() {
+        val model = model()
+        coordinator.progress(first.id).value = first.copy(phase = EditCommitPhase.DONE, result = tile(42).key)
+        model.restore(); idle(); model.takeConsent(); model.consentResult(true); idle()
+        assertEquals(RecoveryMessage.SAVED_AS_NEW, model.state.value.message)
     }
 }

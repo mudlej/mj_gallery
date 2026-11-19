@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.IntentSender
+import android.content.pm.PackageManager
 import android.text.BidiFormatter
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -50,7 +51,9 @@ import com.mudlej.mjgallery.media.edit.EditWarning
 
 interface CommitActions {
     fun chooseCopy()
-    fun chooseReplace()
+    fun chooseReplace(locationGranted: Boolean = true)
+    fun takeLocationRequest(): Boolean
+    fun locationResult(granted: Boolean)
     fun takeConsent(): IntentSender?
     fun consentResult(approved: Boolean)
     fun consentLaunchFailed()
@@ -61,7 +64,12 @@ interface CommitActions {
     fun keepEditing()
 }
 
-internal class SaveFacts(val warnings: Set<EditWarning>, val sameFormat: Boolean, val video: Boolean)
+internal class SaveFacts(
+    val warnings: Set<EditWarning>,
+    val sameFormat: Boolean,
+    val video: Boolean,
+    val location: ReplaceLocation = ReplaceLocation.NONE,
+)
 
 @Composable
 internal fun EditorCommitUi(stage: EditorCommitStage, facts: SaveFacts?, confirmingDiscard: Boolean, actions: CommitActions) {
@@ -69,10 +77,11 @@ internal fun EditorCommitUi(stage: EditorCommitStage, facts: SaveFacts?, confirm
     EditorConsentLauncher(stage, actions)
     when (stage) {
         EditorCommitStage.Choosing -> if (facts != null) EditorCommitSheet(facts, actions)
-        EditorCommitStage.RequestingConsent -> EditorProgress(stringResource(R.string.editor_waiting_android), null, null)
+        EditorCommitStage.RequestingConsent, EditorCommitStage.ConsentPending ->
+            EditorProgress(stringResource(R.string.editor_waiting_android), null, null)
         is EditorCommitStage.Exporting -> EditorProgress(stringResource(if (video) R.string.editor_video_exporting
             else R.string.editor_exporting), stage.percent, actions::cancelExport)
-        is EditorCommitStage.Committing -> EditorProgress(stringResource(if (video) R.string.editor_video_committing
+        is EditorCommitStage.Saving, is EditorCommitStage.Committing -> EditorProgress(stringResource(if (video) R.string.editor_video_committing
             else R.string.editor_committing), null, null)
         is EditorCommitStage.Failed -> EditorFailureDialog(stage, video, actions::dismissCommit)
         else -> Unit
@@ -102,8 +111,16 @@ private fun EditorConsentLauncher(stage: EditorCommitStage, actions: CommitActio
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
 private fun EditorCommitSheet(facts: SaveFacts, actions: CommitActions) {
+    val context = LocalContext.current
     val location = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) actions.locationAccessChanged()
+        actions.locationResult(granted)
+    }
+    val granted = context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED
+    LaunchedEffect(facts.location) {
+        if (facts.location == ReplaceLocation.REQUESTED && actions.takeLocationRequest()) {
+            location.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+        }
     }
     ModalBottomSheet(onDismissRequest = actions::dismissCommit, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         modifier = Modifier.testTag("editor-commit-sheet")) {
@@ -132,10 +149,11 @@ private fun EditorCommitSheet(facts: SaveFacts, actions: CommitActions) {
                 R.string.editor_video_save_copy_detail else R.string.editor_save_copy_detail),
                 enabled = true, tag = "editor-save-copy", onClick = actions::chooseCopy)
             CommitChoice(stringResource(R.string.editor_replace), stringResource(when {
-                facts.sameFormat -> R.string.editor_replace_detail
-                facts.video -> R.string.editor_video_replace_unavailable
-                else -> R.string.editor_replace_unavailable
-            }), enabled = facts.sameFormat, tag = "editor-replace", onClick = actions::chooseReplace)
+                !facts.sameFormat -> if (facts.video) R.string.editor_video_replace_unavailable else R.string.editor_replace_unavailable
+                facts.location == ReplaceLocation.DENIED -> R.string.editor_replace_location_denied
+                !granted -> R.string.editor_replace_location_needed
+                else -> R.string.editor_replace_detail
+            }), enabled = facts.sameFormat, tag = "editor-replace", onClick = { actions.chooseReplace(granted) })
             TextButton(onClick = actions::dismissCommit, Modifier.align(Alignment.End).testTag("editor-commit-cancel")) {
                 Text(stringResource(R.string.editor_cancel))
             }
@@ -155,7 +173,7 @@ private fun CommitChoice(title: String, detail: String, enabled: Boolean, tag: S
 @Composable
 private fun EditorProgress(text: String, percent: Int?, onCancel: (() -> Unit)?) {
     val readout = percent?.let { percentText(it) }
-    AlertDialog(onDismissRequest = {},
+    AlertDialog(onDismissRequest = onCancel ?: {},
         properties = DialogProperties(dismissOnBackPress = onCancel != null, dismissOnClickOutside = false),
         text = {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {

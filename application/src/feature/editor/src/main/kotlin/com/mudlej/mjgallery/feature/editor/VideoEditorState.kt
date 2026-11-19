@@ -12,8 +12,6 @@ import com.mudlej.mjgallery.media.edit.VideoEdit
 import com.mudlej.mjgallery.media.edit.VideoSource
 import com.mudlej.mjgallery.media.edit.minimumTrimMs
 import kotlin.math.min
-import kotlin.math.roundToLong
-import kotlin.math.sign
 
 enum class VideoEditorTool { TRIM, CROP, AUDIO }
 
@@ -32,6 +30,7 @@ data class VideoEditorState(
     val confirmingDiscard: Boolean = false,
     val message: EditorMessage? = null,
     val exit: EditorExit? = null,
+    val replaceLocation: ReplaceLocation = ReplaceLocation.NONE,
 ) {
     val trim: VideoEdit? get() = recipe?.video
 
@@ -50,46 +49,44 @@ data class VideoEditorState(
         recipe?.let { EditGeometry.displaySize(source.width, source.height, it.orientation) }
     }
 
-    val busy: Boolean get() = commit is EditorCommitStage.Exporting || commit is EditorCommitStage.Committing
+    val busy: Boolean get() = preparingSave || commit.busy
 
     val canSave: Boolean get() = changed && load == EditorLoad.Ready && commit == EditorCommitStage.None && !preparingSave
 }
 
 internal fun VideoSource.minimumLengthMs(): Long = min(minimumTrimMs(frameDurationMs), durationMs)
 
-internal fun VideoSource.framesMs(frames: Int): Long {
-    val ms = (frames * frameDurationMs).roundToLong()
-    return if (ms == 0L && frames != 0) frames.sign.toLong() else ms
-}
-
 internal fun VideoSource.fullRecipe(): EditRecipe = EditRecipe(EditCrop(0, 0, width, height), video = VideoEdit(0, durationMs))
 
-private const val VIDEO_RECIPE_LONGS = 10
+private const val VIDEO_RECIPE_LONGS = 11
 
-internal fun EditRecipe.toVideoLongs(): LongArray {
-    val video = checkNotNull(video)
-    return longArrayOf(crop.left.toLong(), crop.top.toLong(), crop.right.toLong(), crop.bottom.toLong(),
-        orientation.quarterTurns.toLong(), if (orientation.mirrored) 1 else 0,
-        video.trimStartMs, video.trimEndMs, if (video.muted) 1 else 0, video.volume.toLong())
+internal fun EditorEntry.toVideoLongs(): LongArray {
+    val video = checkNotNull(recipe.video)
+    return with(recipe) {
+        longArrayOf(crop.left.toLong(), crop.top.toLong(), crop.right.toLong(), crop.bottom.toLong(),
+            orientation.quarterTurns.toLong(), if (orientation.mirrored) 1 else 0,
+            video.trimStartMs, video.trimEndMs, if (video.muted) 1 else 0, video.volume.toLong(), aspect.ordinal.toLong())
+    }
 }
 
-internal fun List<EditRecipe>.toVideoLongs(): LongArray = LongArray(size * VIDEO_RECIPE_LONGS).also { out ->
-    forEachIndexed { index, recipe -> recipe.toVideoLongs().copyInto(out, index * VIDEO_RECIPE_LONGS) }
+internal fun List<EditorEntry>.toVideoLongs(): LongArray = LongArray(size * VIDEO_RECIPE_LONGS).also { out ->
+    forEachIndexed { index, entry -> entry.toVideoLongs().copyInto(out, index * VIDEO_RECIPE_LONGS) }
 }
 
-internal fun LongArray.toVideoRecipes(source: VideoSource): List<EditRecipe>? {
+internal fun LongArray.toVideoRecipes(source: VideoSource): List<EditorEntry>? {
     if (size % VIDEO_RECIPE_LONGS != 0) return null
     return (0 until size / VIDEO_RECIPE_LONGS).map { index ->
         copyOfRange(index * VIDEO_RECIPE_LONGS, (index + 1) * VIDEO_RECIPE_LONGS).toVideoRecipe(source) ?: return null
     }
 }
 
-internal fun LongArray.toVideoRecipe(source: VideoSource): EditRecipe? {
+internal fun LongArray.toVideoRecipe(source: VideoSource): EditorEntry? {
     if (size != VIDEO_RECIPE_LONGS) return null
     if (this[0] < 0 || this[1] < 0 || this[2] > source.width || this[3] > source.height) return null
     if (this[2] <= this[0] || this[3] <= this[1]) return null
     if (this[4] !in 0..3 || this[5] !in 0..1 || this[8] !in 0..1 || this[9] !in 0..VIDEO_FULL_VOLUME) return null
     if (this[6] < 0 || this[7] > source.durationMs || this[7] - this[6] < source.minimumLengthMs()) return null
-    return EditRecipe(EditCrop(this[0].toInt(), this[1].toInt(), this[2].toInt(), this[3].toInt()),
-        EditOrientation(this[4].toInt(), this[5] == 1L), video = VideoEdit(this[6], this[7], this[8] == 1L, this[9].toInt()))
+    val aspect = EditorAspect.entries.getOrNull(this[10].toInt()) ?: return null
+    return EditorEntry(EditRecipe(EditCrop(this[0].toInt(), this[1].toInt(), this[2].toInt(), this[3].toInt()),
+        EditOrientation(this[4].toInt(), this[5] == 1L), video = VideoEdit(this[6], this[7], this[8] == 1L, this[9].toInt())), aspect)
 }

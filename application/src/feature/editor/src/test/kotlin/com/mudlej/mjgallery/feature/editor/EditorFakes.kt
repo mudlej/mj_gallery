@@ -104,6 +104,7 @@ internal class FakeCoordinator : EditCommitCoordinator {
     var consent: Either<EditCommitFailure, IntentSender> = SENDER.right()
     var commitResult: Either<EditCommitFailure, OperationId> = operation().right()
     var restoreResult: Either<EditCommitFailure, Unit> = Unit.right()
+    var commitGate: CompletableDeferred<Unit>? = null
     val requests = mutableListOf<EditCommitRequest>()
     val consents = mutableListOf<MediaKey>()
     val restores = mutableListOf<OperationId>()
@@ -122,6 +123,7 @@ internal class FakeCoordinator : EditCommitCoordinator {
 
     override suspend fun commit(request: EditCommitRequest): Either<EditCommitFailure, OperationId> {
         requests += request
+        commitGate?.await()
         commitResult.onRight { id ->
             progress(id).value = EditCommit(id, request.mode, EditCommitPhase.ACCEPTED, request.source.key, request.source.displayName)
         }

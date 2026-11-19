@@ -297,4 +297,72 @@ class VideoEditorCommitTest {
         assertEquals(EditorExit(EditorResult(EditCommitMode.SAVE_COPY, result)), model.state.value.exit)
         assertFalse("resume" in engine.events)
     }
+
+    @Test fun `the editor is locked while the save warnings load and Back cancels them`() {
+        val gate = CompletableDeferred<Unit>()
+        engine.warningsGate = gate
+        val model = edited()
+        val before = model.state.value.recipe
+        model.requestSave()
+        idle()
+        assertTrue(model.state.value.preparingSave && model.state.value.busy)
+        model.setStart(5_000); model.stepEnd(-1); model.setMuted(true); model.rotateRight(); model.undo(); model.reset()
+        model.startAtPlayhead()
+        model.requestClose()
+        assertEquals(before, model.state.value.recipe)
+        assertNull(model.state.value.exit)
+        model.back()
+        idle()
+        assertFalse(model.state.value.preparingSave)
+        assertEquals(EditorCommitStage.None, model.state.value.commit)
+        engine.warningsGate = null
+        model.setMuted(true)
+        model.choosing()
+        model.chooseCopy()
+        idle()
+        assertEquals(engine.warningRequests.last(), engine.exports.single())
+        assertEquals(VideoEdit(2_000, 10_000, muted = true), engine.exports.single().video)
+    }
+
+    @Test fun `a quick second save after a cancel is cancellable and the preview stays suspended for it`() {
+        val first = CompletableDeferred<Unit>()
+        engine.exportGate = first
+        engine.exportIgnoresCancel = true
+        val model = edited()
+        model.choosing(); model.chooseCopy(); idle()
+        model.cancelExport()
+        val second = CompletableDeferred<Unit>()
+        engine.exportGate = second
+        engine.exportIgnoresCancel = false
+        model.choosing(); model.chooseCopy(); idle()
+        assertEquals(EditorCommitStage.Exporting(EditCommitMode.SAVE_COPY), model.state.value.commit)
+        first.complete(Unit)
+        idle()
+        assertEquals(listOf(videoStaged()), engine.discarded)
+        assertEquals(listOf("warnings", "suspend", "export", "warnings", "suspend", "export"), engine.events)
+        assertEquals(EditorCommitStage.Exporting(EditCommitMode.SAVE_COPY), model.state.value.commit)
+        model.cancelExport()
+        assertEquals(EditorCommitStage.None, model.state.value.commit)
+        idle()
+        assertEquals("resume", engine.events.last())
+        assertEquals(1, engine.events.count { it == "resume" })
+        assertTrue(coordinator.requests.isEmpty())
+    }
+
+    @Test fun `video Replace also needs location access, and a refusal leaves only the copy`() {
+        val model = edited()
+        model.choosing()
+        model.chooseReplace(locationGranted = false)
+        assertTrue(model.takeLocationRequest())
+        model.locationResult(false)
+        idle()
+        assertEquals(ReplaceLocation.DENIED, model.state.value.replaceLocation)
+        assertTrue(coordinator.consents.isEmpty())
+        model.chooseReplace(locationGranted = false)
+        assertTrue(model.takeLocationRequest())
+        model.locationResult(true)
+        idle()
+        assertEquals(listOf(item.key), coordinator.consents)
+        assertFalse("suspend" in engine.events)
+    }
 }

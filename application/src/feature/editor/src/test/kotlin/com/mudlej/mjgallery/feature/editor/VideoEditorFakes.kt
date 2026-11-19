@@ -43,6 +43,7 @@ internal class FakeVideoSession(override val source: VideoSource, private val ev
     val audio = mutableListOf<Pair<Boolean, Int>>()
     val thumbnailRequests = mutableListOf<Pair<Int, Int>>()
     var pauses = 0
+    var livePosition: Long? = null
     var closed = false
 
     override fun setRange(startMs: Long, endMs: Long) { ranges += startMs to endMs }
@@ -56,7 +57,7 @@ internal class FakeVideoSession(override val source: VideoSource, private val ev
 
     override fun pause() {
         pauses++
-        playback.value = playback.value.copy(playing = false)
+        playback.value = playback.value.copy(playing = false, positionMs = livePosition ?: playback.value.positionMs)
     }
 
     override fun setAudio(muted: Boolean, volume: Int) { audio += muted to volume }

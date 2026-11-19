@@ -44,7 +44,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -74,7 +76,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mudlej.mjgallery.design.MjOverflowItem
+import com.mudlej.mjgallery.design.MjOverflowMenu
 import com.mudlej.mjgallery.design.MjTooltip
+import kotlinx.coroutines.launch
 
 @Composable
 fun EditorRoute(model: EditorViewModel, onClose: (EditorResult?) -> Unit) {
@@ -98,7 +103,7 @@ fun EditorRoute(model: EditorViewModel, onClose: (EditorResult?) -> Unit) {
             EditorLoad.Ready -> EditorWorkspace(state, preview, model, controls)
         }
     }
-    EditorCommitUi(state.commit, state.source?.let { SaveFacts(it.warnings, it.sameFormat, video = false) },
+    EditorCommitUi(state.commit, state.source?.let { SaveFacts(it.warnings, it.sameFormat, video = false, state.replaceLocation) },
         state.confirmingDiscard, model)
 }
 
@@ -119,23 +124,27 @@ internal fun EditorShell(exit: EditorExit?, message: EditorMessage?, history: Hi
     BackHandler(enabled = exit == null) { onBack() }
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
+    val messages = rememberCoroutineScope()
     LaunchedEffect(message) {
         val shown = message ?: return@LaunchedEffect
-        onMessageShown()
-        snackbar.showSnackbar(resources.getString(when (shown) {
+        val text = resources.getString(when (shown) {
             EditorMessage.CONSENT_DENIED -> R.string.editor_consent_denied
             EditorMessage.CONSENT_UNAVAILABLE -> R.string.editor_consent_unavailable
             EditorMessage.EXPORT_CANCELLED -> R.string.editor_export_cancelled
-        }))
+        })
+        messages.launch { snackbar.showSnackbar(text) }
+        onMessageShown()
     }
     var announcement by remember { mutableStateOf("") }
+    var announcements by remember { mutableIntStateOf(0) }
     val undone = stringResource(R.string.editor_undone)
     val redone = stringResource(R.string.editor_redone)
     val resetDone = stringResource(R.string.editor_reset_done)
+    val announce = { text: String -> announcement = text + ANNOUNCEMENT_TOGGLE.repeat(++announcements % 2) }
     val controls = HistoryControls(history.canUndo, history.canRedo, history.canReset,
-        undo = { if (history.canUndo) { history.undo(); announcement = undone } },
-        redo = { if (history.canRedo) { history.redo(); announcement = redone } },
-        reset = { if (history.canReset) { history.reset(); announcement = resetDone } })
+        undo = { if (history.canUndo) { history.undo(); announce(undone) } },
+        redo = { if (history.canRedo) { history.redo(); announce(redone) } },
+        reset = { if (history.canReset) { history.reset(); announce(resetDone) } })
     Box(Modifier.fillMaxSize().background(Color.Black).testTag("editor").semantics { testTagsAsResourceId = true }
         .onPreviewKeyEvent { event ->
             if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return@onPreviewKeyEvent false
@@ -172,7 +181,7 @@ private fun EditorWorkspace(state: EditorState, preview: EditorPreview?, model: 
         val sideWidth = minOf(maxWidth * 0.42f, 420.dp)
         Column(Modifier.fillMaxSize()) {
             EditorTopBar(controls, state.changed && state.commit == EditorCommitStage.None, model::requestClose,
-                model::requestSave) { ShowOriginalToggle(showOriginal) { showOriginal = it } }
+                model::requestSave, showOriginal) { showOriginal = it }
             val previewPane: @Composable (Modifier) -> Unit = { modifier ->
                 EditorPreviewPane(state, preview, showOriginal, model::cropDrag, model::commitCrop, modifier)
             }
@@ -208,18 +217,29 @@ private fun EditorPanel(state: EditorState, model: EditorViewModel, modifier: Mo
 
 @Composable
 internal fun EditorTopBar(controls: HistoryControls, saveEnabled: Boolean, onClose: () -> Unit, onSave: () -> Unit,
-    extra: @Composable () -> Unit = {}) {
+    showOriginal: Boolean? = null, onShowOriginal: (Boolean) -> Unit = {}) {
+    val large = LocalDensity.current.fontScale >= LARGE_FONT
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         CloseButton(onClose)
         val title = stringResource(R.string.editor_title)
         Box(Modifier.weight(1f).semantics { paneTitle = title }) {
-            if (LocalDensity.current.fontScale < LARGE_FONT) Text(title, Modifier.padding(horizontal = 4.dp),
+            if (!large) Text(title, Modifier.padding(horizontal = 4.dp),
                 style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         BarAction(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.editor_undo), controls.canUndo, controls.undo)
         BarAction(Icons.AutoMirrored.Outlined.Redo, stringResource(R.string.editor_redo), controls.canRedo, controls.redo)
-        BarAction(Icons.Outlined.RestartAlt, stringResource(R.string.editor_reset), controls.canReset, controls.reset)
-        extra()
+        if (large) {
+            val reset = MjOverflowItem(stringResource(R.string.editor_reset), controls.canReset, controls.reset)
+            val original = showOriginal?.let { shown ->
+                MjOverflowItem(stringResource(if (shown) R.string.editor_hide_original else R.string.editor_show_original)) {
+                    onShowOriginal(!shown)
+                }
+            }
+            MjOverflowMenu(listOfNotNull(reset, original), Modifier.testTag("editor-more"))
+        } else {
+            BarAction(Icons.Outlined.RestartAlt, stringResource(R.string.editor_reset), controls.canReset, controls.reset)
+            if (showOriginal != null) ShowOriginalToggle(showOriginal, onShowOriginal)
+        }
         Spacer(Modifier.width(4.dp))
         Button(onClick = onSave, enabled = saveEnabled, modifier = Modifier.testTag("editor-save")) {
             Text(stringResource(R.string.editor_save), maxLines = 1)
@@ -261,3 +281,5 @@ private fun EditorTabs(tool: EditorTool, onSelect: (EditorTool) -> Unit) {
 
 private const val PANEL_SHARE = 0.46f
 private const val LARGE_FONT = 1.5f
+
+private const val ANNOUNCEMENT_TOGGLE = "\u200B"

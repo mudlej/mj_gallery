@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,6 +34,7 @@ import androidx.lifecycle.viewModelScope
 import com.mudlej.mjgallery.domain.diagnostics.OperationId
 import com.mudlej.mjgallery.library.EditCommit
 import com.mudlej.mjgallery.library.EditCommitCoordinator
+import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.library.EditCommitFailure
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -40,6 +42,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -48,24 +51,35 @@ sealed interface RecoveryPhase {
     data object Asking : RecoveryPhase
     data object Working : RecoveryPhase
     class AwaitingConsent(val sender: IntentSender, val launched: Boolean = false) : RecoveryPhase
+    data object ConsentPending : RecoveryPhase
     data object Unavailable : RecoveryPhase
+    data object ConfirmingDiscard : RecoveryPhase
 }
 
-enum class RecoveryMessage { RESTORED, FAILED, DENIED }
+enum class RecoveryMessage { RESTORED, SAVED_AS_NEW, FAILED, DENIED }
 
 data class RecoveryState(
     val entry: EditCommit? = null,
     val phase: RecoveryPhase = RecoveryPhase.Asking,
     val message: RecoveryMessage? = null,
     val retry: OperationId? = null,
-)
+) {
+    val gone: Boolean get() = entry?.failure == EditCommitFailure.SOURCE_UNAVAILABLE || phase == RecoveryPhase.Unavailable ||
+        phase == RecoveryPhase.ConfirmingDiscard
+}
 
 @HiltViewModel
-class EditRecoveryViewModel @Inject constructor(private val coordinator: EditCommitCoordinator) : ViewModel() {
+class EditRecoveryViewModel @Inject constructor(
+    private val saved: SavedStateHandle,
+    private val coordinator: EditCommitCoordinator,
+) : ViewModel() {
     private class Progress(val id: OperationId?, val phase: RecoveryPhase, val message: RecoveryMessage?, val retry: OperationId?)
 
     private val declined = MutableStateFlow(emptySet<OperationId>())
-    private val progress = MutableStateFlow(Progress(null, RecoveryPhase.Asking, null, null))
+    private val progress = MutableStateFlow(
+        saved.get<String>(CONSENT)?.let { OperationId.create(it).getOrNull() }
+            ?.let { Progress(it, RecoveryPhase.ConsentPending, null, null) }
+            ?: Progress(null, RecoveryPhase.Asking, null, null))
 
     val state: StateFlow<RecoveryState> = combine(coordinator.interrupted(), declined, progress) { entries, declined, progress ->
         val entry = entries.firstOrNull { it.id !in declined }
@@ -75,8 +89,14 @@ class EditRecoveryViewModel @Inject constructor(private val coordinator: EditCom
 
     fun restore() {
         val entry = state.value.entry ?: return
-        if (state.value.phase != RecoveryPhase.Asking) return
+        val phase = phaseOf(entry.id)
+        if (phase != RecoveryPhase.Asking && phase != RecoveryPhase.Unavailable) return
+        val gone = entry.failure == EditCommitFailure.SOURCE_UNAVAILABLE || phase == RecoveryPhase.Unavailable
         progress.value = Progress(entry.id, RecoveryPhase.Working, null, null)
+        if (gone) {
+            viewModelScope.launch { runRestore(entry.id, entry.source, asNew = true) }
+            return
+        }
         viewModelScope.launch {
             coordinator.writeConsent(entry.source).fold(
                 { failure -> failed(entry.id, failure) },
@@ -90,27 +110,40 @@ class EditRecoveryViewModel @Inject constructor(private val coordinator: EditCom
         val phase = current.phase as? RecoveryPhase.AwaitingConsent ?: return null
         if (phase.launched || state.value.entry?.id != current.id) return null
         progress.value = Progress(current.id, RecoveryPhase.AwaitingConsent(phase.sender, launched = true), null, null)
+        current.id?.let { saved[CONSENT] = it.value }
         return phase.sender
     }
 
     fun consentResult(approved: Boolean) {
         val current = progress.value
         val id = current.id ?: return
-        if (current.phase !is RecoveryPhase.AwaitingConsent) return
+        if (current.phase !is RecoveryPhase.AwaitingConsent && current.phase != RecoveryPhase.ConsentPending) return
+        saved.remove<String>(CONSENT)
         if (!approved) {
             close(id, RecoveryMessage.DENIED)
             return
         }
+        val source = state.value.entry?.takeIf { it.id == id }?.source
         progress.value = Progress(id, RecoveryPhase.Working, null, null)
-        viewModelScope.launch {
-            coordinator.restore(id).fold({ failure -> failed(id, failure) }, { close(id, RecoveryMessage.RESTORED, retry = false) })
-        }
+        viewModelScope.launch { runRestore(id, source, asNew = false) }
     }
+
+    private suspend fun runRestore(id: OperationId, source: MediaKey?, asNew: Boolean) {
+        coordinator.restore(id).fold({ failure -> failed(id, failure) }, {
+            val result = if (asNew) null else coordinator.observe(id).first()?.result
+            val savedAsNew = asNew || result != null && result != source
+            close(id, if (savedAsNew) RecoveryMessage.SAVED_AS_NEW else RecoveryMessage.RESTORED, retry = false)
+        })
+    }
+
+    private fun phaseOf(id: OperationId): RecoveryPhase = progress.value.takeIf { it.id == id }?.phase ?: RecoveryPhase.Asking
 
     fun consentLaunchFailed() {
         val current = progress.value
         val id = current.id ?: return
-        if (current.phase is RecoveryPhase.AwaitingConsent) close(id, RecoveryMessage.FAILED)
+        if (current.phase !is RecoveryPhase.AwaitingConsent) return
+        saved.remove<String>(CONSENT)
+        close(id, RecoveryMessage.FAILED)
     }
 
     fun later() {
@@ -120,9 +153,23 @@ class EditRecoveryViewModel @Inject constructor(private val coordinator: EditCom
 
     fun discardBackup() {
         val entry = state.value.entry ?: return
-        if (state.value.phase != RecoveryPhase.Unavailable) return
+        val phase = phaseOf(entry.id)
+        val gone = entry.failure == EditCommitFailure.SOURCE_UNAVAILABLE || phase == RecoveryPhase.Unavailable
+        if (!gone || (phase != RecoveryPhase.Asking && phase != RecoveryPhase.Unavailable)) return
+        progress.value = Progress(entry.id, RecoveryPhase.ConfirmingDiscard, null, null)
+    }
+
+    fun keepBackup() {
+        val entry = state.value.entry ?: return
+        if (phaseOf(entry.id) == RecoveryPhase.ConfirmingDiscard) progress.value = Progress(entry.id, RecoveryPhase.Unavailable, null, null)
+    }
+
+    fun confirmDiscard() {
+        val entry = state.value.entry ?: return
+        if (phaseOf(entry.id) != RecoveryPhase.ConfirmingDiscard) return
         progress.value = Progress(entry.id, RecoveryPhase.Working, null, null)
         viewModelScope.launch {
+            coordinator.acknowledge(entry.id)
             coordinator.acknowledge(entry.id)
             declined.update { it + entry.id }
         }
@@ -168,6 +215,7 @@ fun EditRecoveryHost(model: EditRecoveryViewModel) {
         AlertDialog(onDismissRequest = model::messageShown, modifier = Modifier.testTag("editor-recovery-result"),
             text = { Text(stringResource(when (message) {
                 RecoveryMessage.RESTORED -> R.string.editor_restored
+                RecoveryMessage.SAVED_AS_NEW -> R.string.editor_saved_original_as_new
                 RecoveryMessage.FAILED -> R.string.editor_restore_failed
                 RecoveryMessage.DENIED -> R.string.editor_restore_denied
             })) },
@@ -176,15 +224,22 @@ fun EditRecoveryHost(model: EditRecoveryViewModel) {
         return
     }
     val entry = state.entry ?: return
-    val working = state.phase == RecoveryPhase.Working || state.phase is RecoveryPhase.AwaitingConsent
-    val unavailable = state.phase == RecoveryPhase.Unavailable
-    AlertDialog(onDismissRequest = { if (!working) model.later() }, modifier = Modifier.testTag("editor-recovery"),
+    val working = state.phase == RecoveryPhase.Working || state.phase is RecoveryPhase.AwaitingConsent ||
+        state.phase == RecoveryPhase.ConsentPending
+    val gone = state.gone
+    val confirming = state.phase == RecoveryPhase.ConfirmingDiscard
+    AlertDialog(onDismissRequest = { if (confirming) model.keepBackup() else if (!working) model.later() },
+        modifier = Modifier.testTag("editor-recovery"),
         properties = DialogProperties(dismissOnBackPress = !working, dismissOnClickOutside = false),
         title = { Text(stringResource(R.string.editor_recovery_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(BidiFormatter.getInstance().unicodeWrap(entry.sourceName), style = MaterialTheme.typography.titleSmall)
-                Text(stringResource(if (unavailable) R.string.editor_recovery_unavailable else R.string.editor_recovery_message))
+                Text(stringResource(when {
+                    confirming -> R.string.editor_discard_original_confirm
+                    gone -> R.string.editor_recovery_gone
+                    else -> R.string.editor_recovery_message
+                }))
                 if (working) Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator()
                     Text(stringResource(R.string.editor_restoring))
@@ -192,9 +247,28 @@ fun EditRecoveryHost(model: EditRecoveryViewModel) {
             }
         },
         confirmButton = {
-            if (!working) TextButton(onClick = if (unavailable) model::discardBackup else model::restore) {
-                Text(stringResource(if (unavailable) R.string.editor_discard_backup else R.string.editor_restore))
+            when {
+                working -> Unit
+                confirming -> TextButton(onClick = model::confirmDiscard, Modifier.testTag("editor-recovery-confirm-discard")) {
+                    Text(stringResource(R.string.editor_discard))
+                }
+                else -> TextButton(onClick = model::restore, Modifier.testTag("editor-recovery-restore")) {
+                    Text(stringResource(if (gone) R.string.editor_save_original_as_new else R.string.editor_restore))
+                }
             }
         },
-        dismissButton = { if (!working) TextButton(onClick = model::later) { Text(stringResource(R.string.editor_later)) } })
+        dismissButton = {
+            when {
+                working -> Unit
+                confirming -> TextButton(onClick = model::keepBackup) { Text(stringResource(R.string.editor_cancel)) }
+                else -> Row {
+                    TextButton(onClick = model::later) { Text(stringResource(R.string.editor_later)) }
+                    if (gone) TextButton(onClick = model::discardBackup, Modifier.testTag("editor-recovery-discard")) {
+                        Text(stringResource(R.string.editor_discard))
+                    }
+                }
+            }
+        })
 }
+
+private const val CONSENT = "recovery.consent"

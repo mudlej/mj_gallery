@@ -108,9 +108,7 @@
     <string name="editor_replaced">تم استبدال الأصل</string>
     <string name="editor_recovery_title">توقّف التعديل</string>
     <string name="editor_recovery_message">توقّف تعديل هذا العنصر أثناء حفظه. احتفظ معرض إم جي بالأصل.</string>
-    <string name="editor_recovery_unavailable">لم يعد هذا العنصر متاحًا، لذا لا يمكن إرجاع الأصل. يمكنك تجاهل النسخة الاحتياطية.</string>
     <string name="editor_restore">استعادة الأصل</string>
-    <string name="editor_discard_backup">تجاهل النسخة الاحتياطية</string>
     <string name="editor_later">لاحقًا</string>
     <string name="editor_restoring">جارٍ استعادة الأصل…</string>
     <string name="editor_restored">تمت استعادة الأصل.</string>
@@ -167,4 +165,11 @@
     <string name="editor_video_failure_busy">يجري تغيير آخر على هذا الفيديو. حاول مجددًا بعد قليل.</string>
     <string name="editor_video_failure_lost">فقد معرض إم جي تتبّع عملية الحفظ هذه. تحقّق من الفيديو في المعرض قبل أن تعدّله مجددًا.</string>
     <string name="editor_export_cancelled">أُلغي الحفظ. لم يتغيّر شيء.</string>
+    <string name="editor_hide_original">إخفاء الأصل</string>
+    <string name="editor_replace_location_needed">يطلب استبدال الأصل أولًا الوصول إلى الموقع المحفوظ في وسائطك، كي يحتفظ معرض إم جي بنسخة احتياطية كاملة.</string>
+    <string name="editor_replace_location_denied">يحتاج استبدال الأصل إلى الوصول إلى الموقع كي يحتفظ معرض إم جي بنسخة احتياطية كاملة. لا يزال بإمكانك حفظ نسخة.</string>
+    <string name="editor_recovery_gone">لم يعد هذا العنصر موجودًا. لا يزال معرض إم جي يحتفظ بأصله.</string>
+    <string name="editor_save_original_as_new">حفظ الأصل كعنصر جديد</string>
+    <string name="editor_discard_original_confirm">هل تريد تجاهل الأصل المحفوظ؟ إنه النسخة الوحيدة ولا يمكن استرجاعه بعد ذلك.</string>
+    <string name="editor_saved_original_as_new">حُفظ الأصل كعنصر جديد في ألبوم MJ Gallery.</string>
 </resources>

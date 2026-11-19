@@ -104,9 +104,7 @@
     <string name="editor_replaced">Original replaced</string>
     <string name="editor_recovery_title">Edit interrupted</string>
     <string name="editor_recovery_message">An edit of this item was interrupted while it was being saved. MJ Gallery kept the original.</string>
-    <string name="editor_recovery_unavailable">This item is no longer available, so the original cannot be put back. You can discard the backup.</string>
     <string name="editor_restore">Restore original</string>
-    <string name="editor_discard_backup">Discard backup</string>
     <string name="editor_later">Later</string>
     <string name="editor_restoring">Restoring the original…</string>
     <string name="editor_restored">Original restored.</string>
@@ -163,4 +161,11 @@
     <string name="editor_video_failure_busy">Another change to this video is in progress. Try again in a moment.</string>
     <string name="editor_video_failure_lost">MJ Gallery lost track of this save. Check the video in the gallery before you edit it again.</string>
     <string name="editor_export_cancelled">Saving was cancelled. Nothing was changed.</string>
+    <string name="editor_hide_original">Hide original</string>
+    <string name="editor_replace_location_needed">Replace original first asks for access to the location saved in your media, so MJ Gallery can keep a complete backup.</string>
+    <string name="editor_replace_location_denied">Replace original needs location access so MJ Gallery can keep a complete backup. You can still save a copy.</string>
+    <string name="editor_recovery_gone">This item no longer exists. MJ Gallery still keeps its original.</string>
+    <string name="editor_save_original_as_new">Save the original as a new item</string>
+    <string name="editor_discard_original_confirm">Discard the kept original? It is the only copy and cannot be recovered.</string>
+    <string name="editor_saved_original_as_new">The original was saved as a new item in the MJ Gallery album.</string>
 </resources>

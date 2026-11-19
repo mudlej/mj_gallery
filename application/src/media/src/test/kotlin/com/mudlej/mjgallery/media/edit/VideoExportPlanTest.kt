@@ -170,6 +170,19 @@ class VideoExportPlanTest {
         assertEquals(2_000_000, plan(recipe(start = 10)).videoBitrate)
     }
 
+    @Test fun `the encoder's bitrate range is applied in the plan`() {
+        val plan = plan(recipe(start = 10))
+        val margin = 16L shl 20
+        VideoExportPlanner.forEncoder(plan, 64_000..1_500_000).let {
+            assertEquals(1_500_000, it.videoBitrate)
+            assertEquals(Math.round((1_500_000 + 192_000) * (3.99) / 8 * 1.2) + margin, it.stagingBytes)
+        }
+        assertEquals(3_000_000, VideoExportPlanner.forEncoder(plan, 3_000_000..9_000_000).videoBitrate)
+        assertEquals(plan, VideoExportPlanner.forEncoder(plan, 1..Int.MAX_VALUE))
+        val transmux = plan(recipe(end = 3000))
+        assertEquals(transmux, VideoExportPlanner.forEncoder(transmux, 1..2))
+    }
+
     @Test fun `staging estimates follow the source size for a transmux and the bitrate for a transcode`() {
         val margin = 16L shl 20
         assertEquals(8_250_000 + margin, plan(recipe(end = 3000)).stagingBytes)

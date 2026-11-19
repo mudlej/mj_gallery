@@ -107,13 +107,6 @@ internal class CropControl(
         commit()
     }
 
-    fun keepAspectValid(restored: EditRecipe) {
-        val current = aspect()
-        if (current != EditorAspect.FREE && frame(restored, current)?.let { it.constrained().rect == it.rect } != true) {
-            chooseAspect(EditorAspect.FREE)
-        }
-    }
-
     private fun frame(recipe: EditRecipe, aspect: EditorAspect): CropFrame? {
         val source = source() ?: return null
         val size = EditGeometry.displaySize(source.width, source.height, recipe.orientation)

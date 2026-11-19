@@ -113,3 +113,7 @@ interface StillEditEngine {
 
     suspend fun discard(staged: StagedEdit)
 }
+
+interface EditKeepAlive {
+    fun acquire(): AutoCloseable
+}

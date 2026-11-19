@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 22,
-    "identityHash": "074996d62be960a6e80c5b24219928d1",
+    "identityHash": "ae2c067536d1a8c3a9d7e4a53c3ebd99",
     "entities": [
       {
         "tableName": "transfer_operation",
@@ -248,7 +248,7 @@
       },
       {
         "tableName": "edit_commit",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`operationId` TEXT NOT NULL, `mode` TEXT NOT NULL, `phase` TEXT NOT NULL, `sourceVolume` TEXT NOT NULL, `kind` TEXT NOT NULL, `sourceId` INTEGER NOT NULL, `sourceName` TEXT NOT NULL, `sourceVersion` TEXT NOT NULL, `sourceGeneration` INTEGER NOT NULL, `sourceSize` INTEGER NOT NULL, `sourceDateTaken` INTEGER, `mimeType` TEXT NOT NULL, `extension` TEXT NOT NULL, `stagedPath` TEXT NOT NULL, `stagedBytes` INTEGER NOT NULL, `stagedSha256` TEXT NOT NULL, `backupPath` TEXT, `backupSha256` TEXT, `outputUri` TEXT, `outputId` INTEGER, `failure` TEXT, `originalKept` INTEGER NOT NULL, `acknowledged` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL, PRIMARY KEY(`operationId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`operationId` TEXT NOT NULL, `mode` TEXT NOT NULL, `phase` TEXT NOT NULL, `sourceVolume` TEXT NOT NULL, `kind` TEXT NOT NULL, `sourceId` INTEGER NOT NULL, `sourceName` TEXT NOT NULL, `sourceVersion` TEXT NOT NULL, `sourceGeneration` INTEGER NOT NULL, `sourceSize` INTEGER NOT NULL, `sourceDateTaken` INTEGER, `mimeType` TEXT NOT NULL, `extension` TEXT NOT NULL, `stagedPath` TEXT NOT NULL, `stagedBytes` INTEGER NOT NULL, `stagedSha256` TEXT NOT NULL, `backupPath` TEXT, `backupSha256` TEXT, `outputUri` TEXT, `outputId` INTEGER, `failure` TEXT, `originalKept` INTEGER NOT NULL, `acknowledged` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL, `observedGeneration` INTEGER, PRIMARY KEY(`operationId`))",
         "fields": [
           {
             "fieldPath": "operationId",
@@ -387,6 +387,11 @@
             "columnName": "createdAtMillis",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "observedGeneration",
+            "columnName": "observedGeneration",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -2397,7 +2402,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '074996d62be960a6e80c5b24219928d1')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ae2c067536d1a8c3a9d7e4a53c3ebd99')"
     ]
   }
 }

@@ -113,8 +113,8 @@ class VideoEditorViewModelTest {
         assertEquals(166, model.trim.trimStartMs)
         assertEquals(listOf(33L, 66L, 166L), session.seeks)
         model.stepEnd(-1)
-        assertEquals(9_967, model.trim.trimEndMs)
-        assertEquals(9_967L - 33, session.seeks.last())
+        assertEquals(9_966, model.trim.trimEndMs)
+        assertEquals(9_933L, session.seeks.last())
         model.stepStart(-10)
         assertEquals(0, model.trim.trimStartMs)
         engine.source = videoSource(frameDurationMs = 40.0)
@@ -124,7 +124,15 @@ class VideoEditorViewModelTest {
         assertEquals(80, pal.trim.trimStartMs)
         pal.stepEnd(-2)
         assertEquals(9_920, pal.trim.trimEndMs)
-        assertEquals(9_880L, engine.sessions.last().seeks.last())
+        assertEquals(9_879L, engine.sessions.last().seeks.last())
+        engine.source = videoSource(frameDurationMs = 1000.0 / 24)
+        val film = opened()
+        film.stepStart(1)
+        assertEquals(41, film.trim.trimStartMs)
+        film.stepStart(1)
+        assertEquals(83, film.trim.trimStartMs)
+        film.stepStart(-1)
+        assertEquals(41, film.trim.trimStartMs)
     }
 
     @Test fun `the playhead actions use the current position and scrubbing is not an edit`() {
@@ -168,14 +176,15 @@ class VideoEditorViewModelTest {
         model.commitTrim()
         (1..6).forEach { _ -> model.stepEnd(-1) }
         model.commitTrim()
+        assertEquals(9_800, model.trim.trimEndMs)
         model.setVolume(70); model.setVolume(40)
         model.commitVolume()
         model.setMuted(true)
-        assertEquals(VideoEdit(2_000, 10_000 - 198, muted = true, volume = 40), model.trim)
+        assertEquals(VideoEdit(2_000, 9_800, muted = true, volume = 40), model.trim)
         model.undo()
-        assertEquals(VideoEdit(2_000, 9_802, volume = 40), model.trim)
+        assertEquals(VideoEdit(2_000, 9_800, volume = 40), model.trim)
         model.undo()
-        assertEquals(VideoEdit(2_000, 9_802), model.trim)
+        assertEquals(VideoEdit(2_000, 9_800), model.trim)
         model.undo()
         assertEquals(VideoEdit(2_000, 10_000), model.trim)
         model.undo()
@@ -269,9 +278,9 @@ class VideoEditorViewModelTest {
         second.redo()
         assertEquals(EditOrientation(3), second.recipe.orientation)
         (1..45).forEach { second.setStart(it * 10L); second.commitTrim() }
-        assertEquals(30 * 10, restored.get<LongArray>("video.undo")?.size)
+        assertEquals(30 * 11, restored.get<LongArray>("video.undo")?.size)
         val broken = SavedStateHandle(restored.keys().associateWith { restored.get<Any>(it) } +
-            ("video.recipe" to longArrayOf(0, 0, 1920, 1080, 0, 0, 9_990, 10_000, 0, 100)))
+            ("video.recipe" to longArrayOf(0, 0, 1920, 1080, 0, 0, 9_990, 10_000, 0, 100, 0)))
         assertEquals(EditRecipe(EditCrop(0, 0, 1920, 1080), video = VideoEdit(0, 10_000)), opened(broken).recipe)
     }
 
@@ -299,5 +308,34 @@ class VideoEditorViewModelTest {
         assertEquals("1:01.005", us.format(61_005))
         assertEquals("1:01:02.003", us.format(3_662_003))
         assertEquals("0:03,250", TrimTimeFormat(Locale.GERMANY).format(3_250))
+    }
+
+    @Test fun `use current position pauses first and takes the exact held position`() {
+        val model = opened()
+        model.togglePlay()
+        session.seekTo(5_000)
+        session.livePosition = 5_123
+        model.startAtPlayhead()
+        assertFalse(session.playback.value.playing)
+        assertEquals(5_123, model.trim.trimStartMs)
+        model.togglePlay()
+        session.livePosition = 8_456
+        model.endAtPlayhead()
+        assertEquals(VideoEdit(5_123, 8_456), model.trim)
+    }
+
+    @Test fun `undo and redo bring the aspect choice back with the crop`() {
+        val model = opened()
+        model.setAspect(EditorAspect.SQUARE)
+        assertEquals(EditorAspect.SQUARE, model.state.value.aspect)
+        model.setAspect(EditorAspect.R16_9)
+        model.undo()
+        assertEquals(EditorAspect.SQUARE, model.state.value.aspect)
+        model.undo()
+        assertEquals(EditorAspect.FREE, model.state.value.aspect)
+        assertEquals(EditCrop(0, 0, 1920, 1080), model.recipe.crop)
+        model.redo()
+        assertEquals(EditorAspect.SQUARE, model.state.value.aspect)
+        assertEquals(1080, model.recipe.crop.width)
     }
 }

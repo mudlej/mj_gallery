@@ -78,9 +78,16 @@ sealed interface EditorCommitStage {
     data object RequestingConsent : EditorCommitStage
     class AwaitingConsent(val sender: IntentSender, val launched: Boolean = false) : EditorCommitStage
     data class Exporting(val mode: EditCommitMode, val percent: Int? = null) : EditorCommitStage
+    data class Saving(val mode: EditCommitMode) : EditorCommitStage
+    data object ConsentPending : EditorCommitStage
     data class Committing(val mode: EditCommitMode, val id: OperationId) : EditorCommitStage
     data class Failed(val mode: EditCommitMode, val failure: EditorFailure, val originalKept: Boolean = true) : EditorCommitStage
 }
+
+internal val EditorCommitStage.busy: Boolean get() =
+    this is EditorCommitStage.Exporting || this is EditorCommitStage.Saving || this is EditorCommitStage.Committing
+
+enum class ReplaceLocation { NONE, REQUESTED, WAITING, DENIED }
 
 enum class EditorMessage { CONSENT_DENIED, CONSENT_UNAVAILABLE, EXPORT_CANCELLED }
 
@@ -97,6 +104,7 @@ data class EditorState(
     val confirmingDiscard: Boolean = false,
     val message: EditorMessage? = null,
     val exit: EditorExit? = null,
+    val replaceLocation: ReplaceLocation = ReplaceLocation.NONE,
 ) {
     val changed: Boolean get() {
         val source = source ?: return false
@@ -113,7 +121,7 @@ data class EditorState(
         recipe?.let { EditGeometry.displaySize(source.width, source.height, it.orientation) }
     }
 
-    val busy: Boolean get() = commit is EditorCommitStage.Exporting || commit is EditorCommitStage.Committing
+    val busy: Boolean get() = commit.busy
 }
 
 data class EditorExit(val result: EditorResult?)

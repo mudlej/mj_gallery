@@ -8,6 +8,7 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 const val EDIT_COPY_ALBUM_PATH = "Pictures/MJ Gallery/"
 
@@ -63,4 +64,6 @@ interface EditCommitCoordinator {
     suspend fun restore(id: OperationId): Either<EditCommitFailure, Unit>
 
     suspend fun acknowledge(id: OperationId)
+
+    fun working(): Flow<Boolean> = flowOf(false)
 }

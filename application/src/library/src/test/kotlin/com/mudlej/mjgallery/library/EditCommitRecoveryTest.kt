@@ -17,6 +17,7 @@ class EditCommitRecoveryTest {
     @TempDir lateinit var root: File
 
     private suspend fun TestScope.diesAt(name: String, mode: EditCommitMode, vararg faults: Pair<String, Fault>,
+        before: EditCommitHarness.() -> Unit = {},
         check: suspend EditCommitHarness.(RoomEditCommitCoordinator, com.mudlej.mjgallery.domain.diagnostics.OperationId) -> Unit) {
         with(EditCommitHarness(File(root, name).apply { mkdirs() })) {
             storage.faults += faults
@@ -24,6 +25,8 @@ class EditCommitRecoveryTest {
             val id = commit(dying, mode)
             assertTrue(storage.dead, "$name did not die")
             assertFalse(state(dying, id).terminal, name)
+            before()
+            if (name.endsWith("unreadable") || name == "unresolvable") storage.unreadable = EditCommitFailure.PROVIDER_FAILED
             val next = process()
             advanceUntilIdle()
             check(next, id)
@@ -57,7 +60,7 @@ class EditCommitRecoveryTest {
 
     @Test fun `replace recovery before the first written byte leaves the original untouched`() = runTest {
         for ((step, fault) in listOf("digest" to Fault.DIE_BEFORE, "backup" to Fault.DIE_BEFORE, "backup" to Fault.DIE_AFTER,
-            "overwrite" to Fault.DIE_BEFORE)) {
+            "write" to Fault.DIE_BEFORE)) {
             diesAt("$step-$fault", EditCommitMode.REPLACE, step to fault) { coordinator, id ->
                 val failed = state(coordinator, id)
                 assertEquals(EditCommitPhase.FAILED, failed.phase, step)
@@ -71,7 +74,7 @@ class EditCommitRecoveryTest {
     }
 
     @Test fun `replace recovery after the staged bytes landed finishes verification`() = runTest {
-        for ((step, fault) in listOf("overwrite" to Fault.DIE_AFTER, "verify" to Fault.DIE_BEFORE, "verify" to Fault.DIE_AFTER)) {
+        for ((step, fault) in listOf("write" to Fault.DIE_AFTER, "verify" to Fault.DIE_BEFORE, "verify" to Fault.DIE_AFTER)) {
             diesAt("$step-$fault", EditCommitMode.REPLACE, step to fault) { coordinator, id ->
                 val done = state(coordinator, id)
                 assertEquals(EditCommitPhase.DONE, done.phase, step)
@@ -82,7 +85,7 @@ class EditCommitRecoveryTest {
     }
 
     @Test fun `death while writing needs a restore, and restore brings the original back`() = runTest {
-        diesAt("torn", EditCommitMode.REPLACE, "overwrite" to Fault.PARTIAL_DIE) { coordinator, id ->
+        diesAt("torn", EditCommitMode.REPLACE, "write" to Fault.PARTIAL_DIE) { coordinator, id ->
             val stuck = state(coordinator, id)
             assertEquals(EditCommitPhase.NEEDS_RESTORE, stuck.phase)
             assertEquals(EditCommitFailure.INTERRUPTED, stuck.failure)
@@ -101,13 +104,13 @@ class EditCommitRecoveryTest {
     }
 
     @Test fun `death during a rollback is decided from the provider bytes`() = runTest {
-        diesAt("rollback-torn", EditCommitMode.REPLACE, "overwrite" to Fault.PARTIAL_FAIL, "restore" to Fault.PARTIAL_DIE) { coordinator, id ->
+        diesAt("rollback-torn", EditCommitMode.REPLACE, "write" to Fault.PARTIAL_FAIL, "restore" to Fault.PARTIAL_DIE) { coordinator, id ->
             assertEquals(EditCommitPhase.NEEDS_RESTORE, state(coordinator, id).phase)
             assertTrue(coordinator.restore(id) is Either.Right)
             assertOriginalIntact()
             assertClean()
         }
-        diesAt("rollback-written", EditCommitMode.REPLACE, "overwrite" to Fault.PARTIAL_FAIL, "restore" to Fault.DIE_AFTER) { coordinator, id ->
+        diesAt("rollback-written", EditCommitMode.REPLACE, "write" to Fault.PARTIAL_FAIL, "restore" to Fault.DIE_AFTER) { coordinator, id ->
             assertEquals(EditCommitPhase.FAILED, state(coordinator, id).phase)
             assertTrue(state(coordinator, id).originalKept)
             assertOriginalIntact()
@@ -116,7 +119,7 @@ class EditCommitRecoveryTest {
     }
 
     @Test fun `a denied restore stays restorable with its backup`() = runTest {
-        diesAt("denied", EditCommitMode.REPLACE, "overwrite" to Fault.PARTIAL_DIE) { coordinator, id ->
+        diesAt("denied", EditCommitMode.REPLACE, "write" to Fault.PARTIAL_DIE) { coordinator, id ->
             storage.writeDenied = true
             assertEquals(Either.Left(EditCommitFailure.WRITE_DENIED), coordinator.restore(id))
             assertEquals(EditCommitPhase.NEEDS_RESTORE, state(coordinator, id).phase)
@@ -130,9 +133,9 @@ class EditCommitRecoveryTest {
         }
     }
 
-    @Test fun `a source deleted elsewhere keeps its backup until acknowledged`() = runTest {
+    @Test fun `a source deleted elsewhere is restored as a new item under its own name`() = runTest {
         with(EditCommitHarness(root)) {
-            storage.faults["overwrite"] = Fault.PARTIAL_DIE
+            storage.faults["write"] = Fault.PARTIAL_DIE
             val id = commit(process(), EditCommitMode.REPLACE)
             storage.present = false
             val coordinator = process()
@@ -140,15 +143,77 @@ class EditCommitRecoveryTest {
             val stuck = state(coordinator, id)
             assertEquals(EditCommitPhase.NEEDS_RESTORE, stuck.phase)
             assertEquals(EditCommitFailure.SOURCE_UNAVAILABLE, stuck.failure)
-            assertEquals(Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE), coordinator.restore(id))
+            assertEquals(Either.Right(Unit), coordinator.restore(id))
+            val kept = state(coordinator, id)
+            assertEquals(EditCommitPhase.FAILED, kept.phase)
+            assertTrue(kept.originalKept)
+            val copy = storage.copies.single()
+            assertEquals("IMG_1.jpg", copy.name)
+            assertArrayEquals(original, copy.bytes)
+            assertEquals(copy.id, kept.result!!.mediaStoreId)
+            assertClean()
+        }
+    }
+
+    @Test fun `discarding a backup takes a second acknowledgement`() = runTest {
+        diesAt("discard", EditCommitMode.REPLACE, "write" to Fault.PARTIAL_DIE) { coordinator, id ->
+            coordinator.acknowledge(id)
+            assertEquals(EditCommitPhase.NEEDS_RESTORE, state(coordinator, id).phase)
             assertEquals(listOf(id.value), storage.operationDirectories())
             coordinator.acknowledge(id)
-            val gone = state(coordinator, id)
-            assertEquals(EditCommitPhase.FAILED, gone.phase)
-            assertFalse(gone.originalKept)
-            assertTrue(journal.rows.value.getValue(id.value).acknowledged)
+            val discarded = state(coordinator, id)
+            assertEquals(EditCommitPhase.FAILED, discarded.phase)
+            assertFalse(discarded.originalKept)
             assertClean()
-            assertTrue(coordinator.interrupted().first().isEmpty())
+        }
+    }
+
+    @Test fun `an unreadable provider at start decides nothing and the next look settles it`() = runTest {
+        diesAt("landed-unreadable", EditCommitMode.REPLACE, "write" to Fault.DIE_AFTER) { coordinator, id ->
+            assertEquals(EditCommitPhase.WRITING, state(coordinator, id).phase)
+            assertEquals(listOf(id), coordinator.interrupted().first { it.isNotEmpty() }.map { it.id })
+            storage.unreadable = null
+            coordinator.interrupted().first()
+            advanceUntilIdle()
+            assertEquals(EditCommitPhase.DONE, state(coordinator, id).phase)
+            assertArrayEquals(edited, storage.bytes)
+            assertClean()
+        }
+        diesAt("untouched-unreadable", EditCommitMode.REPLACE, "write" to Fault.DIE_BEFORE) { _, id ->
+            storage.unreadable = null
+            val next = process()
+            advanceUntilIdle()
+            assertEquals(EditCommitPhase.FAILED, state(next, id).phase)
+            assertOriginalIntact()
+            assertClean()
+        }
+    }
+
+    @Test fun `a row that can never be read again is released by two acknowledgements`() = runTest {
+        diesAt("unresolvable", EditCommitMode.REPLACE, "write" to Fault.PARTIAL_DIE) { coordinator, id ->
+            coordinator.acknowledge(id)
+            assertEquals(EditCommitPhase.WRITING, state(coordinator, id).phase)
+            assertEquals(listOf(id.value), storage.operationDirectories())
+            coordinator.acknowledge(id)
+            assertEquals(EditCommitPhase.FAILED, state(coordinator, id).phase)
+            assertClean()
+        }
+    }
+
+    @Test fun `a change by another app after the crash is never overwritten silently`() = runTest {
+        val newer = ByteArray(4096) { 9 }
+        diesAt("external", EditCommitMode.REPLACE, "write" to Fault.PARTIAL_DIE, before = { storage.externalWrite(newer) }) { coordinator, id ->
+            assertEquals(EditCommitPhase.NEEDS_RESTORE, state(coordinator, id).phase)
+            assertArrayEquals(newer, storage.bytes)
+            assertFalse("restore" in storage.calls)
+            val newest = ByteArray(3000) { 4 }
+            storage.externalWrite(newest)
+            assertEquals(Either.Right(Unit), coordinator.restore(id))
+            assertArrayEquals(newest, storage.bytes)
+            assertFalse("restore" in storage.calls)
+            assertArrayEquals(original, storage.copies.single().bytes)
+            assertTrue(state(coordinator, id).originalKept)
+            assertClean()
         }
     }
 }

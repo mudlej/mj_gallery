@@ -45,6 +45,7 @@ internal class AndroidEditStorage @Inject constructor(
     private val resolver get() = context.contentResolver
     private val exact = ExactMediaAccess(authority, media, mounts, permissions, gates, database)
     private val root get() = File(context.noBackupFilesDir, "edit-commit")
+    internal var onChunk: (suspend () -> Unit)? = null
 
     override suspend fun source(key: MediaKey) = call {
         exact.source(key).map { EditSource(it.version, it.row.generationModified, it.row.size, it.row.dateTakenMillis, it.row.mimeType) }
@@ -80,10 +81,6 @@ internal class AndroidEditStorage @Inject constructor(
     override suspend fun createCopy(row: EditCommitEntity) = call {
         gates.withVolume(COPY_VOLUME) {
             if (COPY_VOLUME !in exact.volumes()) return@withVolume Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE)
-            findCopy(row).let { found ->
-                if (found is Either.Left) return@withVolume found
-                (found as Either.Right).value?.let { return@withVolume Either.Right(it) }
-            }
             val uri = resolver.insert(collection(row.kind), ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, row.stagingPrefix() + row.extension)
                 put(MediaStore.MediaColumns.MIME_TYPE, row.mimeType)
@@ -198,31 +195,68 @@ internal class AndroidEditStorage @Inject constructor(
         Either.Right(target.path to written)
     }
 
-    override suspend fun overwrite(row: EditCommitEntity, path: String, guard: Boolean) = call(denied = EditCommitFailure.WRITE_DENIED) {
-        val uri = row.key.shareUri()
+    override suspend fun peek(key: MediaKey, version: String) = call {
+        val current = exact.stable(key, version)
+        if (current is Either.Left) return@call Either.Left(current.value.edit())
+        Either.Right((current as Either.Right).value?.let { EditRow(it.generationModified, it.size) })
+    }
+
+    override suspend fun prepareWrite(row: EditCommitEntity, guard: EditGuard?) = call {
         gates.withVolume(row.sourceVolume) {
             val current = exact.stable(row.key, row.sourceVersion)
             if (current is Either.Left) return@withVolume Either.Left(current.value.edit())
             val before = (current as Either.Right).value ?: return@withVolume Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE)
             if (before.isPending || before.isTrashed) return@withVolume Either.Left(EditCommitFailure.SOURCE_CHANGED)
-            if (guard && (before.generationModified != row.sourceGeneration || before.size != row.sourceSize)) {
+            if (guard != null && (before.generationModified != guard.generation || guard.size != null && before.size != guard.size)) {
                 return@withVolume Either.Left(EditCommitFailure.SOURCE_CHANGED)
             }
-            val descriptor = try { resolver.openFileDescriptor(uri, "wt") } catch (_: SecurityException) {
-                return@withVolume Either.Left(EditCommitFailure.WRITE_DENIED)
-            } ?: return@withVolume Either.Left(EditCommitFailure.PROVIDER_FAILED)
-            descriptor.use { copyInto(FileOutputStream(it.fileDescriptor), path) }
             Either.Right(before.generationModified)
         }
     }
 
-    override suspend fun providerDigest(row: EditCommitEntity) = call {
-        val current = exact.stable(row.key, row.sourceVersion)
-        if (current is Either.Left) return@call Either.Left(current.value.edit())
-        if ((current as Either.Right).value == null) {
-            return@call if (fullAccess(row)) Either.Right(null) else Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE)
+    override suspend fun write(row: EditCommitEntity, path: String, since: Long): Either<EditWriteFailure, EditDigest> = withContext(io) {
+        var opened = false
+        try {
+            val current = exact.stable(row.key, row.sourceVersion).getOrNull()
+            if (current == null || current.generationModified != since || current.isPending || current.isTrashed) {
+                return@withContext Either.Left(EditWriteFailure(EditCommitFailure.SOURCE_CHANGED, false))
+            }
+            val descriptor = try { resolver.openFileDescriptor(row.key.shareUri(), "wt") } catch (_: SecurityException) {
+                return@withContext Either.Left(EditWriteFailure(EditCommitFailure.WRITE_DENIED, false))
+            } ?: return@withContext Either.Left(EditWriteFailure(EditCommitFailure.PROVIDER_FAILED, false))
+            opened = true
+            Either.Right(descriptor.use { copyInto(FileOutputStream(it.fileDescriptor), path) })
+        } catch (_: SecurityException) { Either.Left(EditWriteFailure(EditCommitFailure.WRITE_DENIED, opened)) }
+        catch (_: IOException) { Either.Left(EditWriteFailure(EditCommitFailure.PROVIDER_FAILED, opened)) }
+        catch (_: IllegalArgumentException) { Either.Left(EditWriteFailure(EditCommitFailure.PROVIDER_FAILED, opened)) }
+        catch (_: IllegalStateException) { Either.Left(EditWriteFailure(EditCommitFailure.PROVIDER_FAILED, opened)) }
+        catch (_: SQLiteException) { Either.Left(EditWriteFailure(EditCommitFailure.PROVIDER_FAILED, opened)) }
+    }
+
+    override suspend fun generation(row: EditCommitEntity, after: Long?) = call {
+        val current = scanned(row, after)
+        if (current is Either.Left) return@call current
+        val value = (current as Either.Right).value
+        if (value == null && !fullAccess(row)) Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE) else Either.Right(value?.generationModified)
+    }
+
+    override suspend fun providerState(row: EditCommitEntity, after: Long?) = call {
+        val current = scanned(row, after)
+        if (current is Either.Left) return@call current
+        val value = (current as Either.Right).value
+            ?: return@call if (fullAccess(row)) Either.Right(null) else Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE)
+        Either.Right(EditProviderState(providerBytes(row.key.shareUri()), value.generationModified))
+    }
+
+    private suspend fun scanned(row: EditCommitEntity, after: Long?): Either<EditCommitFailure, StagedMedia?> {
+        var attempt = 0
+        while (true) {
+            val current = exact.stable(row.key, row.sourceVersion)
+            if (current is Either.Left) return Either.Left(current.value.edit())
+            val value = (current as Either.Right).value
+            if (after == null || value == null || value.generationModified > after || ++attempt >= SCAN_ATTEMPTS) return Either.Right(value)
+            delay(VERIFY_POLL_MILLIS)
         }
-        Either.Right(providerBytes(row.key.shareUri()))
     }
 
     override suspend fun verify(row: EditCommitEntity, expected: EditDigest, after: Long?) = call {
@@ -245,14 +279,7 @@ internal class AndroidEditStorage @Inject constructor(
             }
             delay(VERIFY_POLL_MILLIS)
         }
-        Either.Left(EditCommitFailure.VERIFY_FAILED)
-    }
-
-    override suspend fun exists(row: EditCommitEntity) = call {
-        val current = exact.stable(row.key, row.sourceVersion)
-        if (current is Either.Left) return@call Either.Left(current.value.edit())
-        val present = (current as Either.Right).value != null
-        if (!present && !fullAccess(row)) Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE) else Either.Right(present)
+        Either.Left(EditCommitFailure.PROVIDER_FAILED)
     }
 
     override suspend fun writeConsent(key: MediaKey): Either<EditCommitFailure, IntentSender> = withContext(io) {
@@ -310,6 +337,7 @@ internal class AndroidEditStorage @Inject constructor(
             val buffer = ByteArray(BUFFER)
             while (true) {
                 currentCoroutineContext().ensureActive()
+                onChunk?.invoke()
                 val read = input.read(buffer)
                 if (read < 0) break
                 output.write(buffer, 0, read)

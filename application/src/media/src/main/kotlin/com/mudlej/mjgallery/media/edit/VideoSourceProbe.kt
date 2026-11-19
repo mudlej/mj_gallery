@@ -23,12 +23,14 @@ import java.util.TimeZone
 
 internal data class VideoMetadata(val createdMs: Long?, val location: LocationDetails.Coordinates?)
 
+@OptIn(UnstableApi::class)
 internal class ProbedVideo(
     val facts: VideoFacts,
     val metadata: VideoMetadata,
     val audioSampleRate: Int?,
     val audioChannels: Int?,
     val read: Uri,
+    val hdrColor: ColorInfo? = null,
 ) {
     val source: VideoSource get() = VideoSource(facts.width, facts.height, facts.durationMs, facts.frameDurationMs,
         facts.audioMimeType != null, facts.containerMimeType, VideoExportPlanner.sourceWarnings(facts))
@@ -176,7 +178,7 @@ internal object VideoSourceProbe {
             )
             val metadata = VideoMetadata(VideoContainers.date(key(MediaMetadataRetriever.METADATA_KEY_DATE)),
                 (location as? ContainerLocation.Found)?.coordinates)
-            return ProbedVideo(facts, metadata, audio?.int(MediaFormat.KEY_SAMPLE_RATE), audio?.int(MediaFormat.KEY_CHANNEL_COUNT), read)
+            return ProbedVideo(facts, metadata, audio?.int(MediaFormat.KEY_SAMPLE_RATE), audio?.int(MediaFormat.KEY_CHANNEL_COUNT), read, colorInfo)
         } finally {
             runCatching { extractor.release() }
             runCatching { retriever.release() }

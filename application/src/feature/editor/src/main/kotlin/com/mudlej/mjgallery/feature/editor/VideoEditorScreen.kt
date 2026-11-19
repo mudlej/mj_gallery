@@ -89,7 +89,7 @@ fun VideoEditorRoute(model: VideoEditorViewModel, onClose: (EditorResult?) -> Un
             EditorLoad.Ready -> VideoWorkspace(state, model, controls)
         }
     }
-    EditorCommitUi(state.commit, state.source?.let { SaveFacts(state.warnings, it.sameFormat, video = true) },
+    EditorCommitUi(state.commit, state.source?.let { SaveFacts(state.warnings, it.sameFormat, video = true, state.replaceLocation) },
         state.confirmingDiscard, model)
 }
 

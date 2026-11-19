@@ -15,9 +15,14 @@ import kotlinx.coroutines.flow.Flow
 internal data class EditSource(val version: String, val generation: Long, val size: Long, val dateTaken: Long?, val mimeType: String)
 internal data class EditDigest(val bytes: Long, val sha256: String)
 internal data class EditOutput(val uri: String, val id: Long)
+internal data class EditRow(val generation: Long, val size: Long)
+internal data class EditProviderState(val digest: EditDigest, val generation: Long)
+internal data class EditGuard(val generation: Long, val size: Long? = null)
+internal data class EditWriteFailure(val reason: EditCommitFailure, val opened: Boolean)
 
 internal interface EditStorage {
     suspend fun source(key: MediaKey): Either<EditCommitFailure, EditSource>
+    suspend fun peek(key: MediaKey, version: String): Either<EditCommitFailure, EditRow?>
     suspend fun freeBytes(volume: String?): Long
     suspend fun adopt(staged: File, id: String): Either<EditCommitFailure, String>
     suspend fun digest(path: String): Either<EditCommitFailure, EditDigest>
@@ -32,10 +37,11 @@ internal interface EditStorage {
     suspend fun discardCopy(row: EditCommitEntity): Either<EditCommitFailure, Unit>
 
     suspend fun backup(row: EditCommitEntity): Either<EditCommitFailure, Pair<String, EditDigest>>
-    suspend fun overwrite(row: EditCommitEntity, path: String, guard: Boolean): Either<EditCommitFailure, Long>
-    suspend fun providerDigest(row: EditCommitEntity): Either<EditCommitFailure, EditDigest?>
+    suspend fun prepareWrite(row: EditCommitEntity, guard: EditGuard?): Either<EditCommitFailure, Long>
+    suspend fun write(row: EditCommitEntity, path: String, since: Long): Either<EditWriteFailure, EditDigest>
+    suspend fun generation(row: EditCommitEntity, after: Long?): Either<EditCommitFailure, Long?>
+    suspend fun providerState(row: EditCommitEntity, after: Long? = null): Either<EditCommitFailure, EditProviderState?>
     suspend fun verify(row: EditCommitEntity, expected: EditDigest, after: Long? = null): Either<EditCommitFailure, Unit>
-    suspend fun exists(row: EditCommitEntity): Either<EditCommitFailure, Boolean>
     suspend fun writeConsent(key: MediaKey): Either<EditCommitFailure, IntentSender>
 }
 
@@ -81,6 +87,7 @@ internal enum class EditStep(val phase: EditCommitPhase) {
     WRITING(EditCommitPhase.WRITING),
     VERIFYING(EditCommitPhase.VERIFYING),
     RESTORING(EditCommitPhase.WRITING),
+    SAVING(EditCommitPhase.WRITING),
     DONE(EditCommitPhase.DONE),
     FAILED(EditCommitPhase.FAILED),
     NEEDS_RESTORE(EditCommitPhase.NEEDS_RESTORE),
@@ -91,7 +98,9 @@ internal val EditCommitEntity.key get() = MediaKey.create(sourceVolume, MediaKin
 internal val EditCommitEntity.staged get() = EditDigest(stagedBytes, stagedSha256)
 internal val EditCommitEntity.backup get() = backupSha256?.let { EditDigest(sourceSize, it) }
 internal fun EditCommitEntity.at(step: EditStep) = copy(phase = step.name)
+internal fun EditCommitEntity.asOriginal() = copy(stagedPath = backupPath!!, stagedBytes = sourceSize, stagedSha256 = backupSha256!!)
 internal fun EditCommitEntity.copyName(): String {
+    if (mode == EditCommitMode.REPLACE.name) return sourceName
     val base = sourceName.lastIndexOf('.').takeIf { it > 0 }?.let { sourceName.substring(0, it) } ?: sourceName
     return "${base}_edited.$extension"
 }

@@ -34,6 +34,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.SavedStateHandle
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjPalette
@@ -196,6 +199,48 @@ class EditorScreenTest {
         compose.onNodeWithTag("editor-save").performClick()
         compose.waitForIdle()
         assertTargets("sheet")
+    }
+
+    @Test fun backDuringAnExportCancelsIt() {
+        show()
+        compose.onNodeWithContentDescriptionText("Rotate right").performClick()
+        compose.onNodeWithTag("editor-save").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-save-copy").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-progress").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(model.state.value.commit is EditorCommitStage.Exporting) }
+        androidx.test.espresso.Espresso.pressBack()
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(EditorCommitStage.None, model.state.value.commit) }
+        compose.onAllNodes(hasTestTag("editor-progress")).assertCountEquals(0)
+    }
+
+    @Test fun atFontScaleTwoInANarrowWindowSaveStaysWholeAndResetMovesToTheMenu() {
+        model = EditorViewModel(SavedStateHandle(), DeviceEngine(deviceSource()), DeviceCoordinator)
+        compose.runOnIdle { model.open(deviceTile()) }
+        compose.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
+                androidx.compose.ui.unit.Density(density.density, fontScale = 2f)) {
+                MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = MjPalette.VIOLET) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(320.dp).testTag("narrow")) {
+                        EditorRoute(model) {}
+                    }
+                }
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.load == EditorLoad.Ready }
+        compose.onNodeWithContentDescriptionText("Rotate right").performScrollTo().performClick()
+        val window = compose.onNodeWithTag("narrow").fetchSemanticsNode().boundsInRoot
+        val save = compose.onNodeWithTag("editor-save").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue("Save $save inside $window", save.right <= window.right + 1 && save.left >= window.left)
+        compose.onNode(hasText("Save", substring = false) and hasAnyAncestor(hasTestTag("editor-save")), useUnmergedTree = true)
+            .assertIsDisplayed()
+        compose.onAllNodes(hasContentDescription("Reset")).assertCountEquals(0)
+        compose.onNode(hasContentDescription("More options")).performClick()
+        compose.onNodeWithText("Reset").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(false, model.state.value.changed) }
     }
 
     private fun assertTargets(context: String) {

@@ -9,6 +9,6 @@
         <service
             android:name=".edit.EditExportService"
             android:exported="false"
-            android:foregroundServiceType="mediaProcessing|dataSync" />
+            android:foregroundServiceType="mediaProcessing|dataSync|shortService" />
     </application>
 </manifest>

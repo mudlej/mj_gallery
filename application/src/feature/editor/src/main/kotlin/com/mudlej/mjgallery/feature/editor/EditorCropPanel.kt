@@ -11,7 +11,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -46,7 +46,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -85,6 +84,7 @@ import com.mudlej.mjgallery.media.edit.PixelSize
 import java.text.NumberFormat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 internal fun integerFormat(): NumberFormat = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
@@ -279,29 +279,39 @@ private fun NudgePair(label: String, name: String, edge: CropEdge, step: Int, ac
 @Composable
 private fun NudgeButton(icon: ImageVector, label: String, onStep: () -> Unit, onDone: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    var repeats by remember { mutableIntStateOf(0) }
-    val step by rememberUpdatedState(onStep)
-    val done by rememberUpdatedState(onDone)
-    LaunchedEffect(pressed) {
-        if (pressed) {
-            repeats = 0
-            delay(REPEAT_DELAY_MS)
-            while (true) {
-                repeats++
-                step()
-                delay(REPEAT_INTERVAL_MS)
-            }
-        } else if (repeats > 0) done()
-    }
+    val click = rememberRepeatingStep(interaction, onStep, onDone)
     MjTooltip(label) {
-        IconButton(onClick = {
-            if (repeats == 0) step()
-            repeats = 0
-            done()
-        }, interactionSource = interaction) {
+        IconButton(onClick = click, interactionSource = interaction) {
             Icon(icon, label)
         }
+    }
+}
+
+@Composable
+internal fun rememberRepeatingStep(interaction: MutableInteractionSource, onStep: () -> Unit, onDone: () -> Unit): () -> Unit {
+    val repeats = remember { intArrayOf(0) }
+    val step by rememberUpdatedState(onStep)
+    val done by rememberUpdatedState(onDone)
+    LaunchedEffect(interaction) {
+        interaction.interactions.collectLatest { event ->
+            when (event) {
+                is PressInteraction.Press -> {
+                    repeats[0] = 0
+                    delay(REPEAT_DELAY_MS)
+                    while (true) {
+                        repeats[0]++
+                        step()
+                        delay(REPEAT_INTERVAL_MS)
+                    }
+                }
+                is PressInteraction.Release, is PressInteraction.Cancel -> if (repeats[0] > 0) done()
+            }
+        }
+    }
+    return {
+        if (repeats[0] == 0) step()
+        repeats[0] = 0
+        done()
     }
 }
 

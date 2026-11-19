@@ -9,4 +9,5 @@
     <string name="media_edit_export_title">جارٍ حفظ الفيديو المعدَّل</string>
     <string name="media_edit_export_progress">%1$d٪</string>
     <string name="media_edit_export_cancel">إلغاء</string>
+    <string name="media_edit_keep_alive_title">جارٍ حفظ التعديل</string>
 </resources>

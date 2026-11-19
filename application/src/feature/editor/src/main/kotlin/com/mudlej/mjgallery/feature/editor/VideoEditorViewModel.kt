@@ -58,14 +58,18 @@ class VideoEditorViewModel @Inject constructor(
     private var thumbnailLoad: Job? = null
     private var warningsLoad: Job? = null
     private var suspended = false
+    private var planned: EditRecipe? = null
+    private val locked: Boolean get() = state.value.busy
     private val crop = CropControl(2, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
         { state.value.aspect }, ::setAspectChoice, ::live, ::commit)
     private val commits = EditCommitFlow(viewModelScope, saved, coordinator, { state.value.item },
-        read = { state.value.let { CommitSlice(it.commit, it.message, it.exit) } },
-        write = { slice -> mutableState.update { it.copy(commit = slice.stage, message = slice.message, exit = slice.exit) } },
+        read = { state.value.let { CommitSlice(it.commit, it.message, it.exit, it.replaceLocation) } },
+        write = { slice -> mutableState.update {
+            it.copy(commit = slice.stage, message = slice.message, exit = slice.exit, replaceLocation = slice.location)
+        } },
         export = { onProgress ->
             val item = state.value.item
-            val recipe = history?.committed
+            val recipe = planned
             val current = session
             if (item == null || recipe == null || current == null) EditError(EditFailure.UNREADABLE).left()
             else {
@@ -107,7 +111,7 @@ class VideoEditorViewModel @Inject constructor(
                 }
                 val restored = history ?: restoredHistory(source)
                 history = restored
-                val recipe = restored.committed
+                val recipe = restored.committed.recipe
                 sessions.value = opened
                 mutableState.update { it.copy(load = EditorLoad.Ready, source = source, recipe = recipe,
                     canUndo = restored.canUndo, canRedo = restored.canRedo) }
@@ -119,7 +123,7 @@ class VideoEditorViewModel @Inject constructor(
     }
 
     private fun restoredHistory(source: VideoSource): EditorHistory {
-        val recipe = saved.get<LongArray>(RECIPE)?.toVideoRecipe(source) ?: return EditorHistory(source.fullRecipe())
+        val recipe = saved.get<LongArray>(RECIPE)?.toVideoRecipe(source) ?: return EditorHistory(EditorEntry(source.fullRecipe()))
         val undo = saved.get<LongArray>(UNDO)?.toVideoRecipes(source).orEmpty()
         val redo = saved.get<LongArray>(REDO)?.toVideoRecipes(source).orEmpty()
         return EditorHistory(recipe, undo, redo)
@@ -155,28 +159,34 @@ class VideoEditorViewModel @Inject constructor(
     fun setEnd(ms: Long) = moveEnd(ms)
 
     fun stepStart(frames: Int) {
-        val source = state.value.source ?: return
+        val steps = frames() ?: return
         val video = state.value.trim ?: return
-        moveStart(video.trimStartMs + source.framesMs(frames))
+        moveStart(steps.stepStart(video.trimStartMs, frames))
     }
 
     fun stepEnd(frames: Int) {
-        val source = state.value.source ?: return
+        val steps = frames() ?: return
         val video = state.value.trim ?: return
-        moveEnd(video.trimEndMs + source.framesMs(frames))
+        moveEnd(steps.stepEnd(video.trimEndMs, frames))
     }
 
     fun startAtPlayhead() {
         val current = session ?: return
+        if (locked) return
+        current.pause()
         moveStart(current.playback.value.positionMs)
         commit()
     }
 
     fun endAtPlayhead() {
         val current = session ?: return
+        if (locked) return
+        current.pause()
         moveEnd(current.playback.value.positionMs)
         commit()
     }
+
+    private fun frames(): TrimFrames? = state.value.source?.let { TrimFrames(it.frameDurationMs, it.durationMs) }
 
     fun commitTrim() = commit()
 
@@ -184,26 +194,30 @@ class VideoEditorViewModel @Inject constructor(
         val source = state.value.source ?: return
         val recipe = state.value.recipe ?: return
         val video = recipe.video ?: return
+        val steps = frames() ?: return
+        if (locked) return
         val start = ms.coerceIn(0L, (video.trimEndMs - source.minimumLengthMs()).coerceAtLeast(0L))
         if (start == video.trimStartMs) return
         live(recipe.copy(video = video.copy(trimStartMs = start)))
-        session?.seekTo(start)
+        session?.seekTo(steps.startPreview(start))
     }
 
     private fun moveEnd(ms: Long) {
         val source = state.value.source ?: return
         val recipe = state.value.recipe ?: return
         val video = recipe.video ?: return
+        val steps = frames() ?: return
+        if (locked) return
         val end = ms.coerceIn((video.trimStartMs + source.minimumLengthMs()).coerceAtMost(source.durationMs), source.durationMs)
         if (end == video.trimEndMs) return
         live(recipe.copy(video = video.copy(trimEndMs = end)))
-        session?.seekTo((end - source.framesMs(1)).coerceAtLeast(video.trimStartMs))
+        session?.seekTo(steps.endPreview(video.trimStartMs, end))
     }
 
     fun setMuted(muted: Boolean) {
         val recipe = state.value.recipe ?: return
         val video = recipe.video ?: return
-        if (video.muted == muted) return
+        if (video.muted == muted || locked) return
         live(recipe.copy(video = video.copy(muted = muted)))
         commit()
     }
@@ -212,29 +226,33 @@ class VideoEditorViewModel @Inject constructor(
         val recipe = state.value.recipe ?: return
         val video = recipe.video ?: return
         val value = volume.coerceIn(0, VIDEO_FULL_VOLUME)
-        if (video.muted || video.volume == value) return
+        if (video.muted || video.volume == value || locked) return
         live(recipe.copy(video = video.copy(volume = value)))
     }
 
     fun commitVolume() = commit()
 
-    override fun rotateLeft() = crop.rotateLeft()
+    override fun rotateLeft() = unlocked { crop.rotateLeft() }
 
-    override fun rotateRight() = crop.rotateRight()
+    override fun rotateRight() = unlocked { crop.rotateRight() }
 
-    override fun flipHorizontal() = crop.flipHorizontal()
+    override fun flipHorizontal() = unlocked { crop.flipHorizontal() }
 
-    override fun flipVertical() = crop.flipVertical()
+    override fun flipVertical() = unlocked { crop.flipVertical() }
 
-    override fun setAspect(aspect: EditorAspect) = crop.setAspect(aspect)
+    override fun setAspect(aspect: EditorAspect) = unlocked { crop.setAspect(aspect) }
 
-    override fun cropEdge(edge: CropEdge, displayValue: Int) = crop.cropEdge(edge, displayValue)
+    override fun cropEdge(edge: CropEdge, displayValue: Int) = unlocked { crop.cropEdge(edge, displayValue) }
 
-    override fun nudgeEdge(edge: CropEdge, deltaPx: Int) = crop.nudgeEdge(edge, deltaPx)
+    override fun nudgeEdge(edge: CropEdge, deltaPx: Int) = unlocked { crop.nudgeEdge(edge, deltaPx) }
 
-    override fun cropDrag(handle: CropHandle, dx: Float, dy: Float) = crop.cropDrag(handle, dx, dy)
+    override fun cropDrag(handle: CropHandle, dx: Float, dy: Float) = unlocked { crop.cropDrag(handle, dx, dy) }
 
     override fun commitCrop() = crop.commitCrop()
+
+    private inline fun unlocked(action: () -> Unit) {
+        if (!locked) action()
+    }
 
     private fun setAspectChoice(aspect: EditorAspect) {
         saved[ASPECT] = aspect.name
@@ -247,18 +265,20 @@ class VideoEditorViewModel @Inject constructor(
 
     fun reset() {
         val source = state.value.source ?: return
+        if (locked) return
         crop.cancelDrag()
         setAspectChoice(EditorAspect.FREE)
         live(source.fullRecipe())
         commit()
     }
 
-    private fun travel(step: (EditorHistory) -> EditRecipe?) {
+    private fun travel(step: (EditorHistory) -> EditorEntry?) {
         val history = history ?: return
+        if (locked) return
         crop.cancelDrag()
-        val recipe = step(history) ?: return
-        crop.keepAspectValid(recipe)
-        live(recipe)
+        val entry = step(history) ?: return
+        setAspectChoice(entry.aspect)
+        live(entry.recipe)
         persist()
     }
 
@@ -281,7 +301,7 @@ class VideoEditorViewModel @Inject constructor(
     private fun commit() {
         val history = history ?: return
         val recipe = state.value.recipe ?: return
-        if (history.commit(recipe)) persist()
+        if (history.commit(EditorEntry(recipe, state.value.aspect))) persist()
     }
 
     private fun persist() {
@@ -306,7 +326,7 @@ class VideoEditorViewModel @Inject constructor(
 
     private suspend fun loadWarnings(open: Boolean) {
         val item = state.value.item
-        val recipe = history?.committed
+        val recipe = if (open) history?.committed?.recipe else planned
         val source = state.value.source
         if (item == null || recipe == null || source == null) {
             mutableState.update { it.copy(preparingSave = false) }
@@ -317,6 +337,7 @@ class VideoEditorViewModel @Inject constructor(
         result.fold({ error ->
             if (open) commits.failBeforeChoice(EditorFailure.Export(error.failure, error.requiredBytes, error.availableBytes))
         }, { warnings ->
+            planned = recipe
             mutableState.update { it.copy(warnings = source.warnings + warnings) }
             if (open) commits.choose()
         })
@@ -324,7 +345,12 @@ class VideoEditorViewModel @Inject constructor(
 
     override fun chooseCopy() = commits.chooseCopy()
 
-    override fun chooseReplace() = commits.chooseReplace(state.value.source?.sameFormat == true)
+    override fun chooseReplace(locationGranted: Boolean) =
+        commits.chooseReplace(state.value.source?.sameFormat == true, locationGranted)
+
+    override fun takeLocationRequest(): Boolean = commits.takeLocationRequest()
+
+    override fun locationResult(granted: Boolean) = commits.locationResult(granted)
 
     override fun takeConsent(): IntentSender? = commits.takeConsent()
 
@@ -346,6 +372,10 @@ class VideoEditorViewModel @Inject constructor(
 
     fun back() {
         when {
+            state.value.preparingSave -> {
+                warningsLoad?.cancel()
+                mutableState.update { it.copy(preparingSave = false) }
+            }
             commits.back() -> Unit
             state.value.confirmingDiscard -> keepEditing()
             else -> requestClose()

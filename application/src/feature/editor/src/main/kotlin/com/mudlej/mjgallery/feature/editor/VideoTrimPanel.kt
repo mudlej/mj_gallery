@@ -7,7 +7,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,10 +34,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -73,7 +70,6 @@ import com.mudlej.mjgallery.media.edit.VideoSource
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
-import kotlinx.coroutines.delay
 
 @Composable
 internal fun VideoTrimPanel(source: VideoSource, trim: VideoEdit, playback: VideoPlayback, thumbnails: List<Bitmap>?,
@@ -161,26 +157,8 @@ private fun TrimBlock(
 @Composable
 private fun StepButton(text: String, label: String, tag: String, onStep: () -> Unit, onDone: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    var repeats by remember { mutableIntStateOf(0) }
-    val step by rememberUpdatedState(onStep)
-    val done by rememberUpdatedState(onDone)
-    LaunchedEffect(pressed) {
-        if (pressed) {
-            repeats = 0
-            delay(STEP_REPEAT_DELAY_MS)
-            while (true) {
-                repeats++
-                step()
-                delay(STEP_REPEAT_INTERVAL_MS)
-            }
-        } else if (repeats > 0) done()
-    }
-    OutlinedButton(onClick = {
-        if (repeats == 0) step()
-        repeats = 0
-        done()
-    }, interactionSource = interaction, modifier = Modifier.testTag(tag).semantics { contentDescription = label }) {
+    val click = rememberRepeatingStep(interaction, onStep, onDone)
+    OutlinedButton(onClick = click, interactionSource = interaction, modifier = Modifier.testTag(tag).semantics { contentDescription = label }) {
         Text(text, style = timeStyle())
     }
 }
@@ -308,5 +286,3 @@ private val HANDLE_WIDTH = 48.dp
 private val HANDLE_OUTER = 32.dp
 private val HANDLE_INNER = 16.dp
 private const val MAX_THUMBNAILS = 40
-private const val STEP_REPEAT_DELAY_MS = 400L
-private const val STEP_REPEAT_INTERVAL_MS = 80L

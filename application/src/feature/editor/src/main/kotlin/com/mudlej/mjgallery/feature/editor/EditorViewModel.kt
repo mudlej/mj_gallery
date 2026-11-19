@@ -58,11 +58,13 @@ class EditorViewModel @Inject constructor(
     private val crop = CropControl(1, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
         { state.value.aspect }, ::setAspectChoice, ::live, ::commit)
     private val commits = EditCommitFlow(viewModelScope, saved, coordinator, { state.value.item },
-        read = { state.value.let { CommitSlice(it.commit, it.message, it.exit) } },
-        write = { slice -> mutableState.update { it.copy(commit = slice.stage, message = slice.message, exit = slice.exit) } },
+        read = { state.value.let { CommitSlice(it.commit, it.message, it.exit, it.replaceLocation) } },
+        write = { slice -> mutableState.update {
+            it.copy(commit = slice.stage, message = slice.message, exit = slice.exit, replaceLocation = slice.location)
+        } },
         export = { _ ->
             val item = state.value.item
-            val recipe = history?.committed
+            val recipe = history?.committed?.recipe
             if (item == null || recipe == null) EditError(EditFailure.UNREADABLE).left() else engine.export(item, recipe)
         },
         discard = engine::discard,
@@ -107,7 +109,7 @@ class EditorViewModel @Inject constructor(
                 val source = opened.source
                 val restored = history ?: restoredHistory(source.width, source.height)
                 history = restored
-                val recipe = state.value.recipe?.takeIf { previous != null } ?: restored.committed
+                val recipe = state.value.recipe?.takeIf { previous != null } ?: restored.committed.recipe
                 mutableState.update { it.copy(load = EditorLoad.Ready, source = source, recipe = recipe,
                     canUndo = restored.canUndo, canRedo = restored.canRedo) }
                 renders.value = RenderRequest(opened, recipe.tone)
@@ -116,7 +118,7 @@ class EditorViewModel @Inject constructor(
     }
 
     private fun restoredHistory(width: Int, height: Int): EditorHistory {
-        val full = EditRecipe(EditCrop(0, 0, width, height))
+        val full = EditorEntry(EditRecipe(EditCrop(0, 0, width, height)))
         val recipe = saved.get<IntArray>(RECIPE)?.toRecipe(width, height) ?: return EditorHistory(full)
         val undo = saved.get<IntArray>(UNDO)?.toRecipes(width, height).orEmpty()
         val redo = saved.get<IntArray>(REDO)?.toRecipes(width, height).orEmpty()
@@ -194,12 +196,12 @@ class EditorViewModel @Inject constructor(
         commit()
     }
 
-    private fun travel(step: (EditorHistory) -> EditRecipe?) {
+    private fun travel(step: (EditorHistory) -> EditorEntry?) {
         val history = history ?: return
         crop.cancelDrag()
-        val recipe = step(history) ?: return
-        crop.keepAspectValid(recipe)
-        live(recipe)
+        val entry = step(history) ?: return
+        setAspectChoice(entry.aspect)
+        live(entry.recipe)
         persist()
     }
 
@@ -213,7 +215,7 @@ class EditorViewModel @Inject constructor(
     private fun commit() {
         val history = history ?: return
         val recipe = state.value.recipe ?: return
-        if (history.commit(recipe)) persist()
+        if (history.commit(EditorEntry(recipe, state.value.aspect))) persist()
     }
 
     private fun persist() {
@@ -233,7 +235,12 @@ class EditorViewModel @Inject constructor(
 
     override fun chooseCopy() = commits.chooseCopy()
 
-    override fun chooseReplace() = commits.chooseReplace(state.value.source?.sameFormat == true)
+    override fun chooseReplace(locationGranted: Boolean) =
+        commits.chooseReplace(state.value.source?.sameFormat == true, locationGranted)
+
+    override fun takeLocationRequest(): Boolean = commits.takeLocationRequest()
+
+    override fun locationResult(granted: Boolean) = commits.locationResult(granted)
 
     override fun takeConsent(): IntentSender? = commits.takeConsent()
 

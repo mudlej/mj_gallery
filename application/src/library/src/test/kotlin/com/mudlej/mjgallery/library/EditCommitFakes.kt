@@ -37,7 +37,7 @@ internal class FakeEditJournal : EditJournal {
         rows.value = rows.value.filterValues { !(it.acknowledged && it.phase in setOf("DONE", "FAILED") && it.createdAtMillis < before) }
     }
     override fun observe(id: String): Flow<EditCommitEntity?> = rows.map { it[id] }
-    override fun interrupted(): Flow<List<EditCommitEntity>> = rows.map { all -> all.values.filter { it.phase == "NEEDS_RESTORE" } }
+    override fun interrupted(): Flow<List<EditCommitEntity>> = rows.map { all -> all.values.filter { it.phase in setOf("WRITING", "VERIFYING", "RESTORING", "NEEDS_RESTORE") } }
 }
 
 internal class FakeCopy(val id: Long, var name: String, var bytes: ByteArray, var pending: Boolean)
@@ -50,6 +50,7 @@ internal class FakeEditStorage(private val root: File, original: ByteArray) : Ed
     var dateTaken: Long? = 1_600_000_000_000L
     var present = true
     var writeDenied = false
+    var unreadable: EditCommitFailure? = null
     var free = Long.MAX_VALUE / 4
     var dead = false
     val copies = mutableListOf<FakeCopy>()
@@ -138,21 +139,46 @@ internal class FakeEditStorage(private val root: File, original: ByteArray) : Ed
         target.writeBytes(bytes)
         Either.Right(target.path to digestOf(bytes))
     }
-    override suspend fun overwrite(row: EditCommitEntity, path: String, guard: Boolean) = step(if (guard) "overwrite" else "restore") { action ->
+    override suspend fun peek(key: MediaKey, version: String) = step("peek") {
+        Either.Right(if (present) EditRow(generation, bytes.size.toLong()) else null)
+    }
+    override suspend fun prepareWrite(row: EditCommitEntity, guard: EditGuard?) = step("prepare") {
         when {
             !present -> Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE)
-            guard && (generation != row.sourceGeneration || bytes.size.toLong() != row.sourceSize) -> Either.Left(EditCommitFailure.SOURCE_CHANGED)
-            writeDenied -> Either.Left(EditCommitFailure.WRITE_DENIED)
-            else -> {
-                val written = File(path).readBytes()
-                bytes = if (action == Fault.PARTIAL_DIE || action == Fault.PARTIAL_FAIL) written.copyOf(written.size / 2) else written
-                generation++
-                Either.Right(generation - 1)
-            }
+            guard != null && (generation != guard.generation || guard.size != null && bytes.size.toLong() != guard.size) ->
+                Either.Left(EditCommitFailure.SOURCE_CHANGED)
+            else -> Either.Right(generation)
         }
     }
-    override suspend fun providerDigest(row: EditCommitEntity) = step("providerDigest") {
-        Either.Right(if (present) digestOf(bytes) else null)
+    override suspend fun write(row: EditCommitEntity, path: String, since: Long): Either<EditWriteFailure, EditDigest> {
+        val name = if (path == row.stagedPath) "write" else "restore"
+        if (dead) throw ProcessDeath()
+        calls += name
+        onCall(name)
+        if (name == holdAt) release.await()
+        val action = faults.remove(name)
+        if (action == Fault.DIE_BEFORE) { dead = true; throw ProcessDeath() }
+        if (action == Fault.FAIL) return Either.Left(EditWriteFailure(EditCommitFailure.PROVIDER_FAILED, false))
+        when {
+            !present -> return Either.Left(EditWriteFailure(EditCommitFailure.SOURCE_UNAVAILABLE, false))
+            generation != since -> return Either.Left(EditWriteFailure(EditCommitFailure.SOURCE_CHANGED, false))
+            writeDenied -> return Either.Left(EditWriteFailure(EditCommitFailure.WRITE_DENIED, false))
+        }
+        val written = File(path).readBytes()
+        val partial = action == Fault.PARTIAL_DIE || action == Fault.PARTIAL_FAIL
+        bytes = if (partial) written.copyOf(written.size / 2) else written
+        generation++
+        if (action == Fault.DIE_AFTER || action == Fault.PARTIAL_DIE) { dead = true; throw ProcessDeath() }
+        if (action == Fault.PARTIAL_FAIL) return Either.Left(EditWriteFailure(EditCommitFailure.PROVIDER_FAILED, true))
+        return Either.Right(digestOf(written))
+    }
+    override suspend fun generation(row: EditCommitEntity, after: Long?) = step("generation") {
+        unreadable?.let { return@step Either.Left(it) }
+        Either.Right(if (present) generation else null)
+    }
+    override suspend fun providerState(row: EditCommitEntity, after: Long?) = step("providerState") {
+        unreadable?.let { return@step Either.Left(it) }
+        Either.Right(if (present) EditProviderState(digestOf(bytes), generation) else null)
     }
     override suspend fun verify(row: EditCommitEntity, expected: EditDigest, after: Long?) = step("verify") {
         if (after != null && generation <= after) return@step Either.Left(EditCommitFailure.VERIFY_FAILED)
@@ -161,7 +187,7 @@ internal class FakeEditStorage(private val root: File, original: ByteArray) : Ed
         projected += key
         Either.Right(Unit)
     }
-    override suspend fun exists(row: EditCommitEntity) = step("exists") { Either.Right(present) }
+    fun externalWrite(value: ByteArray) { bytes = value; generation++ }
     override suspend fun writeConsent(key: MediaKey): Either<EditCommitFailure, IntentSender> = Either.Left(EditCommitFailure.WRITE_DENIED)
 }
 

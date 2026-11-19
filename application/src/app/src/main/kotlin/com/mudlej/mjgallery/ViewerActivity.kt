@@ -12,6 +12,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.feature.editor.editable
 import com.mudlej.mjgallery.feature.editor.toEditorResult
 import com.mudlej.mjgallery.library.EditCommitMode
@@ -68,7 +69,9 @@ class ViewerActivity : AppCompatActivity() {
     private var firstDraw: ViewTreeObserver.OnPreDrawListener? = null
     private var presented: Pair<ViewerState, ViewerStillState>? = null
     private val snackbar = SnackbarHostState()
+    private var editing = false
     private val editor = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { outcome ->
+        editing = false
         if (outcome.resultCode != Activity.RESULT_OK) return@registerForActivityResult
         val result = outcome.data?.getBundleExtra(EditorActivity.EXTRA_RESULT)?.toEditorResult() ?: return@registerForActivityResult
         val message = getString(if (result.mode == EditCommitMode.SAVE_COPY) EditorR.string.editor_saved_copy
@@ -76,8 +79,15 @@ class ViewerActivity : AppCompatActivity() {
         lifecycleScope.launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Long) }
     }
 
+    private fun edit(item: MediaTile) {
+        if (editing) return
+        editing = true
+        editor.launch(EditorActivity.intent(this, item))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        editing = savedInstanceState?.getBoolean(EDITING) == true
         if (Build.VERSION.SDK_INT >= 34) window.colorMode = ActivityInfo.COLOR_MODE_HDR
         if (Build.VERSION.SDK_INT >= 35) window.setDesiredHdrHeadroom(0f)
         @Suppress("DEPRECATION")
@@ -109,7 +119,7 @@ class ViewerActivity : AppCompatActivity() {
                                     onMutation = { action, item -> mutations.review(action, listOf(item)) },
                                     onTransfer = { action, item -> transfers.begin(action, listOf(item)) },
                                     onDetails = details::show,
-                                    onEdit = { editor.launch(EditorActivity.intent(this@ViewerActivity, it)) },
+                                    onEdit = ::edit,
                                     editable = ::editable)
                                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                             }
@@ -191,7 +201,13 @@ class ViewerActivity : AppCompatActivity() {
         overridePendingTransition(0, 0)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(EDITING, editing)
+    }
+
     companion object {
+        private const val EDITING = "com.mudlej.mjgallery.VIEWER_EDITING"
         const val EXTRA_REQUEST = "com.mudlej.mjgallery.VIEWER_REQUEST"
         private const val EXTRA_HANDOFF = "com.mudlej.mjgallery.VIEWER_FRAME"
         fun intent(context: Context, request: MediaViewingRequest, handoff: String? = null): Intent =
