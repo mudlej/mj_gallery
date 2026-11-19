@@ -5,4 +5,8 @@
     <string name="media_zoom_reset">إعادة ضبط التكبير</string>
     <string name="media_zoom_level">التكبير %1$.1f مرة</string>
     <string name="media_retry_preview">إعادة محاولة تحميل الصورة المصغرة</string>
+    <string name="media_edit_export_channel">تحرير الفيديو</string>
+    <string name="media_edit_export_title">جارٍ حفظ الفيديو المعدَّل</string>
+    <string name="media_edit_export_progress">%1$d٪</string>
+    <string name="media_edit_export_cancel">إلغاء</string>
 </resources>

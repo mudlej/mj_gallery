@@ -77,12 +77,12 @@ sealed interface EditorCommitStage {
     data object Choosing : EditorCommitStage
     data object RequestingConsent : EditorCommitStage
     class AwaitingConsent(val sender: IntentSender, val launched: Boolean = false) : EditorCommitStage
-    data class Exporting(val mode: EditCommitMode) : EditorCommitStage
+    data class Exporting(val mode: EditCommitMode, val percent: Int? = null) : EditorCommitStage
     data class Committing(val mode: EditCommitMode, val id: OperationId) : EditorCommitStage
     data class Failed(val mode: EditCommitMode, val failure: EditorFailure, val originalKept: Boolean = true) : EditorCommitStage
 }
 
-enum class EditorMessage { CONSENT_DENIED, CONSENT_UNAVAILABLE }
+enum class EditorMessage { CONSENT_DENIED, CONSENT_UNAVAILABLE, EXPORT_CANCELLED }
 
 data class EditorState(
     val item: MediaTile? = null,

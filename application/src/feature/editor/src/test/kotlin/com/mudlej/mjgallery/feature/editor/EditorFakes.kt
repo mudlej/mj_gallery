@@ -73,6 +73,7 @@ internal class FakeEngine : StillEditEngine {
     var exportResult: Either<EditError, StagedEdit> = staged().right()
     var exportGate: CompletableDeferred<Unit>? = null
     var exportIgnoresCancel = false
+    var exportCancelledOutside = false
     val exports = mutableListOf<EditRecipe>()
     val discarded = mutableListOf<StagedEdit>()
 
@@ -90,6 +91,7 @@ internal class FakeEngine : StillEditEngine {
             if (exportIgnoresCancel) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() }
             else gate.await()
         }
+        if (exportCancelledOutside) throw kotlin.coroutines.cancellation.CancellationException("cancelled outside")
         return exportResult
     }
 

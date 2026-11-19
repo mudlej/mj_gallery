@@ -1,0 +1,236 @@
+package com.mudlej.mjgallery.feature.editor
+
+import android.content.res.Configuration
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
+import com.mudlej.mjgallery.design.MjGalleryTheme
+import com.mudlej.mjgallery.design.MjPalette
+import com.mudlej.mjgallery.design.MjThemeMode
+import com.mudlej.mjgallery.design.withoutBidiControls
+import com.mudlej.mjgallery.media.edit.EditWarning
+import com.mudlej.mjgallery.media.edit.VideoSource
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class VideoEditorScreenTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private lateinit var model: VideoEditorViewModel
+    private lateinit var engine: DeviceVideoEngine
+
+    private fun show(source: VideoSource = deviceVideoSource(), arabic: Boolean = false, warnings: Set<EditWarning> = emptySet()) {
+        engine = DeviceVideoEngine(source, warnings)
+        model = VideoEditorViewModel(SavedStateHandle(), engine, DeviceCoordinator)
+        compose.runOnIdle { model.open(deviceVideoTile()) }
+        compose.setContent {
+            MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = MjPalette.VIOLET) {
+                if (arabic) Arabic { VideoEditorRoute(model) {} } else VideoEditorRoute(model) {}
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.load == EditorLoad.Ready }
+        compose.waitForIdle()
+    }
+
+    @Composable
+    private fun Arabic(content: @Composable () -> Unit) {
+        val configuration = Configuration(LocalConfiguration.current).apply { setLocale(Locale.forLanguageTag("ar")) }
+        val context = LocalContext.current.createConfigurationContext(configuration)
+        CompositionLocalProvider(LocalContext provides context, LocalConfiguration provides configuration,
+            LocalResources provides context.resources, LocalLayoutDirection provides LayoutDirection.Rtl,
+            LocalActivityResultRegistryOwner provides compose.activity,
+            LocalOnBackPressedDispatcherOwner provides compose.activity, content = content)
+    }
+
+    private fun text(tag: String) = withoutBidiControls(compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+        .config[SemanticsProperties.Text].joinToString(""))
+
+    private fun tab(label: String) = compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag("editor-tools")))
+
+    private fun bounds(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+
+    private fun left(tag: String) = bounds(tag).left
+
+    private fun trim() = checkNotNull(model.state.value.trim)
+
+    @Test fun theScreenOffersTrimCropAndAudio() {
+        show()
+        listOf("Trim", "Crop", "Audio").forEach { tab(it).assertIsDisplayed() }
+        compose.onNodeWithTag("fake-video-frame", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithTag("editor-trim-start-slider").assertIsDisplayed()
+        compose.onNodeWithTag("editor-play").assertIsDisplayed()
+        tab("Crop").performClick()
+        compose.onNodeWithTag("editor-horizontal").assertIsDisplayed()
+        compose.onNodeWithTag("editor-crop-overlay").assertIsDisplayed()
+        compose.onNode(hasContentDescription("Left edge plus 2 pixels")).performScrollTo().assertIsDisplayed()
+        tab("Audio").performClick()
+        compose.onNodeWithTag("editor-mute").assertIsDisplayed()
+        compose.onNodeWithTag("editor-volume-slider").assertIsDisplayed()
+    }
+
+    @Test fun theStartSliderSetsTheExactMillisecondAndSeeksThere() {
+        show()
+        assertEquals("0:00.000", text("editor-trim-start-value"))
+        assertEquals("0:10.000", text("editor-trim-end-value"))
+        assertEquals("Length 0:10.000", text("editor-trim-length"))
+        compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(1_250f) }
+        compose.waitForIdle()
+        assertEquals("0:01.250", text("editor-trim-start-value"))
+        assertEquals("Length 0:08.750", text("editor-trim-length"))
+        assertEquals(1_250L, engine.session.seeks.last())
+        assertEquals("0:01.250 / 0:10.000", text("editor-trim-position"))
+        compose.runOnIdle { assertTrue(model.state.value.canUndo) }
+    }
+
+    @Test fun plusOneFrameMovesTheStartByExactlyOneFrame() {
+        show()
+        compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(2_000f) }
+        compose.onNode(hasContentDescription("Move start forward one frame")).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(2_033L, trim().trimStartMs)
+        assertEquals("0:02.033", text("editor-trim-start-value"))
+        compose.onNode(hasContentDescription("Move start back one frame")).performClick()
+        compose.onNode(hasContentDescription("Move start back one frame")).performClick()
+        compose.waitForIdle()
+        assertEquals(1_967L, trim().trimStartMs)
+        compose.onNode(hasContentDescription("Move end back one frame")).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(9_967L, trim().trimEndMs)
+        assertEquals(9_934L, engine.session.seeks.last())
+    }
+
+    @Test fun theEndCannotPassTheStart() {
+        show()
+        compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(5_000f) }
+        compose.onNodeWithTag("editor-trim-end-slider").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(1_000f) }
+        compose.waitForIdle()
+        assertEquals(5_100L, trim().trimEndMs)
+        assertEquals("0:05.100", text("editor-trim-end-value"))
+        compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(9_000f) }
+        compose.waitForIdle()
+        assertEquals(5_000L, trim().trimStartMs)
+    }
+
+    @Test fun inArabicTheTrimControlsStayLeftToRight() {
+        show(arabic = true)
+        tab("قصّ المدة").assertIsDisplayed()
+        assertTrue("back before forward", left("editor-trim-start-back") < left("editor-trim-start-forward"))
+        val forward = bounds("editor-trim-start-forward")
+        val playhead = bounds("editor-trim-start-playhead")
+        assertTrue("position after forward, or wrapped below it", forward.left < playhead.left || playhead.top >= forward.bottom)
+        compose.onNodeWithTag("editor-trim-start-slider").performTouchInput { click(centerLeft.copy(x = width * 0.2f)) }
+        compose.waitForIdle()
+        val start = trim().trimStartMs
+        assertTrue("start $start follows the touch from the left", start in 1_200L..2_800L)
+        compose.onNodeWithTag("editor-timeline").performScrollTo()
+        assertTrue("start handle left of end handle", left("editor-timeline-start") < left("editor-timeline-end"))
+        tab("اقتصاص").performClick()
+        compose.onNodeWithTag("editor-horizontal-slider").performTouchInput { click(centerLeft.copy(x = width * 0.2f)) }
+        compose.waitForIdle()
+        val cropLeft = model.state.value.displayCrop!!.left
+        assertTrue("crop left $cropLeft", cropLeft in 200..600 && cropLeft % 2 == 0)
+    }
+
+    @Test fun theTimelineHandlesAreLabelledWith48DpTargets() {
+        show()
+        compose.onNodeWithTag("editor-timeline").performScrollTo()
+        val minimum = with(compose.density) { 48.dp.toPx() }
+        listOf("Start handle", "End handle").forEach { label ->
+            val node = compose.onNode(hasContentDescription(label) and SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+                .fetchSemanticsNode()
+            val bounds = node.touchBoundsInRoot
+            assertTrue("$label is ${bounds.width}×${bounds.height}", bounds.width >= minimum - 1 && bounds.height >= minimum - 1)
+        }
+        compose.onNode(hasContentDescription("End handle")).performSemanticsAction(SemanticsActions.SetProgress) { it(7_500f) }
+        compose.waitForIdle()
+        assertEquals(7_500L, trim().trimEndMs)
+        val state = compose.onNode(hasContentDescription("Start handle")).fetchSemanticsNode()
+            .config[SemanticsProperties.StateDescription]
+        assertEquals("0:00.000", withoutBidiControls(state))
+        compose.runOnIdle { assertTrue(model.thumbnails.value.orEmpty().isNotEmpty()) }
+    }
+
+    @Test fun muteDisablesTheVolumeSliderAndASilentVideoSaysSo() {
+        show()
+        tab("Audio").performClick()
+        compose.onNodeWithTag("editor-volume-slider").assertIsEnabled()
+        compose.onNodeWithTag("editor-volume-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(40f) }
+        compose.waitForIdle()
+        assertEquals("40%", text("editor-volume-value"))
+        compose.onNodeWithTag("editor-mute").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-volume-slider").assertIsNotEnabled()
+        compose.runOnIdle { assertTrue(trim().muted) }
+    }
+
+    @Test fun aVideoWithoutSoundShowsOneSentence() {
+        show(deviceVideoSource(hasAudio = false))
+        tab("Audio").performClick()
+        compose.onNodeWithText("This video has no sound.").assertIsDisplayed()
+        compose.onAllNodes(hasTestTag("editor-mute")).assertCountEquals(0)
+    }
+
+    @Test fun saveOpensTheSheetWithThreeActionsAndNoneSelected() {
+        show()
+        compose.onNodeWithTag("editor-save").assertIsNotEnabled()
+        compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(1_000f) }
+        compose.onNodeWithTag("editor-save").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        listOf("Save as copy", "Replace original", "Cancel").forEach {
+            compose.onNode(hasText(it) and hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertIsDisplayed()
+        }
+        compose.onNodeWithText("Adds a new video to the MJ Gallery album. The original stays unchanged.").assertIsDisplayed()
+        compose.onNodeWithTag("editor-replace").assertIsEnabled()
+        compose.onAllNodes(isSelected() and hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertCountEquals(0)
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and
+            hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertCountEquals(0)
+        compose.onNodeWithTag("editor-commit-cancel").performClick()
+        compose.waitForIdle()
+        compose.onAllNodes(hasTestTag("editor-commit-sheet")).assertCountEquals(0)
+    }
+
+    @Test fun aConvertedVideoOffersOnlyACopyAndExplainsWhy() {
+        show(deviceVideoSource(mime = "video/quicktime"), warnings = setOf(EditWarning.FORMAT_CONVERSION, EditWarning.HDR_NOT_KEPT))
+        compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(1_000f) }
+        compose.onNodeWithTag("editor-save").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-replace").assertIsNotEnabled()
+        compose.onNodeWithText("Replace original is not available because the edited video is saved as MP4, a different format.")
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("This video is saved as MP4 because its format cannot be kept.").assertIsDisplayed()
+        compose.onNodeWithText("This HDR video is converted to standard range, so its extra brightness is not kept.").assertIsDisplayed()
+        compose.onNodeWithTag("editor-save-copy").assertIsEnabled()
+    }
+}

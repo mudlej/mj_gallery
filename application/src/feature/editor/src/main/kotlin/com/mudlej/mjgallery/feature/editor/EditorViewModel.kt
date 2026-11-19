@@ -4,33 +4,23 @@ import android.content.IntentSender
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.mudlej.mjgallery.domain.diagnostics.OperationId
+import arrow.core.left
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommitCoordinator
-import com.mudlej.mjgallery.library.EditCommitFailure
-import com.mudlej.mjgallery.library.EditCommitMode
-import com.mudlej.mjgallery.library.EditCommitPhase
-import com.mudlej.mjgallery.library.EditCommitRequest
-import com.mudlej.mjgallery.media.edit.CropAspect
-import com.mudlej.mjgallery.media.edit.CropCorner
 import com.mudlej.mjgallery.media.edit.CropEdge
-import com.mudlej.mjgallery.media.edit.CropFrame
 import com.mudlej.mjgallery.media.edit.EDIT_ADJUSTMENT_LIMIT
 import com.mudlej.mjgallery.media.edit.EditCrop
+import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditFailure
-import com.mudlej.mjgallery.media.edit.EditGeometry
-import com.mudlej.mjgallery.media.edit.EditOrientation
 import com.mudlej.mjgallery.media.edit.EditRecipe
-import com.mudlej.mjgallery.media.edit.StagedEdit
+import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.StillEditEngine
 import com.mudlej.mjgallery.media.edit.StillEditSession
 import com.mudlej.mjgallery.media.edit.ToneColor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -40,14 +30,13 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @HiltViewModel
 class EditorViewModel @Inject constructor(
     private val saved: SavedStateHandle,
     private val engine: StillEditEngine,
     private val coordinator: EditCommitCoordinator,
-) : ViewModel() {
+) : ViewModel(), CropActions, CommitActions {
     private val mutableState = MutableStateFlow(EditorState(
         item = editorItem { saved["$ITEM.$it"] },
         tool = EditorTool.entries.firstOrNull { it.name == saved.get<String>(TOOL) } ?: EditorTool.CROP,
@@ -65,19 +54,23 @@ class EditorViewModel @Inject constructor(
     private var history: EditorHistory? = null
     private var viewport: Int? = null
     private var opening: Job? = null
-    private var work: Job? = null
-    private var exportCancellable = false
-    private var dragStart: CropFrame? = null
     private var generation = 0L
+    private val crop = CropControl(1, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
+        { state.value.aspect }, ::setAspectChoice, ::live, ::commit)
+    private val commits = EditCommitFlow(viewModelScope, saved, coordinator, { state.value.item },
+        read = { state.value.let { CommitSlice(it.commit, it.message, it.exit) } },
+        write = { slice -> mutableState.update { it.copy(commit = slice.stage, message = slice.message, exit = slice.exit) } },
+        export = { _ ->
+            val item = state.value.item
+            val recipe = history?.committed
+            if (item == null || recipe == null) EditError(EditFailure.UNREADABLE).left() else engine.export(item, recipe)
+        },
+        discard = engine::discard,
+    )
 
     init {
         viewModelScope.launch { renders.filterNotNull().collect(::render) }
-        val id = saved.get<String>(COMMIT_ID)?.let { OperationId.create(it).getOrNull() }
-        val mode = EditCommitMode.entries.firstOrNull { it.name == saved.get<String>(COMMIT_MODE) }
-        if (id != null && mode != null) {
-            mutableState.update { it.copy(commit = EditorCommitStage.Committing(mode, id)) }
-            work = viewModelScope.launch { observe(mode, id) }
-        }
+        commits.restore()
     }
 
     fun open(item: MediaTile) {
@@ -94,7 +87,7 @@ class EditorViewModel @Inject constructor(
         openSession()
     }
 
-    fun locationAccessChanged() {
+    override fun locationAccessChanged() {
         if (session != null) openSession()
     }
 
@@ -165,76 +158,27 @@ class EditorViewModel @Inject constructor(
 
     fun commitTone() = commit()
 
-    fun rotateLeft() = orient(true) { it.rotatedCounterClockwise() }
+    override fun rotateLeft() = crop.rotateLeft()
 
-    fun rotateRight() = orient(true) { it.rotatedClockwise() }
+    override fun rotateRight() = crop.rotateRight()
 
-    fun flipHorizontal() = orient(false) { it.flippedHorizontally() }
+    override fun flipHorizontal() = crop.flipHorizontal()
 
-    fun flipVertical() = orient(false) { it.flippedVertically() }
+    override fun flipVertical() = crop.flipVertical()
 
-    private fun orient(turn: Boolean, change: (EditOrientation) -> EditOrientation) {
-        val recipe = state.value.recipe ?: return
-        if (dragStart != null) return
-        if (turn) setAspectChoice(state.value.aspect.rotated)
-        live(recipe.copy(orientation = change(recipe.orientation)))
-        commit()
-    }
+    override fun setAspect(aspect: EditorAspect) = crop.setAspect(aspect)
 
-    fun setAspect(aspect: EditorAspect) {
-        val recipe = state.value.recipe ?: return
-        if (dragStart != null) return
-        setAspectChoice(aspect)
-        val frame = frame(recipe, aspect) ?: return
-        live(applyFrame(recipe, frame.constrained()))
-        commit()
-    }
+    override fun cropEdge(edge: CropEdge, displayValue: Int) = crop.cropEdge(edge, displayValue)
+
+    override fun nudgeEdge(edge: CropEdge, deltaPx: Int) = crop.nudgeEdge(edge, deltaPx)
+
+    override fun cropDrag(handle: CropHandle, dx: Float, dy: Float) = crop.cropDrag(handle, dx, dy)
+
+    override fun commitCrop() = crop.commitCrop()
 
     private fun setAspectChoice(aspect: EditorAspect) {
         saved[ASPECT] = aspect.name
         mutableState.update { it.copy(aspect = aspect) }
-    }
-
-    fun cropEdge(edge: CropEdge, displayValue: Int) {
-        val recipe = state.value.recipe ?: return
-        val frame = frame(recipe, state.value.aspect) ?: return
-        live(applyFrame(recipe, frame.moveEdge(edge, displayValue)))
-    }
-
-    fun nudgeEdge(edge: CropEdge, deltaPx: Int) {
-        val rect = state.value.displayCrop ?: return
-        val value = when (edge) {
-            CropEdge.LEFT -> rect.left
-            CropEdge.TOP -> rect.top
-            CropEdge.RIGHT -> rect.right
-            CropEdge.BOTTOM -> rect.bottom
-        }
-        cropEdge(edge, value + deltaPx)
-    }
-
-    fun cropDrag(handle: CropHandle, dx: Float, dy: Float) {
-        val recipe = state.value.recipe ?: return
-        val start = dragStart ?: frame(recipe, state.value.aspect)?.constrained()?.also { dragStart = it } ?: return
-        val x = dx.roundToInt()
-        val y = dy.roundToInt()
-        val r = start.rect
-        val moved = when (handle) {
-            CropHandle.MOVE -> start.moveBy(x, y)
-            CropHandle.LEFT -> start.moveEdge(CropEdge.LEFT, r.left + x)
-            CropHandle.RIGHT -> start.moveEdge(CropEdge.RIGHT, r.right + x)
-            CropHandle.TOP -> start.moveEdge(CropEdge.TOP, r.top + y)
-            CropHandle.BOTTOM -> start.moveEdge(CropEdge.BOTTOM, r.bottom + y)
-            CropHandle.TOP_LEFT -> start.moveCorner(CropCorner.TOP_LEFT, r.left + x, r.top + y)
-            CropHandle.TOP_RIGHT -> start.moveCorner(CropCorner.TOP_RIGHT, r.right + x, r.top + y)
-            CropHandle.BOTTOM_LEFT -> start.moveCorner(CropCorner.BOTTOM_LEFT, r.left + x, r.bottom + y)
-            CropHandle.BOTTOM_RIGHT -> start.moveCorner(CropCorner.BOTTOM_RIGHT, r.right + x, r.bottom + y)
-        }
-        live(applyFrame(recipe, moved))
-    }
-
-    fun commitCrop() {
-        dragStart = null
-        commit()
     }
 
     fun undo() = travel { it.undo() }
@@ -244,7 +188,7 @@ class EditorViewModel @Inject constructor(
     fun reset() {
         val source = state.value.source ?: return
         val recipe = state.value.recipe ?: return
-        dragStart = null
+        crop.cancelDrag()
         setAspectChoice(EditorAspect.FREE)
         live(EditRecipe(EditCrop(0, 0, source.width, source.height), version = recipe.version))
         commit()
@@ -252,12 +196,9 @@ class EditorViewModel @Inject constructor(
 
     private fun travel(step: (EditorHistory) -> EditRecipe?) {
         val history = history ?: return
-        dragStart = null
+        crop.cancelDrag()
         val recipe = step(history) ?: return
-        val aspect = state.value.aspect
-        if (aspect != EditorAspect.FREE && frame(recipe, aspect)?.let { it.constrained().rect == it.rect } != true) {
-            setAspectChoice(EditorAspect.FREE)
-        }
+        crop.keepAspectValid(recipe)
         live(recipe)
         persist()
     }
@@ -283,150 +224,33 @@ class EditorViewModel @Inject constructor(
         mutableState.update { it.copy(canUndo = history.canUndo, canRedo = history.canRedo) }
     }
 
-    private fun frame(recipe: EditRecipe, aspect: EditorAspect): CropFrame? {
-        val source = state.value.source ?: return null
-        val size = EditGeometry.displaySize(source.width, source.height, recipe.orientation)
-        val rect = EditGeometry.toDisplay(recipe.crop, source.width, source.height, recipe.orientation)
-        val ratio = when (aspect) {
-            EditorAspect.FREE -> null
-            EditorAspect.ORIGINAL -> reduced(size.width, size.height)
-            else -> CropAspect(aspect.width, aspect.height)
-        }
-        return CropFrame(size.width, size.height, rect, ratio)
-    }
-
-    private fun applyFrame(recipe: EditRecipe, frame: CropFrame): EditRecipe {
-        val source = checkNotNull(state.value.source)
-        return recipe.copy(crop = EditGeometry.toSource(frame.rect, source.width, source.height, recipe.orientation))
-    }
-
     fun requestSave() {
         val current = state.value
         if (!current.changed || current.load != EditorLoad.Ready || current.commit != EditorCommitStage.None) return
         commit()
-        mutableState.update { it.copy(commit = EditorCommitStage.Choosing) }
+        commits.choose()
     }
 
-    fun chooseCopy() {
-        if (state.value.commit != EditorCommitStage.Choosing) return
-        export(EditCommitMode.SAVE_COPY)
-    }
+    override fun chooseCopy() = commits.chooseCopy()
 
-    fun chooseReplace() {
-        val current = state.value
-        val item = current.item ?: return
-        if (current.commit != EditorCommitStage.Choosing || current.source?.sameFormat != true) return
-        mutableState.update { it.copy(commit = EditorCommitStage.RequestingConsent) }
-        work = viewModelScope.launch {
-            coordinator.writeConsent(item.key).fold(
-                { failure -> fail(EditCommitMode.REPLACE, EditorFailure.Commit(failure)) },
-                { sender -> mutableState.update { it.copy(commit = EditorCommitStage.AwaitingConsent(sender)) } },
-            )
-        }
-    }
+    override fun chooseReplace() = commits.chooseReplace(state.value.source?.sameFormat == true)
 
-    fun takeConsent(): IntentSender? {
-        val stage = state.value.commit as? EditorCommitStage.AwaitingConsent ?: return null
-        if (stage.launched) return null
-        mutableState.update { it.copy(commit = EditorCommitStage.AwaitingConsent(stage.sender, launched = true)) }
-        return stage.sender
-    }
+    override fun takeConsent(): IntentSender? = commits.takeConsent()
 
-    fun consentResult(approved: Boolean) {
-        if (state.value.commit !is EditorCommitStage.AwaitingConsent) return
-        if (approved) export(EditCommitMode.REPLACE)
-        else mutableState.update { it.copy(commit = EditorCommitStage.None, message = EditorMessage.CONSENT_DENIED) }
-    }
+    override fun consentResult(approved: Boolean) = commits.consentResult(approved)
 
-    fun consentLaunchFailed() {
-        if (state.value.commit !is EditorCommitStage.AwaitingConsent) return
-        mutableState.update { it.copy(commit = EditorCommitStage.None, message = EditorMessage.CONSENT_UNAVAILABLE) }
-    }
+    override fun consentLaunchFailed() = commits.consentLaunchFailed()
 
-    private fun export(mode: EditCommitMode) {
-        val item = state.value.item ?: return
-        val recipe = history?.committed ?: return
-        mutableState.update { it.copy(commit = EditorCommitStage.Exporting(mode)) }
-        exportCancellable = true
-        work = viewModelScope.launch {
-            var staged: StagedEdit? = null
-            var handedOff = false
-            try {
-                val exported = engine.export(item, recipe).fold({ error ->
-                    fail(mode, EditorFailure.Export(error.failure, error.requiredBytes, error.availableBytes))
-                    return@launch
-                }, { it })
-                staged = exported
-                currentCoroutineContext().ensureActive()
-                exportCancellable = false
-                val request = EditCommitRequest(item, mode, exported.file, exported.mimeType, exported.extension,
-                    exported.bytes, exported.sha256)
-                val id = withContext(NonCancellable) { coordinator.commit(request) }.fold({ failure ->
-                    fail(mode, EditorFailure.Commit(failure))
-                    return@launch
-                }, { it })
-                handedOff = true
-                saved[COMMIT_ID] = id.value
-                saved[COMMIT_MODE] = mode.name
-                mutableState.update { it.copy(commit = EditorCommitStage.Committing(mode, id)) }
-                observe(mode, id)
-            } finally {
-                exportCancellable = false
-                val leftover = staged
-                if (leftover != null && !handedOff) withContext(NonCancellable) { engine.discard(leftover) }
-            }
-        }
-    }
+    override fun cancelExport() = commits.cancelExport()
 
-    private suspend fun observe(mode: EditCommitMode, id: OperationId) {
-        val commit = coordinator.observe(id).first { it == null || it.terminal || it.phase == EditCommitPhase.NEEDS_RESTORE }
-        saved.remove<String>(COMMIT_ID)
-        saved.remove<String>(COMMIT_MODE)
-        when {
-            commit == null -> fail(mode, EditorFailure.Lost)
-            commit.phase == EditCommitPhase.DONE -> {
-                coordinator.acknowledge(id)
-                mutableState.update { it.copy(exit = EditorExit(EditorResult(mode, commit.result))) }
-            }
-            commit.phase == EditCommitPhase.NEEDS_RESTORE || !commit.originalKept ->
-                fail(mode, EditorFailure.Commit(commit.failure ?: EditCommitFailure.INTERRUPTED), originalKept = false)
-            else -> {
-                coordinator.acknowledge(id)
-                fail(mode, EditorFailure.Commit(commit.failure ?: EditCommitFailure.PROVIDER_FAILED))
-            }
-        }
-    }
+    override fun dismissCommit() = commits.dismiss()
 
-    private fun fail(mode: EditCommitMode, failure: EditorFailure, originalKept: Boolean = true) {
-        mutableState.update { it.copy(commit = EditorCommitStage.Failed(mode, failure, originalKept)) }
-    }
-
-    fun cancelExport() {
-        if (state.value.commit !is EditorCommitStage.Exporting || !exportCancellable) return
-        exportCancellable = false
-        work?.cancel()
-        mutableState.update { it.copy(commit = EditorCommitStage.None) }
-    }
-
-    fun dismissCommit() {
-        when (val stage = state.value.commit) {
-            EditorCommitStage.Choosing -> mutableState.update { it.copy(commit = EditorCommitStage.None) }
-            is EditorCommitStage.Failed -> mutableState.update {
-                if (stage.originalKept) it.copy(commit = EditorCommitStage.None) else it.copy(exit = EditorExit(null))
-            }
-            else -> Unit
-        }
-    }
-
-    fun messageShown() = mutableState.update { it.copy(message = null) }
+    fun messageShown() = commits.messageShown()
 
     fun back() {
-        val current = state.value
         when {
-            current.commit is EditorCommitStage.Exporting -> cancelExport()
-            current.commit == EditorCommitStage.Choosing || current.commit is EditorCommitStage.Failed -> dismissCommit()
-            current.commit != EditorCommitStage.None -> Unit
-            current.confirmingDiscard -> keepEditing()
+            commits.back() -> Unit
+            state.value.confirmingDiscard -> keepEditing()
             else -> requestClose()
         }
     }
@@ -435,12 +259,15 @@ class EditorViewModel @Inject constructor(
         val current = state.value
         if (current.busy || current.commit != EditorCommitStage.None) return
         if (current.changed) mutableState.update { it.copy(confirmingDiscard = true) }
-        else mutableState.update { it.copy(exit = EditorExit(null)) }
+        else commits.close()
     }
 
-    fun confirmDiscard() = mutableState.update { it.copy(confirmingDiscard = false, exit = EditorExit(null)) }
+    override fun confirmDiscard() {
+        mutableState.update { it.copy(confirmingDiscard = false) }
+        commits.close()
+    }
 
-    fun keepEditing() = mutableState.update { it.copy(confirmingDiscard = false) }
+    override fun keepEditing() = mutableState.update { it.copy(confirmingDiscard = false) }
 
     override fun onCleared() {
         session?.close()
@@ -456,8 +283,6 @@ class EditorViewModel @Inject constructor(
         const val RECIPE = "editor.recipe"
         const val UNDO = "editor.undo"
         const val REDO = "editor.redo"
-        const val COMMIT_ID = "editor.commit.id"
-        const val COMMIT_MODE = "editor.commit.mode"
         const val MAX_PREVIEW = 2048
         const val RETIRE_DELAY_MS = 1_000L
     }
@@ -467,11 +292,4 @@ private fun EditFailure.toLoad() = when (this) {
     EditFailure.UNSUPPORTED -> EditorLoadFailure.UNSUPPORTED
     EditFailure.NO_MEMORY -> EditorLoadFailure.NO_MEMORY
     else -> EditorLoadFailure.UNREADABLE
-}
-
-private fun reduced(width: Int, height: Int): CropAspect {
-    var a = width
-    var b = height
-    while (b != 0) { val t = a % b; a = b; b = t }
-    return CropAspect(width / a, height / a)
 }

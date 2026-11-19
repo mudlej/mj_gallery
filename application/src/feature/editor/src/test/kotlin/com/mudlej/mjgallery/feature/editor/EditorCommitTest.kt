@@ -258,4 +258,22 @@ class EditorCommitTest {
         idle()
         assertEquals(EditorCommitStage.Failed(EditCommitMode.SAVE_COPY, EditorFailure.Lost), model.state.value.commit)
     }
+
+    @Test fun `an export cancelled outside the editor returns to editing with a message and commits nothing`() {
+        engine.exportCancelledOutside = true
+        val model = edited()
+        model.requestSave()
+        model.chooseCopy()
+        idle()
+        assertEquals(EditorCommitStage.None, model.state.value.commit)
+        assertEquals(EditorMessage.EXPORT_CANCELLED, model.state.value.message)
+        assertTrue(coordinator.requests.isEmpty() && engine.discarded.isEmpty())
+        assertNull(model.state.value.exit)
+        engine.exportCancelledOutside = false
+        model.messageShown()
+        model.requestSave()
+        model.chooseCopy()
+        idle()
+        assertEquals(EditorCommitStage.Committing(EditCommitMode.SAVE_COPY, id), model.state.value.commit)
+    }
 }

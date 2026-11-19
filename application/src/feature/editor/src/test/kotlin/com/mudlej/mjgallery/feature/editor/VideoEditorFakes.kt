@@ -1,0 +1,127 @@
+package com.mudlej.mjgallery.feature.editor
+
+import android.graphics.Bitmap
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.SavedStateHandle
+import arrow.core.Either
+import arrow.core.left
+import arrow.core.right
+import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.media.edit.EDITABLE_VIDEO_MIME_TYPES
+import com.mudlej.mjgallery.media.edit.EditError
+import com.mudlej.mjgallery.media.edit.EditRecipe
+import com.mudlej.mjgallery.media.edit.EditWarning
+import com.mudlej.mjgallery.media.edit.StagedEdit
+import com.mudlej.mjgallery.media.edit.VideoEditEngine
+import com.mudlej.mjgallery.media.edit.VideoEditSession
+import com.mudlej.mjgallery.media.edit.VideoPlayback
+import com.mudlej.mjgallery.media.edit.VideoSource
+import java.io.File
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
+
+internal fun videoTile(id: Long = 8, mime: String = "video/mp4") = tile(id, mime, MediaKind.VIDEO)
+
+internal fun videoSource(
+    durationMs: Long = 10_000,
+    frameDurationMs: Double = 1000.0 / 30,
+    hasAudio: Boolean = true,
+    mime: String = "video/mp4",
+    warnings: Set<EditWarning> = emptySet(),
+    width: Int = 1920,
+    height: Int = 1080,
+) = VideoSource(width, height, durationMs, frameDurationMs, hasAudio, mime, warnings)
+
+internal fun videoStaged() = StagedEdit(File("staged.mp4"), "video/mp4", "mp4", 1920, 1080, 4096, "def")
+
+internal class FakeVideoSession(override val source: VideoSource, private val events: MutableList<String>) : VideoEditSession {
+    override val playback = MutableStateFlow(VideoPlayback(ready = true))
+    val ranges = mutableListOf<Pair<Long, Long>>()
+    val seeks = mutableListOf<Long>()
+    val audio = mutableListOf<Pair<Boolean, Int>>()
+    val thumbnailRequests = mutableListOf<Pair<Int, Int>>()
+    var pauses = 0
+    var closed = false
+
+    override fun setRange(startMs: Long, endMs: Long) { ranges += startMs to endMs }
+
+    override fun seekTo(positionMs: Long) {
+        seeks += positionMs
+        playback.value = playback.value.copy(positionMs = positionMs)
+    }
+
+    override fun play() { playback.value = playback.value.copy(playing = true) }
+
+    override fun pause() {
+        pauses++
+        playback.value = playback.value.copy(playing = false)
+    }
+
+    override fun setAudio(muted: Boolean, volume: Int) { audio += muted to volume }
+
+    override suspend fun suspendForExport() { events += "suspend" }
+
+    override fun resumeAfterExport() { events += "resume" }
+
+    override suspend fun thumbnails(count: Int, heightPx: Int): List<Bitmap> {
+        thumbnailRequests += count to heightPx
+        return List(count) { placeholder(Bitmap::class.java) }
+    }
+
+    @Composable
+    override fun Frame(modifier: Modifier) = Unit
+
+    override fun close() { closed = true }
+}
+
+internal class FakeVideoEngine : VideoEditEngine {
+    var source = videoSource()
+    var openFailure: EditError? = null
+    val events = mutableListOf<String>()
+    val sessions = mutableListOf<FakeVideoSession>()
+    var warningsResult: Either<EditError, Set<EditWarning>> = emptySet<EditWarning>().right()
+    var warningsGate: CompletableDeferred<Unit>? = null
+    val warningRequests = mutableListOf<EditRecipe>()
+    var exportResult: Either<EditError, StagedEdit> = videoStaged().right()
+    var exportGate: CompletableDeferred<Unit>? = null
+    var exportIgnoresCancel = false
+    var exportCancelledOutside = false
+    var progressBeforeGate: List<Int?> = emptyList()
+    var progressAfterGate: List<Int?> = emptyList()
+    val exports = mutableListOf<EditRecipe>()
+    val discarded = mutableListOf<StagedEdit>()
+
+    override fun supports(mimeType: String) = mimeType.lowercase() in EDITABLE_VIDEO_MIME_TYPES
+
+    override suspend fun open(item: MediaTile): Either<EditError, VideoEditSession> {
+        openFailure?.let { return it.left() }
+        return FakeVideoSession(source, events).also { sessions += it }.right()
+    }
+
+    override suspend fun warnings(item: MediaTile, recipe: EditRecipe): Either<EditError, Set<EditWarning>> {
+        events += "warnings"
+        warningRequests += recipe
+        warningsGate?.await()
+        return warningsResult
+    }
+
+    override suspend fun export(item: MediaTile, recipe: EditRecipe, onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
+        events += "export"
+        exports += recipe
+        progressBeforeGate.forEach(onProgress)
+        exportGate?.let { gate ->
+            if (exportIgnoresCancel) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() }
+            else gate.await()
+        }
+        progressAfterGate.forEach(onProgress)
+        if (exportCancelledOutside) throw kotlin.coroutines.cancellation.CancellationException("notification Cancel")
+        return exportResult
+    }
+
+    override suspend fun discard(staged: StagedEdit) { discarded += staged }
+}
+
+internal fun Models.video(engine: FakeVideoEngine, coordinator: FakeCoordinator, saved: SavedStateHandle = SavedStateHandle()) =
+    create(VideoEditorViewModel::class.java) { VideoEditorViewModel(saved, engine, coordinator) }

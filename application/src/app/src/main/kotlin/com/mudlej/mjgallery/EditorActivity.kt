@@ -18,8 +18,12 @@ import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjPalette
 import com.mudlej.mjgallery.design.MjThemeMode
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.feature.editor.EditorResult
 import com.mudlej.mjgallery.feature.editor.EditorRoute
 import com.mudlej.mjgallery.feature.editor.EditorViewModel
+import com.mudlej.mjgallery.feature.editor.VideoEditorRoute
+import com.mudlej.mjgallery.feature.editor.VideoEditorViewModel
 import com.mudlej.mjgallery.feature.editor.toBundle
 import com.mudlej.mjgallery.feature.editor.toEditorBundle
 import com.mudlej.mjgallery.feature.editor.toEditorItem
@@ -30,7 +34,8 @@ import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class EditorActivity : AppCompatActivity() {
-    private val model: EditorViewModel by viewModels()
+    private val photo: EditorViewModel by viewModels()
+    private val video: VideoEditorViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,9 +47,11 @@ class EditorActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
-        model.open(item)
+        val isVideo = item.key.kind == MediaKind.VIDEO
+        if (isVideo) video.open(item) else photo.open(item)
+        val busy = if (isVideo) video.state.map { it.busy } else photo.state.map { it.busy }
         lifecycleScope.launch {
-            model.state.map { it.busy }.distinctUntilChanged().collect { busy ->
+            busy.distinctUntilChanged().collect { busy ->
                 if (busy) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
@@ -52,11 +59,12 @@ class EditorActivity : AppCompatActivity() {
         setContent {
             MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = MjPalette.VIOLET) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                    EditorRoute(model) { result ->
+                    val close: (EditorResult?) -> Unit = { result ->
                         if (result == null) setResult(Activity.RESULT_CANCELED)
                         else setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_RESULT, result.toBundle()))
                         finish()
                     }
+                    if (isVideo) VideoEditorRoute(video, close) else EditorRoute(photo, close)
                 }
             }
         }

@@ -1,0 +1,139 @@
+package com.mudlej.mjgallery.media.edit
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class VideoEditSessionTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val fixtures = VideoFixtures(context)
+    private val core = VideoEditCore(context)
+
+    @After fun cleanUp() {
+        fixtures.cleanUp()
+    }
+
+    private suspend fun session(): VideoEditSession {
+        val source = fixtures.clip("session.mp4")
+        return core.open(fixtures.uri(source), null).value()
+    }
+
+    private suspend fun <T> main(block: () -> T): T = withContext(Dispatchers.Main) { block() }
+
+    private suspend fun VideoEditSession.awaitReady() = withTimeout(10_000) { playback.first { it.ready } }
+
+    @Test fun sourceDescribesTheClip() = runBlocking {
+        val session = session()
+        try {
+            assertEquals(640 to 360, session.source.width to session.source.height)
+            assertTrue(session.source.durationMs in 3990..4100)
+            assertEquals(1000.0 / 30, session.source.frameDurationMs, 0.01)
+            assertTrue(session.source.hasAudio)
+            assertTrue(session.source.sameFormat)
+            assertEquals(setOf(EditWarning.LOCATION_NOT_READABLE), session.source.warnings)
+        } finally {
+            main { session.close() }
+        }
+    }
+
+    @Test fun seeksAreExact() = runBlocking {
+        val session = session()
+        try {
+            session.awaitReady()
+            for (target in listOf(1234L, 33L, 2999L, 0L, 3967L)) {
+                main { session.seekTo(target) }
+                assertEquals(target, session.playback.value.positionMs)
+                withTimeout(10_000) { session.playback.first { it.ready && it.positionMs == target } }
+            }
+            main { session.seekTo(99_999) }
+            assertEquals(session.source.durationMs, session.playback.value.positionMs)
+        } finally {
+            main { session.close() }
+        }
+    }
+
+    @Test fun playbackStaysInsideTheRange() = runBlocking {
+        val session = session()
+        try {
+            session.awaitReady()
+            main {
+                session.setAudio(muted = true, volume = 100)
+                session.setRange(500, 1500)
+                session.seekTo(0)
+                session.play()
+            }
+            assertEquals(500L, session.playback.value.positionMs)
+            withTimeout(10_000) { session.playback.first { it.playing } }
+            val ticks = mutableListOf<Long>()
+            val stopped = withTimeout(10_000) { session.playback.first { ticks += it.positionMs; !it.playing && it.positionMs > 1000 } }
+            assertEquals(1466L, stopped.positionMs)
+            assertTrue("ticks $ticks", ticks.all { it in 500..1500 })
+            main { session.play() }
+            assertEquals(500L, session.playback.value.positionMs)
+            main { session.pause() }
+            main { session.setRange(3000, session.source.durationMs) }
+            main { session.seekTo(3500) }
+            main { session.play() }
+            assertEquals(3500L, session.playback.value.positionMs)
+            withTimeout(10_000) { session.playback.first { !it.playing && it.positionMs >= session.source.durationMs - 40 } }
+            main { session.play() }
+            assertEquals(3000L, session.playback.value.positionMs)
+            main { session.pause() }
+        } finally {
+            main { session.close() }
+        }
+    }
+
+    @Test fun thumbnailsAndExportSuspension() = runBlocking {
+        val session = session()
+        try {
+            val strip = session.thumbnails(6, 48)
+            assertEquals(6, strip.size)
+            strip.forEach {
+                assertTrue("${it.width}x${it.height}", it.height in 47..48 && it.width in 84..86)
+                it.recycle()
+            }
+            session.awaitReady()
+            main { session.seekTo(2000) }
+            session.suspendForExport()
+            assertFalse(session.playback.value.ready)
+            assertEquals(2000L, session.playback.value.positionMs)
+            main { session.play() }
+            assertFalse(session.playback.value.playing)
+            main { session.resumeAfterExport() }
+            session.awaitReady()
+            assertEquals(2000L, session.playback.value.positionMs)
+        } finally {
+            main { session.close() }
+        }
+    }
+
+    @Test fun callsAfterCloseAreHarmless() = runBlocking {
+        val session = session()
+        session.awaitReady()
+        main { session.close() }
+        main {
+            session.close()
+            session.seekTo(100)
+            session.play()
+            session.pause()
+            session.setRange(0, 1000)
+            session.setAudio(true, 0)
+            session.resumeAfterExport()
+        }
+        session.suspendForExport()
+        assertEquals(emptyList<Any>(), session.thumbnails(4, 32))
+        assertFalse(session.playback.value.playing)
+    }
+}

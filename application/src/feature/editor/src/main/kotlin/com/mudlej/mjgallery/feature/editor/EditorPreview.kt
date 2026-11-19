@@ -135,27 +135,12 @@ internal fun EditorPreviewPane(
     val original = showOriginal || holding && !cropTool
     val description = stringResource(R.string.editor_preview_description, cropSizeText(crop.width, crop.height))
     val showingOriginal = stringResource(R.string.editor_preview_original)
-    val currentCrop by rememberUpdatedState(crop)
     Box(modifier.background(Color.Black)) {
         Box(Modifier.fillMaxSize()) {
             Canvas(Modifier.fillMaxSize().testTag("editor-preview")
                 .semantics { contentDescription = if (original) "$description. $showingOriginal" else description }
                 .pointerInput(cropTool) {
                     if (!cropTool) detectTapGestures(onPress = { holding = true; tryAwaitRelease(); holding = false })
-                    else awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val fit = cropFit(size.width.toFloat(), size.height.toFloat(), display, PREVIEW_INSET.toPx())
-                        val handle = cropHandleAt(down.position, fit.screen(currentCrop), HANDLE_TOLERANCE.toPx())
-                            ?: return@awaitEachGesture
-                        val slop = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
-                        onCropDrag(handle, (slop.position.x - down.position.x) / fit.scale, (slop.position.y - down.position.y) / fit.scale)
-                        drag(slop.id) { change ->
-                            change.consume()
-                            onCropDrag(handle, (change.position.x - down.position.x) / fit.scale,
-                                (change.position.y - down.position.y) / fit.scale)
-                        }
-                        onCropEnd()
-                    }
                 }) {
                 val frame = preview ?: return@Canvas
                 val bitmap = if (original) frame.original else frame.bitmap
@@ -164,19 +149,44 @@ internal fun EditorPreviewPane(
                     else previewFit(size, display, crop, PREVIEW_INSET.toPx())
                 val matrix = previewMatrix(bitmap.width, bitmap.height, source, recipe, fit)
                 val rect = fit.screen(crop)
-                if (cropTool) {
-                    drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, matrix, BITMAP_PAINT) }
-                    drawCropOverlay(rect, fit.screen(EditCrop(0, 0, display.width, display.height)))
-                } else clipRect(rect.left, rect.top, rect.right, rect.bottom) {
+                if (cropTool) drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, matrix, BITMAP_PAINT) }
+                else clipRect(rect.left, rect.top, rect.right, rect.bottom) {
                     drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, matrix, BITMAP_PAINT) }
                 }
             }
+            if (cropTool && preview != null) CropOverlay(display, crop, onCropDrag, onCropEnd)
             if (preview == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
     }
 }
 
-private fun cropFit(width: Float, height: Float, display: PixelSize, inset: Float) =
+@Composable
+internal fun CropOverlay(display: PixelSize, crop: EditCrop, onCropDrag: (CropHandle, Float, Float) -> Unit, onCropEnd: () -> Unit,
+    modifier: Modifier = Modifier) {
+    val currentCrop by rememberUpdatedState(crop)
+    val currentDisplay by rememberUpdatedState(display)
+    val dragTo by rememberUpdatedState(onCropDrag)
+    val dragEnd by rememberUpdatedState(onCropEnd)
+    Canvas(modifier.fillMaxSize().testTag("editor-crop-overlay").pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val fit = cropFit(size.width.toFloat(), size.height.toFloat(), currentDisplay, PREVIEW_INSET.toPx())
+            val handle = cropHandleAt(down.position, fit.screen(currentCrop), HANDLE_TOLERANCE.toPx()) ?: return@awaitEachGesture
+            val slop = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+            dragTo(handle, (slop.position.x - down.position.x) / fit.scale, (slop.position.y - down.position.y) / fit.scale)
+            drag(slop.id) { change ->
+                change.consume()
+                dragTo(handle, (change.position.x - down.position.x) / fit.scale, (change.position.y - down.position.y) / fit.scale)
+            }
+            dragEnd()
+        }
+    }) {
+        val fit = cropFit(size.width, size.height, display, PREVIEW_INSET.toPx())
+        drawCropOverlay(fit.screen(crop), fit.screen(EditCrop(0, 0, display.width, display.height)))
+    }
+}
+
+internal fun cropFit(width: Float, height: Float, display: PixelSize, inset: Float) =
     previewFit(Size(width, height), display, EditCrop(0, 0, display.width, display.height), inset)
 
 private fun DrawScope.drawCropOverlay(crop: Rect, image: Rect) {
@@ -204,5 +214,5 @@ private fun DrawScope.drawCropOverlay(crop: Rect, image: Rect) {
 }
 
 private val BITMAP_PAINT = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-private val PREVIEW_INSET = 16.dp
+internal val PREVIEW_INSET = 16.dp
 private val HANDLE_TOLERANCE = 24.dp

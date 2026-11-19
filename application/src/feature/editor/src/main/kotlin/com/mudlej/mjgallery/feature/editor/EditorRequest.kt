@@ -6,6 +6,7 @@ import com.mudlej.mjgallery.domain.media.MediaKeyCodec
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommitMode
+import com.mudlej.mjgallery.media.edit.EDITABLE_VIDEO_MIME_TYPES
 
 data class EditorResult(val mode: EditCommitMode, val key: MediaKey?)
 
@@ -13,8 +14,10 @@ private val EDITABLE_IMAGE_TYPES = setOf(
     "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif",
 )
 
-fun editable(item: MediaTile): Boolean =
-    item.key.kind == MediaKind.IMAGE && item.mimeType.lowercase() in EDITABLE_IMAGE_TYPES
+fun editable(item: MediaTile): Boolean = when (item.key.kind) {
+    MediaKind.IMAGE -> item.mimeType.lowercase() in EDITABLE_IMAGE_TYPES
+    MediaKind.VIDEO -> item.mimeType.lowercase() in EDITABLE_VIDEO_MIME_TYPES
+}
 
 fun MediaTile.toEditorBundle(): Bundle = Bundle().apply {
     editorFields().forEach { (name, value) ->

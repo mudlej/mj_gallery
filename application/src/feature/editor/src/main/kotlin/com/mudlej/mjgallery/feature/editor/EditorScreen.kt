@@ -80,35 +80,9 @@ import com.mudlej.mjgallery.design.MjTooltip
 fun EditorRoute(model: EditorViewModel, onClose: (EditorResult?) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val preview by model.preview.collectAsStateWithLifecycle()
-    val exit = state.exit
-    if (exit != null) LaunchedEffect(exit) { onClose(exit.result) }
-    BackHandler(enabled = exit == null) { model.back() }
-    val snackbar = remember { SnackbarHostState() }
-    val resources = LocalResources.current
-    LaunchedEffect(state.message) {
-        val message = state.message ?: return@LaunchedEffect
-        model.messageShown()
-        snackbar.showSnackbar(resources.getString(when (message) {
-            EditorMessage.CONSENT_DENIED -> R.string.editor_consent_denied
-            EditorMessage.CONSENT_UNAVAILABLE -> R.string.editor_consent_unavailable
-        }))
-    }
-    var announcement by remember { mutableStateOf("") }
-    val undone = stringResource(R.string.editor_undone)
-    val redone = stringResource(R.string.editor_redone)
-    val resetDone = stringResource(R.string.editor_reset_done)
-    val undo = { if (state.canUndo) { model.undo(); announcement = undone } }
-    val redo = { if (state.canRedo) { model.redo(); announcement = redone } }
-    val reset = { if (state.changed) { model.reset(); announcement = resetDone } }
-    Box(Modifier.fillMaxSize().background(Color.Black).testTag("editor").semantics { testTagsAsResourceId = true }
-        .onPreviewKeyEvent { event ->
-            if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return@onPreviewKeyEvent false
-            when {
-                event.key == Key.Z && event.isShiftPressed || event.key == Key.Y -> { redo(); true }
-                event.key == Key.Z -> { undo(); true }
-                else -> false
-            }
-        }.onSizeChanged { model.setViewport(it.width, it.height) }.windowInsetsPadding(WindowInsets.safeDrawing)) {
+    val history = HistoryControls(state.canUndo, state.canRedo, state.changed, model::undo, model::redo, model::reset)
+    EditorShell(state.exit, state.message, history, model::messageShown, model::back, onClose,
+        Modifier.onSizeChanged { model.setViewport(it.width, it.height) }) { controls ->
         when (val load = state.load) {
             EditorLoad.Loading -> EditorMessageScreen(model::requestClose) {
                 CircularProgressIndicator()
@@ -121,19 +95,67 @@ fun EditorRoute(model: EditorViewModel, onClose: (EditorResult?) -> Unit) {
                     EditorLoadFailure.NO_MEMORY -> R.string.editor_failed_memory
                 }), textAlign = TextAlign.Center, modifier = Modifier.testTag("editor-load-failure"))
             }
-            EditorLoad.Ready -> EditorWorkspace(state, preview, model, undo, redo, reset)
+            EditorLoad.Ready -> EditorWorkspace(state, preview, model, controls)
         }
+    }
+    EditorCommitUi(state.commit, state.source?.let { SaveFacts(it.warnings, it.sameFormat, video = false) },
+        state.confirmingDiscard, model)
+}
+
+internal class HistoryControls(
+    val canUndo: Boolean,
+    val canRedo: Boolean,
+    val canReset: Boolean,
+    val undo: () -> Unit,
+    val redo: () -> Unit,
+    val reset: () -> Unit,
+)
+
+@Composable
+internal fun EditorShell(exit: EditorExit?, message: EditorMessage?, history: HistoryControls, onMessageShown: () -> Unit,
+    onBack: () -> Unit, onClose: (EditorResult?) -> Unit, modifier: Modifier = Modifier,
+    content: @Composable (HistoryControls) -> Unit) {
+    if (exit != null) LaunchedEffect(exit) { onClose(exit.result) }
+    BackHandler(enabled = exit == null) { onBack() }
+    val snackbar = remember { SnackbarHostState() }
+    val resources = LocalResources.current
+    LaunchedEffect(message) {
+        val shown = message ?: return@LaunchedEffect
+        onMessageShown()
+        snackbar.showSnackbar(resources.getString(when (shown) {
+            EditorMessage.CONSENT_DENIED -> R.string.editor_consent_denied
+            EditorMessage.CONSENT_UNAVAILABLE -> R.string.editor_consent_unavailable
+            EditorMessage.EXPORT_CANCELLED -> R.string.editor_export_cancelled
+        }))
+    }
+    var announcement by remember { mutableStateOf("") }
+    val undone = stringResource(R.string.editor_undone)
+    val redone = stringResource(R.string.editor_redone)
+    val resetDone = stringResource(R.string.editor_reset_done)
+    val controls = HistoryControls(history.canUndo, history.canRedo, history.canReset,
+        undo = { if (history.canUndo) { history.undo(); announcement = undone } },
+        redo = { if (history.canRedo) { history.redo(); announcement = redone } },
+        reset = { if (history.canReset) { history.reset(); announcement = resetDone } })
+    Box(Modifier.fillMaxSize().background(Color.Black).testTag("editor").semantics { testTagsAsResourceId = true }
+        .onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) return@onPreviewKeyEvent false
+            when {
+                event.key == Key.Z && event.isShiftPressed || event.key == Key.Y -> { controls.redo(); true }
+                event.key == Key.Z -> { controls.undo(); true }
+                else -> false
+            }
+        }.then(modifier).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        content(controls)
         Box(Modifier.size(1.dp).semantics {
             liveRegion = LiveRegionMode.Polite
             contentDescription = announcement
         })
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
-    EditorCommitUi(state, model)
 }
 
 @Composable
-private fun EditorMessageScreen(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun EditorMessageScreen(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(4.dp)) { CloseButton(onClose) }
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
@@ -142,15 +164,15 @@ private fun EditorMessageScreen(onClose: () -> Unit, content: @Composable Column
 }
 
 @Composable
-private fun EditorWorkspace(state: EditorState, preview: EditorPreview?, model: EditorViewModel,
-    undo: () -> Unit, redo: () -> Unit, reset: () -> Unit) {
+private fun EditorWorkspace(state: EditorState, preview: EditorPreview?, model: EditorViewModel, controls: HistoryControls) {
     var showOriginal by rememberSaveable { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > maxHeight
         val panelHeight = maxHeight * PANEL_SHARE
         val sideWidth = minOf(maxWidth * 0.42f, 420.dp)
         Column(Modifier.fillMaxSize()) {
-            EditorTopBar(state, model, undo, redo, reset, showOriginal) { showOriginal = it }
+            EditorTopBar(controls, state.changed && state.commit == EditorCommitStage.None, model::requestClose,
+                model::requestSave) { ShowOriginalToggle(showOriginal) { showOriginal = it } }
             val previewPane: @Composable (Modifier) -> Unit = { modifier ->
                 EditorPreviewPane(state, preview, showOriginal, model::cropDrag, model::commitCrop, modifier)
             }
@@ -173,7 +195,11 @@ private fun EditorWorkspace(state: EditorState, preview: EditorPreview?, model: 
 private fun EditorPanel(state: EditorState, model: EditorViewModel, modifier: Modifier) {
     Column(modifier.fillMaxWidth().verticalScroll(key(state.tool) { rememberScrollState() }).padding(vertical = 8.dp).testTag("editor-panel")) {
         when (state.tool) {
-            EditorTool.CROP -> EditorCropPanel(state, model)
+            EditorTool.CROP -> {
+                val display = state.displaySize
+                val crop = state.displayCrop
+                if (display != null && crop != null) EditorCropPanel(state.aspect, display, crop, model)
+            }
             EditorTool.LIGHT -> EditorAdjustPanel(state, light = true, model)
             EditorTool.COLOUR -> EditorAdjustPanel(state, light = false, model)
         }
@@ -181,22 +207,21 @@ private fun EditorPanel(state: EditorState, model: EditorViewModel, modifier: Mo
 }
 
 @Composable
-private fun EditorTopBar(state: EditorState, model: EditorViewModel, undo: () -> Unit, redo: () -> Unit, reset: () -> Unit,
-    showOriginal: Boolean, onShowOriginal: (Boolean) -> Unit) {
+internal fun EditorTopBar(controls: HistoryControls, saveEnabled: Boolean, onClose: () -> Unit, onSave: () -> Unit,
+    extra: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        CloseButton(model::requestClose)
+        CloseButton(onClose)
         val title = stringResource(R.string.editor_title)
         Box(Modifier.weight(1f).semantics { paneTitle = title }) {
             if (LocalDensity.current.fontScale < LARGE_FONT) Text(title, Modifier.padding(horizontal = 4.dp),
                 style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        BarAction(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.editor_undo), state.canUndo, undo)
-        BarAction(Icons.AutoMirrored.Outlined.Redo, stringResource(R.string.editor_redo), state.canRedo, redo)
-        BarAction(Icons.Outlined.RestartAlt, stringResource(R.string.editor_reset), state.changed, reset)
-        ShowOriginalToggle(showOriginal, onShowOriginal)
+        BarAction(Icons.AutoMirrored.Outlined.Undo, stringResource(R.string.editor_undo), controls.canUndo, controls.undo)
+        BarAction(Icons.AutoMirrored.Outlined.Redo, stringResource(R.string.editor_redo), controls.canRedo, controls.redo)
+        BarAction(Icons.Outlined.RestartAlt, stringResource(R.string.editor_reset), controls.canReset, controls.reset)
+        extra()
         Spacer(Modifier.width(4.dp))
-        Button(onClick = model::requestSave, enabled = state.changed && state.commit == EditorCommitStage.None,
-            modifier = Modifier.testTag("editor-save")) {
+        Button(onClick = onSave, enabled = saveEnabled, modifier = Modifier.testTag("editor-save")) {
             Text(stringResource(R.string.editor_save), maxLines = 1)
         }
     }

@@ -80,6 +80,8 @@ import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjTooltip
 import com.mudlej.mjgallery.design.ltrIsolated
 import com.mudlej.mjgallery.media.edit.CropEdge
+import com.mudlej.mjgallery.media.edit.EditCrop
+import com.mudlej.mjgallery.media.edit.PixelSize
 import java.text.NumberFormat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -96,16 +98,15 @@ internal fun cropSizeText(width: Int, height: Int): String {
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-internal fun EditorCropPanel(state: EditorState, actions: EditorViewModel, modifier: Modifier = Modifier) {
-    val display = state.displaySize ?: return
-    val crop = state.displayCrop ?: return
+internal fun EditorCropPanel(aspect: EditorAspect, display: PixelSize, crop: EditCrop, actions: CropActions, step: Int = 1,
+    modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             CropAction(Icons.Outlined.Rotate90DegreesCcw, stringResource(R.string.editor_rotate_left), actions::rotateLeft)
             CropAction(Icons.Outlined.Rotate90DegreesCw, stringResource(R.string.editor_rotate_right), actions::rotateRight)
             CropAction(Icons.Outlined.Flip, stringResource(R.string.editor_flip_horizontal), actions::flipHorizontal)
             CropAction(Icons.Outlined.Flip, stringResource(R.string.editor_flip_vertical), actions::flipVertical, turned = true)
-            AspectAction(state.aspect, actions::setAspect)
+            AspectAction(aspect, actions::setAspect)
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -115,7 +116,7 @@ internal fun EditorCropPanel(state: EditorState, actions: EditorViewModel, modif
                     startEdge = CropEdge.LEFT, endEdge = CropEdge.RIGHT,
                     startLabel = stringResource(R.string.editor_left), endLabel = stringResource(R.string.editor_right),
                     startName = stringResource(R.string.editor_edge_left), endName = stringResource(R.string.editor_edge_right),
-                    tag = "editor-horizontal", actions = actions,
+                    tag = "editor-horizontal", step = step, actions = actions,
                 )
                 EdgeBlock(
                     title = stringResource(R.string.editor_vertical),
@@ -123,7 +124,7 @@ internal fun EditorCropPanel(state: EditorState, actions: EditorViewModel, modif
                     startEdge = CropEdge.TOP, endEdge = CropEdge.BOTTOM,
                     startLabel = stringResource(R.string.editor_top), endLabel = stringResource(R.string.editor_bottom),
                     startName = stringResource(R.string.editor_edge_top), endName = stringResource(R.string.editor_edge_bottom),
-                    tag = "editor-vertical", actions = actions,
+                    tag = "editor-vertical", step = step, actions = actions,
                 )
             }
         }
@@ -186,7 +187,7 @@ internal fun EditorAspect.label(): String = when (this) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 private fun EdgeBlock(
     title: String, start: Int, end: Int, bound: Int, startEdge: CropEdge, endEdge: CropEdge,
-    startLabel: String, endLabel: String, startName: String, endName: String, tag: String, actions: EditorViewModel,
+    startLabel: String, endLabel: String, startName: String, endName: String, tag: String, step: Int, actions: CropActions,
 ) {
     val numbers = integerFormat()
     val readout = ltrIsolated(stringResource(R.string.editor_crop_readout,
@@ -225,8 +226,8 @@ private fun EdgeBlock(
                         else -> return@onPreviewKeyEvent false
                     }
                     val delta = when (event.key) {
-                        Key.DirectionRight -> 1
-                        Key.DirectionLeft -> -1
+                        Key.DirectionRight -> step
+                        Key.DirectionLeft -> -step
                         else -> return@onPreviewKeyEvent false
                     }
                     when (event.type) {
@@ -245,9 +246,9 @@ private fun EdgeBlock(
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            NudgePair(startLabel, startName, startEdge, actions, Modifier.testTag("$tag-start"))
+            NudgePair(startLabel, startName, startEdge, step, actions, Modifier.testTag("$tag-start"))
             Spacer(Modifier.weight(1f))
-            NudgePair(endLabel, endName, endEdge, actions, Modifier.testTag("$tag-end"))
+            NudgePair(endLabel, endName, endEdge, step, actions, Modifier.testTag("$tag-end"))
         }
     }
 }
@@ -264,14 +265,14 @@ private fun BoxWithConstraintsScope.ThumbSemantics(name: String, state: String, 
 }
 
 @Composable
-private fun NudgePair(label: String, name: String, edge: CropEdge, actions: EditorViewModel, modifier: Modifier) {
+private fun NudgePair(label: String, name: String, edge: CropEdge, step: Int, actions: CropActions, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(label, style = MaterialTheme.typography.labelLarge)
         Spacer(Modifier.width(4.dp))
-        NudgeButton(Icons.Default.Remove, stringResource(R.string.editor_nudge_decrease, name),
-            { actions.nudgeEdge(edge, -1) }, actions::commitCrop)
-        NudgeButton(Icons.Default.Add, stringResource(R.string.editor_nudge_increase, name),
-            { actions.nudgeEdge(edge, 1) }, actions::commitCrop)
+        NudgeButton(Icons.Default.Remove, stringResource(if (step == 1) R.string.editor_nudge_decrease
+            else R.string.editor_nudge_decrease_two, name), { actions.nudgeEdge(edge, -step) }, actions::commitCrop)
+        NudgeButton(Icons.Default.Add, stringResource(if (step == 1) R.string.editor_nudge_increase
+            else R.string.editor_nudge_increase_two, name), { actions.nudgeEdge(edge, step) }, actions::commitCrop)
     }
 }
 

@@ -54,9 +54,13 @@ data class EditRecipe(
     val orientation: EditOrientation = EditOrientation(),
     val tone: ToneColor = ToneColor.IDENTITY,
     val version: Int = EDIT_RECIPE_VERSION,
+    val video: VideoEdit? = null,
 ) {
     fun isIdentity(sourceWidth: Int, sourceHeight: Int) =
         crop.isFull(sourceWidth, sourceHeight) && orientation.isIdentity && tone.isIdentity
+
+    fun isIdentity(source: VideoSource) =
+        isIdentity(source.width, source.height) && (video == null || video.isIdentity(source.durationMs))
 }
 
 enum class EditFailure { UNSUPPORTED, UNREADABLE, SOURCE_CHANGED, NO_MEMORY, NO_SPACE, ENCODE_FAILED, VERIFY_FAILED }
