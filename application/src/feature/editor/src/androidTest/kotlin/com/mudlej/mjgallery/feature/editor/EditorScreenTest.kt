@@ -1,0 +1,223 @@
+package com.mudlej.mjgallery.feature.editor
+
+import android.content.res.Configuration
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.SavedStateHandle
+import com.mudlej.mjgallery.design.MjGalleryTheme
+import com.mudlej.mjgallery.design.MjPalette
+import com.mudlej.mjgallery.design.MjThemeMode
+import com.mudlej.mjgallery.design.withoutBidiControls
+import com.mudlej.mjgallery.media.edit.EditWarning
+import java.util.Locale
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+class EditorScreenTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private lateinit var model: EditorViewModel
+
+    private fun show(source: com.mudlej.mjgallery.media.edit.StillSource = deviceSource(), arabic: Boolean = false) {
+        model = EditorViewModel(SavedStateHandle(), DeviceEngine(source), DeviceCoordinator)
+        compose.runOnIdle { model.open(deviceTile()) }
+        compose.setContent {
+            MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = MjPalette.VIOLET) {
+                if (arabic) Arabic { EditorRoute(model) {} } else EditorRoute(model) {}
+            }
+        }
+        compose.waitUntil(5_000) { model.state.value.load == EditorLoad.Ready && model.preview.value != null }
+        compose.waitForIdle()
+    }
+
+    @Composable
+    private fun Arabic(content: @Composable () -> Unit) {
+        val configuration = Configuration(LocalConfiguration.current).apply { setLocale(Locale.forLanguageTag("ar")) }
+        val context = LocalContext.current.createConfigurationContext(configuration)
+        CompositionLocalProvider(LocalContext provides context, LocalConfiguration provides configuration,
+            LocalResources provides context.resources, LocalLayoutDirection provides LayoutDirection.Rtl,
+            LocalActivityResultRegistryOwner provides compose.activity,
+            LocalOnBackPressedDispatcherOwner provides compose.activity, content = content)
+    }
+
+    private fun text(tag: String) = withoutBidiControls(compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
+        .config[SemanticsProperties.Text].joinToString(""))
+
+    private fun thumb(label: String) = compose.onNode(hasContentDescription(label) and
+        SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+
+    private fun progress(label: String) = thumb(label).fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+
+    @Test fun theScreenOffersTheThreeTools() {
+        show()
+        listOf("Crop", "Light", "Colour").forEach { compose.onNode(hasText(it) and hasAnyAncestor(hasTestTag("editor-tools"))).assertIsDisplayed() }
+        compose.onNodeWithTag("editor-horizontal").assertIsDisplayed()
+        compose.onNode(hasText("Light") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        compose.onNodeWithTag("editor-tone-EXPOSURE-slider").assertIsDisplayed()
+        compose.onNodeWithText("Black point").performScrollTo().assertIsDisplayed()
+        compose.onNode(hasText("Colour") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        listOf("Saturation", "Vibrance", "Warmth", "Tint").forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+    }
+
+    @Test fun theHorizontalSliderAndItsNudgesMoveTheReadoutByExactPixels() {
+        show()
+        assertEquals("0 – 400 · 400 px", text("editor-horizontal-readout"))
+        assertEquals("0 – 300 · 300 px", text("editor-vertical-readout"))
+        thumb("Left edge").performSemanticsAction(SemanticsActions.SetProgress) { it(120f) }
+        compose.waitForIdle()
+        assertEquals("120 – 400 · 280 px", text("editor-horizontal-readout"))
+        compose.onNode(hasContentDescription("Left edge plus 1 pixel")).performClick()
+        compose.waitForIdle()
+        assertEquals("121 – 400 · 279 px", text("editor-horizontal-readout"))
+        compose.onNode(hasContentDescription("Right edge minus 1 pixel")).performClick()
+        compose.onNode(hasContentDescription("Right edge minus 1 pixel")).performClick()
+        compose.waitForIdle()
+        assertEquals("121 – 398 · 277 px", text("editor-horizontal-readout"))
+        assertEquals("277 × 300", text("editor-crop-size"))
+        compose.onNode(hasContentDescription("Bottom edge minus 1 pixel")).performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals("0 – 299 · 299 px", text("editor-vertical-readout"))
+        thumb("Left edge").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "121 pixels"))
+        compose.runOnIdle { assertEquals(com.mudlej.mjgallery.media.edit.EditCrop(121, 0, 398, 299), model.state.value.recipe?.crop) }
+        compose.onNodeWithTag("editor-horizontal-slider").performTouchInput { click(centerLeft.copy(x = width * 0.9f)) }
+        compose.waitForIdle()
+        val right = model.state.value.displayCrop!!.right
+        assertTrue("right edge $right", right in 330..390)
+    }
+
+    @Test fun inArabicTheCropBlocksStayLeftToRightWhileAdjustmentSlidersMirror() {
+        show(arabic = true)
+        compose.onNodeWithText("أفقي").assertIsDisplayed()
+        val left = thumb("الحافة اليسرى").fetchSemanticsNode().boundsInRoot.left
+        val right = thumb("الحافة اليمنى").fetchSemanticsNode().boundsInRoot.left
+        assertTrue("left thumb $left is left of right thumb $right", left < right)
+        val start = compose.onNodeWithTag("editor-horizontal-start", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        val end = compose.onNodeWithTag("editor-horizontal-end", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+        assertTrue("Left nudges $start before Right nudges $end", start < end)
+        compose.onNodeWithTag("editor-horizontal-slider").performTouchInput { click(centerLeft.copy(x = width * 0.2f)) }
+        compose.waitForIdle()
+        val cropLeft = model.state.value.displayCrop!!.left
+        assertTrue("left edge $cropLeft", cropLeft in 40..120)
+        compose.onNode(hasText("الإضاءة") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        compose.onNodeWithTag("editor-tone-EXPOSURE-slider").performTouchInput { click(centerLeft.copy(x = width * 0.2f)) }
+        compose.waitForIdle()
+        val exposure = model.state.value.recipe!!.tone.exposure
+        assertTrue("mirrored exposure $exposure", exposure in 40..80)
+    }
+
+    @Test fun saveOpensTheSheetWithThreeActionsAndNoneSelected() {
+        show()
+        compose.onNodeWithTag("editor-save").assertIsNotEnabled()
+        compose.onNodeWithContentDescriptionText("Rotate right").performClick()
+        compose.onNodeWithTag("editor-save").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        listOf("Save as copy", "Replace original", "Cancel").forEach {
+            compose.onNode(hasText(it) and hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertIsDisplayed()
+        }
+        compose.onNodeWithTag("editor-replace").assertIsEnabled()
+        compose.onAllNodes(isSelected() and hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertCountEquals(0)
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and
+            hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertCountEquals(0)
+        compose.onNodeWithTag("editor-commit-cancel").performClick()
+        compose.waitForIdle()
+        compose.onAllNodes(hasTestTag("editor-commit-sheet")).assertCountEquals(0)
+    }
+
+    @Test fun replaceIsDisabledWithItsReasonAndWarningsAreSentences() {
+        show(deviceSource(sameFormat = false, warnings = setOf(EditWarning.FORMAT_CONVERSION, EditWarning.LOCATION_NOT_READABLE)))
+        compose.onNodeWithContentDescriptionText("Flip horizontal").performClick()
+        compose.onNodeWithTag("editor-save").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-replace").assertIsNotEnabled()
+        compose.onNodeWithText("Replace original is not available because the edit is saved in a different format.")
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("This image is saved as JPEG because its format cannot be written.").assertIsDisplayed()
+        compose.onNodeWithText("The saved location in this photo cannot be read, so it will not be kept.").assertIsDisplayed()
+        compose.onNodeWithText("Allow").assertIsDisplayed()
+        compose.onNodeWithTag("editor-save-copy").assertIsEnabled()
+    }
+
+    @Test fun undoRedoAndResetFollowTheHistory() {
+        show()
+        val undo = compose.onNode(hasContentDescription("Undo"))
+        val redo = compose.onNode(hasContentDescription("Redo"))
+        val reset = compose.onNode(hasContentDescription("Reset"))
+        undo.assertIsNotEnabled(); redo.assertIsNotEnabled(); reset.assertIsNotEnabled()
+        compose.onNodeWithContentDescriptionText("Rotate left").performClick()
+        undo.assertIsEnabled(); redo.assertIsNotEnabled(); reset.assertIsEnabled()
+        undo.performClick()
+        undo.assertIsNotEnabled(); redo.assertIsEnabled(); reset.assertIsNotEnabled()
+        redo.performClick()
+        reset.performClick()
+        undo.assertIsEnabled(); redo.assertIsNotEnabled(); reset.assertIsNotEnabled()
+        compose.runOnIdle { assertEquals(false, model.state.value.changed) }
+    }
+
+    @Test fun everyControlIsLabelledWithA48DpTarget() {
+        show()
+        assertTargets("crop")
+        compose.onNode(hasText("Light") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        compose.onNodeWithTag("editor-tone-EXPOSURE-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(30f) }
+        assertTargets("light")
+        compose.onNode(hasText("Colour") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        assertTargets("colour")
+        compose.onNodeWithTag("editor-save").performClick()
+        compose.waitForIdle()
+        assertTargets("sheet")
+    }
+
+    private fun assertTargets(context: String) {
+        compose.waitForIdle()
+        val minimum = with(compose.density) { 48.0f * density }
+        val sliderHeight = with(compose.density) { 44.0f * density }
+        val interactive = compose.onAllNodes(SemanticsMatcher("interactive") { node ->
+            node.config.getOrNull(SemanticsActions.OnClick) != null || node.config.getOrNull(SemanticsActions.SetProgress) != null
+        }).fetchSemanticsNodes().filterNot { it.boundsInRoot.isEmpty }
+        assertTrue("$context has controls", interactive.size >= 5)
+        interactive.forEach { node ->
+            val bounds = node.touchBoundsInRoot
+            val label = node.label()
+            assertTrue("$context: unlabelled control ${node.config}", label.isNotBlank())
+            val height = if (node.config.getOrNull(SemanticsActions.SetProgress) != null) sliderHeight else minimum
+            assertTrue("$context: '$label' is ${bounds.width}×${bounds.height}px",
+                bounds.width >= minimum - 1 && bounds.height >= height - 1)
+        }
+    }
+
+    private fun SemanticsNode.label(): String = (config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() +
+        config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }).joinToString(" ")
+
+    private fun androidx.compose.ui.test.junit4.ComposeTestRule.onNodeWithContentDescriptionText(label: String) =
+        onNode((hasContentDescription(label) or hasText(label)) and SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick))}

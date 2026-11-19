@@ -30,6 +30,9 @@ annotation class LibraryDefault
 abstract class LibraryAuthorityBindings {
     @Binds internal abstract fun bindTransfers(coordinator: RoomMediaTransferCoordinator): MediaTransferCoordinator
     @Binds internal abstract fun bindTransferStorage(storage: AndroidTransferStorage): TransferStorage
+    @Binds internal abstract fun bindEditCommits(coordinator: RoomEditCommitCoordinator): EditCommitCoordinator
+    @Binds internal abstract fun bindEditStorage(storage: AndroidEditStorage): EditStorage
+    @Binds internal abstract fun bindEditJournal(journal: RoomEditJournal): EditJournal
     @Binds abstract fun bindMediaManagementGateway(gateway: AndroidMediaManagementGateway): MediaManagementGateway
     @Binds abstract fun bindMutationCoordinator(coordinator: RoomMutationCoordinator): MutationCoordinator
     @Binds abstract fun bindMutationConsentGateway(gateway: AndroidMutationConsentGateway): MutationConsentGateway

@@ -34,6 +34,7 @@ class MjGalleryApplication : Application() {
     @Inject lateinit var libraryObservation: com.mudlej.mjgallery.library.LibraryObservation
     @Inject lateinit var mutations: com.mudlej.mjgallery.library.MutationCoordinator
     @Inject lateinit var transfers: com.mudlej.mjgallery.library.MediaTransferCoordinator
+    @Inject lateinit var editCommits: com.mudlej.mjgallery.library.EditCommitCoordinator
     @Inject lateinit var privateShare: com.mudlej.mjgallery.media.privacy.PrivateShareExporter
 
     override fun onCreate() {
@@ -44,6 +45,7 @@ class MjGalleryApplication : Application() {
         nameSortKeys.start(applicationScope)
         mutations.start(applicationScope)
         transfers.start(applicationScope)
+        editCommits.start(applicationScope)
         applicationScope.launch { privateShare.cleanup() }
         registerActivityLifecycleCallbacks(TransferForeground(transfers))
         registerActivityLifecycleCallbacks(

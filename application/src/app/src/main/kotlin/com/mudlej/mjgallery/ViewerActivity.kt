@@ -11,6 +11,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.activity.addCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import com.mudlej.mjgallery.feature.editor.editable
+import com.mudlej.mjgallery.feature.editor.toEditorResult
+import com.mudlej.mjgallery.library.EditCommitMode
+import com.mudlej.mjgallery.feature.editor.R as EditorR
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
@@ -18,9 +23,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -62,6 +67,14 @@ class ViewerActivity : AppCompatActivity() {
     private var handoff: ViewerFrame? = null
     private var firstDraw: ViewTreeObserver.OnPreDrawListener? = null
     private var presented: Pair<ViewerState, ViewerStillState>? = null
+    private val snackbar = SnackbarHostState()
+    private val editor = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { outcome ->
+        if (outcome.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+        val result = outcome.data?.getBundleExtra(EditorActivity.EXTRA_RESULT)?.toEditorResult() ?: return@registerForActivityResult
+        val message = getString(if (result.mode == EditCommitMode.SAVE_COPY) EditorR.string.editor_saved_copy
+            else EditorR.string.editor_replaced)
+        lifecycleScope.launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Long) }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,7 +101,6 @@ class ViewerActivity : AppCompatActivity() {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                     com.mudlej.mjgallery.feature.browse.MediaManagementGate(mediaManagement,
                         contentRegion = { w, h -> com.mudlej.mjgallery.integration.hingeSafeContentRegion(this@ViewerActivity, w, h) }) {
-                        val snackbar = remember { SnackbarHostState() }
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f)) {
                                 ViewerScreen(model, images, stills, ::chrome, ::closeViewer, initialFrame = transferred,
@@ -96,8 +108,10 @@ class ViewerActivity : AppCompatActivity() {
                                     onShare = { sharing.review(listOf(it), hiddenAccess.unlocked.takeIf { hidden }) },
                                     onMutation = { action, item -> mutations.review(action, listOf(item)) },
                                     onTransfer = { action, item -> transfers.begin(action, listOf(item)) },
-                                    onDetails = details::show)
-                                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                                    onDetails = details::show,
+                                    onEdit = { editor.launch(EditorActivity.intent(this@ViewerActivity, it)) },
+                                    editable = ::editable)
+                                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                             }
                             com.mudlej.mjgallery.feature.browse.MediaTransferBar(transfers, destination = null)
                         }

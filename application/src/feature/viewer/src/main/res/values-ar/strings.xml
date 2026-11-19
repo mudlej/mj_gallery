@@ -35,6 +35,7 @@
     <string name="viewer_delete_forever">حذف نهائي</string>
     <string name="viewer_copy">نسخ</string>
     <string name="viewer_move">نقل</string>
+    <string name="viewer_edit">تعديل</string>
     <string name="viewer_details">التفاصيل</string>
     <string name="viewer_hide_failed">تعذّر الإخفاء. حاول مرة أخرى.</string>
     <string name="viewer_unhide_failed">تعذّر الإظهار. حاول مرة أخرى.</string>

@@ -1,0 +1,27 @@
+package com.mudlej.mjgallery.feature.editor
+
+import android.os.Bundle
+import com.mudlej.mjgallery.library.EditCommitMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class EditorBundleTest {
+    @Test fun theItemBundleRoundTripsAndRefusesMalformedValues() {
+        val item = deviceTile()
+        assertEquals(item, item.toEditorBundle().toEditorItem())
+        assertNull(Bundle().toEditorItem())
+        assertNull(item.toEditorBundle().apply { putInt("width", -1) }.toEditorItem())
+        assertNull(item.toEditorBundle().apply { putInt("size", 4) }.toEditorItem())
+        assertNull(item.toEditorBundle().apply { putByteArray("key", byteArrayOf(1)) }.toEditorItem())
+    }
+
+    @Test fun theResultBundleRoundTripsWithAndWithoutAKey() {
+        val copy = EditorResult(EditCommitMode.SAVE_COPY, deviceTile().key)
+        assertEquals(copy, copy.toBundle().toEditorResult())
+        val replaced = EditorResult(EditCommitMode.REPLACE, null)
+        assertEquals(replaced, replaced.toBundle().toEditorResult())
+        assertNull(Bundle().apply { putString("mode", "MERGE") }.toEditorResult())
+        assertNull(copy.toBundle().apply { putByteArray("key", byteArrayOf(1)) }.toEditorResult())
+    }
+}

@@ -27,6 +27,10 @@
             android:colorMode="hdr"
             android:theme="@style/mj_Theme_MJGallery_Viewer" />
         <activity
+            android:name=".EditorActivity"
+            android:exported="false"
+            android:theme="@style/mj_Theme_MJGallery_Viewer" />
+        <activity
             android:name=".MemoryStoryActivity"
             android:exported="false"
             android:colorMode="hdr"

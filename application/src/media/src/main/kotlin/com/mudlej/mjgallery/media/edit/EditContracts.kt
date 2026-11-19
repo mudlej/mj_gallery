@@ -1,0 +1,111 @@
+package com.mudlej.mjgallery.media.edit
+
+import android.graphics.Bitmap
+import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.MediaTile
+import java.io.File
+
+const val EDIT_RECIPE_VERSION = 1
+const val EDIT_ADJUSTMENT_LIMIT = 100
+
+data class EditOrientation(val quarterTurns: Int = 0, val mirrored: Boolean = false) {
+    init {
+        require(quarterTurns in 0..3)
+    }
+
+    val swapsAxes: Boolean get() = quarterTurns % 2 == 1
+    val isIdentity: Boolean get() = quarterTurns == 0 && !mirrored
+
+    fun rotatedClockwise() = copy(quarterTurns = (quarterTurns + 1) % 4)
+    fun rotatedCounterClockwise() = copy(quarterTurns = (quarterTurns + 3) % 4)
+    fun flippedHorizontally() = EditOrientation((4 - quarterTurns) % 4, !mirrored)
+    fun flippedVertically() = EditOrientation((6 - quarterTurns) % 4, !mirrored)
+}
+
+data class EditCrop(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+    val width: Int get() = right - left
+    val height: Int get() = bottom - top
+
+    fun isFull(sourceWidth: Int, sourceHeight: Int) =
+        left == 0 && top == 0 && right == sourceWidth && bottom == sourceHeight
+}
+
+data class ToneColor(
+    val exposure: Int = 0,
+    val brightness: Int = 0,
+    val contrast: Int = 0,
+    val highlights: Int = 0,
+    val shadows: Int = 0,
+    val blackPoint: Int = 0,
+    val saturation: Int = 0,
+    val vibrance: Int = 0,
+    val warmth: Int = 0,
+    val tint: Int = 0,
+) {
+    val isIdentity: Boolean get() = this == IDENTITY
+
+    companion object {
+        val IDENTITY = ToneColor()
+    }
+}
+
+data class EditRecipe(
+    val crop: EditCrop,
+    val orientation: EditOrientation = EditOrientation(),
+    val tone: ToneColor = ToneColor.IDENTITY,
+    val version: Int = EDIT_RECIPE_VERSION,
+) {
+    fun isIdentity(sourceWidth: Int, sourceHeight: Int) =
+        crop.isFull(sourceWidth, sourceHeight) && orientation.isIdentity && tone.isIdentity
+}
+
+enum class EditFailure { UNSUPPORTED, UNREADABLE, SOURCE_CHANGED, NO_MEMORY, NO_SPACE, ENCODE_FAILED, VERIFY_FAILED }
+
+data class EditError(val failure: EditFailure, val requiredBytes: Long = 0, val availableBytes: Long = 0)
+
+enum class EditWarning {
+    FORMAT_CONVERSION,
+    HDR_NOT_KEPT,
+    MOTION_NOT_KEPT,
+    DEPTH_REDUCED,
+    EXTRA_METADATA_NOT_KEPT,
+    LOCATION_NOT_READABLE,
+}
+
+data class StillSource(
+    val width: Int,
+    val height: Int,
+    val sourceMimeType: String,
+    val outputMimeType: String,
+    val outputExtension: String,
+    val warnings: Set<EditWarning>,
+) {
+    val sameFormat: Boolean get() = sourceMimeType == outputMimeType
+}
+
+data class StagedEdit(
+    val file: File,
+    val mimeType: String,
+    val extension: String,
+    val width: Int,
+    val height: Int,
+    val bytes: Long,
+    val sha256: String,
+)
+
+interface StillEditSession : AutoCloseable {
+    val source: StillSource
+    val original: Bitmap
+
+    suspend fun render(tone: ToneColor): Bitmap
+}
+
+interface StillEditEngine {
+    fun supports(mimeType: String): Boolean
+
+    suspend fun open(item: MediaTile, maxPreviewWidth: Int, maxPreviewHeight: Int): Either<EditError, StillEditSession>
+
+    suspend fun export(item: MediaTile, recipe: EditRecipe): Either<EditError, StagedEdit>
+
+    suspend fun discard(staged: StagedEdit)
+}

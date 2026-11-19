@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.Icon
@@ -46,7 +47,7 @@ import com.mudlej.mjgallery.design.MjOverflowMenu
 import com.mudlej.mjgallery.design.MjTooltip
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 
-internal enum class ViewerCommand { SHARE, DETAILS, TRASH, RESTORE, DELETE_FOREVER, UNHIDE, COPY, MOVE, HIDE }
+internal enum class ViewerCommand { SHARE, EDIT, DETAILS, TRASH, RESTORE, DELETE_FOREVER, UNHIDE, COPY, MOVE, HIDE }
 
 internal data class ViewerCommands(val island: List<ViewerCommand>, val menu: List<ViewerCommand>)
 
@@ -55,13 +56,14 @@ internal fun viewerCommands(
     details: Boolean,
     transfers: Boolean,
     playing: Boolean,
+    edit: Boolean = false,
 ): ViewerCommands {
     val info = ViewerCommand.DETAILS.takeIf { details }
     val primary = when (membership) {
         is MediaCollectionMembership.Trash -> listOfNotNull(ViewerCommand.RESTORE, info, ViewerCommand.DELETE_FOREVER)
         is MediaCollectionMembership.Hidden ->
             listOfNotNull(ViewerCommand.SHARE, info, ViewerCommand.UNHIDE.takeIf { membership.unhidesItems() })
-        else -> listOfNotNull(ViewerCommand.SHARE, info, ViewerCommand.TRASH)
+        else -> listOfNotNull(ViewerCommand.SHARE, ViewerCommand.EDIT.takeIf { edit }, info, ViewerCommand.TRASH)
     }
     val secondary = when (membership) {
         is MediaCollectionMembership.Trash, is MediaCollectionMembership.Hidden -> emptyList()
@@ -119,6 +121,7 @@ private fun Modifier.titleScrim(fade: Dp) = drawBehind {
 @Composable
 private fun ViewerCommand.label(): String = stringResource(when (this) {
     ViewerCommand.SHARE -> R.string.viewer_share
+    ViewerCommand.EDIT -> R.string.viewer_edit
     ViewerCommand.DETAILS -> R.string.viewer_details
     ViewerCommand.TRASH -> R.string.viewer_trash
     ViewerCommand.RESTORE -> R.string.viewer_restore
@@ -131,6 +134,7 @@ private fun ViewerCommand.label(): String = stringResource(when (this) {
 
 private fun ViewerCommand.icon(): ImageVector? = when (this) {
     ViewerCommand.SHARE -> Icons.Default.Share
+    ViewerCommand.EDIT -> Icons.Outlined.Edit
     ViewerCommand.DETAILS -> Icons.Outlined.Info
     ViewerCommand.TRASH -> Icons.Default.Delete
     ViewerCommand.RESTORE -> Icons.Outlined.Restore

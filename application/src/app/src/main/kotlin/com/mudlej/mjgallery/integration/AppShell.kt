@@ -475,6 +475,8 @@ internal fun AppShell(
         com.mudlej.mjgallery.feature.browse.MediaTransferFeedback(transfers.model, snackbar = snackbar)
         com.mudlej.mjgallery.feature.browse.DateCorrectionsPrompt(dateCorrections, correctionsSnackbar)
         com.mudlej.mjgallery.feature.browse.MediaHideFeedback(hiding, snackbar)
+        com.mudlej.mjgallery.feature.editor.EditRecoveryHost(
+            androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = activity, factory = hiltViewModelFactory))
     }
 }
 @Composable

@@ -1,0 +1,66 @@
+package com.mudlej.mjgallery.library
+
+import android.content.IntentSender
+import arrow.core.Either
+import com.mudlej.mjgallery.domain.diagnostics.OperationId
+import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaTile
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+
+const val EDIT_COPY_ALBUM_PATH = "Pictures/MJ Gallery/"
+
+enum class EditCommitMode { SAVE_COPY, REPLACE }
+
+enum class EditCommitPhase { ACCEPTED, WRITING, VERIFYING, DONE, FAILED, NEEDS_RESTORE }
+
+enum class EditCommitFailure {
+    SOURCE_CHANGED,
+    SOURCE_UNAVAILABLE,
+    NO_SPACE,
+    WRITE_DENIED,
+    PROVIDER_FAILED,
+    VERIFY_FAILED,
+    BUSY,
+    INTERRUPTED,
+}
+
+data class EditCommitRequest(
+    val source: MediaTile,
+    val mode: EditCommitMode,
+    val staged: File,
+    val mimeType: String,
+    val extension: String,
+    val bytes: Long,
+    val sha256: String,
+)
+
+data class EditCommit(
+    val id: OperationId,
+    val mode: EditCommitMode,
+    val phase: EditCommitPhase,
+    val source: MediaKey,
+    val sourceName: String,
+    val result: MediaKey? = null,
+    val failure: EditCommitFailure? = null,
+    val originalKept: Boolean = true,
+) {
+    val terminal: Boolean get() = phase == EditCommitPhase.DONE || phase == EditCommitPhase.FAILED
+}
+
+interface EditCommitCoordinator {
+    fun start(scope: CoroutineScope)
+
+    suspend fun writeConsent(source: MediaKey): Either<EditCommitFailure, IntentSender>
+
+    suspend fun commit(request: EditCommitRequest): Either<EditCommitFailure, OperationId>
+
+    fun observe(id: OperationId): Flow<EditCommit?>
+
+    fun interrupted(): Flow<List<EditCommit>>
+
+    suspend fun restore(id: OperationId): Either<EditCommitFailure, Unit>
+
+    suspend fun acknowledge(id: OperationId)
+}

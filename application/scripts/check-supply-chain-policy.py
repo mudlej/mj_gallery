@@ -52,6 +52,7 @@ REQUIRED_CATALOG_VERSIONS = {
     "telephoto": "0.19.0",
     "media3": "1.11.0",
     "gif": "1.2.32",
+    "exifinterface": "1.4.2",
     "appcompat": "1.7.1",
     "core": "1.18.0",
     "benchmark": "1.4.1",

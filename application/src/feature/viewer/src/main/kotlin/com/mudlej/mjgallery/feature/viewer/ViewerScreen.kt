@@ -93,6 +93,8 @@ fun ViewerScreen(
     onTransfer: ((com.mudlej.mjgallery.library.TransferKind, com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
     onDetails: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
     snackbar: SnackbarHostState? = null,
+    onEdit: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
+    editable: (com.mudlej.mjgallery.domain.media.MediaTile) -> Boolean = { false },
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val stillState by model.stillState.collectAsStateWithLifecycle()
@@ -312,11 +314,13 @@ fun ViewerScreen(
             val position = stringResource(R.string.viewer_position,
                 (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count)
             ViewerChrome(request.item.displayName, position,
-                viewerCommands(request.collection.membership, onDetails != null, onTransfer != null, playing),
+                viewerCommands(request.collection.membership, onDetails != null, onTransfer != null, playing,
+                    edit = onEdit != null && editable(request.item)),
                 actionable, chromeInsets, onClose = close) { command ->
                 val item = request.item
                 when (command) {
                     ViewerCommand.SHARE -> onShare(item)
+                    ViewerCommand.EDIT -> onEdit?.invoke(item)
                     ViewerCommand.DETAILS -> onDetails?.invoke(item)
                     ViewerCommand.TRASH -> onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, item)
                     ViewerCommand.RESTORE -> onMutation(com.mudlej.mjgallery.library.MutationAction.RESTORE, item)
