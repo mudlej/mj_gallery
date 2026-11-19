@@ -11,6 +11,8 @@ import com.mudlej.mjgallery.domain.navigation.AppearanceRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.AlbumRouteDescriptor
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.FolderId
+import com.mudlej.mjgallery.domain.media.MediaSortField
+import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
 import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.FolderRouteDescriptor
@@ -100,6 +102,8 @@ class DataStorePreferenceStoreTest {
             "folder_media_grid_wide_columns" to "UNKNOWN",
             "albums_layout" to "UNKNOWN",
             "folders_layout" to "UNKNOWN",
+            "timeline_sort_direction" to "UNKNOWN",
+            "album_content_sort_direction" to "UNKNOWN",
         ).forEachIndexed { index, (key, value) ->
             val file = preferencesFile("malformed-$index")
             seed(file, mutablePreferencesOf(stringPreferencesKey(key) to value))
@@ -229,6 +233,46 @@ class DataStorePreferenceStoreTest {
         assertEquals(CollectionLayout.GRID, reopened.foldersLayout)
         assertEquals(TimelineGridColumnChoice.AUTOMATIC, reopened.compactTimelineGridColumns)
         assertEquals(TimelineGridColumnChoice.AUTOMATIC, reopened.expandedTimelineGridColumns)
+    }
+
+    @Test
+    fun `sort directions default to newest first and persist independently across reopen`() = runBlocking {
+        val file = preferencesFile("sort-direction-reopen")
+        val first = createStore(file)
+        assertEquals(TimelineDirection.NEWEST_FIRST, ready(first).timelineSortDirection)
+        assertEquals(TimelineDirection.NEWEST_FIRST, ready(first).albumContentSortDirection)
+        assertTrue(first.updateSort(MediaSortSurface.ALBUM_CONTENT, MediaSortField.DATE_TAKEN, TimelineDirection.OLDEST_FIRST) is Either.Right)
+
+        restartScope()
+        val second = createStore(file)
+        assertEquals(TimelineDirection.NEWEST_FIRST, ready(second).sortDirection(MediaSortSurface.TIMELINE))
+        assertEquals(TimelineDirection.OLDEST_FIRST, ready(second).sortDirection(MediaSortSurface.ALBUM_CONTENT))
+        assertTrue(second.updateSort(MediaSortSurface.TIMELINE, MediaSortField.DATE_TAKEN, TimelineDirection.OLDEST_FIRST) is Either.Right)
+        assertTrue(second.updateSort(MediaSortSurface.ALBUM_CONTENT, MediaSortField.DATE_TAKEN, TimelineDirection.NEWEST_FIRST) is Either.Right)
+
+        restartScope()
+        val reopened = ready(createStore(file))
+        assertEquals(TimelineDirection.OLDEST_FIRST, reopened.timelineSortDirection)
+        assertEquals(TimelineDirection.NEWEST_FIRST, reopened.albumContentSortDirection)
+        assertEquals("OLDEST_FIRST", read(file)[stringPreferencesKey("timeline_sort_direction")])
+        assertEquals("NEWEST_FIRST", read(file)[stringPreferencesKey("album_content_sort_direction")])
+    }
+
+    @Test
+    fun `album content sort field defaults to date taken and persists with its direction`() = runBlocking {
+        val file = preferencesFile("sort-field-reopen")
+        val first = createStore(file)
+        assertEquals(MediaSortField.DATE_TAKEN, ready(first).sortField(MediaSortSurface.ALBUM_CONTENT))
+        assertTrue(first.updateSort(MediaSortSurface.ALBUM_CONTENT, MediaSortField.NAME, TimelineDirection.OLDEST_FIRST) is Either.Right)
+        restartScope()
+        val second = createStore(file)
+        assertEquals(MediaSortField.NAME, ready(second).sortField(MediaSortSurface.ALBUM_CONTENT))
+        assertEquals(TimelineDirection.OLDEST_FIRST, ready(second).sortDirection(MediaSortSurface.ALBUM_CONTENT))
+        assertEquals(MediaSortField.DATE_TAKEN, ready(second).sortField(MediaSortSurface.TIMELINE))
+        assertEquals("NAME", read(file)[stringPreferencesKey("album_content_sort_field")])
+        assertTrue(second.updateSort(MediaSortSurface.TIMELINE, MediaSortField.DATE_ADDED, TimelineDirection.OLDEST_FIRST) is Either.Right)
+        assertEquals("DATE_ADDED", read(file)[stringPreferencesKey("timeline_sort_field")])
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { second.updateSort(MediaSortSurface.TIMELINE, MediaSortField.NAME, TimelineDirection.NEWEST_FIRST) } }
     }
 
     @Test

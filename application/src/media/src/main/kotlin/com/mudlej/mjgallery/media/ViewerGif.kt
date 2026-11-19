@@ -79,6 +79,7 @@ data class ViewerGifState(
     val frameReady: Boolean = false,
     val frameVersion: Long = 0,
     val failure: GifFailure? = null,
+    val completedLoops: Long = 0,
 )
 
 fun MediaTile.isGif(): Boolean = key.kind == com.mudlej.mjgallery.domain.media.MediaKind.IMAGE &&
@@ -237,6 +238,12 @@ internal class ViewerGif(
         suspendPlayback()
     }
 
+    override fun setPlaying(playing: Boolean) {
+        if (closed || playIntent == playing) return
+        playIntent = playing
+        if (playing) resumeIfEligible() else suspendPlayback()
+    }
+
     override fun close(): Job {
         if (closed) return ownerJob
         closed = true
@@ -313,11 +320,24 @@ internal class ViewerGif(
                     state = zoom,
                     onClick = { onClick() },
                     onDoubleClick = DoubleClickToZoomListener { state, centroid ->
-                        DoubleClickToZoomListener.cycle(maxZoomFactor = state.zoomSpec.maximum.factor / 2f)
+                        DoubleClickToZoomListener.cycle(maxZoomFactor = DOUBLE_TAP_ZOOM)
                             .onDoubleClick(state, centroid)
                     },
                 ))
             }
+        }
+    }
+
+    @Composable
+    override fun Plain(source: MediaTile, width: Int, height: Int, modifier: Modifier) {
+        val frame by state.collectAsStateWithLifecycle()
+        val version = frame.frameVersion
+        LaunchedEffect(source.key, source.generationModified, source.size, frame.key, width, height) {
+            setViewport(width, height)
+        }
+        Canvas(modifier) {
+            version
+            this@ViewerGif.draw(this)
         }
     }
 
@@ -341,12 +361,14 @@ internal class ViewerGif(
                             ended = true,
                             positionMs = session.timeline.durationMs,
                             frameVersion = state.value.frameVersion + 1,
+                            completedLoops = state.value.completedLoops + plays,
                         )
                         playbackJob = null
                         return@launch
                     }
                     completedPlays += plays
                     cycleStarted += plays * session.timeline.durationMs
+                    mutableState.value = state.value.copy(completedLoops = state.value.completedLoops + plays)
                 }
                 val position = (SystemClock.elapsedRealtime() - cycleStarted)
                     .coerceIn(0, session.timeline.durationMs)

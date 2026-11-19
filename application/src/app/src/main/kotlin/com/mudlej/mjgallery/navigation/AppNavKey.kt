@@ -6,6 +6,7 @@ import com.mudlej.mjgallery.domain.navigation.AlbumRouteDescriptor
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.navigation.FolderRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.HiddenRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.AppearanceRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.DiagnosticExportReviewRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
@@ -52,6 +53,9 @@ data object DiagnosticsKey : AppNavKey
 @Serializable
 data object DiagnosticExportReviewKey : AppNavKey
 
+@Serializable
+data object HiddenKey : AppNavKey
+
 internal fun AppNavKey.toSecondaryRouteDescriptor(): SecondaryRouteDescriptor? = when (this) {
     is RootKey -> null
     is AlbumKey -> AlbumRouteDescriptor(album)
@@ -63,6 +67,7 @@ internal fun AppNavKey.toSecondaryRouteDescriptor(): SecondaryRouteDescriptor? =
     is LicenseDetailsKey -> LicenseDetailsRouteDescriptor(stableId)
     DiagnosticsKey -> DiagnosticsRouteDescriptor
     DiagnosticExportReviewKey -> DiagnosticExportReviewRouteDescriptor
+    HiddenKey -> HiddenRouteDescriptor
 }
 
 internal fun SecondaryRouteDescriptor.toAppNavKey(): AppNavKey = when (this) {
@@ -75,4 +80,5 @@ internal fun SecondaryRouteDescriptor.toAppNavKey(): AppNavKey = when (this) {
     is LicenseDetailsRouteDescriptor -> LicenseDetailsKey(stableId)
     DiagnosticsRouteDescriptor -> DiagnosticsKey
     DiagnosticExportReviewRouteDescriptor -> DiagnosticExportReviewKey
+    HiddenRouteDescriptor -> HiddenKey
 }

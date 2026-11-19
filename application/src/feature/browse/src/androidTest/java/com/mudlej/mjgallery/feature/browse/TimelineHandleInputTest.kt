@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsFocused
@@ -360,7 +361,7 @@ class TimelineHandleInputTest {
     fun crossingWheelColumnOutsideItsVisibleHeightDoesNotPin() {
         compose.setContent {
             MjGalleryTheme {
-                Box(Modifier.width(360.dp).height(360.dp)) {
+                Box(Modifier.width(360.dp).height(360.dp).testTag("handle-bounds")) {
                     TimelineScrollHandle(
                         activeFraction = TimelineFractionMillionths(500_000),
                         navigation = remember { timelineTestNavigation(DAY_STOPS) },
@@ -375,13 +376,15 @@ class TimelineHandleInputTest {
         }
         val root = compose.onRoot()
         val thumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
-
-        root.performTouchInput { down(thumb.center) }
+        val box = compose.onNodeWithTag("handle-bounds").fetchSemanticsNode().boundsInRoot
+        root.performTouchInput { down(thumb.center); moveTo(Offset(thumb.center.x, box.bottom + thumb.height)) }
         val day = compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot
-        root.performTouchInput { moveTo(Offset(day.center.x, day.top - 1f)) }
+        assertTrue(day.bottom <= box.bottom)
+        root.performTouchInput { moveTo(Offset(day.center.x, day.bottom + 1f)) }
+        compose.holdOnWheel()
         compose.onNodeWithTag("timeline-scroll-handle").assertExists()
+        assertEquals(day, compose.onNodeWithTag("timeline-day-wheel").fetchSemanticsNode().boundsInRoot)
         root.performTouchInput { up() }
-
         compose.onNodeWithTag("timeline-date-labels").assertDoesNotExist()
         assertEquals(1, compose.onAllNodesWithTag("timeline-scroll-handle").fetchSemanticsNodes().size)
     }

@@ -1,0 +1,13 @@
+<resources>
+    <string name="browse_hide">Hide</string>
+    <string name="browse_unhide">Unhide</string>
+    <string name="browse_title_hidden">Hidden</string>
+    <string name="browse_hidden_empty_title">No hidden items</string>
+    <string name="browse_hidden_empty_message">Hidden photos and videos appear here, grouped by album.</string>
+    <string name="browse_hidden_no_album">No album</string>
+    <string name="browse_hidden_back">Back</string>
+    <string name="browse_hidden_loading">Loading hidden items…</string>
+    <string name="browse_hidden_unavailable">Hidden items are unavailable right now.</string>
+    <string name="browse_hide_failed">Couldn’t hide. Try again.</string>
+    <string name="browse_unhide_failed">Couldn’t unhide. Try again.</string>
+</resources>

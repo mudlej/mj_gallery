@@ -1,7 +1,7 @@
 package com.mudlej.mjgallery.feature.browse
 
 import android.text.BidiFormatter
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
@@ -30,8 +30,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -44,10 +46,12 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
+import com.mudlej.mjgallery.design.MjAnchoredMenu
 import com.mudlej.mjgallery.design.MjEmptyState
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjIconGlyph
 import com.mudlej.mjgallery.design.MjLoadingState
+import com.mudlej.mjgallery.design.MjOverflowItem
 import com.mudlej.mjgallery.design.MjPermissionScope
 import com.mudlej.mjgallery.design.MjPermissionState
 import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
@@ -83,6 +87,8 @@ internal fun AlbumsScreen(
     coverPreview: CollectionCoverPreview? = null,
     prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle? = null,
     onWarmupAlbumPage: (suspend (AlbumId, Long) -> List<com.mudlej.mjgallery.domain.media.MediaTile>)? = null,
+    onAlbumDetails: (AlbumId, String) -> Unit = { _, _ -> },
+    onHideAlbum: ((AlbumId, String, Int) -> Unit)? = null,
 ) {
     val content = state as? AlbumsScreenState.Content
     val pageRefreshFailed = content != null && !content.catalogOutdated && pagingIdentity == content.identity &&
@@ -176,6 +182,8 @@ internal fun AlbumsScreen(
                         coverPreview,
                         prefetch,
                         onWarmupAlbumPage,
+                        onAlbumDetails,
+                        onHideAlbum,
                     )
                 }
             }
@@ -199,6 +207,8 @@ private fun AlbumsGrid(
     coverPreview: CollectionCoverPreview?,
     prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle?,
     onWarmupAlbumPage: (suspend (AlbumId, Long) -> List<com.mudlej.mjgallery.domain.media.MediaTile>)?,
+    onAlbumDetails: (AlbumId, String) -> Unit,
+    onHideAlbum: ((AlbumId, String, Int) -> Unit)?,
 ) {
     val pagedValues = items.itemSnapshotList.items
     val usingSeed = pagingIdentity != content.identity || pagedValues.isEmpty()
@@ -340,7 +350,9 @@ private fun AlbumsGrid(
                     laidOutLines[rowNames[i].first] ?: measuredLines[i]
                 } ?: 1
                 val value = if (usingSeed || content.catalogOutdated || items.loadState.refresh is LoadState.Error) pageValues.getOrNull(index)
-                    else items[index]
+                    else pageValues.getOrNull(index).let { seed ->
+                        items.liveOr(index, seed) { it.item.summary.id == seed?.item?.summary?.id }
+                    }
                 if (value != null && value.identity == content.identity) {
                     AlbumCard(
                         value.item,
@@ -354,6 +366,8 @@ private fun AlbumsGrid(
                         nameLines,
                         onNameLines = { laidOutLines[value.item.summary.id] = it },
                         listPosition = groupPosition(index, pageValues.size),
+                        onDetails = onAlbumDetails,
+                        onHide = onHideAlbum,
                     )
                 } else if (layout == CollectionLayout.GRID) {
                     Column(verticalArrangement = Arrangement.spacedBy(AlbumLabelGap)) {
@@ -382,8 +396,23 @@ private fun AlbumCard(
     nameLines: Int,
     onNameLines: (Int) -> Unit,
     listPosition: GroupPosition,
+    onDetails: (AlbumId, String) -> Unit,
+    onHide: ((AlbumId, String, Int) -> Unit)?,
 ) {
     val locale = LocalConfiguration.current.locales[0]
+    val haptics = LocalHapticFeedback.current
+    val optionsLabel = stringResource(R.string.browse_album_options)
+    var options by remember { mutableStateOf(false) }
+    val showOptions = {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        options = true
+    }
+    val optionItems = listOfNotNull(
+        MjOverflowItem(stringResource(R.string.browse_details)) { onDetails(item.summary.id, name) },
+        onHide?.let { hide ->
+            MjOverflowItem(stringResource(R.string.browse_hide_album)) { hide(item.summary.id, name, item.summary.itemCount) }
+        },
+    )
     val count = NumberFormat.getIntegerInstance(locale).format(item.summary.itemCount)
     val countText = pluralStringResource(
         R.plurals.browse_album_item_count,
@@ -398,32 +427,38 @@ private fun AlbumCard(
             item.summary.itemCount, tile, label, failure, edge, modifier)
     })
     if (layout == CollectionLayout.LIST) {
-        CollectionRow(name, countText, description, item.summary.cover, stablePreview,
-            onOpen = { onOpenAlbum(item.summary.id) },
-            path = BidiFormatter.getInstance(locale).unicodeWrap(item.summary.id.relativePath.ifEmpty { "/" }),
-            position = listPosition)
+        MjAnchoredMenu(options, { options = false }, optionItems) {
+            CollectionRow(name, countText, description, item.summary.cover, stablePreview,
+                onOpen = { onOpenAlbum(item.summary.id) },
+                path = BidiFormatter.getInstance(locale).unicodeWrap(item.summary.id.relativePath.ifEmpty { "/" }),
+                position = listPosition, onLongClick = showOptions, onLongClickLabel = optionsLabel)
+        }
         return
     }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(AlbumCoverShape)
-            .clickable(role = Role.Button) { onOpenAlbum(item.summary.id) }
-            .focusable()
-            .semantics(mergeDescendants = true) { contentDescription = description },
-        verticalArrangement = Arrangement.spacedBy(AlbumLabelGap),
-    ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(ALBUM_COVER_ASPECT_RATIO).clip(AlbumCoverShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-            stablePreview(
-                item.summary.cover,
-                description,
-                stringResource(R.string.browse_timeline_preview_unavailable),
-                tileEdgePx,
-                Modifier.fillMaxSize(),
-            )
+    MjAnchoredMenu(options, { options = false }, optionItems) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(AlbumCoverShape)
+                .combinedClickable(role = Role.Button, onLongClickLabel = optionsLabel, onLongClick = showOptions) {
+                    onOpenAlbum(item.summary.id)
+                }
+                .focusable()
+                .semantics(mergeDescendants = true) { contentDescription = description },
+            verticalArrangement = Arrangement.spacedBy(AlbumLabelGap),
+        ) {
+            Box(Modifier.fillMaxWidth().aspectRatio(ALBUM_COVER_ASPECT_RATIO).clip(AlbumCoverShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)) {
+                stablePreview(
+                    item.summary.cover,
+                    description,
+                    stringResource(R.string.browse_timeline_preview_unavailable),
+                    tileEdgePx,
+                    Modifier.fillMaxSize(),
+                )
+            }
+            AlbumCardLabel(name, countText, nameLines, onNameLines)
         }
-        AlbumCardLabel(name, countText, nameLines, onNameLines)
     }
 }
 

@@ -1,7 +1,9 @@
 package com.mudlej.mjgallery.integration
 
 import androidx.navigation3.runtime.NavKey
+import com.mudlej.mjgallery.domain.navigation.HiddenRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.RootDestination
+import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
 import com.mudlej.mjgallery.domain.navigation.isValidForRoot
 import com.mudlej.mjgallery.navigation.AppNavKey
@@ -28,7 +30,16 @@ internal data class NavigationRequest(val stack: List<AppNavKey>) {
 
     val selectedRoot: RootDestination
         get() = (stack.first() as RootKey).destination
+
+    val savedRoutes: List<SecondaryRouteDescriptor>
+        get() = secondaryRoutes.withoutHidden()
 }
+
+internal fun List<SecondaryRouteDescriptor>.withoutHidden(): List<SecondaryRouteDescriptor> =
+    takeUnless { HiddenRouteDescriptor in it }.orEmpty()
+
+internal fun AppPreferences.restoredNavigationKeys(): List<NavKey> =
+    listOf(RootKey(selectedRoot)) + secondaryRoutes.withoutHidden().map { it.toAppNavKey() }
 
 internal data class NavigationPersistenceResult(
     val acceptedRequest: NavigationRequest?,

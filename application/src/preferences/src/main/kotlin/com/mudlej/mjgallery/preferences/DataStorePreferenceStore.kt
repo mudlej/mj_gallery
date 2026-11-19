@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
@@ -17,10 +18,13 @@ import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
+import com.mudlej.mjgallery.domain.media.MediaSortField
+import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
 import com.mudlej.mjgallery.domain.navigation.isValidForRoot
+import com.mudlej.mjgallery.domain.navigation.HiddenRouteDescriptor
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -281,7 +285,7 @@ internal class DataStorePreferenceStore(
         }
         return update {
             it[Keys.selectedRoot] = selectedRoot.name
-            it[Keys.secondaryRoutes] = Json.encodeToString(secondaryRoutes)
+            it[Keys.secondaryRoutes] = Json.encodeToString(secondaryRoutes.withoutHidden())
         }
     }
 
@@ -323,9 +327,40 @@ internal class DataStorePreferenceStore(
         layout: CollectionLayout,
     ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.foldersLayout] = layout.name }
 
+    override suspend fun updateSort(
+        surface: MediaSortSurface,
+        field: MediaSortField,
+        direction: TimelineDirection,
+    ): Either<PreferenceUpdateFailure, Unit> {
+        require(surface != MediaSortSurface.TIMELINE || field in TIMELINE_SORT_FIELDS)
+        return update {
+            it[Keys.sortDirection(surface)] = direction.name
+            it[if (surface == MediaSortSurface.TIMELINE) Keys.timelineSortField else Keys.albumContentSortField] = field.name
+        }
+    }
+
     override suspend fun updateNavigationAnimations(
         enabled: Boolean,
     ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.navigationAnimations] = enabled }
+
+    override suspend fun updateConfirmTrash(
+        enabled: Boolean,
+    ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.confirmTrash] = enabled }
+
+    override suspend fun updateShareChoice(
+        choice: ShareChoice?,
+    ): Either<PreferenceUpdateFailure, Unit> = update {
+        if (choice == null) it.remove(Keys.shareChoice) else it[Keys.shareChoice] = choice.name
+    }
+
+    override suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit> = update {
+        it[Keys.hideTipShown] = (it[Keys.hideTipShown] ?: 0).coerceAtLeast(0).let { shown ->
+            if (shown == Int.MAX_VALUE) shown else shown + 1
+        }
+    }
+
+    override suspend fun disableHideTip(): Either<PreferenceUpdateFailure, Unit> =
+        update { it[Keys.hideTipEnabled] = false }
 
     private suspend fun update(
         mutate: (MutablePreferences) -> Unit,
@@ -385,7 +420,16 @@ internal class DataStorePreferenceStore(
             expandedFolderMediaGridDensity = expandedFolderMediaGridDensity,
             albumsLayout = albumsLayout,
             foldersLayout = foldersLayout,
+            timelineSortDirection = stored.enumValue(Keys.timelineSortDirection, TimelineDirection.NEWEST_FIRST),
+            albumContentSortDirection = stored.enumValue(Keys.albumContentSortDirection, TimelineDirection.NEWEST_FIRST),
+            albumContentSortField = stored.enumValue(Keys.albumContentSortField, MediaSortField.DATE_TAKEN),
+            timelineSortField = stored.enumValue(Keys.timelineSortField, MediaSortField.DATE_TAKEN)
+                .takeIf { it in TIMELINE_SORT_FIELDS } ?: MediaSortField.DATE_TAKEN,
             navigationAnimations = stored[Keys.navigationAnimations] ?: true,
+            confirmTrash = stored[Keys.confirmTrash] ?: true,
+            shareChoice = stored[Keys.shareChoice]?.let { value -> ShareChoice.entries.firstOrNull { it.name == value } },
+            hideTipShown = (stored[Keys.hideTipShown] ?: 0).coerceAtLeast(0),
+            hideTipEnabled = stored[Keys.hideTipEnabled] ?: true,
             secondaryRoutes = secondaryRoutes,
         )
     }
@@ -395,6 +439,7 @@ internal class DataStorePreferenceStore(
         return try {
             Json.decodeFromString<List<SecondaryRouteDescriptor>>(encoded)
                 .takeIf { it.isValidForRoot(root) }
+                ?.withoutHidden()
         } catch (_: SerializationException) {
             null
         }
@@ -432,7 +477,15 @@ internal class DataStorePreferenceStore(
         val expandedFolderMediaGridDensity = stringPreferencesKey("folder_media_grid_wide_columns")
         val albumsLayout = stringPreferencesKey("albums_layout")
         val foldersLayout = stringPreferencesKey("folders_layout")
+        val timelineSortDirection = stringPreferencesKey("timeline_sort_direction")
+        val albumContentSortDirection = stringPreferencesKey("album_content_sort_direction")
+        val albumContentSortField = stringPreferencesKey("album_content_sort_field")
+        val timelineSortField = stringPreferencesKey("timeline_sort_field")
         val navigationAnimations = booleanPreferencesKey("navigation_animations")
+        val confirmTrash = booleanPreferencesKey("confirm_trash")
+        val shareChoice = stringPreferencesKey("share_choice")
+        val hideTipShown = intPreferencesKey("hide_tip_shown")
+        val hideTipEnabled = booleanPreferencesKey("hide_tip_enabled")
 
         fun timelineGridColumns(
             profile: TimelineGridProfile,
@@ -446,6 +499,11 @@ internal class DataStorePreferenceStore(
             MediaGridSurface.ALBUM_CONTENT -> if (profile == TimelineGridProfile.COMPACT) albumContentGridDensity else expandedAlbumContentGridDensity
             MediaGridSurface.FOLDER_MEDIA -> if (profile == TimelineGridProfile.COMPACT) folderMediaGridDensity else expandedFolderMediaGridDensity
         }
+
+        fun sortDirection(surface: MediaSortSurface): Preferences.Key<String> = when (surface) {
+            MediaSortSurface.TIMELINE -> timelineSortDirection
+            MediaSortSurface.ALBUM_CONTENT -> albumContentSortDirection
+        }
     }
 }
 
@@ -458,3 +516,6 @@ internal fun decodeTimelineGridColumnChoice(
         .firstOrNull { it.name == storedValue }
         ?.takeIf { it.isValidFor(profile) }
 }
+
+private fun List<SecondaryRouteDescriptor>.withoutHidden(): List<SecondaryRouteDescriptor> =
+    takeUnless { HiddenRouteDescriptor in it }.orEmpty()

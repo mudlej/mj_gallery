@@ -238,12 +238,10 @@ abstract class TimelineDao {
         expectedRevision: Long,
         expectedEpoch: Long,
         expectedItemCount: Int,
-        timeZoneId: String,
         rows: List<TimelineDayAggregateEntity>,
     ): Boolean {
         val presentation = presentationSnapshot()
         if (!presentation.matchesSeek(expectedRevision, expectedEpoch, expectedItemCount)) return false
-        require(timeZoneId.isNotEmpty())
         require(rows.all { it.itemCount > 0 && it.changedRevision == expectedRevision })
         require(rows.zipWithNext().all { (first, second) -> first.epochDay < second.epochDay })
         require(rows.sumOf { it.itemCount.toLong() } == expectedItemCount.toLong())
@@ -254,7 +252,6 @@ abstract class TimelineDao {
                 presentationRevision = expectedRevision,
                 accessEpoch = expectedEpoch,
                 itemCount = expectedItemCount,
-                timeZoneId = timeZoneId,
                 baseRevision = expectedRevision,
                 status = TimelineSeekStatus.READY,
             ),

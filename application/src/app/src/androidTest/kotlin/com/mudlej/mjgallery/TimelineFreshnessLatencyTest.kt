@@ -62,12 +62,12 @@ class TimelineFreshnessLatencyTest {
             assertEquals(1, resolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null))
         }
         fun root(label: Int) {
-            instrumentation.uiAutomation.clearCache()
+            instrumentation.uiAutomation.dropCachedTree()
             val selector = By.text(context.getString(label))
             requireNotNull(device.findObjects(selector).maxByOrNull { it.visibleBounds.bottom }).click()
             val deadline = SystemClock.uptimeMillis() + 5_000
             do {
-                instrumentation.uiAutomation.clearCache()
+                instrumentation.uiAutomation.dropCachedTree()
                 if (device.findObjects(selector).any { it.parent?.isSelected == true }) return
                 SystemClock.sleep(16)
             } while (SystemClock.uptimeMillis() < deadline)
@@ -76,7 +76,7 @@ class TimelineFreshnessLatencyTest {
         fun visible(name: String, timeout: Long): UiObject2? {
             val deadline = SystemClock.uptimeMillis() + timeout
             do {
-                instrumentation.uiAutomation.clearCache()
+                instrumentation.uiAutomation.dropCachedTree()
                 device.findObject(By.descContains(name))?.let { return it }
                 SystemClock.sleep(16)
             } while (SystemClock.uptimeMillis() < deadline)

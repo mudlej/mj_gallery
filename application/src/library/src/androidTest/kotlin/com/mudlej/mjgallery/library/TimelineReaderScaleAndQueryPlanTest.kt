@@ -8,6 +8,7 @@ import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelineQuery
 import com.mudlej.mjgallery.library.db.TimelineSql
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -105,12 +106,8 @@ class TimelineReaderScaleAndQueryPlanTest {
         assertEquals(0L, coldReader.counters().navigationScalarRows)
         assertEquals(100_000L, coldReader.counters().navigationAggregateRows)
         assertTrue(index === reader.prepareNavigation(utc.copy(direction = TimelineDirection.OLDEST_FIRST)).getOrNull())
-        val ny = requireNotNull(
-            reader.prepareNavigation(utc.copy(timeZoneId = "America/New_York")).getOrNull(),
-        )
-        assertEquals(0L, ny.epochDay(0))
-        assertTrue(index !== reader.prepareNavigation(utc).getOrNull())
-        assertEquals(3L, reader.counters().navigationBuilds)
+        assertTrue(index === reader.prepareNavigation(utc.copy(timeZoneId = "America/New_York")).getOrNull())
+        assertEquals(1L, reader.counters().navigationBuilds)
         val fullScanRows = reader.counters().navigationScalarRows
         assertTrue(
             publication.commitExact(
@@ -167,31 +164,15 @@ class TimelineReaderScaleAndQueryPlanTest {
     }
 
     @Test
-    fun historicalMidnightRollbackIsAnExplicitNavigationFailureNotAnInvalidIndexOrPageFailure() = runTest {
-        val zone = ZoneId.of("Antarctica/Casey")
+    fun localCaptureDaysIgnoreTheDeviceZoneEvenAcrossAHistoricalMidnightRollback() = runTest {
         val first = Instant.parse("2010-03-04T14:30:00Z").toEpochMilli()
         val second = Instant.parse("2010-03-04T15:30:00Z").toEpochMilli()
-        assertTrue(
-            Instant.ofEpochMilli(first).atZone(zone).toLocalDate() >
-                Instant.ofEpochMilli(second).atZone(zone).toLocalDate(),
-        )
         publish(listOf(staged(1, first, 1), staged(2, second, 2)))
         val reader = RoomTimelineReader(database, dao)
-        val query = TimelineQuery(TimelineDirection.NEWEST_FIRST, zone.id)
-        assertEquals(
-            TimelineReaderFailure.UNSUPPORTED_DATE_ORDER,
-            reader.prepareNavigation(query).leftOrNull(),
-        )
-        assertEquals(
-            TimelineReaderFailure.UNSUPPORTED_DATE_ORDER,
-            reader.open(
-                query,
-                TimelineTarget.Date(
-                    Instant.ofEpochMilli(second).atZone(zone).toLocalDate().toEpochDay(),
-                ),
-            ).leftOrNull(),
-        )
-        assertNotNull(reader.open(query, TimelineTarget.Start).getOrNull())
+        val query = TimelineQuery(TimelineDirection.NEWEST_FIRST, "Antarctica/Casey")
+        val index = requireNotNull(reader.prepareNavigation(query).getOrNull())
+        assertEquals(listOf(LocalDate.of(2010, 3, 4).toEpochDay() to 2), (0 until index.size).map { index.epochDay(it) to index.count(it) })
+        assertNotNull(reader.open(query, TimelineTarget.Date(LocalDate.of(2010, 3, 4).toEpochDay())).getOrNull())
     }
 
     @Test

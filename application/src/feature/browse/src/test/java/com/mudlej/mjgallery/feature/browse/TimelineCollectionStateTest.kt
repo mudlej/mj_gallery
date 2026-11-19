@@ -13,6 +13,8 @@ import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.MediaSortField
+import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.TimelineQuery
@@ -83,7 +85,8 @@ class TimelineCollectionStateTest {
         for (failure in TimelineReaderFailure.entries) {
             reader.failure = failure
             val model = model()
-            assertEquals(TimelineScreenState.Unavailable, model.presentation.value.state, failure.name)
+            val expected = if (failure == TimelineReaderFailure.NOT_READY) TimelineScreenState.Opening else TimelineScreenState.Unavailable
+            assertEquals(expected, model.presentation.value.state, failure.name)
             model.returnFromViewer(ViewerReturnRequest(failure.name, MediaCollection(album), position))
             assertEquals(ViewerReturnOutcome.TERMINAL_FALLBACK, model.viewerReturn.value?.receipt?.outcome)
             reader.failure = null
@@ -91,6 +94,31 @@ class TimelineCollectionStateTest {
             assertEquals(3, content(model).itemCount, failure.name)
             assertTrue(content(model).matches(library.value))
         }
+    }
+
+    @Test fun `album order still being prepared shows loading and opens by itself on the republished revision`() {
+        val model = model()
+        assertEquals(3, content(model).itemCount)
+        reader.failure = TimelineReaderFailure.NOT_READY
+        model.updateSort(MediaSortField.NAME, TimelineDirection.OLDEST_FIRST)
+        assertEquals(TimelineScreenState.Opening, model.presentation.value.state)
+        reader.failure = null
+        reader.revision = 8
+        library.value = (library.value as LibraryState.Ready).copy(presentationRevision = 8)
+        assertEquals(3, content(model).itemCount)
+        assertEquals(MediaSortField.NAME, content(model).generationIdentity.query.field)
+    }
+
+    @Test fun `an order that never becomes ready ends in the unavailable state with retry`() {
+        reader.failure = TimelineReaderFailure.NOT_READY
+        val model = TimelineViewModel(library, reader, SavedStateHandle(), album, grace = 50).also(models::add)
+        assertEquals(TimelineScreenState.Opening, model.presentation.value.state)
+        val deadline = System.nanoTime() + 5_000_000_000
+        while (model.presentation.value.state != TimelineScreenState.Unavailable && System.nanoTime() < deadline) Thread.sleep(10)
+        assertEquals(TimelineScreenState.Unavailable, model.presentation.value.state)
+        reader.failure = null
+        model.retry()
+        assertEquals(3, content(model).itemCount)
     }
 
     @Test fun `empty partial album preserves selected scope and failed empty refresh is not claimed empty`() {
@@ -164,7 +192,7 @@ class TimelineCollectionStateTest {
                 flowOf(PagingData.empty())).right()
         }
 
-        override suspend fun prepareNavigation(query: TimelineQuery) = TimelineDayIndex.Builder(revision, query.timeZoneId).apply {
+        override suspend fun prepareNavigation(query: TimelineQuery) = TimelineDayIndex.Builder(revision, query.dayZoneId).apply {
             val items = indexCount ?: count
             if (items > 0) append(0, items)
         }.build().right()

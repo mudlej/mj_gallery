@@ -12,7 +12,9 @@ import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
+import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.TimelineQuery
 import com.mudlej.mjgallery.domain.media.ViewerReturnOutcome
@@ -184,10 +186,13 @@ class TimelineViewerReturnTest {
     }
 
     @Test
-    fun `query change and rejected placement terminate return truthfully`() {
+    fun `a zone change keeps a Date taken return and a query change or rejected placement ends it`() {
         val model = model()
         model.returnFromViewer(request("query", 40))
+        val resolving = model.viewerReturn.value
         model.updateTimeZone("Europe/Paris")
+        assertEquals(resolving, model.viewerReturn.value)
+        model.updateSort(MediaSortField.DATE_ADDED, TimelineDirection.NEWEST_FIRST)
         assertEquals(ViewerReturnOutcome.TERMINAL_FALLBACK, model.viewerReturn.value?.receipt?.outcome)
         model.returnFromViewer(request("rejected", 40))
         model.rejectPlacement(content(model).settledPlacement!!.placementId)
@@ -268,7 +273,7 @@ class TimelineViewerReturnTest {
         }
 
         override suspend fun prepareNavigation(query: TimelineQuery) =
-            TimelineDayIndex.Builder(revision, query.timeZoneId).apply { append(0, 100) }.build().right()
+            TimelineDayIndex.Builder(revision, query.dayZoneId).apply { append(0, 100) }.build().right()
 
         override fun counters() = TimelineReaderCounters(0, 0, 0, 0, 0, 0, 0, 0, 0)
     }

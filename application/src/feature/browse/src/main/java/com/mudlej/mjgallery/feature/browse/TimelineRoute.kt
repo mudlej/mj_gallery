@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.preferences.MediaGridSurface
+import com.mudlej.mjgallery.preferences.MediaSortSurface
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
@@ -43,6 +44,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.paging.PagingData
 import androidx.paging.LoadState
+import com.mudlej.mjgallery.design.MjOverflowItem
 import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.library.permissionsForMediaAccessRequest
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
@@ -84,8 +86,11 @@ fun TimelineRoute(
     onShare: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
     onTrash: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
     onTransfer: MediaTransferAction? = null,
+    onDetails: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
+    onHide: MediaHideAction? = null,
     album: AlbumId? = null,
     onBack: (() -> Unit)? = null,
+    onHideAlbum: AlbumHideAction? = null,
 ) {
     val legacyState: LegacyTimelineSavedState? = legacyViewModelStoreOwner?.let { owner ->
         viewModel(viewModelStoreOwner = owner, key = LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY) {
@@ -97,9 +102,17 @@ fun TimelineRoute(
     }
     val extrasOwner = rootOwner as? HasDefaultViewModelProviderFactory
         ?: error("Timeline root owner must supply ViewModel CreationExtras")
+    val snackbar = remember { SnackbarHostState() }
+    val sort = rememberMediaSortControl(
+        if (album == null) MediaSortSurface.TIMELINE else MediaSortSurface.ALBUM_CONTENT,
+        initialPreferences, preferenceStore, snackbar,
+    )
     val creationExtras = remember(extrasOwner, legacyState, album) {
         MutableCreationExtras(extrasOwner.defaultViewModelCreationExtras).apply {
-            (album?.let(::timelineAlbumArguments) ?: legacyState?.defaultArguments)?.let { this[DEFAULT_ARGS_KEY] = it }
+            this[DEFAULT_ARGS_KEY] = timelineSortArguments(
+                album?.let(::timelineAlbumArguments) ?: legacyState?.defaultArguments ?: this[DEFAULT_ARGS_KEY],
+                sort.field, sort.direction,
+            )
         }
     }
     val model: TimelineViewModel = viewModel(
@@ -108,6 +121,7 @@ fun TimelineRoute(
         extras = creationExtras,
     )
     SideEffect { legacyState?.clearAfterHandoff() }
+    LaunchedEffect(model, sort.field, sort.direction) { model.updateSort(sort.field, sort.direction) }
     val presentation by model.presentation.collectAsStateWithLifecycle()
     val loadedPreferences by preferenceStore.state.collectAsStateWithLifecycle(
         PreferenceLoadState.Ready(initialPreferences),
@@ -157,7 +171,6 @@ fun TimelineRoute(
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
-    val snackbar = remember { SnackbarHostState() }
     val preferenceUpdateFailed = stringResource(R.string.browse_preference_update_failed)
 
     TimelineTimeZoneEffect(context, lifecycle, model::updateTimeZone)
@@ -220,6 +233,8 @@ fun TimelineRoute(
         },
         onScrollStarted = { attachment?.attachmentId?.let(model::beginDirectScroll) },
     )
+    val albumDetails: AlbumDetailsViewModel? = album?.let { viewModel(key = "mj.album.details", factory = hiltViewModelFactory) }
+    var hideRequest by rememberAlbumChangeRequest()
     val selection = rememberMediaSelection(hiltViewModelFactory, visible, onSelectionChanged)
     val selectionState by selection.state.collectAsStateWithLifecycle()
     val selectionScope = album?.let(com.mudlej.mjgallery.library.MediaSelectionScope::Album)
@@ -228,7 +243,7 @@ fun TimelineRoute(
         { tile ->
             content?.generationIdentity?.query?.let { query ->
                 open(MediaViewingRequest(MediaCollection(album?.let(MediaCollectionMembership::Album)
-                    ?: MediaCollectionMembership.Timeline, direction = query.direction), tile))
+                    ?: MediaCollectionMembership.Timeline, query.direction, query.field), tile))
             }
         }
     })
@@ -246,7 +261,7 @@ fun TimelineRoute(
             ),
             callbacks = callbacks,
             preview = preview,
-            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer) } } else null,
+            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer, onHide, onDetails) } } else null,
             previewPrefetchLifecycle = previewPrefetchLifecycle,
             neighborLookup = content?.let { displayed ->
                 { anchor, direction, limit -> model.warmupNeighbors(displayed.generationIdentity.query,
@@ -259,12 +274,26 @@ fun TimelineRoute(
             chrome = album?.let {
                 val title = it.isolatedDisplayName()
                 TimelineChrome(title, stringResource(R.string.browse_album_title_description, title, it.displayContext()),
-                    onBack, stringResource(R.string.browse_back_to_albums))
-            } ?: TimelineChrome(),
+                    onBack, stringResource(R.string.browse_back_to_albums),
+                    listOfNotNull(
+                        MjOverflowItem(stringResource(R.string.browse_details)) { albumDetails?.show(it, title) },
+                        onHideAlbum?.let { _ ->
+                            MjOverflowItem(stringResource(R.string.browse_hide_album)) {
+                                hideRequest = AlbumChangeRequest(it, title, content?.itemCount ?: 0)
+                            }
+                        },
+                    ), sort)
+            } ?: TimelineChrome(sort = sort),
         )
         Box(Modifier.fillMaxSize()) {
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
+    }
+    albumDetails?.let { AlbumDetailsSheet(it) }
+    val hiding = hideRequest
+    if (hiding != null && onHideAlbum != null) HideAlbumConfirmation(hiding, onDismiss = { hideRequest = null }) {
+        hideRequest = null
+        onHideAlbum(hiding.album)
     }
 }
 

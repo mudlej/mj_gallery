@@ -36,7 +36,12 @@ internal class InstalledActivityFixture(
         scenario = ActivityScenario.launch(launcherIntent)
         awaitLifecycleResumed()
         ui.device.waitForIdle()
-        if (restorePreferences && originalPreferences == null) originalPreferences = currentPreferences()
+        if (restorePreferences && originalPreferences == null) {
+            originalPreferences = currentPreferences()
+            if (originalPreferences?.shareChoice != null) runBlocking {
+                preferenceStore().updateShareChoice(null).onLeft { throw AssertionError("share choice reset was rejected: $it") }
+            }
+        }
     }
 
     fun recreate() {
@@ -122,6 +127,8 @@ internal class InstalledActivityFixture(
                             .onLeft { throw AssertionError("theme restoration was rejected: $it") }
                         store.updatePalette(original.palette)
                             .onLeft { throw AssertionError("palette restoration was rejected: $it") }
+                        store.updateShareChoice(original.shareChoice)
+                            .onLeft { throw AssertionError("share choice restoration was rejected: $it") }
                         TimelineGridProfile.entries.forEach { profile ->
                             store.updateTimelineGridColumns(profile, original.timelineGridColumns(profile))
                                 .onLeft { throw AssertionError("$profile grid restoration was rejected: $it") }

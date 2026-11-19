@@ -32,6 +32,7 @@ data class TrashItemEntity(
     val displayNameSearch: String = trashSearchName(displayName),
     val displayNameTurkic: String = trashSearchName(displayName, true),
     val dateUnknown: Int = if (trashedAtMillis == null) 1 else 0,
+    val dateTakenMillis: Long? = null,
 )
 
 @Entity(tableName = "trash_state")

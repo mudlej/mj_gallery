@@ -54,7 +54,7 @@ class TimelineMediaDemandTest {
                 return TimelineGeneration(snapshot, TimelineResolvedTarget(position, ordinal, snapshot), flowOf(PagingData.empty())).right()
             }
             override suspend fun prepareNavigation(query: TimelineQuery) =
-                TimelineDayIndex.Builder(REVISION, query.timeZoneId).apply { append(0, 1_200) }.build().right()
+                TimelineDayIndex.Builder(REVISION, query.dayZoneId).apply { append(0, 1_200) }.build().right()
             override fun counters() = TimelineReaderCounters(0, 0, 0, 0, 0, 0, 0, 0, 0)
         }
         lateinit var model: TimelineViewModel

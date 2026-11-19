@@ -21,7 +21,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,6 +46,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -141,14 +144,25 @@ fun MediaMutationDialogs(
         is MediaMutationState.Operation -> current.operation.action
         else -> MutationAction.TRASH
     }
+    val simple = review?.let { mutationIsSimpleReview(it.review.action, it.review.items.size, it.review.rejected.size) } == true
     AlertDialog(
         modifier = Modifier.semantics { testTagsAsResourceId = true },
         onDismissRequest = model::dismiss,
-        title = { Text(mutationActionLabel(action)) },
+        title = { Text(when {
+            review != null && review.review.rejected.isEmpty() && action == MutationAction.TRASH ->
+                stringResource(R.string.browse_confirm_trash_title)
+            simple && action == MutationAction.RESTORE -> stringResource(R.string.browse_confirm_restore_title)
+            else -> mutationActionLabel(action)
+        }) },
         text = { Column {
             if (observationFailure != null) MutationObservationError(model::retryObservation)
             when (val current = state) {
-                is MediaMutationState.Review -> Column(Modifier.verticalScroll(rememberScrollState()),
+                is MediaMutationState.Review -> if (simple) Column(Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(BidiFormatter.getInstance().unicodeWrap(current.review.items.single().displayName),
+                        modifier = Modifier.testTag("mutation-item-name"))
+                    if (current.offersOptOut) DontAskAgain(current.dontAskAgain, model::setDontAskAgain)
+                } else Column(Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val items = current.review.items
                     Text(stringResource(R.string.browse_mutation_review_count,
@@ -181,6 +195,7 @@ fun MediaMutationDialogs(
                         MutationAction.PERMANENT_DELETE -> R.string.browse_mutation_delete_notice
                     }))
                     if (remaining > 0) Text(pluralStringResource(R.plurals.browse_mutation_wait, remaining, numbers.format(remaining)))
+                    if (current.offersOptOut) DontAskAgain(current.dontAskAgain, model::setDontAskAgain)
                 }
                 is MediaMutationState.Checking -> MutationBusy(stringResource(R.string.browse_mutation_checking))
                 is MediaMutationState.Failure -> Text(stringResource(when (current.reason) {
@@ -201,8 +216,11 @@ fun MediaMutationDialogs(
                     TextButton(onClick = model::confirm, enabled = remaining == 0 && current.review.items.isNotEmpty(),
                         modifier = Modifier.testTag("mutation-confirm").semantics {
                             if (remaining > 0) stateDescription = waitLabel
-                        }) { Text(if (current.review.rejected.isEmpty()) mutationActionLabel(action)
-                            else stringResource(R.string.browse_mutation_confirm_subset)) }
+                        }) { Text(when {
+                            current.review.rejected.isNotEmpty() -> stringResource(R.string.browse_mutation_confirm_subset)
+                            action == MutationAction.TRASH -> stringResource(R.string.browse_confirm_trash_action)
+                            else -> mutationActionLabel(action)
+                        }) }
                 }
                 is MediaMutationState.Failure -> TextButton(onClick = model::retry) {
                     Text(stringResource(R.string.browse_timeline_retry))
@@ -222,6 +240,19 @@ fun MediaMutationDialogs(
             Text(stringResource(if (operation?.terminal == true) R.string.browse_mutation_done else R.string.browse_share_cancel))
         } },
     )
+}
+
+internal fun mutationIsSimpleReview(action: MutationAction, availableCount: Int, rejectedCount: Int): Boolean =
+    action != MutationAction.PERMANENT_DELETE && availableCount == 1 && rejectedCount == 0
+
+@Composable
+private fun DontAskAgain(checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("mutation-dont-ask")
+        .toggleable(checked, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Text(stringResource(R.string.browse_confirm_dont_ask), style = MaterialTheme.typography.bodyMedium)
+    }
 }
 
 @Composable

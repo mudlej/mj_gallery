@@ -233,6 +233,26 @@ class TimelineReaderMetadataAndFencingTest {
     }
 
     @Test
+    fun dayCountsStayReadyForEveryPhotoWhateverTheDeviceZone() = runTest {
+        val zone = java.time.ZoneId.of("America/St_Johns")
+        val change = zone.rules.transitions.last { it.dateTimeBefore.toLocalDate() > it.dateTimeAfter.toLocalDate() }
+        val modern = LocalDate.of(2024, 5, 1).utcMillis()
+        val epoch = publish((1L..3L).map { id -> staged("external_primary", MediaKind.IMAGE, id, modern + id, id) })
+        val reader = RoomTimelineReader(database, dao)
+        val index = requireNotNull(reader.prepareNavigation(TimelineQuery(TimelineDirection.NEWEST_FIRST, zone.id)).getOrNull())
+        assertTrue(index === reader.prepareNavigation(TimelineQuery(TimelineDirection.NEWEST_FIRST, "Asia/Tokyo")).getOrNull())
+
+        assertTrue(publication.commitExact(epoch, FULL_ACCESS, fixture.volume("external_primary", epoch),
+            fixture.media(epoch, 4, modern + 4, 4), MediaKind.IMAGE, 4))
+        assertEquals(TimelineSeekStatus.READY, requireNotNull(dao.dayState()).status)
+
+        assertTrue(publication.commitExact(epoch, FULL_ACCESS, fixture.volume("external_primary", epoch),
+            fixture.media(epoch, 5, change.toEpochSecond() * 1_000 - 1, 5), MediaKind.IMAGE, 5))
+        assertEquals(TimelineSeekStatus.READY, requireNotNull(dao.dayState()).status)
+        assertEquals(5, requireNotNull(reader.prepareNavigation(TimelineQuery(TimelineDirection.NEWEST_FIRST, zone.id)).getOrNull()).itemCount)
+    }
+
+    @Test
     fun transactionRollbackRestoresMediaRevisionAndReadyDayAggregateTogether() = runTest {
         val epoch = publish((1L..3L).map { id -> staged("external_primary", MediaKind.IMAGE, id, id, id) })
         val reader = RoomTimelineReader(database, dao)

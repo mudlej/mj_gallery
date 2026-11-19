@@ -16,8 +16,9 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteForever
-import androidx.compose.material.icons.outlined.RestoreFromTrash
+import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.PermMedia
 import androidx.compose.material.icons.outlined.Refresh
@@ -51,6 +52,7 @@ enum class MjIconGlyph {
     SHARE,
     TRASH,
     RESTORE,
+    UNHIDE,
     DELETE_FOREVER,
     BACK,
     SEARCH,
@@ -114,19 +116,21 @@ fun MjTopAppBarIconButton(
     enabled: Boolean = true,
     selected: Boolean = false,
 ) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.padding(horizontal = 2.dp),
-        colors = IconButtonDefaults.iconButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
-        ),
-    ) {
-        Icon(
-            imageVector = glyph.imageVector(selected),
-            contentDescription = contentDescription,
-        )
+    MjTooltip(contentDescription) {
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = modifier.padding(horizontal = 2.dp),
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f),
+            ),
+        ) {
+            Icon(
+                imageVector = glyph.imageVector(selected),
+                contentDescription = contentDescription,
+            )
+        }
     }
 }
 
@@ -149,7 +153,8 @@ private fun MjIconGlyph.imageVector(selected: Boolean): ImageVector = when (this
     MjIconGlyph.COPY -> Icons.Outlined.FileCopy
     MjIconGlyph.MOVE -> Icons.AutoMirrored.Outlined.DriveFileMove
     MjIconGlyph.TRASH -> Icons.Outlined.DeleteOutline
-    MjIconGlyph.RESTORE -> Icons.Outlined.RestoreFromTrash
+    MjIconGlyph.RESTORE -> Icons.Outlined.Restore
+    MjIconGlyph.UNHIDE -> Icons.Outlined.Visibility
     MjIconGlyph.DELETE_FOREVER -> Icons.Outlined.DeleteForever
     MjIconGlyph.SHARE -> Icons.Outlined.Share
     MjIconGlyph.BACK -> Icons.AutoMirrored.Outlined.ArrowBack

@@ -35,6 +35,7 @@ public final class ShareTestReceiverActivity extends Activity {
             }
             report = "Received " + items.size() + " " + intent.getType() + " read-only";
             for (Uri uri : items) report += "\n" + uri.toString();
+            for (Uri uri : items) report += "\nmeta: " + describe(uri);
         } catch (Exception failure) {
             report = "Share failed: " + failure.getClass().getSimpleName() + ": " + failure.getMessage();
         }
@@ -44,5 +45,34 @@ public final class ShareTestReceiverActivity extends Activity {
         text.setTextSize(20);
         setContentView(text);
     }
+    private String describe(Uri uri) throws java.io.IOException {
+        String name = "?";
+        try (android.database.Cursor cursor = getContentResolver().query(uri,
+                new String[] { android.provider.OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) name = cursor.getString(0);
+        }
+        String type = getContentResolver().getType(uri);
+        boolean location;
+        boolean date;
+        boolean camera;
+        if (type != null && type.startsWith("video/")) {
+            android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
+            try {
+                retriever.setDataSource(this, uri);
+                location = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_LOCATION) != null;
+                date = false;
+                camera = false;
+            } finally { retriever.release(); }
+        } else {
+            try (InputStream stream = getContentResolver().openInputStream(uri)) {
+                android.media.ExifInterface exif = new android.media.ExifInterface(stream);
+                location = exif.getLatLong(new float[2]);
+                date = exif.getAttribute(android.media.ExifInterface.TAG_DATETIME_ORIGINAL) != null;
+                camera = exif.getAttribute(android.media.ExifInterface.TAG_MAKE) != null;
+            }
+        }
+        return name + " location=" + location + " date=" + date + " camera=" + camera;
+    }
+
     private static void check(boolean condition) { if (!condition) throw new IllegalStateException("Share contract failed"); }
 }

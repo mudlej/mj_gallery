@@ -30,7 +30,19 @@
     <string name="viewer_share">Share</string>
     <string name="viewer_trash">Move to Trash</string>
     <string name="viewer_restore">Restore</string>
-    <string name="viewer_delete_forever">Delete permanently</string>
+    <string name="viewer_unhide">Unhide</string>
+    <string name="viewer_hide">Hide</string>
+    <string name="viewer_delete_forever">Delete forever</string>
     <string name="viewer_copy">Copy</string>
     <string name="viewer_move">Move</string>
+    <string name="viewer_details">Details</string>
+    <string name="viewer_hide_failed">Couldn’t hide. Try again.</string>
+    <string name="viewer_unhide_failed">Couldn’t unhide. Try again.</string>
+    <string name="viewer_unhide_confirm_title">Unhide this item?</string>
+    <string name="viewer_unhide_confirm_message">It shows again in the Timeline and its album.</string>
+    <plurals name="viewer_hide_tip">
+        <item quantity="one">Hidden. To see hidden items, tap %1$s %2$s time.</item>
+        <item quantity="other">Hidden. To see hidden items, tap %1$s %2$s times.</item>
+    </plurals>
+    <string name="viewer_hide_tip_opt_out">Don\'t show again</string>
 </resources>

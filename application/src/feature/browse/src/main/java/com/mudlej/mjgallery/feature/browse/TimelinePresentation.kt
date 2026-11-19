@@ -58,7 +58,7 @@ internal fun TimelineGeneration.timelineContent(
     visibility = library.visibility,
     navigationIndex = index?.takeIf {
         it.presentationRevision == presentationRevision &&
-            it.timeZoneId == identity.query.timeZoneId && it.itemCount == itemCount
+            it.timeZoneId == identity.query.dayZoneId && it.itemCount == itemCount
     },
     navigationUnavailable = preparationFailed || index != null && index.itemCount != itemCount,
     navigationRequest = navigation,
@@ -72,17 +72,17 @@ internal fun TimelineGeneration.matchesOpening(library: LibraryState.Ready, quer
         (if (membership == MediaCollectionMembership.Timeline) itemCount == library.itemCount else itemCount <= library.itemCount) &&
         (navigation == null || resolvedTarget?.let {
             it.globalOrdinal == navigation.position.globalOrdinal &&
-                java.time.Instant.ofEpochMilli(it.position.timelineInstant).atZone(query.zoneId()).toLocalDate().toEpochDay() == navigation.position.epochDay
+                query.sectionDay(it.position) == navigation.position.epochDay
         } == true)
 
 internal fun TimelineDayIndex.matchesOpening(library: LibraryState.Ready, query: TimelineQuery,
     membership: MediaCollectionMembership): Boolean = presentationRevision == library.presentationRevision &&
-    timeZoneId == query.timeZoneId &&
+    timeZoneId == query.dayZoneId &&
     (if (membership == MediaCollectionMembership.Timeline) itemCount == library.itemCount else itemCount <= library.itemCount)
 
 internal fun TimelineScreenState.Content.withNavigationIndex(index: TimelineDayIndex?): TimelineScreenState.Content {
     val matching = index?.takeIf { it.presentationRevision == presentationRevision &&
-        it.timeZoneId == generationIdentity.query.timeZoneId && it.itemCount == itemCount }
+        it.timeZoneId == generationIdentity.query.dayZoneId && it.itemCount == itemCount }
     return copy(navigationIndex = matching, navigationUnavailable = matching == null)
 }
 

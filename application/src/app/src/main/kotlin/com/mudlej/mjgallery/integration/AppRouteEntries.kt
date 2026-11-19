@@ -13,6 +13,7 @@ import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.feature.browse.AlbumsRoute
 import com.mudlej.mjgallery.feature.browse.FoldersRoute
 import com.mudlej.mjgallery.feature.browse.TimelineRoute
+import com.mudlej.mjgallery.feature.memories.MemoriesRoute
 import com.mudlej.mjgallery.feature.settings.AboutCallbacks
 import com.mudlej.mjgallery.feature.settings.AboutScreen
 import com.mudlej.mjgallery.feature.settings.AboutState
@@ -32,6 +33,7 @@ import com.mudlej.mjgallery.navigation.AlbumKey
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.AppearanceKey
 import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
+import com.mudlej.mjgallery.navigation.HiddenKey
 import com.mudlej.mjgallery.navigation.DiagnosticsKey
 import com.mudlej.mjgallery.navigation.FolderKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
@@ -49,6 +51,7 @@ internal class AppRouteInputs(
     val preview: PreviewRenderer,
     val prefetch: PreviewPrefetchLifecycle,
     val viewer: ViewerNavigation,
+    val hiddenUnlocked: Boolean,
     val rootRegions: List<MjRootLayoutRegion>,
     val folderRegions: List<MjRootLayoutRegion>,
     val deferredMediaAccessAvailable: Boolean,
@@ -62,6 +65,9 @@ internal class AppRouteInputs(
     val onShare: (List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = {},
     val onMutation: (com.mudlej.mjgallery.library.MutationAction, List<com.mudlej.mjgallery.domain.media.MediaTile>) -> Unit = { _, _ -> },
     val onTransfer: com.mudlej.mjgallery.feature.browse.MediaTransferAction? = null,
+    val onHide: com.mudlej.mjgallery.feature.browse.MediaHideAction? = null,
+    val onHideAlbum: com.mudlej.mjgallery.feature.browse.AlbumHideAction? = null,
+    val onDetails: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
     val proposedFolder: FolderId? = null,
     val newFolderAction: @Composable (FolderId) -> Unit = {},
 )
@@ -90,6 +96,8 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                         onShare = inputs.onShare,
                         onTrash = { inputs.onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, it) },
                 onTransfer = inputs.onTransfer,
+                onHide = inputs.onHide,
+                onDetails = inputs.onDetails,
                         viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(root) },
                         onViewerReturnPlaced = inputs.viewer.returnPlaced,
                     )
@@ -104,6 +112,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                         onOpenAlbum = { inputs.navigate(AlbumKey(it)) },
                         onOpenSettings = { inputs.navigate(SettingsKey) },
                         layoutRegions = inputs.rootRegions,
+                        onHideAlbum = inputs.onHideAlbum,
                     )
                 },
                 foldersContent = {
@@ -125,6 +134,8 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                         onShare = inputs.onShare,
                         onTrash = { inputs.onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, it) },
                 onTransfer = inputs.onTransfer,
+                onHide = inputs.onHide,
+                onDetails = inputs.onDetails,
                         viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(root) },
                         onViewerReturnPlaced = inputs.viewer.returnPlaced,
                     )
@@ -142,6 +153,15 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                         onSearchActiveChanged = { inputs.onSearchActiveChanged(root, it) },
                         viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(root) },
                         onViewerReturnPlaced = inputs.viewer.returnPlaced,
+                    )
+                },
+                memoriesContent = {
+                    MemoriesRoute(
+                        hiltViewModelFactory = inputs.factory,
+                        previewRenderer = inputs.preview,
+                        onOpenMemory = rememberMemoryStoryNavigation(inputs.activity, inputs.factory),
+                        onOpenSettings = { inputs.navigate(SettingsKey) },
+                        layoutRegions = inputs.rootRegions,
                     )
                 },
                 onRequestDeferredMediaAccess = inputs.requestDeferredMediaAccess,
@@ -165,10 +185,13 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onShare = inputs.onShare,
                 onTrash = { inputs.onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, it) },
                 onTransfer = inputs.onTransfer,
+                onHide = inputs.onHide,
+                onDetails = inputs.onDetails,
                 viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(key) },
                 onViewerReturnPlaced = inputs.viewer.returnPlaced,
                 album = key.album,
                 onBack = { inputs.pop(null) },
+                onHideAlbum = inputs.onHideAlbum?.let { hide -> { album -> inputs.pop { hide(album) } } },
             )
         }
         entry<FolderKey> { key ->
@@ -191,9 +214,26 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onShare = inputs.onShare,
                 onTrash = { inputs.onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, it) },
                 onTransfer = inputs.onTransfer,
+                onHide = inputs.onHide,
+                onDetails = inputs.onDetails,
                 viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(key) },
                 onViewerReturnPlaced = inputs.viewer.returnPlaced,
                 layoutRegions = inputs.folderRegions,
+            )
+        }
+        entry<HiddenKey> { key ->
+            if (!inputs.hiddenUnlocked) return@entry
+            com.mudlej.mjgallery.feature.browse.HiddenRoute(
+                hiltViewModelFactory = inputs.factory,
+                previewRenderer = inputs.preview,
+                onBack = { inputs.pop(null) },
+                onOpenMedia = inputs.viewer.open,
+                viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(key) },
+                onViewerReturnPlaced = inputs.viewer.returnPlaced,
+                visible = inputs.visible(key),
+                onSelectionChanged = { inputs.onSelectionChanged(key, it) },
+                onShare = inputs.onShare,
+                preferenceStore = inputs.preferences,
             )
         }
         entry<SettingsKey> {

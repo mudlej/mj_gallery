@@ -36,9 +36,15 @@ abstract class TrashProjectionDao {
     protected abstract suspend fun mediaItemNewerThan(volume: String, kind: MediaKind, id: Long, generation: Long): Boolean
     @Query(
         """
-        SELECT CASE WHEN m.accessEpoch = :expectedEpoch THEN m.timelineInstant ELSE NULL END
-                   AS previousTimelineInstant,
-               s.timelineInstant AS nextTimelineInstant
+        SELECT CASE WHEN m.accessEpoch = :expectedEpoch AND NOT EXISTS (SELECT 1 FROM hidden_item AS h
+                   WHERE h.volumeName = m.volumeName AND h.kind = m.kind AND h.mediaStoreId = m.mediaStoreId
+                     AND h.dateAdded = m.dateAdded) AND NOT EXISTS (SELECT 1 FROM hidden_album AS ha
+                   WHERE ha.volumeName = m.volumeName AND ha.relativePath = m.relativePath)
+                 THEN m.timelineInstant ELSE NULL END AS previousTimelineInstant,
+               CASE WHEN EXISTS (SELECT 1 FROM hidden_item AS h WHERE h.volumeName = s.volumeName AND h.kind = s.kind
+                   AND h.mediaStoreId = s.mediaStoreId AND h.dateAdded = s.dateAdded)
+                 OR EXISTS (SELECT 1 FROM hidden_album AS ha WHERE ha.volumeName = s.volumeName
+                   AND ha.relativePath = s.relativePath) THEN NULL ELSE s.timelineInstant END AS nextTimelineInstant
         FROM reconcile_staging AS s
         LEFT JOIN media_item AS m
           ON m.volumeName = s.volumeName
@@ -51,6 +57,11 @@ abstract class TrashProjectionDao {
     protected abstract suspend fun canonicalTimelineChanges(
         runId: String, volumeName: String, expectedEpoch: Long,
     ): List<CanonicalTimelineChangeRow>
+
+    @Query("""SELECT EXISTS (SELECT 1 FROM hidden_item WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id
+        AND dateAdded = :dateAdded) OR EXISTS (SELECT 1 FROM hidden_album WHERE volumeName = :volume AND relativePath = :path)""")
+    protected abstract suspend fun hiddenMatch(volume: String, kind: MediaKind, id: Long, dateAdded: Long, path: String?): Boolean
+    protected suspend fun MediaItemEntity.hidden() = hiddenMatch(volumeName, kind, mediaStoreId, dateAdded, relativePath)
 
     @Query("SELECT * FROM trash_item WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id")
     abstract suspend fun trashItem(volume: String, kind: MediaKind, id: Long): TrashItemEntity?
@@ -65,7 +76,7 @@ abstract class TrashProjectionDao {
     abstract suspend fun advanceTrashRevision()
     @Query("INSERT INTO trash_state(singletonId,initialized,revision) VALUES(1,1,1) ON CONFLICT(singletonId) DO UPDATE SET initialized=1,revision=revision+1 WHERE initialized=0")
     abstract suspend fun markTrashInitialized()
-    @Query("UPDATE trash_item SET trashedAtMillis=NULL,dateUnknown=1 WHERE volumeName=:volume AND NOT EXISTS (SELECT 1 FROM volume_checkpoint v WHERE v.volumeName=:volume AND v.opaqueVersion=:version)")
+    @Query("UPDATE trash_item SET trashedAtMillis=NULL,dateUnknown=1 WHERE volumeName=:volume AND EXISTS (SELECT 1 FROM volume_checkpoint v WHERE v.volumeName=:volume AND v.opaqueVersion!=:version)")
     protected abstract suspend fun clearTrashDatesOnVersion(volume: String, version: String)
     @Query("DELETE FROM trash_item WHERE :volume IS NULL OR volumeName = :volume")
     protected abstract suspend fun clearTrash(volume: String?)
@@ -90,9 +101,9 @@ abstract class TrashProjectionDao {
     protected abstract suspend fun deleteTrashOutsideRun(run: String, volume: String?): Int
     @Query("""
         INSERT INTO trash_item (volumeName,kind,mediaStoreId,relativePath,displayName,mimeType,width,height,
-          durationMillis,timelineInstant,dateAdded,generationModified,size,accessEpoch,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,dateUnknown)
+          durationMillis,timelineInstant,dateAdded,generationModified,size,accessEpoch,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,dateUnknown,dateTakenMillis)
         SELECT volumeName,kind,mediaStoreId,relativePath,displayName,mimeType,width,height,durationMillis,
-          timelineInstant,dateAdded,generationModified,size,candidateAccessEpoch,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,CASE WHEN trashedAtMillis IS NULL THEN 1 ELSE 0 END
+          timelineInstant,dateAdded,generationModified,size,candidateAccessEpoch,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,CASE WHEN trashedAtMillis IS NULL THEN 1 ELSE 0 END,dateTakenMillis
         FROM reconcile_staging WHERE runId = :run AND (:volume IS NULL OR volumeName = :volume) AND isPending = 0 AND isTrashed = 1
         ON CONFLICT(volumeName,kind,mediaStoreId) DO UPDATE SET
           relativePath=excluded.relativePath,displayName=excluded.displayName,mimeType=excluded.mimeType,width=excluded.width,
@@ -104,7 +115,7 @@ abstract class TrashProjectionDao {
             AND trash_item.expiresAtSeconds IS excluded.expiresAtSeconds THEN CASE WHEN COALESCE(excluded.trashedAtMillis,trash_item.trashedAtMillis) IS NULL THEN 1 ELSE 0 END
             ELSE excluded.dateUnknown END,
           generationAdded=excluded.generationAdded,expiresAtSeconds=excluded.expiresAtSeconds,
-          displayNameSearch=excluded.displayNameSearch,displayNameTurkic=excluded.displayNameTurkic
+          displayNameSearch=excluded.displayNameSearch,displayNameTurkic=excluded.displayNameTurkic,dateTakenMillis=excluded.dateTakenMillis
     """)
     protected abstract suspend fun copyTrashRun(run: String, volume: String?)
     @Query("SELECT EXISTS(SELECT 1 FROM reconcile_staging WHERE runId=:run AND (:volume IS NULL OR volumeName=:volume) AND isPending=0 AND isTrashed=1)")
@@ -119,9 +130,9 @@ abstract class TrashProjectionDao {
     @Query("""
         INSERT OR REPLACE INTO reconcile_staging (runId,volumeName,kind,mediaStoreId,relativePath,displayName,mimeType,
           width,height,durationMillis,timelineInstant,dateAdded,generationModified,size,isPending,isTrashed,
-          candidateAccessEpoch,seenInFinalFence,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic)
+          candidateAccessEpoch,seenInFinalFence,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,dateTakenMillis)
         SELECT :run,volumeName,kind,mediaStoreId,relativePath,displayName,mimeType,width,height,durationMillis,
-          timelineInstant,dateAdded,generationModified,size,0,1,accessEpoch,1,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic
+          timelineInstant,dateAdded,generationModified,size,0,1,accessEpoch,1,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,dateTakenMillis
         FROM trash_item WHERE volumeName = :volume
     """)
     abstract suspend fun stageTrashBackup(run: String, volume: String)
@@ -130,13 +141,13 @@ abstract class TrashProjectionDao {
         INSERT INTO media_item (
             volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, accessEpoch,
-            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue
+            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue, nameSortKey, dateTakenMillis
         )
         SELECT volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, candidateAccessEpoch,
             9223372036854775807 - timelineInstant,
             9223372036854775807 - dateAdded,
-            9223372036854775807 - mediaStoreId
+            9223372036854775807 - mediaStoreId, nameSortKey, dateTakenMillis
         FROM reconcile_staging
         WHERE runId = :runId AND volumeName = :volumeName
           AND isPending = 0 AND isTrashed = 0
@@ -148,7 +159,18 @@ abstract class TrashProjectionDao {
             size = excluded.size, accessEpoch = excluded.accessEpoch,
             timelineSortInstant = excluded.timelineSortInstant,
             dateAddedSortValue = excluded.dateAddedSortValue,
-            mediaStoreIdSortValue = excluded.mediaStoreIdSortValue
+            mediaStoreIdSortValue = excluded.mediaStoreIdSortValue,
+            nameSortKey = CASE WHEN media_item.displayName = excluded.displayName AND excluded.nameSortKey = ''
+                THEN media_item.nameSortKey ELSE excluded.nameSortKey END,
+            dateTakenMillis = excluded.dateTakenMillis
+        WHERE media_item.relativePath IS NOT excluded.relativePath
+           OR media_item.dateTakenMillis IS NOT excluded.dateTakenMillis
+           OR media_item.displayName != excluded.displayName OR media_item.mimeType != excluded.mimeType
+           OR media_item.width != excluded.width OR media_item.height != excluded.height
+           OR media_item.durationMillis != excluded.durationMillis
+           OR media_item.timelineInstant != excluded.timelineInstant OR media_item.dateAdded != excluded.dateAdded
+           OR media_item.generationModified != excluded.generationModified OR media_item.size != excluded.size
+           OR media_item.accessEpoch != excluded.accessEpoch
         """,
     )
     protected abstract suspend fun copyVolumeRun(runId: String, volumeName: String)
@@ -157,17 +179,17 @@ abstract class TrashProjectionDao {
         INSERT OR REPLACE INTO reconcile_staging (
             runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
             height, durationMillis, timelineInstant, dateAdded, generationModified, size,
-            isPending, isTrashed, candidateAccessEpoch, seenInFinalFence
+            isPending, isTrashed, candidateAccessEpoch, seenInFinalFence, nameSortKey, dateTakenMillis
         ) SELECT :runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
             height, durationMillis, timelineInstant, dateAdded, generationModified, size,
-            0, 0, accessEpoch, 1 FROM media_item WHERE volumeName = :volumeName
+            0, 0, accessEpoch, 1, nameSortKey, dateTakenMillis FROM media_item WHERE volumeName = :volumeName
         """,
     )
     abstract suspend fun stageVolumeBackup(runId: String, volumeName: String)
     @Query("""
         SELECT m.timelineInstant FROM media_item m JOIN reconcile_staging s ON m.volumeName=s.volumeName
         AND m.kind=s.kind AND m.mediaStoreId=s.mediaStoreId WHERE s.runId=:run AND s.volumeName=:volume
-        AND m.accessEpoch=:epoch AND (s.isPending=1 OR s.isTrashed=1)
+        AND m.accessEpoch=:epoch AND (s.isPending=1 OR s.isTrashed=1) $NOT_HIDDEN $NOT_IN_HIDDEN_ALBUM
     """)
     protected abstract suspend fun stagedRemovedInstants(run: String, volume: String, epoch: Long): List<Long>
 }

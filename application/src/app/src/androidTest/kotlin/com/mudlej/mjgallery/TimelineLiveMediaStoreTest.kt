@@ -11,13 +11,12 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import com.mudlej.mjgallery.library.LibraryState
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,6 +32,9 @@ class TimelineLiveMediaStoreTest {
         val context = instrumentation.targetContext
         grantImageAccess(context)
         val device = UiDevice.getInstance(instrumentation)
+        val automation = instrumentation.uiAutomation
+        val idleTimeout = Configurator.getInstance().waitForIdleTimeout
+        Configurator.getInstance().waitForIdleTimeout = 0
         val coordinator = AtomicReference<com.mudlej.mjgallery.library.LibraryCoordinator>()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
@@ -75,24 +77,19 @@ class TimelineLiveMediaStoreTest {
                     null,
                 )
 
-                assertNotNull(
+                assertTrue(
                     "Published MediaStore row did not appear within 3 seconds",
-                    device.wait(
-                        Until.findObject(By.descContains(displayName)),
-                        LIVE_DEADLINE_MILLIS,
-                    ),
+                    automation.awaitFreshTree(LIVE_DEADLINE_MILLIS) { device.hasObject(By.descContains(displayName)) },
                 )
 
                 resolver.delete(uri, null, null)
                 deleted = true
                 assertTrue(
                     "Deleted MediaStore row remained visible after 3 seconds",
-                    device.wait(
-                        Until.gone(By.descContains(displayName)),
-                        LIVE_DEADLINE_MILLIS,
-                    ),
+                    automation.awaitFreshTree(LIVE_DEADLINE_MILLIS) { !device.hasObject(By.descContains(displayName)) },
                 )
             } finally {
+                Configurator.getInstance().waitForIdleTimeout = idleTimeout
                 if (!deleted) runCatching { resolver.delete(uri, null, null) }
             }
         }

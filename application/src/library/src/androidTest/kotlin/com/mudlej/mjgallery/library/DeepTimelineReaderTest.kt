@@ -4,6 +4,7 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.mudlej.mjgallery.domain.media.LOCAL_CAPTURE_ZONE
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelineQuery
@@ -269,7 +270,7 @@ class DeepTimelineReaderTest {
     }
 
     @Test
-    fun actualDayStopsUseZonedDstBoundariesInsteadOfFixedDurations() = runTest {
+    fun dayStopsAreLocalCaptureDaysAcrossADeviceZoneDstChange() = runTest {
         val zone = ZoneId.of("America/New_York")
         val selected = LocalDate.of(2026, 3, 8)
         val dateTimes = listOf(
@@ -283,7 +284,7 @@ class DeepTimelineReaderTest {
                 "external_primary",
                 MediaKind.IMAGE,
                 index + 1L,
-                dateTime.atZone(zone).toInstant().toEpochMilli(),
+                dateTime.atZone(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli(),
                 index + 1L,
             )
         })
@@ -307,7 +308,7 @@ class DeepTimelineReaderTest {
         val zone = ZoneId.of("Pacific/Apia")
         val skippedDate = LocalDate.of(2011, 12, 30)
         val actualDate = skippedDate.plusDays(1)
-        val actualInstant = actualDate.atStartOfDay(zone).toInstant().toEpochMilli()
+        val actualInstant = actualDate.atStartOfDay(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
         publish(listOf(staged("external_primary", MediaKind.IMAGE, 1, actualInstant, 1)))
         val reader = RoomTimelineReader(database, dao)
         val generation = requireNotNull(
@@ -325,9 +326,9 @@ class DeepTimelineReaderTest {
     @Test
     fun terminalTimestampRemainsInsideDateResolutionAndStopRangesInUtcAndNonUtc() = runTest {
         listOf(ZoneId.of("UTC"), ZoneId.of("Pacific/Kiritimati")).forEach { zone ->
-            val terminalDate = Instant.ofEpochMilli(Long.MAX_VALUE).atZone(zone).toLocalDate()
+            val terminalDate = Instant.ofEpochMilli(Long.MAX_VALUE).atZone(LOCAL_CAPTURE_ZONE).toLocalDate()
             val priorDate = terminalDate.minusDays(1)
-            val priorInstant = priorDate.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            val priorInstant = priorDate.atTime(12, 0).atZone(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
             publish(
                 listOf(
                     staged("external_primary", MediaKind.IMAGE, 1, priorInstant, 1),
@@ -342,7 +343,7 @@ class DeepTimelineReaderTest {
                 assertEquals(
                     terminalDate.toEpochDay(),
                     Instant.ofEpochMilli(requireNotNull(generation.resolvedTarget).position.timelineInstant)
-                        .atZone(zone).toLocalDate().toEpochDay(),
+                        .atZone(LOCAL_CAPTURE_ZONE).toLocalDate().toEpochDay(),
                 )
             }
             val stops = requireNotNull(

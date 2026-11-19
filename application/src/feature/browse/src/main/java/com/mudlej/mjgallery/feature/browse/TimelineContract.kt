@@ -21,6 +21,7 @@ internal const val TIMELINE_GRID_HORIZONTAL_PADDING_DP = 4f
 internal const val TIMELINE_GRID_ITEM_GAP_DP = 4f
 internal const val TIMELINE_GRID_AUTOMATIC_TARGET_EDGE_DP = 112f
 internal const val TIMELINE_GRID_SAFE_EDGE_DP = 48f
+internal const val TIMELINE_NOT_READY_GRACE_MILLIS = 30_000L
 
 
 enum class TimelineEmptyReason { NO_ACCESSIBLE_MEDIA, SELECTED_SET_EMPTY }
@@ -252,7 +253,7 @@ sealed interface TimelineScreenState {
             require(acceptedRequestCursor >= 0L)
             require(navigationIndex == null || (
                 navigationIndex.presentationRevision == presentationRevision &&
-                    navigationIndex.timeZoneId == generationIdentity.query.timeZoneId &&
+                    navigationIndex.timeZoneId == generationIdentity.query.dayZoneId &&
                     navigationIndex.itemCount == itemCount
                 ))
             require(

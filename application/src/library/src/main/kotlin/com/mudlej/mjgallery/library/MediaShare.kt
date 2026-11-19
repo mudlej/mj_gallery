@@ -22,7 +22,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-enum class MediaShareFailure { UNAVAILABLE, CHANGED, UNREADABLE }
+enum class MediaShareFailure { UNAVAILABLE, CHANGED, UNREADABLE, METADATA_NOT_REMOVED }
 data class MediaShareRejected(val item: MediaTile, val reason: MediaShareFailure)
 data class MediaShareValidation(val readable: List<MediaTile>, val rejected: List<MediaShareRejected>)
 
@@ -72,26 +72,35 @@ internal fun MediaKey.shareUri(): Uri = ContentUris.withAppendedId(when (kind) {
     MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(volumeName)
 }, mediaStoreId)
 
-fun mediaShareMimeType(items: List<MediaTile>): String {
+fun mediaShareMimeType(items: List<MediaTile>): String = familyMimeType(items.map {
+    (if (it.key.kind == MediaKind.IMAGE) "image" else "video") to it.mimeType
+})
+
+private fun familyMimeType(items: List<Pair<String, String>>): String {
     require(items.isNotEmpty())
-    val types = items.map { item ->
-        val family = if (item.key.kind == MediaKind.IMAGE) "image" else "video"
-        item.mimeType.takeIf { it.startsWith("$family/") && it.matches(Regex("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+*-]+")) }
-            ?: "$family/*"
+    val types = items.map { (family, mimeType) ->
+        mimeType.takeIf { it.startsWith("$family/") && it.matches(Regex("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+*-]+")) } ?: "$family/*"
     }.distinct()
     return when {
         types.size == 1 -> types.single()
-        items.all { it.key.kind == MediaKind.IMAGE } -> "image/*"
-        items.all { it.key.kind == MediaKind.VIDEO } -> "video/*"
+        items.all { it.first == "image" } -> "image/*"
+        items.all { it.first == "video" } -> "video/*"
         else -> "*/*"
     }
 }
 
-internal fun mediaShareIntent(items: List<MediaTile>): Intent {
-    require(items.isNotEmpty())
-    val uris = ArrayList(items.map { it.key.shareUri() })
+data class MediaSharePayload(val uris: List<Uri>, val mimeTypes: List<String>) {
+    init { require(uris.isNotEmpty() && uris.size == mimeTypes.size) }
+
+    companion object {
+        fun original(items: List<MediaTile>) = MediaSharePayload(items.map { it.key.shareUri() }, items.map { it.mimeType })
+    }
+}
+
+internal fun mediaShareIntent(payload: MediaSharePayload): Intent {
+    val uris = ArrayList(payload.uris)
     return Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
-        type = mediaShareMimeType(items)
+        type = familyMimeType(payload.mimeTypes.map { it.substringBefore('/') to it })
         if (uris.size == 1) putExtra(Intent.EXTRA_STREAM, uris.single()) else putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
         clipData = ClipData("Media", arrayOf(type), ClipData.Item(uris.first())).apply {
             uris.drop(1).forEach { addItem(ClipData.Item(it)) }
@@ -100,10 +109,12 @@ internal fun mediaShareIntent(items: List<MediaTile>): Intent {
     }
 }
 
+internal fun mediaShareIntent(items: List<MediaTile>): Intent = mediaShareIntent(MediaSharePayload.original(items))
+
 enum class MediaShareLaunchFailure { NO_HANDLER, ACCESS_DENIED, TOO_LARGE }
 
-fun launchMediaShare(context: Context, items: List<MediaTile>, chooserTitle: String): MediaShareLaunchFailure? {
-    val chooser = Intent.createChooser(mediaShareIntent(items), chooserTitle)
+fun launchMediaShare(context: Context, payload: MediaSharePayload, chooserTitle: String): MediaShareLaunchFailure? {
+    val chooser = Intent.createChooser(mediaShareIntent(payload), chooserTitle)
     val parcel = Parcel.obtain()
     val size = try { chooser.writeToParcel(parcel, 0); parcel.dataSize() } finally { parcel.recycle() }
     if (size > 256 * 1024) return MediaShareLaunchFailure.TOO_LARGE

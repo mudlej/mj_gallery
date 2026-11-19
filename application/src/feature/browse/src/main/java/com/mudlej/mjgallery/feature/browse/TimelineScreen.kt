@@ -1,7 +1,6 @@
 package com.mudlej.mjgallery.feature.browse
 
 import android.text.BidiFormatter
-import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
@@ -45,13 +42,14 @@ import androidx.paging.compose.LazyPagingItems
 import com.mudlej.mjgallery.design.MjEmptyState
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjIconGlyph
+import com.mudlej.mjgallery.design.MjOverflowItem
+import com.mudlej.mjgallery.design.MjOverflowMenu
 import com.mudlej.mjgallery.design.MjPermissionScope
 import com.mudlej.mjgallery.design.MjPermissionState
 import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
 import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
-import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
@@ -95,6 +93,7 @@ fun TimelineScreen(
         layoutRegions = layoutRegions,
         ready = false,
         modifier = modifier,
+        flowAcrossVerticalHinge = true,
         header = {
             if (selectionBar != null) selectionBar() else MjTopAppBar(
                 title = chrome.title ?: stringResource(R.string.browse_title_timeline),
@@ -118,17 +117,19 @@ fun TimelineScreen(
                             onClick = { items.retry(); callbacks.onRetry() },
                         )
                     }
+                    chrome.sort?.let { MediaSortMenu(it) }
                     if (chrome.onBack == null) MjTopAppBarIconButton(
                         glyph = MjIconGlyph.SETTINGS,
                         contentDescription = stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
                         onClick = callbacks.onOpenSettings,
                     )
+                    MjOverflowMenu(chrome.overflow, inTopAppBar = true)
                 },
             )
         },
     ) { _, _, bottomOverlayClearanceDp, regionModifier ->
-        BrowseRefreshOverlay(contentState?.refreshing == true && !pagingRefreshFailed, regionModifier) { bodyModifier ->
-            TimelineBody(
+        BrowseRefreshOverlay(contentState?.refreshing == true && !pagingRefreshFailed, regionModifier) { overlaid ->
+            TimelineBeforeHinge(overlaid, active = state !is TimelineScreenState.Content) { bodyModifier -> TimelineBody(
                 state,
                 items,
                 pagingGenerationIdentity,
@@ -141,7 +142,7 @@ fun TimelineScreen(
                 bodyModifier,
                 neighborLookup,
                 returnedKey,
-            )
+            ) }
         }
     }
 }
@@ -307,11 +308,7 @@ internal fun TimelineTile(
 ) {
     val tile = item.media
     val isolatedName = BidiFormatter.getInstance().unicodeWrap(tile.displayName)
-    val mediaDescription = if (tile.key.kind == MediaKind.VIDEO) {
-        stringResource(R.string.browse_timeline_video_description, isolatedName)
-    } else {
-        isolatedName
-    }
+    val mediaDescription = mediaTypeDescription(tile, isolatedName)
     val positionedDescription = stringResource(
         R.string.browse_timeline_item_position,
         mediaDescription,
@@ -322,12 +319,6 @@ internal fun TimelineTile(
         else positionedDescription
     val returnedDescription = if (glowing) stringResource(R.string.browse_returned_item_description, viewedDescription)
         else viewedDescription
-    val badge = when {
-        tile.key.kind == MediaKind.VIDEO ->
-            DateUtils.formatElapsedTime((tile.durationMillis / 1_000L).coerceAtLeast(0L))
-        tile.mimeType == "image/gif" -> "GIF"
-        else -> null
-    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -354,29 +345,7 @@ internal fun TimelineTile(
                     .background(renderIdentityColor(tile.key.mediaStoreId)),
             )
         }
-        if (badge != null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(32.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, MaterialTheme.colorScheme.scrim.copy(alpha = 0.68f)),
-                        ),
-                    ),
-            )
-            Text(
-                text = badge,
-                color = MaterialTheme.colorScheme.inverseOnSurface,
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(4.dp)
-                    .testTag(if (tile.key.kind == MediaKind.VIDEO) "timeline-duration" else "timeline-gif"),
-            )
-        }
+        MediaTypeBadge(tile, Modifier.align(Alignment.BottomEnd))
     }
 }
 
@@ -444,4 +413,6 @@ data class TimelineChrome(
     val titleDescription: String? = null,
     val onBack: (() -> Unit)? = null,
     val backDescription: String? = null,
+    val overflow: List<MjOverflowItem> = emptyList(),
+    val sort: MediaSortControl? = null,
 )

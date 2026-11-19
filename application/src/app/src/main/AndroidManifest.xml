@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.MANAGE_MEDIA" />
     <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <application
         android:name=".MjGalleryApplication"
@@ -26,6 +27,11 @@
             android:colorMode="hdr"
             android:theme="@style/mj_Theme_MJGallery_Viewer" />
         <activity
+            android:name=".MemoryStoryActivity"
+            android:exported="false"
+            android:colorMode="hdr"
+            android:theme="@style/mj_Theme_MJGallery_Story" />
+        <activity
             android:name=".MainActivity"
             android:exported="true">
             <intent-filter>
@@ -41,6 +47,15 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/mj_diagnostic_file_paths" />
+        </provider>
+        <provider
+            android:name="com.mudlej.mjgallery.media.privacy.PrivateShareFileProvider"
+            android:authorities="${applicationId}.privateshare"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/mj_private_share_paths" />
         </provider>
     </application>
 </manifest>

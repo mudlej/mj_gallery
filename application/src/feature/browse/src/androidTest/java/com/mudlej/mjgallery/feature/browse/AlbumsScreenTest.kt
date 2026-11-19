@@ -26,6 +26,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -107,6 +109,50 @@ class AlbumsScreenTest {
         compose.onNodeWithText("2 items").assertIsDisplayed()
         compose.onNodeWithText("Pictures/Trips - card").assertDoesNotExist()
         compose.runOnIdle { assertEquals(listOf(album), opened) }
+    }
+
+    @Test
+    fun longPressOffersDetailsAndHideAlbum() {
+        val hidden = mutableListOf<Triple<AlbumId, String, Int>>()
+        val details = mutableListOf<AlbumId>()
+        val identity = AlbumCatalogIdentity(1, 3)
+        val album = AlbumId("card", "Pictures/Trips/")
+        val catalogItem = AlbumCatalogItem(AlbumSummary(album, 2, 2_000, false, tile(1, 2_000)), 0, 3)
+        compose.setContent {
+            val items = remember { flowOf(PagingData.from(listOf(AlbumCatalogPagingItem(identity, catalogItem)))) }
+                .collectAsLazyPagingItems()
+            MjGalleryTheme {
+                AlbumsScreen(
+                    state = AlbumsScreenState.Content(FULL, 1, identity, AlbumLandingAnchor(album, 0, 0, identity), false),
+                    items = items,
+                    pagingIdentity = identity,
+                    preview = EMPTY_PREVIEW,
+                    onOpenAlbum = {},
+                    onOpenSettings = {},
+                    onRequestAccess = {},
+                    onRetry = {},
+                    onAnchorChanged = {},
+                    layoutRegions = emptyList(),
+                    onAlbumDetails = { id, _ -> details += id },
+                    onHideAlbum = { id, name, count -> hidden += Triple(id, name, count) },
+                )
+            }
+        }
+
+        val card = compose.onNodeWithText("Trips")
+        card.performTouchInput { longClick() }
+        compose.onNodeWithText("Details").assertIsDisplayed()
+        compose.onNodeWithText("Hide album").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Hide album").assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(listOf(album), hidden.map { it.first })
+            assertEquals("Trips", hidden.single().second.filter { it.isLetterOrDigit() })
+            assertEquals(2, hidden.single().third)
+            assertTrue(details.isEmpty())
+        }
+        card.performTouchInput { longClick() }
+        compose.onNodeWithText("Details").performClick()
+        compose.runOnIdle { assertEquals(listOf(album), details) }
     }
 
     @Test

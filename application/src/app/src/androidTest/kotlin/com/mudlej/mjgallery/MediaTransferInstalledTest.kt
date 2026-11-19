@@ -35,7 +35,7 @@ class MediaTransferInstalledTest {
                 val source = files.externalCopy(seed, name)
                 val original = files.hash(source)
                 fixture.ui.clickSelectableText("Albums")
-                fixture.ui.waitForText(files.sourceName).click()
+                reveal(fixture, files.sourceName).click()
                 tile(fixture, name).longClick()
                 fixture.ui.waitForText("1 selected")
                 action(fixture, "Move")
@@ -57,7 +57,7 @@ class MediaTransferInstalledTest {
                 fixture.ui.waitForText("Download")
                 fixture.ui.device.pressBack()
                 fixture.ui.clickSelectableText("Albums")
-                fixture.ui.waitForText(archiveName).click()
+                reveal(fixture, archiveName).click()
                 submit(fixture)
                 assertEquals(source, files.awaitRows(documents, 2).single { it.name == name }.uri)
                 assertTrue(fixture.ui.device.wait(Until.gone(By.res("transfer-bar")), 8000))
@@ -352,16 +352,23 @@ class MediaTransferInstalledTest {
     }
     private fun seekAlbum(fixture: InstalledShellScenarioFixture, name: String): androidx.test.uiautomator.UiObject2 {
         fixture.ui.clickSelectableText("Albums")
-        for (attempt in 0 until 12) {
-            fixture.ui.device.findObject(By.text(name))?.let { return it }
-            if (fixture.ui.largestScrollable()?.scroll(Direction.UP, 1f) != true) break
-        }
-        for (attempt in 0 until 60) {
-            fixture.ui.device.findObject(By.text(name))?.let { return it }
-            if (fixture.ui.largestScrollable()?.scroll(Direction.DOWN, 1f) != true) break
+        val x = fixture.ui.device.displayWidth / 2
+        repeat(3) { fixture.ui.device.swipe(x, fixture.ui.device.displayHeight / 3, x, fixture.ui.device.displayHeight * 4 / 5, 5) }
+        return reveal(fixture, name)
+    }
+
+    private fun reveal(fixture: InstalledShellScenarioFixture, name: String): androidx.test.uiautomator.UiObject2 {
+        repeat(60) {
+            fixture.ui.automation.clearCache()
+            val bar = fixture.ui.device.findObject(By.desc("Main destinations"))?.visibleBounds?.top ?: fixture.ui.device.displayHeight
+            val node = fixture.ui.device.findObject(By.text(name))
+            if (node != null && node.visibleBounds.let { it.height() > 0 && it.centerY() < bar }) return node
+            val x = fixture.ui.device.displayWidth / 2
+            fixture.ui.device.swipe(x, fixture.ui.device.displayHeight * 3 / 5, x, fixture.ui.device.displayHeight * 2 / 5, 20)
+            fixture.ui.device.waitForIdle()
         }
         fixture.ui.device.dumpWindowHierarchy(System.out)
-        return fixture.ui.waitForText(name)
+        error("Album $name stayed under the navigation bar")
     }
     private fun seekFolder(fixture: InstalledShellScenarioFixture, name: String): androidx.test.uiautomator.UiObject2 {
         repeat(40) {
@@ -399,8 +406,9 @@ class MediaTransferInstalledTest {
         error("Media node did not settle after configuration change")
     }
     private fun tile(fixture: InstalledShellScenarioFixture, name: String): androidx.test.uiautomator.UiObject2 {
-        val node = fixture.ui.device.wait(Until.findObject(By.descContains(name)), 8000)
-            ?: error("Missing media $name")
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+            .awaitFreshTree(8000) { fixture.ui.device.hasObject(By.descContains(name)) }
+        val node = fixture.ui.device.findObject(By.descContains(name)) ?: error("Missing media $name")
         fixture.ui.device.waitForIdle()
         val settled = fixture.ui.device.findObject(By.descContains(name)) ?: node
         return fixture.ui.clickableAncestor(settled) ?: settled

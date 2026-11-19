@@ -17,6 +17,15 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MutationBatchEntity::class,
         MutationKeyClaimEntity::class,
         ExactTombstoneEntity::class,
+        HiddenItemEntity::class,
+        HiddenAlbumEntity::class,
+        MemoryProgressEntity::class,
+        MemorySeenItemEntity::class,
+        MemorySourceStateEntity::class,
+        MemorySourceAlbumEntity::class,
+        CaptureDateEntity::class,
+        PendingDateEntity::class,
+        DateRuleStateEntity::class,
         AccessStateEntity::class,
         VolumeCheckpointEntity::class,
         MediaItemEntity::class,
@@ -31,7 +40,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FolderSortKeyEntity::class,
         CollectionProjectionControlEntity::class,
     ],
-    version = 9,
+    version = 20,
     exportSchema = true,
 )
 @TypeConverters(LibraryTypeConverters::class)
@@ -43,6 +52,12 @@ abstract class LibraryDatabase : RoomDatabase() {
     abstract fun timelineDao(): TimelineDao
     abstract fun albumDao(): AlbumDao
     abstract fun folderDao(): FolderDao
+    abstract fun hiddenDao(): HiddenDao
+    abstract fun memoryDao(): MemoryDao
+    abstract fun memorySourceDao(): MemorySourceDao
+    abstract fun captureDateDao(): CaptureDateDao
+    abstract fun orderedMediaDao(): OrderedMediaDao
+    abstract fun nameSortKeyDao(): NameSortKeyDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {

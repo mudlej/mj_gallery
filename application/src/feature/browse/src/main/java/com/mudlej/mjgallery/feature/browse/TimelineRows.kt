@@ -5,10 +5,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +42,7 @@ internal fun TimelineRows(
     modifier: Modifier,
     renderIdentityMarkers: Boolean,
     returnedKey: MediaKey? = null,
+    gutter: TimelineGutter? = null,
 ) {
     val density = LocalDensity.current
     val edge = with(density) { navigation.tileEdgePx.toDp() }
@@ -66,6 +69,7 @@ internal fun TimelineRows(
             if (navigation.isHeader(line)) {
                 TimelineDayHeader(navigation.epochDay(day), locale,
                     Modifier.requiredHeight(with(density) { navigation.headerHeight(day).toDp() })
+                        .then(if (gutter == null) Modifier else Modifier.width(with(density) { gutter.startWidthPx.toDp() }))
                         .testTag("timeline-day:${navigation.epochDay(day)}"))
             } else {
                 val first = navigation.ordinalAtLine(line)
@@ -77,7 +81,8 @@ internal fun TimelineRows(
                         val ordinal = first + column
                         val inDay = ordinal < navigation.ordinal(day) + navigation.count(day)
                         val item = if (inDay) mediaAt(ordinal) else null
-                        Box(Modifier.weight(1f)) {
+                        if (gutter != null && column == gutter.startColumns) Spacer(Modifier.weight(1f))
+                        Box(if (gutter == null) Modifier.weight(1f) else Modifier.width(edge)) {
                             if (item != null) {
                                 val tile = remember(item.media.key) {
                                     tiles.getOrPut(item.media.key) {
@@ -117,6 +122,13 @@ internal fun LazyListState.timelineAnchor(
         return TimelineViewportAnchor(item.position, item.presentationRevision, row.offset, identity, item.globalOrdinal)
     }
     return null
+}
+
+internal fun LazyListState.timelineDay(navigation: TimelineNavigation): Int {
+    val visible = layoutInfo.visibleItemsInfo
+    val first = visible.firstOrNull { it.offset + it.size > 0 } ?: visible.firstOrNull() ?: return -1
+    if (first.index !in 0 until navigation.lineCount) return -1
+    return navigation.dayAtLine(first.index)
 }
 
 internal fun LazyListState.timelineFraction(navigation: TimelineNavigation): Float {

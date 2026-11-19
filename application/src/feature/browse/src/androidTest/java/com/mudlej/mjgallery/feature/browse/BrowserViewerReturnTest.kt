@@ -172,6 +172,7 @@ class BrowserViewerReturnTest {
         fun request(id: String, surface: MediaCollectionSurface): ViewerReturnRequest {
             val membership = when (surface) {
                 MediaCollectionSurface.TRASH -> error("Trash has a separate return test")
+                MediaCollectionSurface.HIDDEN -> error("Hidden has a separate return path")
                 MediaCollectionSurface.TIMELINE -> MediaCollectionMembership.Timeline
                 MediaCollectionSurface.ALBUM -> MediaCollectionMembership.Album(ALBUM)
                 MediaCollectionSurface.FOLDER -> MediaCollectionMembership.Folder(

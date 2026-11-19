@@ -53,6 +53,10 @@ class ViewerBrowserReturnInstalledTest {
             if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE)
         fun clickText(text: String) = checkNotNull(device.wait(Until.findObject(By.text(text)), 10_000)).click()
         fun openFolder(name: String) = checkNotNull(device.wait(Until.findObject(By.descStartsWith("Folder $name,")), 10_000)).click()
+        fun clickRoot(text: String) {
+            repeat(3) { if (!device.wait(Until.hasObject(By.text(text)), if (it == 0) 10_000 else 3_000)) device.pressBack() }
+            clickText(text)
+        }
         try {
             val count = if (scrollFirst) 240 else 32
             repeat(count) { index ->
@@ -85,7 +89,7 @@ class ViewerBrowserReturnInstalledTest {
                 checkNotNull(resolver.query(uri, arrayOf(MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATE_ADDED),
                     null, null, null)).use { cursor ->
                     check(cursor.moveToFirst())
-                    Triple(index, cursor.getLong(0).takeIf { it > 0 } ?: cursor.getLong(1) * 1000, cursor.getLong(1))
+                    Triple(index, resolver.productTimelineInstant(uri), cursor.getLong(1))
                 }
             }.sortedWith(compareByDescending<Triple<Int, Long, Long>> { it.second }.thenByDescending { it.third }
                 .thenByDescending { android.content.ContentUris.parseId(uris[it.first]) }).map { it.first }
@@ -94,24 +98,20 @@ class ViewerBrowserReturnInstalledTest {
                 try {
                     System.out.println("Viewer return journey: $surface start")
                     when (surface) {
-                        "Timeline" -> {
-                            repeat(3) {
-                                if (!device.hasObject(By.text(context.getString(DesignR.string.design_nav_timeline)))) device.pressBack()
-                            }
-                            clickText(context.getString(DesignR.string.design_nav_timeline))
-                        }
+                        "Timeline" -> clickRoot(context.getString(DesignR.string.design_nav_timeline))
                         "Album" -> {
-                            clickText(context.getString(DesignR.string.design_nav_albums))
+                            clickRoot(context.getString(DesignR.string.design_nav_albums))
                             clickText(token)
                         }
                         "Folder" -> {
-                            clickText(context.getString(DesignR.string.design_nav_folders))
+                            clickRoot(context.getString(DesignR.string.design_nav_folders))
                             openFolder("Pictures")
                             openFolder(token)
                         }
                     }
                     if (scrollFirst) {
                         assertTrue(device.wait(Until.hasObject(By.descContains("$token-")), 10_000))
+                        assertTrue("$surface grid must finish loading before it is scrolled", awaitResumedComposeSettled())
                         repeat(10) {
                             device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4,
                                 device.displayWidth / 2, device.displayHeight / 4, 120)
@@ -123,10 +123,13 @@ class ViewerBrowserReturnInstalledTest {
                         repeat(6) { attempt ->
                             device.swipe(device.displayWidth / 2, device.displayHeight / 3,
                                 device.displayWidth / 2, device.displayHeight * 2 / 3, 120)
+                            assertTrue("Scrolled $surface grid must come to rest before attempt $attempt",
+                                awaitResumedComposeSettled())
                             var selected: Pair<String, android.graphics.Rect>? = null
                             val deadline = android.os.SystemClock.uptimeMillis() + 5000
                             while (selected == null && android.os.SystemClock.uptimeMillis() < deadline) {
                                 try {
+                                    instrumentation.uiAutomation.dropCachedTree()
                                     selected = device.findObjects(By.descContains("$token-")).map {
                                         it.contentDescription to it.visibleBounds
                                     }.firstOrNull { (_, bounds) ->
@@ -166,13 +169,27 @@ class ViewerBrowserReturnInstalledTest {
                             .filterIsInstance<ViewerActivity>().single()
                         viewer = ViewModelProvider(activity)[ViewerViewModel::class.java]
                     }
+                    fun viewerSettledOn(name: String): Boolean {
+                        val deadline = android.os.SystemClock.uptimeMillis() + 10_000
+                        while (android.os.SystemClock.uptimeMillis() < deadline) {
+                            val state = viewer.state.value
+                            if (state.request?.item?.displayName == name && state.confirmed && viewer.canExpose()) {
+                                return awaitResumedComposeSettled()
+                            }
+                            android.os.SystemClock.sleep(16)
+                        }
+                        return false
+                    }
+                    assertTrue("$surface viewer must settle on its first page", viewerSettledOn("$token-${order.first()}.jpg"))
                     repeat(16) { index ->
-                        device.swipe(device.displayWidth * 3 / 4, device.displayHeight / 2,
-                            device.displayWidth / 4, device.displayHeight / 2, 12)
+                        device.swipe(device.displayWidth * 17 / 20, device.displayHeight / 2,
+                            device.displayWidth * 3 / 20, device.displayHeight / 2, 12)
                         assertTrue(device.wait(Until.gone(By.text("$token-${order[index]}.jpg")), 3000))
                         runBlocking { withTimeout(5000) {
                             viewer.state.first { it.request?.item?.displayName == "$token-${order[index + 1]}.jpg" }
                         } }
+                        assertTrue("$surface viewer must settle on page ${index + 1}",
+                            viewerSettledOn("$token-${order[index + 1]}.jpg"))
                         device.click(device.displayWidth / 2, device.displayHeight / 2)
                         assertTrue("$surface page ${index + 1} must expose settled identity",
                             device.wait(Until.hasObject(By.text("$token-${order[index + 1]}.jpg")), 3000))
@@ -209,9 +226,15 @@ class ViewerBrowserReturnInstalledTest {
                     System.out.println("Viewer return journey: $surface unchanged-key placed")
                     scenario.recreate()
                     assertNotNull("$surface confirmed anchor survives recreation", device.wait(Until.findObject(By.descContains(exitedName)), 5000))
+                    assertTrue("$surface must settle after recreation", awaitResumedComposeSettled())
                     when (surface) {
-                        "Album" -> checkNotNull(device.wait(Until.findObject(By.desc(context.getString(BrowseR.string.browse_back_to_albums))), 3000)).click()
-                        "Folder" -> repeat(2) {
+                        "Album" -> {
+                            checkNotNull(device.wait(Until.findObject(By.desc(context.getString(BrowseR.string.browse_back_to_albums))), 3000)).click()
+                            assertTrue("Album must return to Albums", device.wait(
+                                Until.hasObject(By.text(context.getString(DesignR.string.design_nav_albums))), 5000))
+                        }
+                        "Folder" -> listOf(Until.gone(By.descContains("$token-")),
+                            Until.hasObject(By.text(context.getString(DesignR.string.design_nav_folders)))).forEach { left ->
                             for (attempt in 0..2) {
                                 try {
                                     checkNotNull(device.wait(Until.findObject(By.desc(context.getString(BrowseR.string.browse_folder_back))), 3000)).click()
@@ -220,6 +243,8 @@ class ViewerBrowserReturnInstalledTest {
                                     if (attempt == 2) throw stale
                                 }
                             }
+                            assertTrue("Folder must return to its parent", device.wait(left, 5000))
+                            assertTrue("Folder parent must settle", awaitResumedComposeSettled())
                         }
                     }
                     System.out.println("Viewer return journey: $surface complete")

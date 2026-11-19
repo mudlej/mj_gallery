@@ -55,6 +55,7 @@
     <string name="browse_timeline_retry_more">إعادة محاولة تحميل المزيد</string>
     <string name="browse_timeline_preview_unavailable">المعاينة غير متاحة</string>
     <string name="browse_timeline_video_description">%1$s، فيديو</string>
+    <string name="browse_timeline_gif_description">%1$s، GIF</string>
     <string name="browse_timeline_item_position">%1$s، العنصر %2$d من %3$d</string>
     <string name="browse_returned_item_description">العودة من العارض، %1$s</string>
     <string name="browse_last_viewed">آخر ما شوهد</string>
@@ -62,6 +63,7 @@
     <string name="browse_timeline_today">اليوم</string>
     <string name="browse_timeline_yesterday">أمس</string>
     <string name="browse_timeline_scroll_handle">شريط تمرير تواريخ المخطط الزمني</string>
+    <string name="browse_scroll_handle">موضع التمرير</string>
     <string name="browse_timeline_scroll_mode_handle">المقبض</string>
     <string name="browse_timeline_scroll_mode_year">السنة</string>
     <string name="browse_timeline_scroll_mode_month">الشهر</string>
@@ -102,8 +104,6 @@
     <string name="browse_select_item">تحديد العنصر</string>
     <string name="browse_deselect_item">إلغاء تحديد العنصر</string>
     <string name="browse_open_item">فتح العنصر</string>
-    <string name="browse_share_original_notice">قد تتضمن الملفات الموقع وبيانات شخصية أخرى.</string>
-    <string name="browse_share_without_metadata_unavailable">بدون بيانات وصفية — قريبًا</string>
     <string name="browse_share_original">الأصلي</string>
     <string name="browse_share_checking">جارٍ التحقق من إمكانية الوصول…</string>
     <string name="browse_share_partial">%1$s، و%2$s. هل تريد مشاركة العناصر المتاحة فقط؟</string>
@@ -119,14 +119,6 @@
         <item quantity="few">تم تحديد %1$s عناصر</item>
         <item quantity="many">تم تحديد %1$s عنصرًا</item>
         <item quantity="other">تم تحديد %1$s عنصر</item>
-    </plurals>
-    <plurals name="browse_share_original_count">
-        <item quantity="zero">لا توجد عناصر للمشاركة</item>
-        <item quantity="one">مشاركة عنصر أصلي واحد؟</item>
-        <item quantity="two">مشاركة عنصرين أصليين؟</item>
-        <item quantity="few">مشاركة %1$s عناصر أصلية؟</item>
-        <item quantity="many">مشاركة %1$s عنصرًا أصليًا؟</item>
-        <item quantity="other">مشاركة %1$s عنصر أصلي؟</item>
     </plurals>
     <plurals name="browse_share_available_count">
         <item quantity="zero">لا توجد عناصر متاحة</item>
@@ -144,4 +136,25 @@
         <item quantity="many">%1$s عنصرًا غير متاح أو تغيّر</item>
         <item quantity="other">%1$s عنصر غير متاح أو تغيّر</item>
     </plurals>
+    <plurals name="browse_dates_found">
+        <item quantity="zero">لا توجد عناصر لترتيبها</item>
+        <item quantity="one">يمكن ترتيب عنصر واحد حسب تاريخ التقاطه</item>
+        <item quantity="two">يمكن ترتيب عنصرين حسب تاريخ التقاطهما</item>
+        <item quantity="few">يمكن ترتيب %1$s عناصر حسب تاريخ التقاطها</item>
+        <item quantity="many">يمكن ترتيب %1$s عنصرًا حسب تاريخ التقاطها</item>
+        <item quantity="other">يمكن ترتيب %1$s عنصر حسب تاريخ التقاطها</item>
+    </plurals>
+    <string name="browse_dates_refresh">رتّب الآن</string>
+    <string name="browse_sort">ترتيب</string>
+    <string name="browse_sort_by">ترتيب حسب</string>
+    <string name="browse_sort_date_taken">تاريخ الالتقاط</string>
+    <string name="browse_sort_newest_first">الأحدث أولًا</string>
+    <string name="browse_sort_oldest_first">الأقدم أولًا</string>
+    <string name="browse_sort_date_added">تاريخ الإضافة</string>
+    <string name="browse_sort_name">الاسم</string>
+    <string name="browse_sort_size">الحجم</string>
+    <string name="browse_sort_a_to_z">من أ إلى ي</string>
+    <string name="browse_sort_z_to_a">من ي إلى أ</string>
+    <string name="browse_sort_largest_first">الأكبر أولًا</string>
+    <string name="browse_sort_smallest_first">الأصغر أولًا</string>
 </resources>

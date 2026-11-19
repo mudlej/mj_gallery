@@ -21,6 +21,8 @@ data class TimelinePosition(
     val timelineInstant: Long,
     val dateAdded: Long,
     val key: MediaKey,
+    val size: Long = 0L,
+    val nameSortKey: String = "",
 ) {
     init {
         require(timelineInstant >= 0L)
@@ -33,15 +35,20 @@ enum class TimelineDirection { NEWEST_FIRST, OLDEST_FIRST }
 data class TimelineQuery(
     val direction: TimelineDirection,
     val timeZoneId: String,
+    val field: MediaSortField = MediaSortField.DATE_TAKEN,
 ) {
     private val resolvedZoneId: ZoneId
+
+    val dayZoneId: String get() = this.field.dayZoneId(timeZoneId)
 
     init {
         require(timeZoneId.isNotBlank())
         resolvedZoneId = ZoneId.of(timeZoneId)
     }
 
-    fun zoneId(): ZoneId = resolvedZoneId
+    fun zoneId(): ZoneId = if (field == MediaSortField.DATE_TAKEN) LOCAL_CAPTURE_ZONE else resolvedZoneId
+
+    fun sectionDay(position: TimelinePosition): Long = field.sectionDay(position, resolvedZoneId)
 }
 
 data class TimelinePageItem(
@@ -59,13 +66,6 @@ data class TimelinePageItem(
         require(globalOrdinal >= 0)
         require(presentationRevision >= 0L)
     }
-}
-
-fun timelineInstant(dateTaken: Long, dateAdded: Long): Long {
-    if (dateTaken > 0L) return dateTaken
-    if (dateAdded <= 0L) return 0L
-    if (dateAdded > Long.MAX_VALUE / 1_000L) return Long.MAX_VALUE
-    return dateAdded * 1_000L
 }
 
 object TimelinePositionComparator : Comparator<TimelinePosition> {

@@ -2,9 +2,51 @@
 <resources>
     <string name="memories_title">Memories</string>
     <string name="memories_empty_title">No milestones today</string>
-    <string name="memories_empty_message">Memories appear only when your accessible library has media from an exact 3, 6, or 9 month milestone or a yearly anniversary.</string>
+    <string name="memories_empty_message">Nothing from the albums in Memories was taken around this day a month or more ago. You can choose which albums Memories use.</string>
+    <string name="memories_loading">Loading memories.</string>
+    <string name="memories_unavailable">Memories are unavailable.</string>
+    <string name="memories_on_this_day">On this day · %1$s</string>
+    <plurals name="memories_months_ago">
+        <item quantity="one">%1$s month ago</item>
+        <item quantity="other">%1$s months ago</item>
+    </plurals>
+    <plurals name="memories_years_ago">
+        <item quantity="one">%1$s year ago</item>
+        <item quantity="other">%1$s years ago</item>
+    </plurals>
+    <plurals name="memories_item_count">
+        <item quantity="one">%1$s item</item>
+        <item quantity="other">%1$s items</item>
+    </plurals>
     <string name="memories_seen">Seen</string>
-    <string name="memories_not_seen">Not seen</string>
-    <string name="memories_open">Open memory</string>
-    <string name="memories_preview_unavailable">Memory previews unavailable</string>
+    <string name="memories_continue">Continue · %1$s of %2$s</string>
+    <string name="memories_continue_description">Continue, item %1$s of %2$s</string>
+    <string name="memories_play">Play memory</string>
+    <string name="memories_card_description">%1$s, %2$s, %3$s</string>
+    <string name="memories_card_description_status">%1$s, %2$s, %3$s, %4$s</string>
+    <string name="memories_story_previous">Previous</string>
+    <string name="memories_story_next">Next</string>
+    <string name="memories_story_play">Play</string>
+    <string name="memories_story_pause">Pause</string>
+    <string name="memories_story_close">Close</string>
+    <string name="memories_story_mute">Mute</string>
+    <string name="memories_story_unmute">Unmute</string>
+    <string name="memories_story_share">Share</string>
+    <string name="memories_story_open_in_viewer">Open in Viewer</string>
+    <string name="memories_story_unavailable">This item is no longer available</string>
+    <string name="memories_story_loading">Loading</string>
+    <string name="memories_story_position">Item %1$s of %2$s</string>
+    <string name="memories_story_counter">%1$s / %2$s</string>
+    <string name="memories_story_date_time">%1$s · %2$s</string>
+    <string name="memories_story_photo">Photo, %1$s</string>
+    <string name="memories_story_video">Video, %1$s</string>
+    <string name="memories_story_animation">GIF, %1$s</string>
+    <string name="memories_choose_albums">Choose albums</string>
+    <string name="memories_albums_title">Albums in Memories</string>
+    <string name="memories_albums_message">Memories use these albums.</string>
+    <string name="memories_albums_reset">Reset to Camera</string>
+    <string name="memories_albums_loading">Loading albums.</string>
+    <string name="memories_albums_unavailable">Albums are unavailable.</string>
+    <string name="memories_albums_none">No albums yet.</string>
+    <string name="memories_album_internal_storage">Internal storage</string>
 </resources>

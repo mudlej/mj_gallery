@@ -55,6 +55,7 @@
     <string name="browse_timeline_retry_more">Retry loading more</string>
     <string name="browse_timeline_preview_unavailable">Preview unavailable</string>
     <string name="browse_timeline_video_description">%1$s, video</string>
+    <string name="browse_timeline_gif_description">%1$s, GIF</string>
     <string name="browse_timeline_item_position">%1$s, item %2$d of %3$d</string>
     <string name="browse_returned_item_description">Returned from viewer, %1$s</string>
     <string name="browse_last_viewed">Last viewed</string>
@@ -62,6 +63,7 @@
     <string name="browse_timeline_today">Today</string>
     <string name="browse_timeline_yesterday">Yesterday</string>
     <string name="browse_timeline_scroll_handle">Timeline date scrubber</string>
+    <string name="browse_scroll_handle">Scroll position</string>
     <string name="browse_timeline_scroll_mode_handle">Handle</string>
     <string name="browse_timeline_scroll_mode_year">Year</string>
     <string name="browse_timeline_scroll_mode_month">Month</string>
@@ -98,8 +100,6 @@
     <string name="browse_select_item">Select item</string>
     <string name="browse_deselect_item">Deselect item</string>
     <string name="browse_open_item">Open item</string>
-    <string name="browse_share_original_notice">Files may include location and other personal metadata.</string>
-    <string name="browse_share_without_metadata_unavailable">Without metadata — coming later</string>
     <string name="browse_share_original">Original</string>
     <string name="browse_share_checking">Checking access…</string>
     <string name="browse_share_partial">%1$s, %2$s. Share only the available items?</string>
@@ -112,10 +112,6 @@
         <item quantity="one">%1$s selected</item>
         <item quantity="other">%1$s selected</item>
     </plurals>
-    <plurals name="browse_share_original_count">
-        <item quantity="one">Share %1$s original item?</item>
-        <item quantity="other">Share %1$s original items?</item>
-    </plurals>
     <plurals name="browse_share_available_count">
         <item quantity="one">%1$s available</item>
         <item quantity="other">%1$s available</item>
@@ -124,4 +120,21 @@
         <item quantity="one">%1$s unavailable or changed</item>
         <item quantity="other">%1$s unavailable or changed</item>
     </plurals>
+    <plurals name="browse_dates_found">
+        <item quantity="one">%1$s item can be sorted by the date it was taken</item>
+        <item quantity="other">%1$s items can be sorted by the date they were taken</item>
+    </plurals>
+    <string name="browse_dates_refresh">Sort now</string>
+    <string name="browse_sort">Sort</string>
+    <string name="browse_sort_by">Sort by</string>
+    <string name="browse_sort_date_taken">Date taken</string>
+    <string name="browse_sort_newest_first">Newest first</string>
+    <string name="browse_sort_oldest_first">Oldest first</string>
+    <string name="browse_sort_date_added">Date added</string>
+    <string name="browse_sort_name">Name</string>
+    <string name="browse_sort_size">Size</string>
+    <string name="browse_sort_a_to_z">A to Z</string>
+    <string name="browse_sort_z_to_a">Z to A</string>
+    <string name="browse_sort_largest_first">Largest first</string>
+    <string name="browse_sort_smallest_first">Smallest first</string>
 </resources>

@@ -1,9 +1,7 @@
 package com.mudlej.mjgallery.library.db
 
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
-import java.time.DateTimeException
-import java.time.Instant
-import java.time.ZoneId
+import com.mudlej.mjgallery.domain.media.localCaptureEpochDay
 
 internal sealed interface TimelineDayAdvance {
     data object Dirty : TimelineDayAdvance
@@ -68,7 +66,6 @@ internal suspend fun LibraryProjectionDao.beginScopeReplacementTransaction(
             presentationRevision = presentationRevision,
             accessEpoch = epoch,
             itemCount = 0,
-            timeZoneId = "",
             baseRevision = presentationRevision,
             status = TimelineSeekStatus.DIRTY,
         ),
@@ -112,14 +109,12 @@ private suspend fun LibraryProjectionDao.advanceTimelineDayState(
         it.status == TimelineSeekStatus.READY &&
             it.presentationRevision == current.presentationRevision &&
             it.accessEpoch == current.accessEpoch &&
-            it.itemCount == current.timelineItemCount &&
-            it.timeZoneId.isNotEmpty()
+            it.itemCount == current.timelineItemCount
     }
     val advanced = when (advance) {
         TimelineDayAdvance.Dirty -> false
         TimelineDayAdvance.Unchanged -> ready != null && itemCount == current.timelineItemCount
         is TimelineDayAdvance.Delta -> ready != null && applyTimelineDayDelta(
-            requireNotNull(ready),
             current.timelineItemCount,
             nextRevision,
             itemCount,
@@ -137,7 +132,6 @@ private suspend fun LibraryProjectionDao.advanceTimelineDayState(
                 presentationRevision = nextRevision,
                 accessEpoch = current.accessEpoch,
                 itemCount = itemCount,
-                timeZoneId = state?.timeZoneId.orEmpty(),
                 baseRevision = state?.baseRevision ?: nextRevision,
                 status = TimelineSeekStatus.DIRTY,
             )
@@ -146,7 +140,6 @@ private suspend fun LibraryProjectionDao.advanceTimelineDayState(
 }
 
 private suspend fun LibraryProjectionDao.applyTimelineDayDelta(
-    state: TimelineDayStateEntity,
     previousItemCount: Int,
     nextRevision: Long,
     nextItemCount: Int,
@@ -155,30 +148,24 @@ private suspend fun LibraryProjectionDao.applyTimelineDayDelta(
     if (previousItemCount.toLong() - delta.previousTimelineInstants.size +
         delta.nextTimelineInstants.size != nextItemCount.toLong()
     ) return false
-    val zone = try {
-        ZoneId.of(state.timeZoneId)
-    } catch (_: DateTimeException) {
-        return false
-    }
-    if (zone.rules.transitions.any { it.dateTimeBefore.toLocalDate() > it.dateTimeAfter.toLocalDate() }) {
-        return false
-    }
     val changes = LinkedHashMap<Long, Int>()
-    delta.previousTimelineInstants.forEach { instant ->
-        val day = Instant.ofEpochMilli(instant).atZone(zone).toLocalDate().toEpochDay()
-        changes[day] = (changes[day] ?: 0) - 1
+    fun count(instant: Long, change: Int) {
+        val day = localCaptureEpochDay(instant)
+        changes[day] = (changes[day] ?: 0) + change
     }
-    delta.nextTimelineInstants.forEach { instant ->
-        val day = Instant.ofEpochMilli(instant).atZone(zone).toLocalDate().toEpochDay()
-        changes[day] = (changes[day] ?: 0) + 1
-    }
-    val updated = ArrayList<TimelineDayAggregateEntity>(changes.size)
-    for ((day, change) in changes) {
-        if (change == 0) continue
-        val count = (timelineDay(day)?.itemCount ?: 0).toLong() + change
+    delta.previousTimelineInstants.forEach { count(it, -1) }
+    delta.nextTimelineInstants.forEach { count(it, 1) }
+    val changed = changes.filterValues { it != 0 }
+    val existing = HashMap<Long, Int>(changed.size)
+    changed.keys.chunked(DAY_CHUNK).forEach { days -> timelineDays(days).forEach { existing[it.epochDay] = it.itemCount } }
+    val updated = ArrayList<TimelineDayAggregateEntity>(changed.size)
+    for ((day, change) in changed) {
+        val count = (existing[day] ?: 0).toLong() + change
         if (count !in 0..Int.MAX_VALUE.toLong()) return false
         updated += TimelineDayAggregateEntity(day, count.toInt(), nextRevision)
     }
     if (updated.isNotEmpty()) upsertTimelineDays(updated)
     return true
 }
+
+private const val DAY_CHUNK = 900

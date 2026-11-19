@@ -81,9 +81,9 @@ class ViewerSessionTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val owner = ViewModelStore()
             val saved = SavedStateHandle()
-            val model = ViewerViewModel(saved, reader,
+            val model = ViewerViewModel(saved, reader, UnusedHiddenMedia,
                 VideoSessionEngineFactory { error("Still-only viewer") },
-                AnimatedMediaEngineFactory { error("Still-only viewer") }, previews)
+                AnimatedMediaEngineFactory { error("Still-only viewer") }, previews, { it.toViewerBundle() })
             owner.put("viewer", model)
             try {
                 model.open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Trash()), unknown))
@@ -133,7 +133,7 @@ class ViewerSessionTest {
                 remove("membership")
                 putString("surface", request.collection.surface.name)
                 when (val membership = request.collection.membership) {
-                    is MediaCollectionMembership.Trash -> error("Not a legacy descriptor")
+                    is MediaCollectionMembership.Trash, is MediaCollectionMembership.Hidden -> error("Not a legacy descriptor")
                     MediaCollectionMembership.Timeline -> {
                         putString("directory.volume", null)
                         putString("directory.path", null)
@@ -186,9 +186,9 @@ class ViewerSessionTest {
         val owner = ViewModelStore()
         lateinit var model: ViewerViewModel
         instrumentation.runOnMainSync {
-            model = ViewerViewModel(saved, reader,
+            model = ViewerViewModel(saved, reader, UnusedHiddenMedia,
                 VideoSessionEngineFactory { error("Still session must not create video") },
-                AnimatedMediaEngineFactory { error("Still session must not create animation") }, previews)
+                AnimatedMediaEngineFactory { error("Still session must not create animation") }, previews, { it.toViewerBundle() })
             owner.put("viewer", model)
             model.open(request)
         }
@@ -210,9 +210,9 @@ class ViewerSessionTest {
             assertEquals(next.key, saved.get<android.os.Bundle>("viewer.request")!!.viewerRequest()!!.item.key)
             instrumentation.runOnMainSync {
                 owner.clear()
-                model = ViewerViewModel(saved, reader,
+                model = ViewerViewModel(saved, reader, UnusedHiddenMedia,
                     VideoSessionEngineFactory { error("Restored still session must not create video") },
-                    AnimatedMediaEngineFactory { error("Restored still session must not create animation") }, previews)
+                    AnimatedMediaEngineFactory { error("Restored still session must not create animation") }, previews, { it.toViewerBundle() })
                 owner.put("restored", model)
                 model.open(request)
             }
@@ -247,8 +247,8 @@ class ViewerSessionTest {
                 val saved = SavedStateHandle()
                 val owner = ViewModelStore()
                 instrumentation.runOnMainSync {
-                    val model = ViewerViewModel(saved, reader, VideoSessionEngineFactory { error("Still") },
-                        AnimatedMediaEngineFactory { error("Still") }, previews)
+                    val model = ViewerViewModel(saved, reader, UnusedHiddenMedia, VideoSessionEngineFactory { error("Still") },
+                        AnimatedMediaEngineFactory { error("Still") }, previews, { it.toViewerBundle() })
                     owner.put("viewer", model)
                     try {
                         model.open(request)
@@ -306,9 +306,9 @@ class ViewerSessionTest {
         val replacement = original.copy(generationModified = 2, size = 200)
         val request = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), original)
         instrumentation.runOnMainSync {
-            val model = ViewerViewModel(SavedStateHandle(), reader,
+            val model = ViewerViewModel(SavedStateHandle(), reader, UnusedHiddenMedia,
                 VideoSessionEngineFactory { error("Still must not create video") },
-                AnimatedMediaEngineFactory { error("Still must not create animation") }, previews)
+                AnimatedMediaEngineFactory { error("Still must not create animation") }, previews, { it.toViewerBundle() })
             fun window(source: MediaTile) = ViewerWindow(emptyList(), source, emptyList(), 0, 1, 1).right()
             model.open(request)
             runBlocking { callbacks[0].emit(window(replacement)) }
@@ -344,9 +344,9 @@ class ViewerSessionTest {
                 kotlinx.coroutines.flow.flow<Either<TimelineReaderFailure, ViewerWindow>> { awaitCancellation() }
         }
         instrumentation.runOnMainSync {
-            val model = ViewerViewModel(saved, reader,
+            val model = ViewerViewModel(saved, reader, UnusedHiddenMedia,
                 VideoSessionEngineFactory { error("Unavailable source must not create video") },
-                AnimatedMediaEngineFactory { error("Unavailable source must not create animation") }, previews)
+                AnimatedMediaEngineFactory { error("Unavailable source must not create animation") }, previews, { it.toViewerBundle() })
             model.open(request.copy(item = item(1)))
             assertEquals(request, model.state.value.request)
             assertFalse(model.state.value.confirmed)
@@ -383,9 +383,9 @@ class ViewerSessionTest {
         }
         lateinit var model: ViewerViewModel
         instrumentation.runOnMainSync {
-            model = ViewerViewModel(SavedStateHandle(), reader,
+            model = ViewerViewModel(SavedStateHandle(), reader, UnusedHiddenMedia,
                 VideoSessionEngineFactory { error("Still must not create video") },
-                AnimatedMediaEngineFactory { error("Still must not create animation") }, images)
+                AnimatedMediaEngineFactory { error("Still must not create animation") }, images, { it.toViewerBundle() })
             model.open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), old))
             model.attach(1080, 2400, frame(old))
             assertFalse("An unconfirmed handoff must not authorize first exposure", model.canExpose())
@@ -425,9 +425,9 @@ class ViewerSessionTest {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val owner = ViewModelStore()
             val saved = SavedStateHandle()
-            val model = ViewerViewModel(saved, reader,
+            val model = ViewerViewModel(saved, reader, UnusedHiddenMedia,
                 VideoSessionEngineFactory { error("Still-only viewer") },
-                AnimatedMediaEngineFactory { error("Still-only viewer") }, previews)
+                AnimatedMediaEngineFactory { error("Still-only viewer") }, previews, { it.toViewerBundle() })
             owner.put("viewer", model)
             try {
                 model.open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), first))
@@ -480,9 +480,9 @@ class ViewerSessionTest {
         }
         instrumentation.runOnMainSync {
             val owner = ViewModelStore()
-            val model = ViewerViewModel(SavedStateHandle(), reader,
+            val model = ViewerViewModel(SavedStateHandle(), reader, UnusedHiddenMedia,
                 VideoSessionEngineFactory { error("Still-only viewer") },
-                AnimatedMediaEngineFactory { error("Still-only viewer") }, images)
+                AnimatedMediaEngineFactory { error("Still-only viewer") }, images, { it.toViewerBundle() })
             owner.put("viewer", model)
             try {
                 model.open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), source))

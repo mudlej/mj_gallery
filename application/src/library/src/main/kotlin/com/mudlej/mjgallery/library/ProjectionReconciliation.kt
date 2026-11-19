@@ -120,13 +120,15 @@ internal class ProjectionReconciliation(
     suspend fun canonical(
         volume: String,
         projection: PublishedProjection,
+        sweepAllIds: Boolean = true,
     ): ReconciliationOutcome {
         val checkpoint = projection.checkpoints.firstOrNull { it.volumeName == volume }
             ?: return ReconciliationOutcome.RESET_REQUIRED
         if (!checkpoint.isTimelineReady(projection.accessEpoch) || checkpoint.opaqueVersion.isEmpty()) {
             return ReconciliationOutcome.RESET_REQUIRED
         }
-        val run = CanonicalDeltaRun(dao, projection.accessEpoch, volume)
+        val run = CanonicalDeltaRun(dao, projection.accessEpoch, volume,
+            checkpoint.durableGeneration.takeUnless { sweepAllIds || !projection.trashInitialized })
         return staged(run) {
             val candidate = mediaStore.stageCanonicalDelta(
                 volumeName = volume,

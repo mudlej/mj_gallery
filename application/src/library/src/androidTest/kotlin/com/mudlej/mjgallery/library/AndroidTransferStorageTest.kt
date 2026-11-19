@@ -14,6 +14,7 @@ import com.mudlej.mjgallery.diagnostics.DiagnosticEvent
 import com.mudlej.mjgallery.diagnostics.DiagnosticSink
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.library.db.CaptureDateEntity
 import com.mudlej.mjgallery.library.db.TransferItemEntity
 import java.io.ByteArrayOutputStream
 import java.io.FileOutputStream
@@ -23,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,11 +41,12 @@ class AndroidTransferStorageTest {
     private lateinit var source: Uri
     private lateinit var bytes: ByteArray
     private lateinit var item: TransferItemEntity
+    private val card = MediaStore.getExternalVolumeNames(context).firstOrNull { it != MediaStore.VOLUME_EXTERNAL_PRIMARY }
 
     @Before fun setup() = runBlocking {
         fixture = LibraryCoordinatorFixture()
-        fixture.volumes.names = setOf(target.volumeName)
-        val media = AndroidMediaStoreGateway(context, Dispatchers.IO)
+        fixture.volumes.names = setOf(target.volumeName) + listOfNotNull(card)
+        val media = AndroidMediaStoreGateway(context, Dispatchers.IO, fixture.database.captureDateDao())
         val authority = MutationAuthority(fixture.database, fixture.permission, fixture.volumes, media, fixture.gates)
         storage = AndroidTransferStorage(context, authority, media, fixture.volumes, fixture.permission,
             fixture.gates, fixture.database, Dispatchers.IO, object : DiagnosticSink {
@@ -84,6 +87,28 @@ class AndroidTransferStorageTest {
             } catch (_: SecurityException) {
             }
         } finally { fixture.close() }
+    }
+
+    @Test fun aCopyIsDatedByTheSourcesFileDateNotTheZoneGuess() = runBlocking { copyKeepsTheSourceDate(target) }
+
+    @Test fun aCopyToAnotherVolumeIsDatedByTheSourcesFileDate() = runBlocking {
+        assumeTrue("no second storage volume", card != null)
+        copyKeepsTheSourceDate(FolderId(card!!, "Pictures/mj-transfer-test-$token/Target/"))
+    }
+
+    private suspend fun copyKeepsTheSourceDate(destination: FolderId) {
+        val wall = 1_593_824_400_000L
+        val modified = checkNotNull(resolver.query(source, arrayOf(MediaStore.MediaColumns.DATE_MODIFIED), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getLong(0) else null })
+        fixture.database.captureDateDao().upsert(listOf(CaptureDateEntity(item.sourceVolume, MediaKind.IMAGE, item.sourceId,
+            modified, bytes.size.toLong(), wall, false, -4 * 3_600)))
+        val published = copied(destination)
+        val output = checkNotNull(published.outputId)
+        val instant = fixture.database.openHelper.readableDatabase.query(
+            "SELECT timelineInstant FROM media_item WHERE volumeName = ? AND mediaStoreId = ?", arrayOf<Any?>(destination.volumeName, output),
+        ).use { assertTrue(it.moveToFirst()); it.getLong(0) }
+        assertEquals(wall, instant)
+        assertEquals(wall, fixture.database.captureDateDao().find(destination.volumeName, MediaKind.IMAGE, output)?.localMillis)
     }
 
     @Test fun sameLengthCorruptionOfPublishedCopyFailsRemovalVerification() = runBlocking {
@@ -148,7 +173,7 @@ class AndroidTransferStorageTest {
         assertSourceIntact()
     }
 
-    private suspend fun copied(): TransferItemEntity {
+    private suspend fun copied(target: FolderId = this.target): TransferItemEntity {
         val output = checkNotNull(storage.create(item, target).getOrNull()).also { uris += Uri.parse(it.uri) }
         val digest = checkNotNull(storage.copy(item, output) { false }.getOrNull())
         val verified = item.copy(outputUri = output.uri, outputId = output.key.mediaStoreId, outputVersion = output.version,

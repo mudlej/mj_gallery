@@ -26,6 +26,7 @@ class InstalledKeyboardControlTest {
 
     @Test
     fun keyboardDpadFocusAndAccessibilityServicesExposeOneActionableTabPerRoot() {
+        fixture.assumeNoInheritedMediaAccess()
         fixture.deviceState.setZeroAnimations()
         fixture.ui.putSetting("system", "font_scale", "1.0")
         fixture.ui.shell("wm density 160")

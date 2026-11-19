@@ -11,6 +11,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -66,6 +71,8 @@ import me.saket.telephoto.zoomable.rememberZoomableImageState
 import me.saket.telephoto.zoomable.rememberZoomableState
 
 enum class ViewerMediaFailure { UNAVAILABLE, UNSUPPORTED }
+
+internal const val DOUBLE_TAP_ZOOM = 2f
 
 private object NoViewerZoomHaptics : HapticFeedback {
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
@@ -199,7 +206,28 @@ internal class ViewerImages @Inject constructor(
                 CustomAccessibilityAction(reset) { scope.launch { zoom.resetZoom() }; true },
             )
         }
-        Box(modifier.then(imageSemantics)) {
+        val currentOnClick by rememberUpdatedState(onClick)
+        val earlyTap = Modifier.pointerInput(Unit) {
+            var secondTapUntil = 0L
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val secondTap = down.uptimeMillis < secondTapUntil
+                if (!secondTap && imageState.isImageDisplayed && !imageState.isPlaceholderDisplayed) return@awaitEachGesture
+                val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                    var change = down
+                    while (change.pressed) {
+                        change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull()
+                            ?.takeIf { it.id == down.id && (it.position - down.position).getDistance() <= viewConfiguration.touchSlop }
+                            ?: return@withTimeoutOrNull null
+                    }
+                    change
+                } ?: return@awaitEachGesture
+                up.consume()
+                secondTapUntil = if (secondTap) 0L else up.uptimeMillis + viewConfiguration.doubleTapTimeoutMillis
+                if (!secondTap) currentOnClick()
+            }
+        }
+        Box(modifier.then(imageSemantics).then(earlyTap)) {
             CompositionLocalProvider(LocalHapticFeedback provides NoViewerZoomHaptics) {
                 ZoomableAsyncImage(
                     model = frame.request,
@@ -210,7 +238,7 @@ internal class ViewerImages @Inject constructor(
                     modifier = Modifier.fillMaxSize(),
                     onClick = { onClick() },
                     onDoubleClick = DoubleClickToZoomListener { state, centroid ->
-                        DoubleClickToZoomListener.cycle(maxZoomFactor = state.zoomSpec.maximum.factor / 2f)
+                        DoubleClickToZoomListener.cycle(maxZoomFactor = DOUBLE_TAP_ZOOM)
                             .onDoubleClick(state, centroid)
                     },
                 )

@@ -57,15 +57,15 @@ class MediaSelectionAndShareTest {
 
     @Test fun `share requires confirmation and each ready request can launch only once`() = runBlocking {
         val validator = Validator()
-        val model = MediaShareViewModel(validator)
+        val model = MediaShareViewModel(validator, Exporter(), ConfirmStore())
         try {
             model.review(listOf(a, a))
             assertTrue(validator.requests.isEmpty())
             assertEquals(listOf(a), (model.state.value as MediaShareState.Review).items)
-            model.confirm(); model.confirm()
+            model.confirm(MediaShareMode.ORIGINAL); model.confirm(MediaShareMode.ORIGINAL)
             assertEquals(listOf(listOf(a)), validator.requests)
             val ready = model.state.value as MediaShareState.Ready
-            assertEquals(listOf(a), model.claim(ready.id))
+            assertEquals(listOf(a), model.claim(ready.id)?.items)
             assertEquals(listOf(listOf(a), listOf(a)), validator.requests)
             assertNull(model.claim(ready.id))
         } finally { model.dismiss() }
@@ -73,9 +73,9 @@ class MediaSelectionAndShareTest {
 
     @Test fun `partial sharing never silently drops items and revalidates the approved subset`() = runBlocking {
         val validator = Validator().apply { rejected = setOf(b.key) }
-        val model = MediaShareViewModel(validator)
+        val model = MediaShareViewModel(validator, Exporter(), ConfirmStore())
         try {
-            model.review(listOf(a, b)); model.confirm()
+            model.review(listOf(a, b)); model.confirm(MediaShareMode.ORIGINAL)
             val partial = model.state.value as MediaShareState.Partial
             assertEquals(listOf(a), partial.result.readable)
             assertEquals(listOf(b), partial.result.rejected.map { it.item })
@@ -90,9 +90,9 @@ class MediaSelectionAndShareTest {
         val pending = CompletableDeferred<MediaShareValidation>()
         val model = MediaShareViewModel(object : MediaShareValidator {
             override suspend fun validate(items: List<MediaTile>) = pending.await()
-        })
+        }, Exporter(), ConfirmStore())
         try {
-            model.review(listOf(a)); model.confirm()
+            model.review(listOf(a)); model.confirm(MediaShareMode.ORIGINAL)
             model.dismiss()
             pending.complete(MediaShareValidation(listOf(a), emptyList()))
             assertEquals(MediaShareState.Idle, model.state.value)
@@ -101,9 +101,9 @@ class MediaSelectionAndShareTest {
 
     @Test fun `claim rechecks items changed after confirmation and requires subset review`() = runBlocking {
         val validator = Validator()
-        val model = MediaShareViewModel(validator)
+        val model = MediaShareViewModel(validator, Exporter(), ConfirmStore())
         try {
-            model.review(listOf(a, b)); model.confirm()
+            model.review(listOf(a, b)); model.confirm(MediaShareMode.ORIGINAL)
             val ready = model.state.value as MediaShareState.Ready
             validator.rejected = setOf(b.key)
 
@@ -116,16 +116,16 @@ class MediaSelectionAndShareTest {
 
             model.confirm()
             val subset = model.state.value as MediaShareState.Ready
-            assertEquals(listOf(a), model.claim(subset.id))
+            assertEquals(listOf(a), model.claim(subset.id)?.items)
             assertEquals(listOf(listOf(a, b), listOf(a, b), listOf(a), listOf(a)), validator.requests)
         } finally { model.dismiss() }
     }
 
     @Test fun `claim with no readable items remains in review and cannot launch`() = runBlocking {
         val validator = Validator()
-        val model = MediaShareViewModel(validator)
+        val model = MediaShareViewModel(validator, Exporter(), ConfirmStore())
         try {
-            model.review(listOf(a)); model.confirm()
+            model.review(listOf(a)); model.confirm(MediaShareMode.ORIGINAL)
             val ready = model.state.value as MediaShareState.Ready
             validator.rejected = setOf(a.key)
             assertNull(model.claim(ready.id))
@@ -140,9 +140,9 @@ class MediaSelectionAndShareTest {
 
     @Test fun `claim validates once concurrently and dismissal prevents a delayed launch`() = runBlocking {
         val validator = Validator()
-        val model = MediaShareViewModel(validator)
+        val model = MediaShareViewModel(validator, Exporter(), ConfirmStore())
         try {
-            model.review(listOf(a)); model.confirm()
+            model.review(listOf(a)); model.confirm(MediaShareMode.ORIGINAL)
             val ready = model.state.value as MediaShareState.Ready
             val pending = CompletableDeferred<MediaShareValidation>()
             validator.pending = pending
@@ -158,9 +158,9 @@ class MediaSelectionAndShareTest {
 
     @Test fun `interrupted claim is revalidated on resume and stale request ids do not validate`() = runBlocking {
         val validator = Validator()
-        val model = MediaShareViewModel(validator)
+        val model = MediaShareViewModel(validator, Exporter(), ConfirmStore())
         try {
-            model.review(listOf(a)); model.confirm()
+            model.review(listOf(a)); model.confirm(MediaShareMode.ORIGINAL)
             val ready = model.state.value as MediaShareState.Ready
             assertNull(model.claim(ready.id + 1))
             assertEquals(1, validator.requests.size)
@@ -174,6 +174,74 @@ class MediaSelectionAndShareTest {
             assertTrue(model.state.value is MediaShareState.Partial)
             assertEquals(3, validator.requests.size)
         } finally { model.dismiss() }
+    }
+
+    @Test fun `without metadata shares only verified copies and never the originals`() = runBlocking {
+        val exporter = Exporter().apply { failed = setOf(b.key) }
+        val model = MediaShareViewModel(Validator(), exporter, ConfirmStore())
+        try {
+            model.review(listOf(a, b)); model.confirm(MediaShareMode.PRIVATE)
+            assertEquals(listOf(listOf(a.key, b.key)), exporter.requests)
+            val partial = model.state.value as MediaShareState.Partial
+            assertEquals(MediaShareMode.PRIVATE, partial.mode)
+            assertEquals(listOf(a), partial.result.readable)
+            assertEquals(listOf(MediaShareFailure.METADATA_NOT_REMOVED), partial.result.rejected.map { it.reason })
+            model.confirm()
+            val ready = model.state.value as MediaShareState.Ready
+            assertEquals(MediaShareMode.PRIVATE, ready.mode)
+            assertEquals(1, exporter.requests.size)
+            val claim = requireNotNull(model.claim(ready.id))
+            assertEquals(MediaShareMode.PRIVATE, claim.mode)
+            assertEquals(listOf("copy:${a.key.mediaStoreId}"), claim.copies.map { it.uri })
+            assertEquals(MediaShareState.Idle, model.state.value)
+        } finally { model.dismiss() }
+    }
+
+    @Test fun `a failed private launch retries with the same copies and expired copies return to the choice`() = runBlocking {
+        val exporter = Exporter()
+        val model = MediaShareViewModel(Validator(), exporter, ConfirmStore())
+        try {
+            model.review(listOf(a)); model.confirm(MediaShareMode.PRIVATE)
+            val claim = requireNotNull(model.claim((model.state.value as MediaShareState.Ready).id))
+            model.launchFailed(claim, MediaShareLaunchFailure.NO_HANDLER)
+            model.confirm()
+            val retry = model.state.value as MediaShareState.Ready
+            assertEquals(claim.copies, retry.copies)
+            assertEquals(1, exporter.requests.size)
+            exporter.live = false
+            assertNull(model.claim(retry.id))
+            assertEquals(MediaShareState.Review(listOf(a), offerRemember = true), model.state.value)
+        } finally { model.dismiss() }
+    }
+
+    @Test fun `cancelling while metadata is removed cannot reopen the chooser`() = runBlocking {
+        val exporter = Exporter().apply { pending = CompletableDeferred() }
+        val model = MediaShareViewModel(Validator(), exporter, ConfirmStore())
+        try {
+            model.review(listOf(a)); model.confirm(MediaShareMode.PRIVATE)
+            assertTrue(model.state.value is MediaShareState.Stripping)
+            model.dismiss()
+            exporter.pending?.complete(Unit)
+            assertEquals(MediaShareState.Idle, model.state.value)
+        } finally { model.dismiss() }
+    }
+
+    private class Exporter : com.mudlej.mjgallery.media.privacy.PrivateShareExporter {
+        val requests = mutableListOf<List<MediaKey>>()
+        var failed = emptySet<MediaKey>()
+        var live = true
+        var pending: CompletableDeferred<Unit>? = null
+        override suspend fun export(sources: List<com.mudlej.mjgallery.media.privacy.PrivateShareSource>, onProgress: (Int, Int) -> Unit):
+            com.mudlej.mjgallery.media.privacy.PrivateShareResult {
+            requests += sources.map { it.key }
+            onProgress(0, sources.size)
+            pending?.await()
+            return com.mudlej.mjgallery.media.privacy.PrivateShareResult(
+                sources.filterNot { it.key in failed }.map { com.mudlej.mjgallery.media.privacy.PrivateShareCopy(it.key, "copy:${it.key.mediaStoreId}", "image/jpeg") },
+                sources.filter { it.key in failed }.associate { it.key to com.mudlej.mjgallery.media.privacy.PrivateShareFailure.VERIFY_FAILED })
+        }
+        override fun available(copies: List<com.mudlej.mjgallery.media.privacy.PrivateShareCopy>) = live
+        override suspend fun cleanup() = Unit
     }
 
     private class Reader(items: List<MediaTile>) : MediaSelectionReader {

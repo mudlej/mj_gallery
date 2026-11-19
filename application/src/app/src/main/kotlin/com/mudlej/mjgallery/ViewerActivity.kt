@@ -27,6 +27,12 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.integration.DRAW_GATE_LIMIT_MS
+import com.mudlej.mjgallery.integration.HiddenAccess
+import com.mudlej.mjgallery.integration.secureForHidden
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.feature.viewer.ViewerScreen
 import com.mudlej.mjgallery.feature.viewer.ViewerViewModel
@@ -47,9 +53,12 @@ class ViewerActivity : AppCompatActivity() {
     @Inject lateinit var stills: StillZoomRenderer
     private val model: ViewerViewModel by viewModels()
     private val sharing: com.mudlej.mjgallery.feature.browse.MediaShareViewModel by viewModels()
+    private val details: com.mudlej.mjgallery.feature.browse.MediaDetailsViewModel by viewModels()
     private val mutations: com.mudlej.mjgallery.feature.browse.MediaMutationViewModel by viewModels()
     private val transfers: com.mudlej.mjgallery.feature.browse.MediaTransferViewModel by viewModels()
     @Inject lateinit var previews: com.mudlej.mjgallery.media.PreviewRenderer
+    @Inject lateinit var hiddenAccess: HiddenAccess
+    @Inject lateinit var hideTips: com.mudlej.mjgallery.feature.browse.HideTipRequests
     private var handoff: ViewerFrame? = null
     private var firstDraw: ViewTreeObserver.OnPreDrawListener? = null
     private var presented: Pair<ViewerState, ViewerStillState>? = null
@@ -61,7 +70,12 @@ class ViewerActivity : AppCompatActivity() {
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
         val request = intent.getBundleExtra(EXTRA_REQUEST)?.viewerRequest()
-        if (request == null) { finish(); return }
+        if (request == null || !hiddenAccess.allows(request.collection)) { finish(); return }
+        val hidden = request.collection.membership is MediaCollectionMembership.Hidden
+        if (hidden) {
+            window.secureForHidden()
+            lifecycleScope.launch { hiddenAccess.unlocked.first { !it }; finish() }
+        }
         enableEdgeToEdge()
         chrome(true)
         model.open(request)
@@ -79,14 +93,16 @@ class ViewerActivity : AppCompatActivity() {
                             Box(Modifier.weight(1f)) {
                                 ViewerScreen(model, images, stills, ::chrome, ::closeViewer, initialFrame = transferred,
                                     onPresented = { state, fit -> presented = state to fit },
-                                    onShare = { sharing.review(listOf(it)) },
+                                    onShare = { sharing.review(listOf(it), hiddenAccess.unlocked.takeIf { hidden }) },
                                     onMutation = { action, item -> mutations.review(action, listOf(item)) },
-                                    onTransfer = { action, item -> transfers.begin(action, listOf(item)) })
+                                    onTransfer = { action, item -> transfers.begin(action, listOf(item)) },
+                                    onDetails = details::show)
                                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                             }
                             com.mudlej.mjgallery.feature.browse.MediaTransferBar(transfers, destination = null)
                         }
                         com.mudlej.mjgallery.feature.browse.MediaShareDialogs(sharing)
+                        com.mudlej.mjgallery.feature.browse.MediaDetailsSheet(details)
                         com.mudlej.mjgallery.feature.browse.MediaMutationDialogs(mutations, previews,
                             onCompleted = model::mutationCompleted)
                         com.mudlej.mjgallery.feature.browse.MediaTransferFeedback(transfers, snackbar = snackbar)
@@ -98,6 +114,7 @@ class ViewerActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        hiddenAccess.hostStarted(taskId)
         mediaManagement.refresh()
         val decor = window.decorView
         openDrawGate()
@@ -116,7 +133,11 @@ class ViewerActivity : AppCompatActivity() {
         handoff = null
     }
 
-    override fun onStop() { model.detach(isChangingConfigurations); super.onStop() }
+    override fun onStop() {
+        model.detach(isChangingConfigurations)
+        hiddenAccess.hostStopped(taskId, isChangingConfigurations)
+        super.onStop()
+    }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
@@ -149,6 +170,7 @@ class ViewerActivity : AppCompatActivity() {
 
     private fun closeViewer(request: MediaViewingRequest) {
         model.close()
+        if (model.closedByHide) hideTips.request()
         setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_REQUEST, request.toViewerBundle()))
         finish()
         @Suppress("DEPRECATION")

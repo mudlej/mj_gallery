@@ -46,6 +46,8 @@ data class AppearanceState(
     val folderMediaGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val expandedFolderMediaGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val navigationAnimations: Boolean = true,
+    val confirmTrash: Boolean = true,
+    val askHowToShare: Boolean = true,
     val loading: Boolean = false,
     val updateInProgress: Boolean = false,
     val failureMessage: String? = null,
@@ -61,6 +63,8 @@ data class AppearanceCallbacks(
     val onSelectMediaGridDensity:
         (MediaGridSurface, TimelineGridProfile, MediaGridDensity) -> Unit = { _, _, _ -> },
     val onSetNavigationAnimations: (Boolean) -> Unit = {},
+    val onSetConfirmTrash: (Boolean) -> Unit = {},
+    val onSetAskHowToShare: (Boolean) -> Unit = {},
     val onRetry: () -> Unit = {},
 )
 @Immutable

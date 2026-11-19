@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="browse_hide_tip">
+        <item quantity="zero">تم الإخفاء. لرؤية العناصر المخفية، انقر على «%1$s» %2$s مرة.</item>
+        <item quantity="one">تم الإخفاء. لرؤية العناصر المخفية، انقر على «%1$s» %2$s مرة.</item>
+        <item quantity="two">تم الإخفاء. لرؤية العناصر المخفية، انقر على «%1$s» %2$s مرة.</item>
+        <item quantity="few">تم الإخفاء. لرؤية العناصر المخفية، انقر على «%1$s» %2$s مرات.</item>
+        <item quantity="many">تم الإخفاء. لرؤية العناصر المخفية، انقر على «%1$s» %2$s مرة.</item>
+        <item quantity="other">تم الإخفاء. لرؤية العناصر المخفية، انقر على «%1$s» %2$s مرة.</item>
+    </plurals>
+    <string name="browse_hide_tip_opt_out">عدم الإظهار مجددًا</string>
+</resources>

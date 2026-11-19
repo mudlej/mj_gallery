@@ -8,8 +8,12 @@ import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
-import com.mudlej.mjgallery.domain.media.TimelinePosition
-import com.mudlej.mjgallery.domain.media.timelinePositionComparator
+import com.mudlej.mjgallery.domain.media.mediaPositionComparator
+import com.mudlej.mjgallery.domain.media.position
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
+import com.mudlej.mjgallery.library.HiddenMedia
+import com.mudlej.mjgallery.preferences.PreferenceStore
+import com.mudlej.mjgallery.preferences.nextHideTip
 import com.mudlej.mjgallery.library.ViewerReader
 import com.mudlej.mjgallery.library.MutationOperation
 import com.mudlej.mjgallery.library.MutationItemStatus
@@ -23,7 +27,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class ViewerMessage { HIDE_FAILED, UNHIDE_FAILED, HIDE_TIP, HIDE_TIP_WITH_OPT_OUT }
 
 data class ViewerPage(val media: MediaTile, val available: Boolean = true)
 data class ViewerState(
@@ -38,15 +48,35 @@ data class ViewerState(
 )
 
 @HiltViewModel
-class ViewerViewModel @Inject constructor(
+class ViewerViewModel internal constructor(
     private val saved: SavedStateHandle,
     private val reader: ViewerReader,
+    private val hidden: HiddenMedia,
     videoFactory: VideoSessionEngineFactory,
     gifFactory: AnimatedMediaEngineFactory,
     images: PreviewLoader,
+    private val encode: (MediaViewingRequest) -> Bundle?,
+    private val preferences: PreferenceStore? = null,
 ) : ViewModel() {
+    @Inject constructor(
+        saved: SavedStateHandle,
+        reader: ViewerReader,
+        hidden: HiddenMedia,
+        videoFactory: VideoSessionEngineFactory,
+        gifFactory: AnimatedMediaEngineFactory,
+        images: PreviewLoader,
+        preferences: PreferenceStore,
+    ) : this(saved, reader, hidden, videoFactory, gifFactory, images, { it.toViewerBundle() }, preferences)
+
     private val mutableState = MutableStateFlow(ViewerState())
     val state = mutableState.asStateFlow()
+    private val mutableMessages = Channel<ViewerMessage>(Channel.BUFFERED)
+    val messages = mutableMessages.receiveAsFlow()
+    private val mutableConfirmingUnhide = MutableStateFlow(saved.get<Boolean>("viewer.confirmUnhide") ?: false)
+    val confirmingUnhide = mutableConfirmingUnhide.asStateFlow()
+
+    var closedByHide = false
+        private set
     private val playback = ViewerPlaybackSession(videoFactory, gifFactory)
     private val still = ViewerStillAdmission(images, viewModelScope)
     val stillState = still.state
@@ -57,6 +87,7 @@ class ViewerViewModel @Inject constructor(
     private var observationEpoch = 0L
     private var closed = false
     private var unavailable = saved.get<Boolean>("viewer.unavailable") ?: false
+    private var leftByChange: com.mudlej.mjgallery.domain.media.MediaKey? = null
     private var advanceAfterRemoval = saved.get<Boolean>("viewer.advanceAfterRemoval") ?: false
 
     fun attach(width: Int, height: Int, handoff: ViewerFrame? = null) {
@@ -102,6 +133,7 @@ class ViewerViewModel @Inject constructor(
         if (closed) return
         val state = state.value
         if (state.request?.item?.key == settled.key) return
+        if (settled.key == leftByChange) return
         val page = state.pages.firstOrNull { it.media.key == settled.key }
         val source = page?.media ?: settled
         advanceAfterRemoval = false
@@ -118,8 +150,10 @@ class ViewerViewModel @Inject constructor(
                 candidates.sortedWith(compareBy(order) {
                     it.media.trashPosition ?: com.mudlej.mjgallery.domain.media.TrashPosition(null, it.media.key)
                 })
-            } else candidates.sortedWith(compareBy(timelinePositionComparator(request.collection.direction)) {
-                TimelinePosition(it.media.timelineInstant, it.media.dateAdded, it.media.key)
+            } else if (request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Hidden) {
+                candidates
+            } else candidates.sortedWith(compareBy(mediaPositionComparator(request.collection.field, request.collection.direction)) {
+                it.media.position(request.collection.field)
             })
         } else state.pages
         mutableState.value = state.copy(request = request, pages = pages, failed = false, confirmed = false,
@@ -140,6 +174,64 @@ class ViewerViewModel @Inject constructor(
         observe(request)
     }
 
+    fun hide() = changeHidden(ViewerMessage.HIDE_FAILED) { hidden.hide(it) }
+
+    fun requestUnhide() {
+        if (closed || state.value.request?.collection?.membership?.unhidesItems() != true) return
+        confirmUnhide(true)
+    }
+
+    fun cancelUnhide() = confirmUnhide(false)
+
+    fun unhide() {
+        confirmUnhide(false)
+        if (state.value.request?.collection?.membership?.unhidesItems() != true) return
+        changeHidden(ViewerMessage.UNHIDE_FAILED) { hidden.unhide(it) }
+    }
+
+    fun hideTipShown() {
+        viewModelScope.launch { withContext(NonCancellable) { preferences?.recordHideTipShown() } }
+    }
+
+    fun disableHideTip() {
+        viewModelScope.launch { withContext(NonCancellable) { preferences?.disableHideTip() } }
+    }
+
+    private fun confirmUnhide(asking: Boolean) {
+        mutableConfirmingUnhide.value = asking
+        saved["viewer.confirmUnhide"] = asking
+    }
+
+    private fun changeHidden(failure: ViewerMessage, change: suspend (List<com.mudlej.mjgallery.domain.media.MediaKey>) -> Int) {
+        val current = state.value
+        val request = current.request ?: return
+        if (closed || current.exitRequested) return
+        val index = current.pages.indexOfFirst { it.media.key == request.item.key }
+        val next = current.pages.getOrNull(index + 1)?.media ?: current.pages.getOrNull(index - 1)?.media
+        viewModelScope.launch {
+            val changed = try { withContext(NonCancellable) { change(listOf(request.item.key)) } } catch (_: android.database.sqlite.SQLiteException) {
+                mutableMessages.trySend(failure)
+                0
+            }
+            if (changed == 0 || closed) return@launch
+            val hiding = failure == ViewerMessage.HIDE_FAILED
+            val onItem = state.value.request?.item?.key == request.item.key
+            if (onItem && next == null) {
+                closedByHide = hiding
+                playback.select(null)
+                mutableState.value = state.value.copy(exitRequested = true)
+                return@launch
+            }
+            if (onItem && next != null) {
+                leftByChange = request.item.key
+                select(next)
+            }
+            if (hiding) preferences?.nextHideTip()?.let {
+                mutableMessages.trySend(if (it.offersOptOut) ViewerMessage.HIDE_TIP_WITH_OPT_OUT else ViewerMessage.HIDE_TIP)
+            }
+        }
+    }
+
     fun retry() {
         val request = state.value.request ?: return
         unavailable = false
@@ -152,13 +244,12 @@ class ViewerViewModel @Inject constructor(
         if (closed) return
         observation?.cancel()
         val epoch = ++observationEpoch
-        saved["viewer.request"] = request.toViewerBundle()
+        saved["viewer.request"] = encode(request)
         observation = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val windows = if (request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash) {
                 reader.observeTrash(request.collection, request.item.trashPosition
                     ?: com.mudlej.mjgallery.domain.media.TrashPosition(null, request.item.key))
-            } else reader.observe(request.collection, TimelinePosition(request.item.timelineInstant,
-                request.item.dateAdded, request.item.key))
+            } else reader.observe(request.collection, request.item.position(request.collection.field))
             windows.collect { result ->
                 val selected = state.value.request?.item
                 if (closed || epoch != observationEpoch || selected?.key != request.item.key ||
@@ -186,6 +277,7 @@ class ViewerViewModel @Inject constructor(
                             }
                             return@collect
                         }
+                        if (leftByChange != null && (window.before + window.after).any { it.key == leftByChange }) leftByChange = null
                         if (window.current == null) unavailable = true
                         saved["viewer.unavailable"] = unavailable
                         val current = if (unavailable) request.item else checkNotNull(window.current)
@@ -196,7 +288,7 @@ class ViewerViewModel @Inject constructor(
                         mutableState.value = ViewerState(updated, pages,
                             window.ordinal - window.before.size, window.count + if (window.current == null) 1 else 0,
                             confirmed = true)
-                        saved["viewer.request"] = updated.toViewerBundle()
+                        saved["viewer.request"] = encode(updated)
                         if (current.key.kind == MediaKind.IMAGE) still.confirm(current, !unavailable)
                         if (current.generationModified != request.item.generationModified || current.size != request.item.size ||
                             current.trashPosition != request.item.trashPosition) {
@@ -233,3 +325,5 @@ class ViewerViewModel @Inject constructor(
         still.clear()
     }
 }
+
+internal fun MediaCollectionMembership.unhidesItems(): Boolean = this is MediaCollectionMembership.Hidden && album == null

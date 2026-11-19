@@ -1,20 +1,10 @@
 package com.mudlej.mjgallery.library
 
 import android.content.Context
-import androidx.room.Room
-import androidx.room.RoomDatabase
 import com.mudlej.mjgallery.library.db.LibraryDatabase
 import com.mudlej.mjgallery.library.db.LibraryProjectionDao
 import com.mudlej.mjgallery.library.db.AlbumDao
-import com.mudlej.mjgallery.library.db.MIGRATION_1_2
-import com.mudlej.mjgallery.library.db.MIGRATION_2_3
-import com.mudlej.mjgallery.library.db.MIGRATION_3_4
-import com.mudlej.mjgallery.library.db.MIGRATION_4_5
-import com.mudlej.mjgallery.library.db.MIGRATION_6_7
-import com.mudlej.mjgallery.library.db.MIGRATION_7_8
-import com.mudlej.mjgallery.library.db.MIGRATION_8_9
-import com.mudlej.mjgallery.library.db.MIGRATION_5_6
-import com.mudlej.mjgallery.library.db.COLLECTION_PROJECTION_CALLBACK
+import com.mudlej.mjgallery.library.db.buildLibraryDatabase
 import com.mudlej.mjgallery.library.db.TimelineDao
 import dagger.Binds
 import dagger.Module
@@ -45,6 +35,7 @@ abstract class LibraryAuthorityBindings {
     @Binds abstract fun bindMutationConsentGateway(gateway: AndroidMutationConsentGateway): MutationConsentGateway
     @Binds abstract fun bindTrashReader(reader: RoomTrashReader): TrashReader
     @Binds abstract fun bindMediaShareValidator(validator: AndroidMediaShareValidator): MediaShareValidator
+    @Binds abstract fun bindMediaDetailsGateway(gateway: AndroidMediaDetailsGateway): MediaDetailsGateway
     @Binds abstract fun bindMediaSelectionReader(reader: RoomMediaSelectionReader): MediaSelectionReader
     @Binds abstract fun bindCoverReader(reader: RoomCoverReader): CoverReader
     @Binds abstract fun bindMediaReadAuthority(authority: LibraryMediaReadAuthority): com.mudlej.mjgallery.domain.media.MediaReadAuthority
@@ -55,13 +46,20 @@ abstract class LibraryAuthorityBindings {
     abstract fun bindInvalidationSource(
         source: AndroidLibraryInvalidationSource,
     ): LibraryInvalidationSource
-    @Binds abstract fun bindTimelineReader(reader: RoomTimelineReader): TimelineReader
+    @Binds abstract fun bindTimelineReader(reader: SortRoutingTimelineReader): TimelineReader
     @Binds abstract fun bindAlbumReader(reader: RoomAlbumReader): AlbumReader
     @Binds abstract fun bindAlbumWarmupReader(reader: RoomAlbumReader): AlbumWarmupReader
-    @Binds abstract fun bindTimelineWarmupReader(reader: RoomTimelineReader): TimelineWarmupReader
+    @Binds abstract fun bindAlbumDetailsReader(reader: RoomAlbumReader): AlbumDetailsReader
+    @Binds abstract fun bindStorageVolumeLabels(labels: AndroidStorageVolumeLabels): StorageVolumeLabels
+    @Binds abstract fun bindTimelineWarmupReader(reader: SortRoutingTimelineReader): TimelineWarmupReader
     @Binds abstract fun bindFolderReader(reader: RoomFolderReader): FolderReader
     @Binds abstract fun bindStartupPreviewWarmupReader(reader: RoomStartupPreviewWarmupReader): StartupPreviewWarmupReader
     @Binds abstract fun bindViewerReader(reader: RoomViewerReader): ViewerReader
+    @Binds abstract fun bindHiddenMedia(media: RoomHiddenMedia): HiddenMedia
+    @Binds abstract fun bindMemoriesReader(reader: RoomMemoriesReader): MemoriesReader
+    @Binds abstract fun bindMemoryProgressStore(store: RoomMemoryProgressStore): MemoryProgressStore
+    @Binds abstract fun bindMemorySources(sources: RoomMemorySources): MemorySources
+    @Binds abstract fun bindDateCorrections(resolver: CaptureDateResolver): DateCorrections
 }
 
 @Module
@@ -78,17 +76,16 @@ object LibraryModule {
     @Provides
     @Singleton
     fun libraryDatabase(@ApplicationContext context: Context): LibraryDatabase =
-        Room.databaseBuilder(context, LibraryDatabase::class.java, "mj-library.db")
-            .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-            .addCallback(COLLECTION_PROJECTION_CALLBACK)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
-            .build()
+        buildLibraryDatabase(context)
 
     @Provides
     fun projectionDao(database: LibraryDatabase): LibraryProjectionDao = database.libraryDao()
 
     @Provides
     fun timelineDao(database: LibraryDatabase): TimelineDao = database.timelineDao()
+
+    @Provides
+    fun captureDateDao(database: LibraryDatabase): com.mudlej.mjgallery.library.db.CaptureDateDao = database.captureDateDao()
 
     @Provides
     fun albumDao(database: LibraryDatabase): AlbumDao = database.albumDao()

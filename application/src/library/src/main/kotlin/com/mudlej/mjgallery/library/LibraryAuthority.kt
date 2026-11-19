@@ -122,9 +122,11 @@ data class StagedMedia(
     val expiresAtSeconds: Long? = null,
     val generationAdded: Long? = null,
     val dateTakenMillis: Long? = null,
+    val fileDated: Boolean = false,
 )
 
 interface SnapshotRunSink {
+    val idSweepAfterGeneration: Long? get() = null
     suspend fun stage(rows: List<StagedMedia>)
     suspend fun markAccessible(volumeName: String, kind: MediaKind, mediaStoreIds: List<Long>)
     suspend fun discardInaccessible(volumeName: String, kind: MediaKind)

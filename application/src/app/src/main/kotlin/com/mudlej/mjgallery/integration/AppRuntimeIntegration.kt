@@ -17,15 +17,14 @@ import com.mudlej.mjgallery.feature.browse.BrowseLayout
 import com.mudlej.mjgallery.feature.browse.BrowseRoot
 import com.mudlej.mjgallery.feature.browse.BrowseScreen
 import com.mudlej.mjgallery.feature.browse.BrowseState
-import com.mudlej.mjgallery.feature.memories.MemoriesCallbacks
-import com.mudlej.mjgallery.feature.memories.MemoriesContent
 import com.mudlej.mjgallery.feature.memories.MemoriesScreen
-import com.mudlej.mjgallery.feature.memories.MemoriesState
+import com.mudlej.mjgallery.feature.memories.MemoriesScreenState
 import com.mudlej.mjgallery.navigation.AboutKey
 import com.mudlej.mjgallery.navigation.AlbumKey
 import com.mudlej.mjgallery.navigation.FolderKey
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
+import com.mudlej.mjgallery.navigation.HiddenKey
 import com.mudlej.mjgallery.navigation.DiagnosticsKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
 import com.mudlej.mjgallery.navigation.LicensesKey
@@ -50,6 +49,7 @@ internal fun AppNavKey.processRouteCategory(): ProcessRouteCategory = when (this
     AboutKey -> ProcessRouteCategory.ABOUT
     LicensesKey, is LicenseDetailsKey -> ProcessRouteCategory.LICENSES
     DiagnosticsKey, DiagnosticExportReviewKey -> ProcessRouteCategory.DIAGNOSTICS
+    HiddenKey -> ProcessRouteCategory.TRASH
 }
 
 internal fun AppNavKey.toStageZeroProcessSummary(): ProcessSummaryState = ProcessSummaryState(
@@ -66,6 +66,7 @@ internal fun RootFeatureRoute(
     albumsContent: @Composable () -> Unit = {},
     foldersContent: @Composable () -> Unit = {},
     trashContent: @Composable () -> Unit = {},
+    memoriesContent: (@Composable () -> Unit)? = null,
     onRequestDeferredMediaAccess: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -88,22 +89,17 @@ internal fun RootFeatureRoute(
         return
     }
     if (destination == RootDestination.MEMORIES) {
-        val content: MemoriesContent<Any> = if (deferredMediaAccessAvailable) {
-            MemoriesContent.AuthorityUnavailable
-        } else {
-            MemoriesContent.PermissionRequired(MjPermissionScope.IMAGES_AND_VIDEOS)
-        }
-        val callbacks = remember(onRequestDeferredMediaAccess, onOpenSettings) {
-            MemoriesCallbacks<Any>(
-                onOpenMemory = { _, _ -> },
-                onRetry = {},
-                onRequestPermission = onRequestDeferredMediaAccess,
-                onOpenSettings = onOpenSettings,
-            )
+        if (memoriesContent != null) {
+            memoriesContent()
+            return
         }
         MemoriesScreen(
-            state = MemoriesState(content),
-            callbacks = callbacks,
+            state = if (deferredMediaAccessAvailable) MemoriesScreenState.Opening else MemoriesScreenState.PermissionRequired,
+            previewRenderer = { _, _ -> },
+            onOpenMemory = { _, _ -> },
+            onRequestAccess = onRequestDeferredMediaAccess,
+            onRetry = {},
+            onOpenSettings = onOpenSettings,
             modifier = modifier,
             layoutRegions = layoutRegions,
         )

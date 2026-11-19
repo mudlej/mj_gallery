@@ -136,7 +136,7 @@ class TimelineGenerationSwapCrashTest {
         )
         compose.waitUntil(TIMEOUT_MILLIS) { reader.replacementCollectionStarted.isCompleted }
         compose.onNodeWithTag("timeline-scroll-handle").assertExists()
-        compose.onNodeWithContentDescription("retained-$FIRST_GLOBAL_ORDINAL", substring = true)
+        compose.onNodeWithContentDescription("retained-$REPLACEMENT_TARGET_ORDINAL", substring = true)
             .assertExists()
 
         assertEquals(REPLACEMENT_PAGE_SIZE, reader.replacementPage.size)
@@ -181,7 +181,7 @@ class TimelineGenerationSwapCrashTest {
 
     private class GenerationSwapReader : TimelineReader {
         override suspend fun prepareNavigation(query: TimelineQuery) =
-            com.mudlej.mjgallery.domain.media.TimelineDayIndex.Builder(REVISION, query.timeZoneId).apply {
+            com.mudlej.mjgallery.domain.media.TimelineDayIndex.Builder(REVISION, query.dayZoneId).apply {
                 append(DAY.minusDays(1).toEpochDay(), TOTAL_ITEM_COUNT - STALE_GLOBAL_ORDINAL)
                 append(DAY.toEpochDay(), STALE_GLOBAL_ORDINAL)
             }.build().right()
@@ -221,7 +221,8 @@ class TimelineGenerationSwapCrashTest {
         const val FIRST_GLOBAL_ORDINAL = 100
         const val STALE_PAGE_INDEX = 85
         const val STALE_GLOBAL_ORDINAL = FIRST_GLOBAL_ORDINAL + STALE_PAGE_INDEX
-        const val STALE_GRID_SLOT_INDEX = STALE_PAGE_INDEX + 2
+        const val COLUMNS = 3
+        const val STALE_GRID_SLOT_INDEX = 1 + (STALE_GLOBAL_ORDINAL + COLUMNS - 1) / COLUMNS + 1
         const val REPLACEMENT_PAGE_SIZE = 60
         const val REPLACEMENT_LOCAL_INDEX = 30
         const val REPLACEMENT_TARGET_ORDINAL = FIRST_GLOBAL_ORDINAL + REPLACEMENT_LOCAL_INDEX

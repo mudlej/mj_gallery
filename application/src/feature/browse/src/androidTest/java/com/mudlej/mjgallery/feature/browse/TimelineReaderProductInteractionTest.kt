@@ -318,7 +318,7 @@ class TimelineReaderProductInteractionTest {
             if (query != snapshot.query) return TimelineReaderFailure.STALE_GENERATION.left()
             navigationIndex?.let { return it.right() }
             navigationBuilds++
-            return TimelineDayIndex.Builder(snapshot.presentationRevision, query.timeZoneId).apply {
+            return TimelineDayIndex.Builder(snapshot.presentationRevision, query.dayZoneId).apply {
                 values.asReversed().forEach { append(it.epochDay, 1) }
             }.build().also { navigationIndex = it }.right()
         }

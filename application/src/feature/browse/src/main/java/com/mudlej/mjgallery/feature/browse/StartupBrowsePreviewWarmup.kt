@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelineQuery
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.StartupPreviewWarmupReader
@@ -49,7 +48,7 @@ fun StartupBrowsePreviewWarmup(
             .map { it.toPreviewSource(albumsEdge, cover = true) }
         val folders = reader.rootFolderCovers(revision, locale, timeZone, PREVIEW_VIEWPORT_MAX_CANDIDATES).getOrNull().orEmpty()
             .map { it.toPreviewSource(folderEdge, cover = true) }
-        val timeline = reader.timelineStart(TimelineQuery(TimelineDirection.NEWEST_FIRST, timeZone), revision,
+        val timeline = reader.timelineStart(TimelineQuery(preferences.timelineSortDirection, timeZone, preferences.timelineSortField), revision,
             timelineCount.coerceIn(1, PREVIEW_VIEWPORT_MAX_CANDIDATES)).getOrNull().orEmpty()
             .map { it.toPreviewSource(timelineEdge) }
         value = StartupWarmupCandidates(revision, startupWarmupOrder(albums, folders, timeline))

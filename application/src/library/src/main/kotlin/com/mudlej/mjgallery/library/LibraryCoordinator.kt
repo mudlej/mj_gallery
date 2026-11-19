@@ -5,6 +5,7 @@ import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.library.db.AccessPhase
 import com.mudlej.mjgallery.library.db.LibraryProjectionDao
 import com.mudlej.mjgallery.library.db.ReconcileState
 import com.mudlej.mjgallery.library.db.VolumeCheckpointEntity
@@ -21,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -49,10 +51,13 @@ class LibraryCoordinator @Inject internal constructor(
     private val started = AtomicBoolean(false)
     private val exactInvalidations = ConcurrentHashMap.newKeySet<MediaKey>()
     private val canonicalInvalidations = ConcurrentHashMap.newKeySet<String>()
+    private val deltaInvalidations = ConcurrentHashMap.newKeySet<String>()
+    private val exactRetries = ConcurrentHashMap<MediaKey, Int>()
     private val volumesChanged = AtomicBoolean(false)
     private val drainRunning = AtomicBoolean(false)
     private val mountedVolumeNames = AtomicReference<Set<String>>(emptySet())
     private val volumeJobs = ConcurrentHashMap<String, Job>()
+    private val canonicalPreemption = CanonicalPreemption()
     private var stagingCleaned = false
     private val reconciliation = ProjectionReconciliation(
         permissionGateway, mountedVolumeGateway, mediaStoreGateway, dao, volumeGates,
@@ -174,8 +179,7 @@ class LibraryCoordinator @Inject internal constructor(
             }
             throw cancelled
         } finally {
-            val ready = mutableState.value as? LibraryState.Ready
-            if (ready?.refreshing == true) mutableState.value = ready.copy(refreshing = false)
+            mutableState.update { (it as? LibraryState.Ready)?.takeIf(LibraryState.Ready::refreshing)?.copy(refreshing = false) ?: it }
         }
     }
 
@@ -187,8 +191,8 @@ class LibraryCoordinator @Inject internal constructor(
         var published = dao.readPublishedProjection()
         val cachedProjection = published
         if (cachedProjection?.scope == initialScope && !cachedProjection.albumMetadataReady) {
-            mutableState.value = LibraryState.Ready(initialScope, cachedProjection.itemCount,
-                cachedProjection.presentationRevision, refreshing = true, visibility = cachedProjection.visibility())
+            publish(LibraryState.Ready(initialScope, cachedProjection.itemCount,
+                cachedProjection.presentationRevision, refreshing = true, visibility = cachedProjection.visibility()))
             if (dao.rebuildCachedCollectionProjectionIfRequired()) published = dao.readPublishedProjection()
         }
 
@@ -223,14 +227,14 @@ class LibraryCoordinator @Inject internal constructor(
                 backgroundProjection.compatibleWith(fence.value, initialVolumes, selectedRetry)
             ) {
                 updateRegistrations(initialScope, initialVolumes)
-                mutableState.value = LibraryState.Ready(
+                publish(LibraryState.Ready(
                     scope = initialScope,
                     itemCount = backgroundProjection.itemCount,
                     presentationRevision = backgroundProjection.presentationRevision,
                     refreshFailed = (mutableState.value as? LibraryState.Ready)?.refreshFailed == true,
                     refreshing = true,
                     visibility = backgroundProjection.visibility(),
-                )
+                ))
                 return reconcileCanonicalBatch(initialVolumes)
             }
         }
@@ -297,6 +301,7 @@ class LibraryCoordinator @Inject internal constructor(
             is LibraryInvalidation.Exact -> {
                 exactInvalidations.add(invalidation.key)
                 scheduleExactDrain(invalidation.key.volumeName)
+                canonicalPreemption.preempt()
             }
             is LibraryInvalidation.Collection ->
                 canonicalInvalidations.add(invalidation.volumeName)
@@ -315,7 +320,7 @@ class LibraryCoordinator @Inject internal constructor(
 
     private fun scheduleInvalidationDrain() {
         if (
-            !started.get() || accessCheckRunning.get() || pendingAccessCheck.get() != null ||
+            !started.get() || accessCheckRunning.get() || pendingAccessCheck.get() != null || volumeJobs.isNotEmpty() ||
             !workRunning.compareAndSet(false, true)
         ) return
         check(drainRunning.compareAndSet(false, true))
@@ -324,11 +329,13 @@ class LibraryCoordinator @Inject internal constructor(
                 while (true) {
                     val hadVolumeChange = volumesChanged.getAndSet(false)
                     val canonicalBatch = drainSet(canonicalInvalidations)
-                    if (!hadVolumeChange && canonicalBatch.isEmpty()) break
+                    val deltaBatch = drainSet(deltaInvalidations)
+                    if (!hadVolumeChange && canonicalBatch.isEmpty() && deltaBatch.isEmpty()) break
                     if (hadVolumeChange) reconcileMountedVolumes()
-                    val result = reconcileCanonicalBatch(
-                        canonicalBatch + drainSet(canonicalInvalidations),
-                    )
+                    val batch = canonicalBatch + drainSet(canonicalInvalidations)
+                    val deltaOnly = deltaBatch - batch
+                    val result = canonicalPreemption.run { reconcileCanonicalBatch(batch + deltaOnly, deltaOnly) }
+                    if (result == null) { canonicalInvalidations.addAll(batch); deltaInvalidations.addAll(deltaOnly); break }
                     if (result.stale) {
                         refreshWithOneStaleRetry(RefreshTrigger.RETRY, result.failed)
                     } else if (result.failed) {
@@ -354,7 +361,7 @@ class LibraryCoordinator @Inject internal constructor(
     private fun schedulePendingWork() {
         if (!started.get() || !processScope.coroutineContext.job.isActive) return
         exactInvalidations.map(MediaKey::volumeName).toSet().forEach(::scheduleExactDrain)
-        if (volumesChanged.get() || canonicalInvalidations.isNotEmpty()) {
+        if (volumesChanged.get() || canonicalInvalidations.isNotEmpty() || deltaInvalidations.isNotEmpty()) {
             scheduleInvalidationDrain()
         } else if (pendingRefresh.get() != null) {
             scheduleRefresh()
@@ -412,28 +419,17 @@ class LibraryCoordinator @Inject internal constructor(
 
     private suspend fun reconcileExact(key: MediaKey) {
         if (key.volumeName !in mountedVolumeNames.get()) return
-        val projection = dao.readPublishedProjection()
-        if (projection == null) {
-            canonicalInvalidations.add(key.volumeName)
-            return
-        }
+        val projection = dao.projectionSnapshot()?.takeIf { it.phase == AccessPhase.READY }
+        if (projection == null) { canonicalInvalidations.add(key.volumeName); return }
         val scope = permissionGateway.currentScope()
         if (projection.scope != scope || !scope.allows(key.kind)) return
         val beforeFence = mediaStoreGateway.currentFence(setOf(key.volumeName))
-        if (beforeFence is Either.Left) {
-            canonicalInvalidations.add(key.volumeName)
-            return
-        }
+        if (beforeFence is Either.Left) { canonicalInvalidations.add(key.volumeName); return }
         val exact = mediaStoreGateway.queryExact(key)
-        if (exact is Either.Left) {
-            canonicalInvalidations.add(key.volumeName)
-            return
-        }
+        if (exact is Either.Left) { canonicalInvalidations.add(key.volumeName); return }
         val currentFence = mediaStoreGateway.currentFence(setOf(key.volumeName))
-        if (currentFence is Either.Left || currentFence != beforeFence) {
-            canonicalInvalidations.add(key.volumeName)
-            return
-        }
+        if (currentFence is Either.Left) { canonicalInvalidations.add(key.volumeName); return }
+        if (currentFence != beforeFence) return retryExact(key)
         val checkpoint = dao.checkpoint(key.volumeName)
         val fence = (currentFence as Either.Right).value.volumes[key.volumeName]
         if (checkpoint == null || fence == null) {
@@ -448,10 +444,11 @@ class LibraryCoordinator @Inject internal constructor(
             opaqueVersion = fence.opaqueVersion,
             durableGeneration = fence.generation,
         )
+        var fenceMoved = false
         val committed = volumeGates.withVolume(key.volumeName) {
-            val commitFence = mediaStoreGateway.currentFence(setOf(key.volumeName))
+            fenceMoved = mediaStoreGateway.currentFence(setOf(key.volumeName)) != currentFence
             if (
-                commitFence != currentFence ||
+                fenceMoved ||
                 key.volumeName !in mountedVolumeGateway.currentSpecificVolumes() ||
                 permissionGateway.currentScope() != scope
             ) {
@@ -465,14 +462,22 @@ class LibraryCoordinator @Inject internal constructor(
                     keyKind = key.kind,
                     keyId = key.mediaStoreId,
                     trashItem = row?.takeIf { !it.isPending && it.isTrashed }?.toTrashItem(projection.accessEpoch),
+                    fileDated = row?.fileDated == true,
                 )
             }
         }
+        if (fenceMoved) return retryExact(key)
+        exactRetries.remove(key)
         if (committed) publishLiveProjection(refreshFailed = false)
-        canonicalInvalidations.add(key.volumeName)
+        (if (committed) deltaInvalidations else canonicalInvalidations).add(key.volumeName)
     }
 
-    private suspend fun reconcileCanonicalBatch(volumeNames: Set<String>): RefreshResult {
+    private fun retryExact(key: MediaKey) {
+        if (exactRetries.merge(key, 1, Int::plus)!! <= MAX_EXACT_RETRIES) exactInvalidations.add(key)
+        else canonicalInvalidations.add(key.volumeName).also { exactRetries.remove(key) }
+    }
+
+    private suspend fun reconcileCanonicalBatch(volumeNames: Set<String>, deltaOnly: Set<String> = emptySet()): RefreshResult {
         if (volumeNames.isEmpty()) return RefreshResult()
         val projection = dao.readPublishedProjection() ?: return RefreshResult(stale = true)
         if (projection.scope != permissionGateway.currentScope() || !projection.albumMetadataReady) {
@@ -483,7 +488,7 @@ class LibraryCoordinator @Inject internal constructor(
             supervisorScope {
                 val pending = volumeNames.intersect(mountedVolumeNames.get()).sorted().associateWith { volume ->
                     async {
-                        reconciliation.canonical(volume, projection).also {
+                        reconciliation.canonical(volume, projection, volume !in deltaOnly).also {
                             if (it == ReconciliationOutcome.FAILED) failureObserved.set(true)
                         }
                     }
@@ -516,10 +521,7 @@ class LibraryCoordinator @Inject internal constructor(
                 }
             }
         } catch (cancelled: CancellationException) {
-            val ready = mutableState.value as? LibraryState.Ready
-            if (ready != null && failureObserved.get()) {
-                mutableState.value = ready.copy(refreshFailed = true)
-            }
+            if (failureObserved.get()) mutableState.update { (it as? LibraryState.Ready)?.copy(refreshFailed = true) ?: it }
             throw cancelled
         }
         if (outcomes.all { it == ReconciliationOutcome.COMPLETE } && volumeNames.containsAll(mountedVolumeNames.get())) dao.markTrashInitialized()
@@ -546,7 +548,7 @@ class LibraryCoordinator @Inject internal constructor(
         }
         val readyVolumes = projection.readyVolumeNames(mountedVolumeNames.get())
         updateRegistrations(projection.scope, readyVolumes)
-        mutableState.value = if (scope.bothDenied) {
+        publish(if (scope.bothDenied) {
             LibraryState.Denied(scope)
         } else if (refreshFailed && projection.itemCount == 0) {
             LibraryState.Unavailable(projection.scope, null)
@@ -559,14 +561,10 @@ class LibraryCoordinator @Inject internal constructor(
                 refreshing = refreshing,
                 visibility = projection.visibility(),
             )
-        }
+        })
     }
 
-    private fun <T> drainSet(values: MutableSet<T>): Set<T> = buildSet {
-        values.forEach { value ->
-            if (values.remove(value)) add(value)
-        }
-    }
+    private fun publish(candidate: LibraryState) = mutableState.update { it.keepingNewerRevision(candidate) }
 
     private fun drainExact(volumeName: String): Set<MediaKey> = buildSet {
         exactInvalidations.forEach { key ->
@@ -586,7 +584,9 @@ class LibraryCoordinator @Inject internal constructor(
         .map(VolumeCheckpointEntity::volumeName)
         .toSet()
 
+    internal suspend fun republish() { dao.readPublishedProjection()?.let { projection -> mutableState.update { it.advancedTo(projection) } } }
+
     private data class RefreshResult(val stale: Boolean = false, val failed: Boolean = false)
-
-
 }
+
+private const val MAX_EXACT_RETRIES = 3

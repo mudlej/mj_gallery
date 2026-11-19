@@ -62,6 +62,9 @@ interface AnimatedMediaEngine {
     fun togglePlayback()
     fun seek(positionMs: Long)
     fun pause()
+    fun setPlaying(playing: Boolean) {
+        if (playing != state.value.playing) togglePlayback()
+    }
     fun close(): Job
     fun trimMemory()
 
@@ -75,4 +78,8 @@ interface AnimatedMediaEngine {
         modifier: Modifier = Modifier,
         onClick: () -> Unit,
     )
+
+    @Composable
+    fun Plain(source: MediaTile, width: Int, height: Int, modifier: Modifier) =
+        Frame(source, width, height, "", "", modifier) {}
 }

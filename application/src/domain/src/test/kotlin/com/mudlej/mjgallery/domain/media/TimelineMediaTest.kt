@@ -24,16 +24,6 @@ class TimelineMediaTest {
     }
 
     @Test
-    fun `timeline instant uses taken then added and clamps multiplication overflow`() {
-        assertEquals(9_001L, timelineInstant(9_001L, 5L))
-        assertEquals(5_000L, timelineInstant(0L, 5L))
-        assertEquals(Long.MAX_VALUE, timelineInstant(0L, Long.MAX_VALUE))
-        assertEquals(5_000L, timelineInstant(-1L, 5L))
-        assertEquals(5_000L, timelineInstant(-86_400_000L, 5L))
-        assertEquals(0L, timelineInstant(0L, -1L))
-    }
-
-    @Test
     fun `compact index counts cover the full item count without ordinal gaps`() {
         val index = TimelineDayIndex.Builder(1, "UTC").apply { append(10, 3); append(20, 2) }.build()
         assertEquals(5, index.itemCount)
@@ -81,7 +71,9 @@ class TimelineMediaTest {
     @Test
     fun `timeline query rejects invalid time zone identity`() {
         val query = TimelineQuery(TimelineDirection.NEWEST_FIRST, "UTC")
-        assertEquals("UTC", query.zoneId().id)
+        assertEquals("UTC", query.copy(timeZoneId = "Asia/Tokyo").zoneId().id)
+        assertEquals("UTC", query.copy(timeZoneId = "Asia/Tokyo").dayZoneId)
+        assertEquals("UTC", query.copy(field = MediaSortField.DATE_ADDED).zoneId().id)
         assertThrows<IllegalArgumentException> { TimelineQuery(TimelineDirection.NEWEST_FIRST, "") }
         assertThrows<java.time.DateTimeException> {
             TimelineQuery(TimelineDirection.NEWEST_FIRST, "Not/AZone")

@@ -52,6 +52,7 @@ import com.mudlej.mjgallery.media.PreviewRequest
 import com.mudlej.mjgallery.library.TransferKind
 
 typealias MediaTransferAction = (TransferKind, List<MediaTile>, () -> Unit) -> Unit
+typealias MediaHideAction = (List<MediaTile>, () -> Unit) -> Unit
 
 @Composable
 internal fun rememberMediaSelection(
@@ -70,7 +71,7 @@ internal fun rememberMediaSelection(
 }
 
 @Composable
-internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, onRetry: () -> Unit, onShare: (List<MediaTile>) -> Unit, onTrash: (List<MediaTile>) -> Unit = {}, onTransfer: MediaTransferAction? = null) {
+internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, onRetry: () -> Unit, onShare: (List<MediaTile>) -> Unit, onTrash: (List<MediaTile>) -> Unit = {}, onTransfer: MediaTransferAction? = null, onHide: MediaHideAction? = null, onDetails: ((MediaTile) -> Unit)? = null) {
     val count = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(state.items.size)
     val title = pluralStringResource(R.plurals.browse_selection_count, state.items.size, count)
     MjTopAppBar(
@@ -85,17 +86,30 @@ internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, 
             if (state.failed) MjTopAppBarIconButton(MjIconGlyph.REFRESH, stringResource(R.string.browse_timeline_retry), onRetry)
             MjTopAppBarIconButton(MjIconGlyph.SHARE, stringResource(R.string.browse_share),
                 { onShare(state.items.values.toList()) }, enabled = state.active && state.verified)
-            if (onTransfer != null) MjOverflowMenu(listOf(
-                MjOverflowItem(stringResource(R.string.browse_transfer_copy), state.active && state.verified) {
-                    onTransfer(TransferKind.COPY, state.items.values.toList(), onClear)
-                },
-                MjOverflowItem(stringResource(R.string.browse_transfer_move), state.active && state.verified) {
-                    onTransfer(TransferKind.MOVE, state.items.values.toList(), onClear)
-                },
-            ))
+            val enabled = state.active && state.verified
+            val overflow = buildList {
+                if (onTransfer != null) {
+                    add(MjOverflowItem(stringResource(R.string.browse_transfer_copy), enabled) {
+                        onTransfer(TransferKind.COPY, state.items.values.toList(), onClear)
+                    })
+                    add(MjOverflowItem(stringResource(R.string.browse_transfer_move), enabled) {
+                        onTransfer(TransferKind.MOVE, state.items.values.toList(), onClear)
+                    })
+                }
+                if (onHide != null) add(MjOverflowItem(stringResource(R.string.browse_hide), enabled) {
+                    onHide(state.items.values.toList(), onClear)
+                })
+                if (onDetails != null) {
+                    val target = state.detailsTarget()
+                    add(MjOverflowItem(stringResource(R.string.browse_details), target != null) { target?.let(onDetails) })
+                }
+            }
+            if (overflow.isNotEmpty()) MjOverflowMenu(overflow, inTopAppBar = true)
         },
     )
 }
+
+internal fun MediaSelectionState.detailsTarget(): MediaTile? = items.values.singleOrNull()?.takeIf { verified }
 
 @Composable
 internal fun rememberSelectableMediaPreview(

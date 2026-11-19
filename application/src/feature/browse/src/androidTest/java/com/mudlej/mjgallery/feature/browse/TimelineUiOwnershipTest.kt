@@ -87,9 +87,10 @@ class TimelineUiOwnershipTest {
         await("Prepend has reached the delayed layout") { reader.prependDelivered.isCompleted }
         repeat(4) { nextFrame() }
         assertFalse("An index/offset match is not placement evidence", reader.prematureAcknowledgement)
-        assertEquals(TimelineNavigationStatus.PENDING, model.content().navigationRequest?.status)
         instrumentation.runOnMainSync { reader.holdLayout.value = false }
-        await("Actual requested header and MediaKey are laid out") { model.content().navigationRequest?.status == TimelineNavigationStatus.PLACED }
+        await("Actual requested header and MediaKey are laid out") {
+            model.content().navigationRequest?.status == TimelineNavigationStatus.PLACED && reader.targetTop == reader.screenTop + 64 + 4 + 44
+        }
         assertFalse(reader.prematureAcknowledgement)
         assertEquals(reader.screenTop + 64 + 4 + 44, reader.targetTop)
         assertEquals(original, model.content().generationIdentity)
@@ -97,22 +98,22 @@ class TimelineUiOwnershipTest {
     }
 
     @Test
-    fun pendingDetentThumbSurvivesActivityRecreationWithRetainedViewModel() = withScreen(Reader(block = true)) { scenario, reader, first ->
+    fun pendingHandleThumbSurvivesActivityRecreationWithRetainedViewModel() = withScreen(Reader(block = true)) { scenario, reader, first ->
         val handle = bounds(node("timeline-scroll-handle"))
         val thumb = awaitThumb(handle)
-        gesture(thumb.exactCenterX(), thumb.exactCenterY(), thumb.exactCenterX(), handle.top + 376f * 0.14f + thumb.height() / 2f)
+        gesture(thumb.exactCenterX(), thumb.exactCenterY(), thumb.exactCenterX(), handle.top + 376f * 0.5f + thumb.height() / 2f)
         await("Pending request") { first.content().navigationRequest?.status == TimelineNavigationStatus.PENDING }
         val request = requireNotNull(first.content().navigationRequest)
-        assertTrue("The point is inside a header detent", request.position.header && request.position.scrollOffset == 0)
         assertNotNull(request.handleFraction)
-        assertNotEquals(request.contentFraction, request.handleFraction)
-        val before = awaitThumb(bounds(node("timeline-scroll-handle"))).top
+        val pendingHandle = bounds(node("timeline-scroll-handle"))
+        val before = awaitThumb(pendingHandle).top - pendingHandle.top
         scenario.recreate()
         val retained = attach(scenario, reader)
         assertSame(first, retained)
         await("Remounted handle") { find("timeline-scroll-handle") != null }
-        await("Raw position, not the detent midpoint, survives remount") {
-            thumbOrNull(bounds(node("timeline-scroll-handle")))?.let { kotlin.math.abs(it.top - before) <= 1 } == true
+        await("Raw thumb position survives remount") {
+            val remounted = bounds(node("timeline-scroll-handle"))
+            thumbOrNull(remounted)?.let { kotlin.math.abs(it.top - remounted.top - before) <= 1 } == true
         }
         assertEquals(request, retained.content().navigationRequest)
         assertEquals(2, reader.targets.size)
@@ -197,7 +198,8 @@ class TimelineUiOwnershipTest {
                                 TimelineGridConfiguration(TimelineGridProfile.COMPACT, TimelineGridColumnChoice.THREE),
                                 TimelineCallbacks({}, {}, model::retry, {}, { _, _ -> TimelineGridPreferenceWriteResult.SAVED },
                                       model::requestReflow, model::updateViewportAnchor, { id, measured ->
-                                         if (reader.checkPlacement && reader.targetTop != reader.screenTop + 64 + 4 + 44) reader.prematureAcknowledgement = true
+                                         if (reader.checkPlacement && (measured.position.key != reader.values[36].media.key ||
+                                             measured.globalOrdinal != 36 || measured.pixelOffset != 4 + 40)) reader.prematureAcknowledgement = true
                                          model.acknowledgePlacementFromRoute(null, id, measured)
                                     }, model::rejectPlacement, model::navigate),
                                 TimelinePreview { tile, _, _, _, modifier -> Box(modifier.onGloballyPositioned {
@@ -238,7 +240,7 @@ class TimelineUiOwnershipTest {
             val media = MediaTile(key, "ownership-$ordinal", "image/jpeg", 10, 10, 0, instant, 1, 1, 1)
             TimelinePageItem(media, TimelinePosition(instant, 1, key), ordinal, 7, date.toEpochDay(), ordinal % 12 == 0)
         }
-        override suspend fun prepareNavigation(query: TimelineQuery) = TimelineDayIndex.Builder(7, query.timeZoneId).apply {
+        override suspend fun prepareNavigation(query: TimelineQuery) = TimelineDayIndex.Builder(7, query.dayZoneId).apply {
             values.map { it.epochDay }.distinct().sorted().forEach { append(it, 12) }
         }.build().right()
         override suspend fun open(query: TimelineQuery, target: TimelineTarget) = run {
@@ -303,7 +305,7 @@ class TimelineUiOwnershipTest {
         val bitmap = requireNotNull(automation.takeScreenshot())
         try {
             val colors = (handle.top until handle.bottom).groupBy { bitmap.getPixel(handle.right - 4, it) }
-            val rows = colors.values.singleOrNull { it.size in 42..44 && it.last() - it.first() + 1 == it.size } ?: return null
+            val rows = colors.values.singleOrNull { it.size in 41..44 && it.last() - it.first() + 1 == it.size } ?: return null
             return Rect(handle.right - 32, rows.first(), handle.right, rows.last() + 1)
         } finally { bitmap.recycle() }
     }

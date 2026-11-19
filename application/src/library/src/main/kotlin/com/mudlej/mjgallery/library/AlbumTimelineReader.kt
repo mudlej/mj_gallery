@@ -5,6 +5,7 @@ import arrow.core.left
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
+import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.TimelineQuery
 
@@ -21,20 +22,20 @@ class AlbumTimelineReader(
             is TimelineTarget.Ordinal -> AlbumContentTarget.Ordinal(target.value)
             is TimelineTarget.Fraction -> AlbumContentTarget.Fraction(target.value)
             is TimelineTarget.Media -> AlbumContentTarget.Media(target.fallbackPosition, 0)
-            is TimelineTarget.Date -> when (val days = prepareNavigation(query)) {
+            is TimelineTarget.Date -> if (!query.field.grouped) AlbumContentTarget.Start else when (val days = prepareNavigation(query)) {
                 is Either.Left -> return days
                 is Either.Right -> {
                     navigationIndex = days.value
-                    AlbumContentTarget.Ordinal(days.value.newestFirstOrdinal(target.epochDay))
+                    AlbumContentTarget.Ordinal(days.value.displayOrdinal(target.epochDay, query.direction))
                 }
             }
         }
-        val opened = when (val result = albums.openAlbum(album, query.timeZoneId, albumTarget)) {
+        val opened = when (val result = albums.openAlbum(album, query.dayZoneId, albumTarget, query.direction, query.field)) {
             is Either.Left -> return result.value.toTimelineFailure().left()
             is Either.Right -> result.value
         }
-        if (opened.album != album || opened.timeZoneId != query.timeZoneId || navigationIndex?.let {
-                it.presentationRevision != opened.presentationRevision || it.itemCount != opened.itemCount || it.timeZoneId != query.timeZoneId
+        if (opened.album != album || opened.timeZoneId != query.dayZoneId || navigationIndex?.let {
+                it.presentationRevision != opened.presentationRevision || it.itemCount != opened.itemCount || it.timeZoneId != query.dayZoneId
             } == true) return TimelineReaderFailure.STALE_GENERATION.left()
         val snapshot = TimelineReaderSnapshot(query, opened.presentationRevision, opened.itemCount)
         if (target is TimelineTarget.Ordinal && target.snapshot != snapshot) return TimelineReaderFailure.STALE_GENERATION.left()
@@ -47,23 +48,30 @@ class AlbumTimelineReader(
     }
 
     override suspend fun prepareNavigation(query: TimelineQuery): Either<TimelineReaderFailure, TimelineDayIndex> =
-        albums.albumDays(album, query.timeZoneId).mapLeft { it.toTimelineFailure() }
+        albums.albumDays(album, query.dayZoneId, query.field).mapLeft { it.toTimelineFailure() }
 
     override fun counters() = TimelineReaderCounters(0, 0, 0, 0, 0, 0, 0, 0, 0)
 
     override suspend fun neighbors(query: TimelineQuery, revision: Long, anchor: TimelinePosition,
         side: PreviewNeighborSide, limit: Int): Either<TimelineReaderFailure, List<MediaTile>> =
-        warmup?.neighbors(album, revision, anchor, side, limit)?.mapLeft { it.toTimelineFailure() }
+        warmup?.neighbors(album, revision, anchor, side, limit, query.direction, query.field)?.mapLeft { it.toTimelineFailure() }
             ?: TimelineReaderFailure.NOT_READY.left()
 }
 
-internal fun TimelineDayIndex.newestFirstOrdinal(epochDay: Long): Int {
-    var newer = 0
-    for (index in size - 1 downTo 0) {
-        if (epochDay(index) <= epochDay) break
-        newer += count(index)
+internal fun TimelineDayIndex.displayOrdinal(epochDay: Long, direction: TimelineDirection): Int {
+    var preceding = 0
+    if (direction == TimelineDirection.NEWEST_FIRST) {
+        for (index in size - 1 downTo 0) {
+            if (epochDay(index) <= epochDay) break
+            preceding += count(index)
+        }
+    } else {
+        for (index in 0 until size) {
+            if (epochDay(index) >= epochDay) break
+            preceding += count(index)
+        }
     }
-    return newer.coerceAtMost(itemCount - 1).coerceAtLeast(0)
+    return preceding.coerceAtMost(itemCount - 1).coerceAtLeast(0)
 }
 
 internal fun AlbumReaderFailure.toTimelineFailure() = when (this) {

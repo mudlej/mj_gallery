@@ -17,7 +17,7 @@ internal object CollectionProjectionSql {
         WHERE (:volumeName IS NULL OR m.volumeName = :volumeName)
           AND ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
             OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
-    """
+    """ + NOT_HIDDEN
 
     const val REBUILD_ALBUMS = """
         WITH ranked AS (

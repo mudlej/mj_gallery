@@ -189,19 +189,13 @@ class LibraryMigrationTest {
             LibraryDatabase::class.java,
             VERSION_FOUR_DATABASE,
         ).addCallback(COLLECTION_PROJECTION_CALLBACK)
-            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+            .addMigrations(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20).build()
         try {
             runBlocking {
                 val dao = database.libraryDao()
-                assertEquals(false, requireNotNull(dao.readPublishedProjection()).albumMetadataReady)
-                assertTrue(dao.rebuildCachedCollectionProjectionIfRequired())
-                val rebuilt = requireNotNull(dao.readPublishedProjection())
-                assertTrue(rebuilt.albumMetadataReady)
-                assertEquals(1, rebuilt.itemCount)
-                assertEquals("Pictures/Trips/", database.albumDao()
-                    .catalogStart(rebuilt.presentationRevision, 1).single().relativePath)
-                assertEquals(1, dao.mediaRowsForTest().size)
-                assertEquals(1, dao.stagingCountForTest("unfinished"))
+                assertEquals(null, dao.readPublishedProjection())
+                assertEquals(0, dao.mediaRowsForTest().size)
+                assertEquals(null, dao.checkpoint("external_primary"))
             }
         } finally {
             database.close()
@@ -465,50 +459,13 @@ class LibraryMigrationTest {
             LibraryDatabase::class.java,
             VERSION_THREE_DATABASE,
         ).addCallback(COLLECTION_PROJECTION_CALLBACK)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17, MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20).build()
         try {
             runBlocking {
                 val dao = database.libraryDao()
-                val before = requireNotNull(dao.readPublishedProjection())
-                assertEquals(1, before.itemCount)
-                assertEquals(false, before.albumMetadataReady)
-                assertTrue(dao.mediaRowsForTest().single().relativePath == null)
-
-                val run = "migration-album-backfill"
-                dao.insertStaging(
-                    listOf(
-                        ReconcileStagingEntity(
-                            runId = run,
-                            volumeName = "external_primary",
-                            kind = MediaKind.IMAGE,
-                            mediaStoreId = 8,
-                            relativePath = "DCIM/Camera/",
-                            displayName = "eight.jpg",
-                            mimeType = "image/jpeg",
-                            width = 1,
-                            height = 1,
-                            durationMillis = 0,
-                            timelineInstant = 800,
-                            dateAdded = 8,
-                            generationModified = 17,
-                            size = 2,
-                            candidateAccessEpoch = 11,
-                        ),
-                    ),
-                )
-                val checkpoint = requireNotNull(dao.checkpoint("external_primary"))
-                assertTrue(
-                    dao.publishBackgroundSnapshot(
-                        run,
-                        11,
-                        MediaAccessScope(MediaGrant.FULL, MediaGrant.FULL),
-                        listOf(checkpoint),
-                    ),
-                )
-                val after = requireNotNull(dao.readPublishedProjection())
-                assertEquals(1, after.itemCount)
-                assertTrue(after.albumMetadataReady)
-                assertEquals("DCIM/Camera/", dao.mediaRowsForTest().single().relativePath)
+                assertEquals(null, dao.readPublishedProjection())
+                assertEquals(0, dao.mediaRowsForTest().size)
+                assertEquals(null, dao.checkpoint("external_primary"))
             }
         } finally {
             database.close()

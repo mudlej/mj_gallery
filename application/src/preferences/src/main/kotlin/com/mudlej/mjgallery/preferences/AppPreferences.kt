@@ -2,6 +2,8 @@ package com.mudlej.mjgallery.preferences
 
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
+import com.mudlej.mjgallery.domain.media.MediaSortField
+import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import kotlinx.coroutines.flow.Flow
@@ -91,10 +93,23 @@ enum class MediaGridSurface {
     FOLDER_MEDIA,
 }
 
+val TIMELINE_SORT_FIELDS = listOf(MediaSortField.DATE_TAKEN, MediaSortField.DATE_ADDED)
+
+enum class MediaSortSurface {
+    TIMELINE,
+    ALBUM_CONTENT,
+}
+
 @Serializable
 enum class CollectionLayout {
     GRID,
     LIST,
+}
+
+@Serializable
+enum class ShareChoice {
+    ORIGINAL,
+    WITHOUT_METADATA,
 }
 
 @Serializable
@@ -113,7 +128,15 @@ data class AppPreferences(
     val expandedFolderMediaGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
     val albumsLayout: CollectionLayout = CollectionLayout.GRID,
     val foldersLayout: CollectionLayout = CollectionLayout.LIST,
+    val timelineSortDirection: TimelineDirection = TimelineDirection.NEWEST_FIRST,
+    val albumContentSortDirection: TimelineDirection = TimelineDirection.NEWEST_FIRST,
+    val albumContentSortField: MediaSortField = MediaSortField.DATE_TAKEN,
+    val timelineSortField: MediaSortField = MediaSortField.DATE_TAKEN,
     val navigationAnimations: Boolean = true,
+    val confirmTrash: Boolean = true,
+    val shareChoice: ShareChoice? = null,
+    val hideTipShown: Int = 0,
+    val hideTipEnabled: Boolean = true,
     val secondaryRoutes: List<SecondaryRouteDescriptor> = emptyList(),
 ) {
     fun timelineGridColumns(profile: TimelineGridProfile): TimelineGridColumnChoice = when (profile) {
@@ -125,6 +148,16 @@ data class AppPreferences(
         MediaGridSurface.ALBUMS -> if (profile == TimelineGridProfile.COMPACT) albumsGridDensity else expandedAlbumsGridDensity
         MediaGridSurface.ALBUM_CONTENT -> if (profile == TimelineGridProfile.COMPACT) albumContentGridDensity else expandedAlbumContentGridDensity
         MediaGridSurface.FOLDER_MEDIA -> if (profile == TimelineGridProfile.COMPACT) folderMediaGridDensity else expandedFolderMediaGridDensity
+    }
+
+    fun sortDirection(surface: MediaSortSurface): TimelineDirection = when (surface) {
+        MediaSortSurface.TIMELINE -> timelineSortDirection
+        MediaSortSurface.ALBUM_CONTENT -> albumContentSortDirection
+    }
+
+    fun sortField(surface: MediaSortSurface): MediaSortField = when (surface) {
+        MediaSortSurface.TIMELINE -> timelineSortField
+        MediaSortSurface.ALBUM_CONTENT -> albumContentSortField
     }
 }
 
@@ -179,5 +212,19 @@ interface PreferenceStore {
 
     suspend fun updateFoldersLayout(layout: CollectionLayout): Either<PreferenceUpdateFailure, Unit>
 
+    suspend fun updateSort(
+        surface: MediaSortSurface,
+        field: MediaSortField,
+        direction: TimelineDirection,
+    ): Either<PreferenceUpdateFailure, Unit>
+
     suspend fun updateNavigationAnimations(enabled: Boolean): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun updateConfirmTrash(enabled: Boolean): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun updateShareChoice(choice: ShareChoice?): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun disableHideTip(): Either<PreferenceUpdateFailure, Unit>
 }

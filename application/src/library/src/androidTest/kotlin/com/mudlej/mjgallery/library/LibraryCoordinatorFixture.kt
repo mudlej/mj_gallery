@@ -12,6 +12,7 @@ import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.library.db.AccessPhase
 import com.mudlej.mjgallery.library.db.COLLECTION_PROJECTION_CALLBACK
+import com.mudlej.mjgallery.library.db.LIBRARY_MIGRATIONS
 import com.mudlej.mjgallery.library.db.LibraryDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -20,14 +21,15 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 
-internal class LibraryCoordinatorFixture(databaseName: String? = null) {
+internal class LibraryCoordinatorFixture(databaseName: String? = null, migrate: Boolean = false) {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     val database = if (databaseName == null) {
         Room.inMemoryDatabaseBuilder(context, LibraryDatabase::class.java)
             .addCallback(COLLECTION_PROJECTION_CALLBACK).build()
     } else {
         Room.databaseBuilder(context, LibraryDatabase::class.java, databaseName)
-            .addCallback(COLLECTION_PROJECTION_CALLBACK).build()
+            .addCallback(COLLECTION_PROJECTION_CALLBACK)
+            .apply { if (migrate) addMigrations(*LIBRARY_MIGRATIONS) }.build()
     }
     val permission = FakePermission(FULL)
     val volumes = FakeVolumes(setOf("external_primary", "card"))
@@ -103,6 +105,7 @@ internal class FakeMediaStore : MediaStoreGateway {
     var fenceFailure: MediaStoreFailure? = null
     var canonicalRowsRead = 0
     var idSweepCalls = 0
+    val sweepAfterGenerations = mutableListOf<Long?>()
     val canonicalFailureVolumes = mutableSetOf<String>()
     val cancelCanonicalVolumes = mutableSetOf<String>()
 
@@ -117,13 +120,12 @@ internal class FakeMediaStore : MediaStoreGateway {
         failure?.let { return it.left() }
         val snapshotRows = rows.filter { it.volumeName in volumeNames && scope.allows(it.kind) }
         beforeSnapshot(snapshotCalls)
-        runSink.stage(snapshotRows)
+        snapshotRows.chunked(STAGE_BATCH).forEach { runSink.stage(it) }
         if (cancelAfterStage) throw CancellationException("controlled")
         snapshotRows.groupBy { it.volumeName to it.kind }.forEach { (identity, values) ->
-            runSink.markAccessible(
-                identity.first, identity.second,
-                values.filterNot { it.isPending || it.isTrashed }.map { it.mediaStoreId },
-            )
+            values.filterNot { it.isPending }.map { it.mediaStoreId }.chunked(STAGE_BATCH).forEach {
+                runSink.markAccessible(identity.first, identity.second, it)
+            }
             runSink.discardInaccessible(identity.first, identity.second)
         }
         onSnapshot()
@@ -175,10 +177,11 @@ internal class FakeMediaStore : MediaStoreGateway {
             }
         }.forEach { kind ->
             idSweepCalls++
+            sweepAfterGenerations += runSink.idSweepAfterGeneration
             runSink.markAccessible(
                 volumeName,
                 kind,
-                volumeRows.filter { it.kind == kind && !it.isPending && !it.isTrashed }
+                volumeRows.filter { it.kind == kind && !it.isPending && it.generationModified > (runSink.idSweepAfterGeneration ?: -1L) }
                     .map(StagedMedia::mediaStoreId),
             )
             runSink.discardInaccessible(volumeName, kind)
@@ -240,3 +243,5 @@ internal fun row(volume: String, kind: MediaKind, id: Long) = StagedMedia(
     generationModified = 1,
     size = 1,
 )
+
+private const val STAGE_BATCH = 400

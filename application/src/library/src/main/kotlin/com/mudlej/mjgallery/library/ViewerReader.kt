@@ -6,11 +6,13 @@ import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
+import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.db.AccessPhase
 import com.mudlej.mjgallery.library.db.LibraryDatabase
+import com.mudlej.mjgallery.library.db.MediaScope
 import com.mudlej.mjgallery.library.db.descendingTimelineComponent
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -42,8 +44,31 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observe(collection: MediaCollection, anchor: TimelinePosition) =
-        database.invalidationTracker.createFlow("media_item", "access_state", "volume_checkpoint")
-            .mapLatest { read(collection, anchor) }
+        database.invalidationTracker.createFlow("media_item", "hidden_item", "hidden_album", "access_state", "volume_checkpoint")
+            .mapLatest {
+                when (val membership = collection.membership) {
+                    is MediaCollectionMembership.Hidden -> hidden(anchor, membership)
+                    else -> read(collection, anchor)
+                }
+            }
+
+    private suspend fun hidden(anchor: TimelinePosition, membership: MediaCollectionMembership.Hidden): Either<TimelineReaderFailure, ViewerWindow> {
+        val revision = database.timelineDao().presentationSnapshot()?.presentationRevision ?: 0L
+        val read = membership.album?.let { readHiddenAlbum(database, it) } ?: readHiddenItems(database).map { items -> items.map { it.media } }
+        return read.map { media ->
+            val index = media.indexOfFirst { it.key == anchor.key }
+            if (index < 0) {
+                ViewerWindow(media.take(12), null, emptyList(), 0, media.size, revision)
+            } else ViewerWindow(
+                before = media.subList((index - 12).coerceAtLeast(0), index),
+                current = media[index],
+                after = media.subList(index + 1, (index + 13).coerceAtMost(media.size)),
+                ordinal = index,
+                count = media.size,
+                revision = revision,
+            )
+        }
+    }
 
     private suspend fun read(
         collection: MediaCollection,
@@ -56,82 +81,77 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
             TimelineReaderFailure.NOT_READY.left()
         } else {
             val revision = snapshot.presentationRevision
-            val album = database.albumDao()
-            val folder = database.folderDao()
-            val row = when (val membership = collection.membership) {
-                is MediaCollectionMembership.Trash -> null
-                MediaCollectionMembership.Timeline -> timeline.activeRow(
-                    revision, anchor.key.volumeName, anchor.key.kind, anchor.key.mediaStoreId,
-                )
-                is MediaCollectionMembership.Album -> membership.album.takeIf {
-                    anchor.key.volumeName == it.volumeName
-                }?.let {
-                    album.contentExact(revision, it.volumeName, it.relativePath,
-                        anchor.key.kind, anchor.key.mediaStoreId)
+            val window = when (val membership = collection.membership) {
+                is MediaCollectionMembership.Trash, is MediaCollectionMembership.Hidden -> error("Trash and Hidden use their own ordering")
+                MediaCollectionMembership.Timeline -> if (collection.field == MediaSortField.DATE_TAKEN) {
+                    timelineWindow(collection.direction, revision, snapshot.itemCount, anchor)
+                } else OrderedMediaRows(database.orderedMediaDao(), MediaScope.TIMELINE, collection.field, collection.direction,
+                    revision).let { rows ->
+                    orderedWindow(anchor, anchor, revision, rows::exact, rows::before, rows::after, rows::ordinal) { snapshot.itemCount }
                 }
-                is MediaCollectionMembership.Folder -> membership.folder.takeIf {
-                    anchor.key.volumeName == it.volumeName
-                }?.let {
-                    folder.directExact(revision, it.volumeName, it.relativePath,
-                        anchor.key.kind, anchor.key.mediaStoreId)
+                is MediaCollectionMembership.Album -> AlbumContentRows(database.albumDao(), database.orderedMediaDao(),
+                    membership.album, revision, collection.direction, collection.field).let { rows ->
+                    if (!rows.orderReady(snapshot.accessEpoch)) null
+                    else orderedWindow(anchor.takeIf { it.key.volumeName == membership.album.volumeName }, anchor, revision,
+                        rows::exact, rows::before, rows::after, rows::ordinal, rows::count)
+                }
+                is MediaCollectionMembership.Folder -> FolderMediaRows(database.orderedMediaDao(), revision, collection.direction,
+                    collection.field).of(membership.folder.volumeName, membership.folder.relativePath).let { rows ->
+                    if (!rows.orderReady(snapshot.accessEpoch)) null
+                    else orderedWindow(anchor.takeIf { it.key.volumeName == membership.folder.volumeName }, anchor, revision,
+                        rows::exact, rows::before, rows::after, rows::ordinal, rows::count)
                 }
             }
-            val position = row?.position() ?: anchor
-            val instant = descendingTimelineComponent(position.timelineInstant)
-            val added = descendingTimelineComponent(position.dateAdded)
-            val id = descendingTimelineComponent(position.key.mediaStoreId)
-            val rows = when (val membership = collection.membership) {
-                is MediaCollectionMembership.Trash -> error("Trash uses its own ordering position")
-                MediaCollectionMembership.Timeline -> ViewerMembershipRows(
-                    newer = timeline.newestRowsBefore(revision, instant, added,
-                        position.key.volumeName, position.key.kind, id, 12),
-                    older = timeline.newestRowsAfter(revision, instant, added,
-                        position.key.volumeName, position.key.kind, id, 12),
-                    count = snapshot.itemCount,
-                    preceding = timeline.newestRowsBeforeCount(revision, instant, added,
-                        position.key.volumeName, position.key.kind, id),
-                )
-                is MediaCollectionMembership.Album -> ViewerMembershipRows(
-                    newer = album.contentBefore(revision, membership.album.volumeName,
-                        membership.album.relativePath, instant, added, position.key.kind, id, 12),
-                    older = album.contentAfter(revision, membership.album.volumeName,
-                        membership.album.relativePath, instant, added, position.key.kind, id, 12),
-                    count = album.contentCount(revision, membership.album.volumeName,
-                        membership.album.relativePath),
-                    preceding = album.contentCountBefore(revision, membership.album.volumeName,
-                        membership.album.relativePath, instant, added, position.key.kind, id),
-                )
-                is MediaCollectionMembership.Folder -> ViewerMembershipRows(
-                    newer = folder.directBefore(revision, membership.folder.volumeName,
-                        membership.folder.relativePath, instant, added, position.key.kind, id, 12),
-                    older = folder.directAfter(revision, membership.folder.volumeName,
-                        membership.folder.relativePath, instant, added, position.key.kind, id, 12),
-                    count = folder.directCount(revision, membership.folder.volumeName,
-                        membership.folder.relativePath),
-                    preceding = folder.directCountBefore(revision, membership.folder.volumeName,
-                        membership.folder.relativePath, instant, added, position.key.kind, id),
-                )
+            when {
+                window == null -> TimelineReaderFailure.NOT_READY.left()
+                timeline.presentationSnapshot() != snapshot -> TimelineReaderFailure.STALE_GENERATION.left()
+                else -> window.right()
             }
-            val newest = collection.direction == TimelineDirection.NEWEST_FIRST
-            if (timeline.presentationSnapshot() != snapshot) TimelineReaderFailure.STALE_GENERATION.left()
-            else ViewerWindow(
-                before = (if (newest) rows.newer.reversed() else rows.older.reversed()).map { it.media() },
-                current = row?.media(),
-                after = (if (newest) rows.older else rows.newer).map { it.media() },
-                ordinal = if (newest) rows.preceding
-                    else (rows.count - rows.preceding - if (row != null) 1 else 0).coerceAtLeast(0),
-                count = rows.count,
-                revision = revision,
-            ).right()
         }
     } catch (failure: SQLiteException) {
         (failure.toTimelineReaderFailure() ?: throw failure).left()
     }
+
+    private suspend fun timelineWindow(direction: TimelineDirection, revision: Long, count: Int, anchor: TimelinePosition): ViewerWindow {
+        val timeline = database.timelineDao()
+        val row = timeline.activeRow(revision, anchor.key.volumeName, anchor.key.kind, anchor.key.mediaStoreId)
+        val position = row?.position() ?: anchor
+        val instant = descendingTimelineComponent(position.timelineInstant)
+        val added = descendingTimelineComponent(position.dateAdded)
+        val id = descendingTimelineComponent(position.key.mediaStoreId)
+        val newer = timeline.newestRowsBefore(revision, instant, added, position.key.volumeName, position.key.kind, id, 12)
+        val older = timeline.newestRowsAfter(revision, instant, added, position.key.volumeName, position.key.kind, id, 12)
+        val preceding = timeline.newestRowsBeforeCount(revision, instant, added, position.key.volumeName, position.key.kind, id)
+        val newest = direction == TimelineDirection.NEWEST_FIRST
+        return ViewerWindow(
+            before = (if (newest) newer.reversed() else older.reversed()).map { it.media() },
+            current = row?.media(),
+            after = (if (newest) older else newer).map { it.media() },
+            ordinal = if (newest) preceding else (count - preceding - if (row != null) 1 else 0).coerceAtLeast(0),
+            count = count,
+            revision = revision,
+        )
+    }
 }
 
-private data class ViewerMembershipRows(
-    val newer: List<com.mudlej.mjgallery.library.db.TimelinePageRow>,
-    val older: List<com.mudlej.mjgallery.library.db.TimelinePageRow>,
-    val count: Int,
-    val preceding: Int,
-)
+private suspend fun orderedWindow(
+    member: TimelinePosition?,
+    anchor: TimelinePosition,
+    revision: Long,
+    exact: suspend (com.mudlej.mjgallery.domain.media.MediaKey) -> SortedRow?,
+    before: suspend (TimelinePosition, Int) -> List<SortedRow>,
+    after: suspend (TimelinePosition, Int) -> List<SortedRow>,
+    ordinal: suspend (TimelinePosition) -> Int,
+    count: suspend () -> Int,
+): ViewerWindow {
+    val row = member?.let { exact(it.key) }
+    val position = row?.position ?: anchor
+    return ViewerWindow(
+        before = before(position, 12).asReversed().map(SortedRow::media),
+        current = row?.media,
+        after = after(position, 12).map(SortedRow::media),
+        ordinal = ordinal(position),
+        count = count(),
+        revision = revision,
+    )
+}

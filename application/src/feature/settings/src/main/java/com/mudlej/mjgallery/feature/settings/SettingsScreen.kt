@@ -94,7 +94,7 @@ fun SettingsHubScreen(
             } else {
                 items(
                     items = results,
-                    key = { it.item.destination.toString() },
+                    key = { "${it.item.destination}-${it.item.titleResource}" },
                 ) { result ->
                     SettingsLink(
                         title = result.title,

@@ -10,6 +10,7 @@ import com.mudlej.mjgallery.media.PreviewCacheController
 import javax.inject.Inject
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 @HiltAndroidApp
 class MjGalleryApplication : Application() {
     @Inject
@@ -28,17 +29,31 @@ class MjGalleryApplication : Application() {
     @Inject
     lateinit var previewCacheController: PreviewCacheController
 
+    @Inject lateinit var captureDates: com.mudlej.mjgallery.library.CaptureDateResolver
+    @Inject lateinit var nameSortKeys: com.mudlej.mjgallery.library.NameSortKeyFill
+    @Inject lateinit var libraryObservation: com.mudlej.mjgallery.library.LibraryObservation
     @Inject lateinit var mutations: com.mudlej.mjgallery.library.MutationCoordinator
     @Inject lateinit var transfers: com.mudlej.mjgallery.library.MediaTransferCoordinator
+    @Inject lateinit var privateShare: com.mudlej.mjgallery.media.privacy.PrivateShareExporter
 
     override fun onCreate() {
         super.onCreate()
+        libraryObservation.start(applicationScope)
         libraryCoordinator.start(applicationScope)
+        captureDates.start(applicationScope)
+        nameSortKeys.start(applicationScope)
         mutations.start(applicationScope)
         transfers.start(applicationScope)
+        applicationScope.launch { privateShare.cleanup() }
         registerActivityLifecycleCallbacks(TransferForeground(transfers))
         registerActivityLifecycleCallbacks(
-            LibraryForegroundRefresh(mediaPermissions, libraryCoordinator::requestRefresh),
+            LibraryForegroundRefresh(mediaPermissions) { trigger ->
+                libraryCoordinator.requestRefresh(trigger)
+                if (trigger == com.mudlej.mjgallery.library.RefreshTrigger.RESUME) {
+                    captureDates.applyNow()
+                    applicationScope.launch { privateShare.cleanup() }
+                }
+            },
         )
     }
 

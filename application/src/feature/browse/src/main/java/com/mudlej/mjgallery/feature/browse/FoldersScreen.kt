@@ -2,7 +2,7 @@ package com.mudlej.mjgallery.feature.browse
 
 import android.text.BidiFormatter
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -67,7 +67,7 @@ import com.mudlej.mjgallery.library.FolderEntry
 import com.mudlej.mjgallery.library.FolderTarget
 import com.mudlej.mjgallery.preferences.MediaGridDensity
 import java.text.NumberFormat
-import java.time.Instant
+import com.mudlej.mjgallery.domain.media.sectionDay
 import java.time.ZoneId
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -98,6 +98,7 @@ internal fun FoldersScreen(
     returnedKey: MediaKey? = null,
     selectionBar: (@Composable () -> Unit)? = null,
     additionalActions: @Composable () -> Unit = {},
+    sort: MediaSortControl? = null,
 ) {
     val content = state as? FoldersState.Content
     val pageRefreshFailed = content != null && !content.outdated && pagingIdentity == content.identity &&
@@ -117,6 +118,7 @@ internal fun FoldersScreen(
                 }
                 if (content?.refreshFailed == true || pageRefreshFailed) MjTopAppBarIconButton(MjIconGlyph.REFRESH,
                     stringResource(R.string.browse_folder_retry), retry)
+                sort?.let { MediaSortMenu(it) }
                 if (folder == null) MjTopAppBarIconButton(MjIconGlyph.SETTINGS,
                     stringResource(com.mudlej.mjgallery.design.R.string.design_settings), onOpenSettings)
             })
@@ -199,7 +201,7 @@ private fun FolderGrid(
     val mediaTarget = content.anchor.target as? FolderTarget.Media
     val headerPosition = mediaTarget?.position?.takeIf { content.anchor.dayHeader }
     val targetKey = if (headerPosition != null) folderDayKey(headerPosition.key.volumeName,
-        Instant.ofEpochMilli(headerPosition.timelineInstant).atZone(ZoneId.of(content.identity.query.timeZoneId)).toLocalDate().toEpochDay())
+        content.identity.query.field.sectionDay(headerPosition, ZoneId.of(content.identity.query.timeZoneId)))
         else content.anchor.target.stableKey
     val origin = content.previousViewport?.let { saved ->
         slots.indexOfFirst { !it.dayHeader && it.key == saved.target.stableKey }
@@ -304,7 +306,8 @@ private fun FolderGrid(
                 })
             }) { index ->
                 val slot = slots[index]
-                val value = if (usingSeed || content.outdated || pageRefreshFailed) slot.value else items[slot.pageIndex] ?: slot.value
+                val value = if (usingSeed || content.outdated || pageRefreshFailed) slot.value
+                    else items.liveOr(slot.pageIndex, slot.value) { it.item.entry.stableKey == slot.value.item.entry.stableKey } ?: slot.value
                 if (value.identity == content.identity) when (val entry = value.item.entry) {
                     is FolderEntry.Volume -> Text(volumeLabel(entry.volumeName), style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary,
@@ -362,11 +365,13 @@ internal fun CollectionRow(
     folderBadge: Boolean = false,
     position: GroupPosition = GroupPosition.SINGLE,
     inset: Dp = 0.dp,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
 ) {
     val edge = folderCoverEdgePx(LocalDensity.current.density)
     Row(Modifier.fillMaxWidth().padding(horizontal = inset).clip(position.shape())
         .background(MaterialTheme.colorScheme.surfaceContainerLow)
-        .clickable(role = Role.Button, onClick = onOpen)
+        .combinedClickable(role = Role.Button, onLongClickLabel = onLongClickLabel, onLongClick = onLongClick, onClick = onOpen)
         .semantics(mergeDescendants = true) { contentDescription = description }
         .heightIn(min = 72.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {

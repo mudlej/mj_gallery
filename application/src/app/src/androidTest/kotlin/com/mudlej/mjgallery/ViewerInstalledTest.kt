@@ -105,7 +105,7 @@ class ViewerInstalledTest {
                     resolver.query(uri, arrayOf(MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATE_ADDED),
                         null, null, null)!!.use { cursor ->
                         check(cursor.moveToFirst())
-                        Triple(index, cursor.getLong(0).takeIf { it > 0 } ?: cursor.getLong(1) * 1000, cursor.getLong(1))
+                        Triple(index, resolver.productTimelineInstant(uri), cursor.getLong(1))
                     }
                 }.sortedWith(compareByDescending<Triple<Int, Long, Long>> { it.second }.thenByDescending { it.third }
                     .thenByDescending { android.content.ContentUris.parseId(uris[it.first]) }).map { it.first }

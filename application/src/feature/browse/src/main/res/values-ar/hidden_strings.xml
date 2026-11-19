@@ -1,0 +1,13 @@
+<resources>
+    <string name="browse_hide">إخفاء</string>
+    <string name="browse_unhide">إظهار</string>
+    <string name="browse_title_hidden">المخفية</string>
+    <string name="browse_hidden_empty_title">لا توجد عناصر مخفية</string>
+    <string name="browse_hidden_empty_message">تظهر هنا الصور والفيديوهات المخفية مرتبةً حسب الألبوم.</string>
+    <string name="browse_hidden_no_album">بلا ألبوم</string>
+    <string name="browse_hidden_back">رجوع</string>
+    <string name="browse_hidden_loading">جارٍ تحميل العناصر المخفية…</string>
+    <string name="browse_hidden_unavailable">العناصر المخفية غير متاحة الآن.</string>
+    <string name="browse_hide_failed">تعذّر الإخفاء. حاول مرة أخرى.</string>
+    <string name="browse_unhide_failed">تعذّر الإظهار. حاول مرة أخرى.</string>
+</resources>

@@ -2,5 +2,14 @@
     <application>
         <activity android:name="com.mudlej.mjgallery.media.PreviewPresentationActivity" android:exported="false" />
         <activity android:name="com.mudlej.mjgallery.media.PreviewTrimActivity" android:exported="false" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.privateshare"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/media_private_share_paths" />
+        </provider>
     </application>
 </manifest>

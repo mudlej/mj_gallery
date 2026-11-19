@@ -1,6 +1,11 @@
 package com.mudlej.mjgallery.library.db
 
 internal object AlbumSql {
+    private const val SHOWN_ALBUM = """
+        AND (NOT EXISTS (SELECT 1 FROM hidden_album) OR NOT EXISTS (SELECT 1 FROM hidden_album AS ha
+            WHERE ha.volumeName = g.volumeName AND ha.relativePath = g.relativePath))
+    """
+
     private const val ACTIVE_MEDIA = """
         FROM media_item AS m
         JOIN access_state AS a
@@ -11,10 +16,11 @@ internal object AlbumSql {
          AND v.committedAccessEpoch = a.accessEpoch
         WHERE ((m.kind = 'IMAGE' AND a.imageGrant != 'DENIED')
             OR (m.kind = 'VIDEO' AND a.videoGrant != 'DENIED'))
-    """
+    """ + NOT_HIDDEN_MEDIA
 
     private const val ALBUM_ROWS = ACTIVE_MEDIA + """
         AND m.volumeName = :volumeName AND m.relativePath = :relativePath
+        AND NOT EXISTS (SELECT 1 FROM hidden_album AS ha WHERE ha.volumeName = :volumeName AND ha.relativePath = :relativePath)
     """
 
     private const val SELECT_MEDIA = """
@@ -40,7 +46,7 @@ internal object AlbumSql {
          AND a.presentationRevision = :expectedRevision
         CROSS JOIN volume_checkpoint AS v
           ON v.volumeName = g.volumeName AND v.mounted = 1 AND v.reconcileState = 'READY'
-         AND v.committedAccessEpoch = a.accessEpoch
+         AND v.committedAccessEpoch = a.accessEpoch $SHOWN_ALBUM
     """
 
     private const val CATALOG_SELECT = """
@@ -66,7 +72,7 @@ internal object AlbumSql {
          AND a.presentationRevision = :expectedRevision
         CROSS JOIN volume_checkpoint AS v
           ON v.volumeName = g.volumeName AND v.mounted = 1 AND v.reconcileState = 'READY'
-         AND v.committedAccessEpoch = a.accessEpoch
+         AND v.committedAccessEpoch = a.accessEpoch $SHOWN_ALBUM
         CROSS JOIN media_item AS c
           ON c.volumeName = g.volumeName AND c.kind = g.coverKind
          AND c.mediaStoreId = g.coverMediaStoreId AND c.accessEpoch = a.accessEpoch
@@ -111,6 +117,11 @@ internal object AlbumSql {
     """
 
     const val CONTENT_COUNT = "SELECT COUNT(*) " + ALBUM_ROWS
+    const val CONTENT_DETAILS = """
+        SELECT COALESCE(SUM(m.kind = 'IMAGE'), 0) AS photos, COALESCE(SUM(m.kind = 'VIDEO'), 0) AS videos,
+               COALESCE(SUM(m.size), 0) AS bytes, MIN(m.timelineInstant) AS oldestInstant,
+               MAX(m.timelineInstant) AS newestInstant
+    """ + ALBUM_ROWS
     const val CONTENT_START = SELECT_MEDIA + ALBUM_ROWS + NEWEST_ORDER + " LIMIT :limit"
     const val CONTENT_AFTER = SELECT_MEDIA + ALBUM_ROWS + """
         AND (m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind,

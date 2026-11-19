@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="browse_hide_tip">
+        <item quantity="one">Hidden. To see hidden items, tap %1$s %2$s time.</item>
+        <item quantity="other">Hidden. To see hidden items, tap %1$s %2$s times.</item>
+    </plurals>
+    <string name="browse_hide_tip_opt_out">Don\'t show again</string>
+</resources>

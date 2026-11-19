@@ -92,6 +92,41 @@ class SettingsWorkflowViewModelTest {
         }
 
     @Test
+    fun `the trash confirmation switch writes its own preference`() = runTest(main.dispatcher.scheduler) {
+        val store = FakePreferenceStore()
+        val model = AppearanceViewModel(store, FakeLocaleAdapter())
+        runCurrent()
+
+        model.setConfirmTrash(false)
+        runCurrent()
+        model.setConfirmTrash(true)
+        runCurrent()
+
+        assertEquals(listOf("confirm-trash:false", "confirm-trash:true"), store.calls)
+    }
+
+    @Test
+    fun `turning on ask how to share clears a remembered choice and cannot turn it off`() = runTest(main.dispatcher.scheduler) {
+        val store = FakePreferenceStore()
+        val model = AppearanceViewModel(store, FakeLocaleAdapter())
+        runCurrent()
+
+        model.setAskHowToShare(true)
+        model.setAskHowToShare(false)
+        runCurrent()
+        assertEquals(emptyList<String>(), store.calls)
+
+        store.emit(PreferenceLoadState.Ready(AppPreferences(shareChoice = com.mudlej.mjgallery.preferences.ShareChoice.ORIGINAL)))
+        runCurrent()
+        model.setAskHowToShare(false)
+        runCurrent()
+        model.setAskHowToShare(true)
+        runCurrent()
+
+        assertEquals(listOf("share-choice:null"), store.calls)
+    }
+
+    @Test
     fun `feature locale action persists before applying locale`() = runTest(main.dispatcher.scheduler) {
         val effects = mutableListOf<String>()
         val store = FakePreferenceStore(effects)
@@ -283,9 +318,33 @@ class SettingsWorkflowViewModelTest {
             layout: CollectionLayout,
         ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
 
+        override suspend fun updateSort(
+            surface: com.mudlej.mjgallery.preferences.MediaSortSurface,
+            field: com.mudlej.mjgallery.domain.media.MediaSortField,
+            direction: com.mudlej.mjgallery.domain.media.TimelineDirection,
+        ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
+
         override suspend fun updateNavigationAnimations(
             enabled: Boolean,
         ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
+
+        override suspend fun updateConfirmTrash(
+            enabled: Boolean,
+        ): Either<PreferenceUpdateFailure, Unit> {
+            calls += "confirm-trash:$enabled"
+            return nextWrite.await()
+        }
+
+        override suspend fun updateShareChoice(
+            choice: com.mudlej.mjgallery.preferences.ShareChoice?,
+        ): Either<PreferenceUpdateFailure, Unit> {
+            calls += "share-choice:$choice"
+            return nextWrite.await()
+        }
+
+        override suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
+
+        override suspend fun disableHideTip(): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
     }
 
     private class FakeLocaleAdapter(

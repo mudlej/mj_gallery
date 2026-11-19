@@ -59,4 +59,11 @@ class RoutesTest {
         assertTrue(nested.isValidForRoot(RootDestination.FOLDERS))
         assertFalse(root.isValidForRoot(RootDestination.FOLDERS))
     }
+
+    @Test
+    fun hiddenRouteIsValidOnlyAloneUnderTrash() {
+        assertTrue(listOf(HiddenRouteDescriptor).isValidForRoot(RootDestination.TRASH))
+        assertFalse(listOf(HiddenRouteDescriptor).isValidForRoot(RootDestination.TIMELINE))
+        assertFalse(listOf(HiddenRouteDescriptor, SettingsRouteDescriptor).isValidForRoot(RootDestination.TRASH))
+    }
 }

@@ -8,15 +8,15 @@ import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import androidx.room.InvalidationTracker
 import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.MediaSortField
+import com.mudlej.mjgallery.domain.media.sectionDay
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.db.AlbumDao
 import com.mudlej.mjgallery.library.db.AlbumSummaryRow
 import com.mudlej.mjgallery.library.db.LibraryDatabase
-import com.mudlej.mjgallery.library.db.TimelinePageRow
 import com.mudlej.mjgallery.library.db.TimelinePresentationSnapshot
 import com.mudlej.mjgallery.library.db.descendingTimelineComponent
-import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -157,11 +157,13 @@ internal data class AlbumPageKey(
 
 internal class AlbumContentPagingSource(
     private val dao: AlbumDao,
-    private val album: AlbumId,
-    private val timeZoneId: String,
+    private val content: DisplayRows,
+    private val field: MediaSortField,
+    timeZoneId: String,
     private val generation: TimelinePresentationSnapshot,
     private val albumCount: Int,
     private val initialItems: List<TimelinePageItem> = emptyList(),
+    private val albumMetadata: Boolean = true,
 ) : PagingSource<AlbumPageKey, TimelinePageItem>() {
     private val zoneId = ZoneId.of(timeZoneId)
 
@@ -172,19 +174,23 @@ internal class AlbumContentPagingSource(
         params: LoadParams<AlbumPageKey>,
     ): LoadResult<AlbumPageKey, TimelinePageItem> = try {
         currentCoroutineContext().ensureActive()
-        if (!dao.presentationSnapshot().matchesAlbum(generation)) return LoadResult.Invalid()
+        if (!current()) return LoadResult.Invalid()
         val loadSize = params.loadSize.coerceAtMost(DEEP_TIMELINE_PAGE_SIZE)
         val page = when (params) {
             is LoadParams.Refresh -> loadRefresh(params.key, loadSize)
             is LoadParams.Append -> loadAppend(params.key, loadSize)
             is LoadParams.Prepend -> loadPrepend(params.key, loadSize)
         } ?: return LoadResult.Invalid()
-        if (!dao.presentationSnapshot().matchesAlbum(generation)) LoadResult.Invalid() else page
+        if (!current()) LoadResult.Invalid() else page
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (failure: SQLiteException) {
         if (failure.toTimelineReaderFailure() == null) throw failure
         LoadResult.Error(failure)
+    }
+
+    private suspend fun current() = dao.presentationSnapshot().let {
+        if (albumMetadata) it.matchesAlbum(generation) else it.matches(generation)
     }
 
     private suspend fun loadRefresh(
@@ -202,12 +208,7 @@ internal class AlbumContentPagingSource(
         }
         if (key == null) {
             val expected = minOf(loadSize, albumCount)
-            return dao.contentStart(
-                generation.presentationRevision,
-                album.volumeName,
-                album.relativePath,
-                expected,
-            ).takeIf { it.size == expected }?.toPage(0, null)
+            return content.start(expected).takeIf { it.size == expected }?.toPage(0, null)
         }
         if (!key.belongsTo(generation.presentationRevision, albumCount)) return null
         var beforeCount = minOf(key.globalOrdinal, loadSize / 2)
@@ -215,14 +216,14 @@ internal class AlbumContentPagingSource(
         beforeCount = minOf(key.globalOrdinal, loadSize - afterCount)
         afterCount = minOf(albumCount - key.globalOrdinal, loadSize - beforeCount)
         val needsContext = key.globalOrdinal > beforeCount
-        val before = rowsBefore(key.position, beforeCount + if (needsContext) 1 else 0)
-        val after = rowsAtOrAfter(key.position, afterCount)
+        val before = content.before(key.position, beforeCount + if (needsContext) 1 else 0)
+        val after = content.atOrAfter(key.position, afterCount)
         if (before.size != beforeCount + (if (needsContext) 1 else 0) ||
-            after.size != afterCount || after.firstOrNull()?.position() != key.position
+            after.size != afterCount || after.firstOrNull()?.position != key.position
         ) return null
         return (before.take(beforeCount).asReversed() + after).toPage(
             key.globalOrdinal - beforeCount,
-            before.getOrNull(beforeCount)?.position(),
+            before.getOrNull(beforeCount)?.position,
         )
     }
 
@@ -233,7 +234,7 @@ internal class AlbumContentPagingSource(
         if (!key.belongsTo(generation.presentationRevision, albumCount)) return null
         val expected = minOf(loadSize, albumCount - key.globalOrdinal - 1)
         if (expected == 0) return emptyPage()
-        return rowsAfter(key.position, expected).takeIf { it.size == expected }
+        return content.after(key.position, expected).takeIf { it.size == expected }
             ?.toPage(key.globalOrdinal + 1, key.position)
     }
 
@@ -245,51 +246,28 @@ internal class AlbumContentPagingSource(
         val expected = minOf(loadSize, key.globalOrdinal)
         if (expected == 0) return emptyPage()
         val needsContext = key.globalOrdinal > expected
-        val rows = rowsBefore(key.position, expected + if (needsContext) 1 else 0)
+        val rows = content.before(key.position, expected + if (needsContext) 1 else 0)
         if (rows.size != expected + if (needsContext) 1 else 0) return null
         return rows.take(expected).asReversed().toPage(
             key.globalOrdinal - expected,
-            rows.getOrNull(expected)?.position(),
+            rows.getOrNull(expected)?.position,
         )
     }
 
-    private suspend fun rowsAfter(position: TimelinePosition, limit: Int) = dao.contentAfter(
-        generation.presentationRevision, album.volumeName, album.relativePath,
-        descendingTimelineComponent(position.timelineInstant),
-        descendingTimelineComponent(position.dateAdded), position.key.kind,
-        descendingTimelineComponent(position.key.mediaStoreId), limit,
-    )
-
-    private suspend fun rowsAtOrAfter(position: TimelinePosition, limit: Int) =
-        dao.contentAtOrAfter(
-            generation.presentationRevision, album.volumeName, album.relativePath,
-            descendingTimelineComponent(position.timelineInstant),
-            descendingTimelineComponent(position.dateAdded), position.key.kind,
-            descendingTimelineComponent(position.key.mediaStoreId), limit,
-        )
-
-    private suspend fun rowsBefore(position: TimelinePosition, limit: Int) = dao.contentBefore(
-        generation.presentationRevision, album.volumeName, album.relativePath,
-        descendingTimelineComponent(position.timelineInstant),
-        descendingTimelineComponent(position.dateAdded), position.key.kind,
-        descendingTimelineComponent(position.key.mediaStoreId), limit,
-    )
-
-    private fun List<TimelinePageRow>.toPage(
+    private fun List<SortedRow>.toPage(
         startOrdinal: Int,
         previousPosition: TimelinePosition?,
     ): LoadResult.Page<AlbumPageKey, TimelinePageItem> {
-        var previousDay = previousPosition?.epochDay(zoneId)
+        var previousDay = previousPosition?.let { field.sectionDay(it, zoneId) }
         val values = mapIndexed { index, row ->
-            val position = row.position()
-            val day = position.epochDay(zoneId)
+            val day = field.sectionDay(row.position, zoneId)
             TimelinePageItem(
-                media = row.media(),
-                position = position,
+                media = row.media,
+                position = row.position,
                 globalOrdinal = startOrdinal + index,
                 presentationRevision = generation.presentationRevision,
                 epochDay = day,
-                startsEpochDay = previousDay != day,
+                startsEpochDay = field.grouped && previousDay != day,
             ).also { previousDay = day }
         }
         val first = values.firstOrNull()
@@ -347,6 +325,3 @@ private fun AlbumPageKey.belongsTo(revision: Long, count: Int) =
 
 private fun TimelinePageItem.toAlbumPageKey() =
     AlbumPageKey(position, globalOrdinal, presentationRevision)
-
-private fun TimelinePosition.epochDay(zoneId: ZoneId) =
-    Instant.ofEpochMilli(timelineInstant).atZone(zoneId).toLocalDate().toEpochDay()

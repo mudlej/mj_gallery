@@ -8,6 +8,7 @@ import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaCollectionSurface
 import com.mudlej.mjgallery.domain.media.MediaKeyCodec
+import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.TimelineDirection
@@ -17,6 +18,10 @@ fun MediaViewingRequest.toViewerBundle(): Bundle = Bundle().apply {
     putString("membership", collection.membership.surface.name)
     when (val membership = collection.membership) {
         MediaCollectionMembership.Timeline -> Unit
+        is MediaCollectionMembership.Hidden -> membership.album?.let {
+            putString("identity.volume", it.volumeName)
+            putString("identity.path", it.relativePath)
+        }
         is MediaCollectionMembership.Trash -> putString("trash.query", membership.query)
         is MediaCollectionMembership.Album -> {
             putString("identity.volume", membership.album.volumeName)
@@ -28,6 +33,7 @@ fun MediaViewingRequest.toViewerBundle(): Bundle = Bundle().apply {
         }
     }
     putString("direction", collection.direction.name)
+    putString("field", collection.field.name)
     putByteArray("key", MediaKeyCodec().encode(item.key))
     putString("name", item.displayName)
     putString("mime", item.mimeType)
@@ -47,10 +53,12 @@ fun Bundle.viewerRequest(): MediaViewingRequest? {
     if (REQUIRED_LONG_FIELDS.any { !containsKey(it) || rawValue(it) !is Long }) return null
     val membership = when (getInt("version")) {
         1 -> legacyMembership() ?: return null
-        2, MEDIA_COLLECTION_DESCRIPTOR_VERSION -> membership() ?: return null
+        2, 3, MEDIA_COLLECTION_DESCRIPTOR_VERSION -> membership() ?: return null
         else -> return null
     }
     val direction = TimelineDirection.entries.firstOrNull { it.name == getString("direction") } ?: return null
+    val field = if (getInt("version") < MEDIA_COLLECTION_DESCRIPTOR_VERSION) MediaSortField.DATE_TAKEN
+        else MediaSortField.entries.firstOrNull { it.name == getString("field") } ?: return null
     val key = getByteArray("key")?.let { MediaKeyCodec().decode(it).getOrNull() } ?: return null
     val name = getString("name") ?: return null
     val mime = getString("mime") ?: return null
@@ -61,7 +69,7 @@ fun Bundle.viewerRequest(): MediaViewingRequest? {
         if (rawValue("trash.at") !is Long || getLong("trash.at") < 0) return null
         getLong("trash.at")
     } else null
-    return MediaViewingRequest(MediaCollection(membership, direction), MediaTile(key, name, mime,
+    return MediaViewingRequest(MediaCollection(membership, direction, field), MediaTile(key, name, mime,
         getInt("width"), getInt("height"), getLong("duration"), getLong("instant"),
         getLong("added"), getLong("generation"), getLong("size"),
         if (trash) com.mudlej.mjgallery.domain.media.MediaReadContext.TRASH else com.mudlej.mjgallery.domain.media.MediaReadContext.ACTIVE,
@@ -79,6 +87,8 @@ private fun Bundle.membership(): MediaCollectionMembership? = when (getString("m
     MediaCollectionSurface.FOLDER.name -> identity()?.let { (volume, path) ->
         MediaCollectionMembership.Folder(FolderId(volume, path))
     }
+    MediaCollectionSurface.HIDDEN.name -> if (getString("identity.volume") == null && getString("identity.path") == null)
+        MediaCollectionMembership.Hidden() else identity()?.let { (volume, path) -> MediaCollectionMembership.Hidden(AlbumId(volume, path)) }
     else -> null
 }
 
@@ -87,7 +97,7 @@ private fun Bundle.legacyMembership(): MediaCollectionMembership? {
     val volume = getString("directory.volume")
     val path = getString("directory.path")
     return when (surface) {
-        MediaCollectionSurface.TRASH -> null
+        MediaCollectionSurface.TRASH, MediaCollectionSurface.HIDDEN -> null
         MediaCollectionSurface.TIMELINE -> if (volume == null && path == null) MediaCollectionMembership.Timeline else null
         MediaCollectionSurface.ALBUM -> legacyIdentity(volume, path)?.let { (validVolume, validPath) ->
             MediaCollectionMembership.Album(AlbumId(validVolume, validPath))

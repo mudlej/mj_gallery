@@ -68,6 +68,24 @@ class TrashProjectionTest {
         assertNull(reader.exact(key).getOrNull()!!.trashedAtMillis)
     }
 
+    @Test fun aDenyThenRegrantKeepsKnownTrashDates(): Unit = runBlocking {
+        val library = LibraryCoordinatorFixture()
+        try {
+            val trashed = com.mudlej.mjgallery.library.row(volume, MediaKind.IMAGE, 1).copy(isTrashed = true, expiresAtSeconds = 2_000_000_000L)
+            library.mediaStore.rows = listOf(trashed)
+            library.coordinator.refreshForTest()
+            val epoch = library.database.libraryDao().accessState()!!.accessEpoch
+            val checkpoint = library.database.libraryDao().checkpoint(volume)!!
+            assertTrue(library.database.libraryDao().commitExact(epoch, scope, checkpoint, null, MediaKind.IMAGE, 1, trashed.toTrashItem(epoch, 456)))
+            library.permission.scope = DENIED
+            library.coordinator.refreshForTest()
+            library.permission.scope = FULL
+            library.coordinator.refreshForTest()
+            val key = requireNotNull(MediaKey.create(volume, MediaKind.IMAGE, 1).getOrNull())
+            assertEquals(456L, RoomTrashReader(library.database).exact(key).getOrNull()!!.trashedAtMillis)
+        } finally { library.close() }
+    }
+
     @Test fun staleActiveDeltaCannotUndoNewerTrashMoveOrSweepItOut() = runBlocking {
         val epoch = fixture.publish(listOf(row(1), row(2)))
         val fence = fixture.volume(volume, epoch)

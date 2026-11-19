@@ -19,6 +19,7 @@ enum class AppearanceTarget {
     THEME,
     COLOR_PALETTE,
     NAVIGATION_ANIMATIONS,
+    CONFIRM_TRASH,
     COMPACT_GRID,
     EXPANDED_GRID,
     ALBUM_CONTENT_GRID,
@@ -71,6 +72,10 @@ data class AlbumRouteDescriptor(val album: AlbumId) : SecondaryRouteDescriptor
 @SerialName("folder")
 data class FolderRouteDescriptor(val folder: FolderId) : SecondaryRouteDescriptor
 
+@Serializable
+@SerialName("hidden")
+data object HiddenRouteDescriptor : SecondaryRouteDescriptor
+
 fun List<SecondaryRouteDescriptor>.isValidSecondaryRouteStack(): Boolean {
     if (size > MAX_SECONDARY_ROUTE_DEPTH) return false
     if (any { it is LicenseDetailsRouteDescriptor && (it.stableId.isBlank() || it.stableId.length > 256) }) {
@@ -92,6 +97,7 @@ fun List<SecondaryRouteDescriptor>.isValidSecondaryRouteStack(): Boolean {
             DiagnosticExportReviewRouteDescriptor -> false
             is AlbumRouteDescriptor -> false
             is FolderRouteDescriptor -> false
+            HiddenRouteDescriptor -> false
         }
     }
 }
@@ -104,6 +110,7 @@ fun List<SecondaryRouteDescriptor>.isValidForRoot(root: RootDestination): Boolea
             (child as FolderRouteDescriptor).folder.parent == (parent as FolderRouteDescriptor).folder
         }
     singleOrNull() is AlbumRouteDescriptor -> root == RootDestination.ALBUMS
+    singleOrNull() == HiddenRouteDescriptor -> root == RootDestination.TRASH
     else -> isValidSecondaryRouteStack()
 }
 

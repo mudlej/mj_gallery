@@ -199,6 +199,7 @@ internal class AndroidTransferStorage @Inject constructor(
             if (row.isPending || row.isTrashed || row.relativePath != folder.relativePath || row.size != item.bytes) {
                 return@withVolume left(TransferFailure.VERIFY)
             }
+            carrySourceDate(item, uri, folder.volumeName)
             Either.Right(row)
         }
         if (published is Either.Left) return@call published
@@ -375,8 +376,27 @@ internal class AndroidTransferStorage @Inject constructor(
         val checkpoint = projection.checkpoints.firstOrNull { it.volumeName == key.volumeName } ?: return false
         if (projection.scope != scope || checkpoint.opaqueVersion != fence.opaqueVersion) return false
         return database.libraryDao().commitExact(projection.accessEpoch, scope, checkpoint.copy(durableGeneration = fence.generation),
-            row?.toMediaItem(projection.accessEpoch), key.kind, key.mediaStoreId)
+            row?.toMediaItem(projection.accessEpoch), key.kind, key.mediaStoreId, fileDated = row?.fileDated == true)
     }
+
+    private suspend fun carrySourceDate(item: TransferItemEntity, output: Uri, volume: String) = try {
+        copySourceDate(item, output, volume)
+    } catch (_: SecurityException) {
+    } catch (_: IllegalArgumentException) {
+    } catch (_: SQLiteException) {
+    }
+
+    private suspend fun copySourceDate(item: TransferItemEntity, output: Uri, volume: String) {
+        if (item.kind != MediaKind.IMAGE.name) return
+        val dates = database.captureDateDao()
+        val source = dates.find(item.sourceVolume, MediaKind.IMAGE, item.sourceId) ?: return
+        if (!source.matches(modifiedSeconds(item.key().shareUri()) ?: return, item.bytes)) return
+        val modified = modifiedSeconds(output) ?: return
+        dates.upsert(listOf(source.copy(volumeName = volume, mediaStoreId = ContentUris.parseId(output), dateModifiedSeconds = modified)))
+    }
+
+    private fun modifiedSeconds(uri: Uri): Long? = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DATE_MODIFIED), null, null, null)
+        ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
 
     private suspend fun fence(volume: String) = media.currentFence(setOf(volume)).getOrNull()?.volumes?.get(volume)
     private fun fullAccess(kind: MediaKind): Boolean = permissions.currentScope().let {

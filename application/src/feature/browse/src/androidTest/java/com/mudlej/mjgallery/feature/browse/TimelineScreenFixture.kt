@@ -6,6 +6,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -56,7 +58,7 @@ internal class TimelineScreenFixture(
         neighborLookup: PreviewNeighborLookup? = null,
         demandActive: Boolean = true,
     ) {
-        compose.setContent {
+        show {
             val currentState = observableState?.value ?: state
             val generationIdentity = (currentState as? TimelineScreenState.Content)
                 ?.generationIdentity ?: GENERATION
@@ -84,6 +86,21 @@ internal class TimelineScreenFixture(
                     )
                 }
             }
+        }
+    }
+
+    private val shown = mutableStateOf<Pair<Int, @Composable () -> Unit>?>(null)
+
+    private fun show(body: @Composable () -> Unit) {
+        val previous = shown.value
+        if (previous == null) {
+            shown.value = 0 to body
+            compose.setContent {
+                shown.value?.let { (generation, content) -> key(generation) { content() } }
+            }
+        } else {
+            compose.runOnIdle { shown.value = previous.first + 1 to body }
+            compose.waitForIdle()
         }
     }
 

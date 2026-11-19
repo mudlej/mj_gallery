@@ -38,7 +38,12 @@ class CoverWarmupInstalledTest {
             device.waitForIdle()
         }
         fun seen(description: String): Boolean {
-            if (device.wait(Until.findObject(By.descContains(description)), 10_000) != null) return true
+            val deadline = SystemClock.uptimeMillis() + 15_000
+            while (SystemClock.uptimeMillis() < deadline) {
+                instrumentation.uiAutomation.clearCache()
+                if (device.wait(Until.findObject(By.descContains(description)), 1_000) != null) return true
+                device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 5, device.displayWidth / 2, device.displayHeight / 3, 30)
+            }
             InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let {
                 device.dumpWindowHierarchy(java.io.File(it, "cover-warmup-failure.xml"))
                 device.takeScreenshot(java.io.File(it, "cover-warmup-failure.png"))

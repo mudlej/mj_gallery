@@ -197,6 +197,12 @@ class AppLocalePolicyTest {
             layout: CollectionLayout,
         ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
 
+        override suspend fun updateSort(
+            surface: MediaSortSurface,
+            field: com.mudlej.mjgallery.domain.media.MediaSortField,
+            direction: com.mudlej.mjgallery.domain.media.TimelineDirection,
+        ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
         override suspend fun updateFoldersLayout(
             layout: CollectionLayout,
         ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
@@ -204,6 +210,18 @@ class AppLocalePolicyTest {
         override suspend fun updateNavigationAnimations(
             enabled: Boolean,
         ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
+        override suspend fun updateConfirmTrash(
+            enabled: Boolean,
+        ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
+        override suspend fun updateShareChoice(
+            choice: ShareChoice?,
+        ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
+        override suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
+        override suspend fun disableHideTip(): Either<PreferenceUpdateFailure, Unit> = error("Not used")
     }
 
     private companion object {

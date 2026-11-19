@@ -9,9 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,15 +21,9 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.RestoreFromTrash
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -64,15 +56,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.domain.media.MediaKind
-import com.mudlej.mjgallery.design.MjOverflowItem
-import com.mudlej.mjgallery.design.MjOverflowMenu
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.media.ViewerFrame
 import com.mudlej.mjgallery.media.PreviewLoader
@@ -82,7 +71,10 @@ import com.mudlej.mjgallery.media.ViewerVideoState
 import com.mudlej.mjgallery.media.ViewerPreviewSession
 import com.mudlej.mjgallery.media.isGif
 import kotlin.math.abs
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
 
@@ -99,6 +91,8 @@ fun ViewerScreen(
     onShare: (com.mudlej.mjgallery.domain.media.MediaTile) -> Unit = {},
     onMutation: (com.mudlej.mjgallery.library.MutationAction, com.mudlej.mjgallery.domain.media.MediaTile) -> Unit = { _, _ -> },
     onTransfer: ((com.mudlej.mjgallery.library.TransferKind, com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
+    onDetails: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
+    snackbar: SnackbarHostState? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val stillState by model.stillState.collectAsStateWithLifecycle()
@@ -161,6 +155,10 @@ fun ViewerScreen(
         model.setForeground(onSelectedPage && !leaving && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED), swiping = leaving)
     }
     LaunchedEffect(chrome) { onChrome(chrome) }
+    val ownSnackbar = remember { SnackbarHostState() }
+    val messages = snackbar ?: ownSnackbar
+    ViewerMessages(model, messages)
+    ViewerUnhideConfirmation(model)
     BackHandler { close() }
     val move: (Int) -> Unit = { delta ->
         scope.launch { pager.animateScrollToPage((pager.currentPage + delta).coerceIn(0, shown.pages.lastIndex)) }
@@ -302,51 +300,45 @@ fun ViewerScreen(
                 }
             }
         }
+        val actionable = state.confirmed && !pager.isScrollInProgress &&
+            state.pages.any { it.media.key == request.item.key && it.available }
+        val video = model.video
+        val playing by remember(video, request.item.key) {
+            val key = request.item.key
+            if (video == null || key.kind != MediaKind.VIDEO) flowOf(false)
+            else video.state.map { it.plays(key) }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(video.plays(request.item.key))
         if (chrome) {
-            Column(Modifier.fillMaxWidth().align(Alignment.TopCenter).background(Color.Black.copy(alpha = 0.85f))
-                .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-                val inTrash = request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash
-                val position = stringResource(R.string.viewer_position,
-                    (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = close) {
-                        Icon(Icons.AutoMirrored.Default.ArrowBack, stringResource(R.string.viewer_close))
-                    }
-                    Text(BidiFormatter.getInstance().unicodeWrap(request.item.displayName),
-                        Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val actionable = state.confirmed && !pager.isScrollInProgress &&
-                        state.pages.any { it.media.key == request.item.key && it.available }
-                    if (inTrash) {
-                        IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.RESTORE, request.item) }, enabled = actionable) {
-                            Icon(Icons.Default.RestoreFromTrash, stringResource(R.string.viewer_restore))
-                        }
-                        IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.PERMANENT_DELETE, request.item) }, enabled = actionable) {
-                            Icon(Icons.Default.DeleteForever, stringResource(R.string.viewer_delete_forever))
-                        }
-                    } else {
-                        IconButton(onClick = { onShare(request.item) }, enabled = actionable) {
-                            Icon(Icons.Default.Share, stringResource(R.string.viewer_share))
-                        }
-                        IconButton(onClick = { onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, request.item) }, enabled = actionable) {
-                            Icon(Icons.Default.Delete, stringResource(R.string.viewer_trash))
-                        }
-                        if (onTransfer != null) MjOverflowMenu(listOf(
-                            MjOverflowItem(stringResource(R.string.viewer_copy), actionable) {
-                                onTransfer(com.mudlej.mjgallery.library.TransferKind.COPY, request.item)
-                            },
-                            MjOverflowItem(stringResource(R.string.viewer_move), actionable) {
-                                onTransfer(com.mudlej.mjgallery.library.TransferKind.MOVE, request.item)
-                            },
-                        ))
-                    }
-                    if (inTrash) Text(position, Modifier.padding(8.dp))
+            val position = stringResource(R.string.viewer_position,
+                (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count)
+            ViewerChrome(request.item.displayName, position,
+                viewerCommands(request.collection.membership, onDetails != null, onTransfer != null, playing),
+                actionable, chromeInsets, onClose = close) { command ->
+                val item = request.item
+                when (command) {
+                    ViewerCommand.SHARE -> onShare(item)
+                    ViewerCommand.DETAILS -> onDetails?.invoke(item)
+                    ViewerCommand.TRASH -> onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, item)
+                    ViewerCommand.RESTORE -> onMutation(com.mudlej.mjgallery.library.MutationAction.RESTORE, item)
+                    ViewerCommand.DELETE_FOREVER -> onMutation(com.mudlej.mjgallery.library.MutationAction.PERMANENT_DELETE, item)
+                    ViewerCommand.UNHIDE -> model.requestUnhide()
+                    ViewerCommand.COPY -> onTransfer?.invoke(com.mudlej.mjgallery.library.TransferKind.COPY, item)
+                    ViewerCommand.MOVE -> onTransfer?.invoke(com.mudlej.mjgallery.library.TransferKind.MOVE, item)
+                    ViewerCommand.HIDE -> model.hide()
                 }
-                if (!inTrash) Text(position, Modifier.fillMaxWidth().padding(start = 48.dp, end = 8.dp, bottom = 8.dp),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        if (snackbar == null) SnackbarHost(ownSnackbar, Modifier.align(Alignment.BottomCenter)
+            .windowInsetsPadding(chromeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+            .padding(bottom = if (chrome && !playing) ISLAND_CLEARANCE else 0.dp))
     }
 }
+
+private fun ViewerVideoState.plays(key: com.mudlej.mjgallery.domain.media.MediaKey) =
+    key.kind == MediaKind.VIDEO && this.key == key && playbackRequested
+
+private fun com.mudlej.mjgallery.media.VideoSessionEngine?.plays(key: com.mudlej.mjgallery.domain.media.MediaKey) =
+    this?.state?.value?.plays(key) == true
 
 @Composable
 private fun ViewerFailure(onRetry: () -> Unit) {

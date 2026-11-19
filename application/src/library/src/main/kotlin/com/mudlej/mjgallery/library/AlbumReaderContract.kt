@@ -3,8 +3,10 @@ package com.mudlej.mjgallery.library
 import androidx.paging.PagingData
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
+import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import java.time.ZoneId
@@ -19,17 +21,37 @@ interface AlbumReader {
         album: AlbumId,
         timeZoneId: String,
         target: AlbumContentTarget = AlbumContentTarget.Start,
+        direction: TimelineDirection = TimelineDirection.NEWEST_FIRST,
+        field: MediaSortField = MediaSortField.DATE_TAKEN,
     ): Either<AlbumReaderFailure, AlbumContentGeneration>
 
     suspend fun catalogAlbumIds(revision: Long): Either<AlbumReaderFailure, List<AlbumId>>
 
-    suspend fun albumDays(album: AlbumId, timeZoneId: String): Either<AlbumReaderFailure, TimelineDayIndex>
+    suspend fun albumDays(album: AlbumId, timeZoneId: String,
+        field: MediaSortField = MediaSortField.DATE_TAKEN): Either<AlbumReaderFailure, TimelineDayIndex>
+}
+
+interface AlbumDetailsReader {
+    suspend fun details(album: AlbumId): Either<AlbumReaderFailure, AlbumDetails>
+}
+
+data class AlbumDetails(
+    val album: AlbumId,
+    val photos: Int,
+    val videos: Int,
+    val totalBytes: Long,
+    val oldestInstant: Long?,
+    val newestInstant: Long?,
+) {
+    val items: Int get() = photos + videos
 }
 
 interface AlbumWarmupReader {
-    suspend fun firstPage(album: AlbumId, revision: Long): Either<AlbumReaderFailure, List<MediaTile>>
-    suspend fun neighbors(album: AlbumId, revision: Long, anchor: TimelinePosition,
-        side: PreviewNeighborSide, limit: Int): Either<AlbumReaderFailure, List<MediaTile>>
+    suspend fun firstPage(album: AlbumId, revision: Long, direction: TimelineDirection = TimelineDirection.NEWEST_FIRST,
+        field: MediaSortField = MediaSortField.DATE_TAKEN): Either<AlbumReaderFailure, List<MediaTile>>
+    suspend fun neighbors(album: AlbumId, revision: Long, anchor: TimelinePosition, side: PreviewNeighborSide, limit: Int,
+        direction: TimelineDirection = TimelineDirection.NEWEST_FIRST,
+        field: MediaSortField = MediaSortField.DATE_TAKEN): Either<AlbumReaderFailure, List<MediaTile>>
 }
 
 enum class AlbumReaderFailure {

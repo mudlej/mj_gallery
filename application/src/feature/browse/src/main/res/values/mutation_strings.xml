@@ -1,7 +1,7 @@
 <resources>
     <string name="browse_trash">Trash</string>
     <string name="browse_restore">Restore</string>
-    <string name="browse_permanent_delete">Permanent Delete</string>
+    <string name="browse_permanent_delete">Delete forever</string>
     <string name="browse_mutation_review_count">Selected items: %1$s</string>
     <string name="browse_mutation_trash_notice">These items will move to Trash until Android removes them. You can restore them from Trash before they expire.</string>
     <string name="browse_mutation_restore_notice">Restore these items to your gallery?</string>

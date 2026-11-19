@@ -1,0 +1,32 @@
+<resources>
+    <string name="browse_album_options">خيارات الألبوم</string>
+    <string name="browse_hide_album">إخفاء الألبوم</string>
+    <string name="browse_confirm_hide_album_title">هل تريد إخفاء %1$s؟</string>
+    <plurals name="browse_confirm_hide_album_message">
+        <item quantity="zero">لا عناصر فيه الآن، وكل ما يُضاف إليه لاحقًا لن يظهر إلا في «%2$s».</item>
+        <item quantity="one">عنصره الوحيد، وكل ما يُضاف إليه لاحقًا، لن يظهر إلا في «%2$s».</item>
+        <item quantity="two">عنصراه، وكل ما يُضاف إليه لاحقًا، لن تظهر إلا في «%2$s».</item>
+        <item quantity="few">عناصره الـ%1$s، وكل ما يُضاف إليه لاحقًا، لن تظهر إلا في «%2$s».</item>
+        <item quantity="many">عناصره الـ%1$s، وكل ما يُضاف إليه لاحقًا، لن تظهر إلا في «%2$s».</item>
+        <item quantity="other">عناصره الـ%1$s، وكل ما يُضاف إليه لاحقًا، لن تظهر إلا في «%2$s».</item>
+    </plurals>
+    <string name="browse_hidden_section_albums">الألبومات</string>
+    <string name="browse_hidden_section_items">العناصر</string>
+    <string name="browse_unhide_album">إظهار الألبوم</string>
+    <string name="browse_confirm_unhide_album_title">هل تريد إظهار %1$s؟</string>
+    <plurals name="browse_confirm_unhide_album_message">
+        <item quantity="zero">سيظهر مجددًا في الألبومات، مع كل ما يُضاف إليه.</item>
+        <item quantity="one">سيظهر عنصره الوحيد مجددًا في المخطط الزمني والألبومات.</item>
+        <item quantity="two">سيظهر عنصراه مجددًا في المخطط الزمني والألبومات.</item>
+        <item quantity="few">ستظهر عناصره الـ%1$s مجددًا في المخطط الزمني والألبومات.</item>
+        <item quantity="many">ستظهر عناصره الـ%1$s مجددًا في المخطط الزمني والألبومات.</item>
+        <item quantity="other">ستظهر عناصره الـ%1$s مجددًا في المخطط الزمني والألبومات.</item>
+    </plurals>
+    <string name="browse_confirm_unhide_album_message_none">سيظهر مجددًا في الألبومات، مع كل ما يُضاف إليه لاحقًا.</string>
+    <string name="browse_hidden_album_back">الرجوع إلى المخفية</string>
+    <string name="browse_hidden_album_loading">جارٍ تحميل الألبوم…</string>
+    <string name="browse_hidden_album_moved">نُقل أو أُعيدت تسميته</string>
+    <string name="browse_hidden_album_moved_message">لا يحتوي مجلده على صور أو فيديوهات الآن. إذا نقله تطبيق آخر أو أعاد تسميته، فستظهر عناصره مجددًا خارج «المخفية». أخفِ الألبوم مجددًا باسمه الجديد.</string>
+    <string name="browse_hiding_album">جارٍ إخفاء الألبوم…</string>
+    <string name="browse_unhiding_album">جارٍ إظهار الألبوم…</string>
+</resources>

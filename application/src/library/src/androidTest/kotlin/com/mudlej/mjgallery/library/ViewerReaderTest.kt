@@ -61,6 +61,18 @@ class ViewerReaderTest {
             val album = reader.observe(MediaCollection(MediaCollectionMembership.Album(
                 AlbumId("external_primary", "Pictures/Test/"))), anchor).first().getOrNull()!!
             assertEquals(folder, album)
+            val oldestFolder = reader.observe(directory.copy(direction = TimelineDirection.OLDEST_FIRST), anchor).first().getOrNull()!!
+            assertEquals(folder.count - 1 - folder.ordinal, oldestFolder.ordinal)
+            assertEquals(folder.current, oldestFolder.current)
+            assertEquals(folder.after.reversed(), oldestFolder.before)
+            assertEquals(folder.before.reversed(), oldestFolder.after)
+            assertEquals((488L..499L).filter { it % 3L != 0L }, oldestFolder.before.map { it.key.mediaStoreId }.takeLast(8))
+            assertEquals(oldestFolder, reader.observe(MediaCollection(MediaCollectionMembership.Album(
+                AlbumId("external_primary", "Pictures/Test/")), TimelineDirection.OLDEST_FIRST), anchor).first().getOrNull())
+            val oldestMissing = reader.observe(directory.copy(direction = TimelineDirection.OLDEST_FIRST),
+                anchor.copy(key = MediaKey.create("external_primary", MediaKind.IMAGE, 1001).getOrNull()!!)).first().getOrNull()!!
+            assertNull(oldestMissing.current)
+            assertEquals(oldestFolder.ordinal + 1, oldestMissing.ordinal)
             val absent = anchor.copy(key = MediaKey.create("external_primary", MediaKind.IMAGE, 1001).getOrNull()!!)
             val missing = reader.observe(all, absent).first().getOrNull()!!
             assertNull(missing.current)

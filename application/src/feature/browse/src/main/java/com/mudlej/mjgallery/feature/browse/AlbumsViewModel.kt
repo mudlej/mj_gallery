@@ -8,6 +8,7 @@ import androidx.paging.cachedIn
 import androidx.paging.map
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.library.AlbumCatalogTarget
 import com.mudlej.mjgallery.library.AlbumCatalogGeneration
 import com.mudlej.mjgallery.library.AlbumReader
@@ -63,8 +64,13 @@ internal class AlbumsViewModel private constructor(
         savedStateHandle: SavedStateHandle,
     ) : this(libraryStates, reader, null, savedStateHandle, {}, {})
 
-    suspend fun warmupPage(album: AlbumId, revision: Long): List<com.mudlej.mjgallery.domain.media.MediaTile> =
-        warmupReader?.firstPage(album, revision)?.getOrNull().orEmpty()
+    suspend fun warmupPage(
+        album: AlbumId,
+        revision: Long,
+        direction: TimelineDirection = TimelineDirection.NEWEST_FIRST,
+        field: com.mudlej.mjgallery.domain.media.MediaSortField = com.mudlej.mjgallery.domain.media.MediaSortField.DATE_TAKEN,
+    ): List<com.mudlej.mjgallery.domain.media.MediaTile> =
+        warmupReader?.firstPage(album, revision, direction, field)?.getOrNull().orEmpty()
 
     private val mutablePresentation = MutableStateFlow(
         EMPTY_PRESENTATION.copy(state = if (libraryStates.value is LibraryState.Ready) {
@@ -129,7 +135,7 @@ internal class AlbumsViewModel private constructor(
             var result: Either<AlbumReaderFailure, AlbumCatalogGeneration>
             do {
                 requestedAnchor = anchor
-                result = reader.openCatalog(requestedAnchor?.let {
+                result = reader.openCatalog(requestedAnchor?.takeUnless { it.atCatalogStart() }?.let {
                     AlbumCatalogTarget(it.album, it.globalOrdinal, it.catalogPosition)
                 })
                 currentCoroutineContext().ensureActive()
@@ -221,6 +227,8 @@ internal class AlbumsViewModel private constructor(
         retryLibrary()
     }
 }
+
+private fun AlbumLandingAnchor.atCatalogStart() = globalOrdinal == 0 && pixelOffset >= 0
 
 private fun LibraryState.toAlbumsState(): AlbumsScreenState = when (this) {
     LibraryState.Bootstrapping -> AlbumsScreenState.Bootstrapping

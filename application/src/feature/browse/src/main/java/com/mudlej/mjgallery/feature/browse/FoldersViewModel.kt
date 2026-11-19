@@ -74,7 +74,14 @@ internal class FoldersViewModel private constructor(
         }
     }
 
-    fun attach(query: FolderQuery) { attachment.value = Attachment(query, true) }
+    fun attach(query: FolderQuery) {
+        val shown = attachment.value?.query?.let { it.field to it.direction }
+        if (shown != null && shown != (query.field to query.direction) && anchor?.target is FolderTarget.Media) {
+            anchor = null
+            savedState.clearFolderViewport()
+        }
+        attachment.value = Attachment(query, true)
+    }
     fun detach() { attachment.value = attachment.value?.copy(active = false) }
     fun permissionResult() = permissionChanged()
     fun retry() { retries.value++; retryLibrary() }
@@ -172,7 +179,8 @@ internal class FoldersViewModel private constructor(
     fun updateAnchor(identity: FolderIdentity, updated: FolderViewport) {
         if (viewerReturn.pending != null) return
         val current = presentation.value.state as? FoldersState.Content ?: return
-        if (current.identity != identity || updated.target.fallbackOrdinal !in 0 until current.itemCount) return
+        if (current.identity != identity || identity.query != attachment.value?.query ||
+            updated.target.fallbackOrdinal !in 0 until current.itemCount) return
         anchor = updated
         savedState.writeFolderViewport(updated)
         mutablePresentation.value = presentation.value.copy(state = current.copy(anchor = updated))

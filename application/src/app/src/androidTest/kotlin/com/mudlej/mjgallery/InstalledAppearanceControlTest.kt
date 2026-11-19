@@ -77,7 +77,7 @@ class InstalledAppearanceControlTest {
         ui.shell("wm density 160")
         ui.shell("wm size 1000x700")
         ui.device.setOrientationLandscape()
-        fixture.activity.recreate()
+        fixture.activity.relaunchThroughConfigurationChange(ui)
         shell.normalizeEnglish()
         val originalNightMode = probe.currentNightMode()
         var baselineGeometry: AppearanceGeometry? = null

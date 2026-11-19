@@ -55,7 +55,10 @@ class TimelineScreenTest {
                 retry = { retries.incrementAndGet() },
             ),
         )
-        compose.onNodeWithText("Allow access").performClick()
+        compose.onNodeWithText(
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+                .getString(com.mudlej.mjgallery.design.R.string.design_permission_action),
+        ).performClick()
         assertEquals(1, requests.get())
 
         setTimeline(TimelineScreenState.Empty(TimelineEmptyReason.SELECTED_SET_EMPTY, SELECTED))
@@ -79,9 +82,12 @@ class TimelineScreenTest {
             callbacks(change = { changes.incrementAndGet() }),
         )
 
-        compose.onNodeWithContentDescription("Selected or limited access. Manage access.")
-            .assertHeightIsAtLeast(48.dp)
-            .performClick()
+        val manage = compose.onNodeWithContentDescription("Selected or limited access. Manage access.")
+        val target = manage.fetchSemanticsNode().touchBoundsInRoot
+        with(manage.fetchSemanticsNode().layoutInfo.density) {
+            assertTrue(target.height >= 48.dp.toPx() - 0.5f && target.width >= 48.dp.toPx() - 0.5f)
+        }
+        manage.assertHeightIsAtLeast(40.dp).performClick()
         assertEquals(1, changes.get())
     }
 
@@ -100,14 +106,16 @@ class TimelineScreenTest {
 
     @Test
     fun revisionMismatchShowsLoadingInsteadOfStalePageValuesOrPlaceholders() = with(fixture) {
-        setTimeline(
-            content(itemCount = 100_000, revision = 8),
-            listOf(item(id = 7, ordinal = 50_000, revision = 7, startsDay = true)),
-        )
+        val stale = listOf(item(id = 7, ordinal = 50_000, revision = 7, startsDay = true))
+        setTimeline(content(itemCount = 100_000, revision = 8).copy(navigationIndex = null), stale)
 
         compose.onNodeWithTag("timeline-skeleton-grid").assertIsDisplayed()
         compose.onNodeWithContentDescription("7", substring = true).assertDoesNotExist()
         compose.onNodeWithTag("timeline-content-placeholder").assertDoesNotExist()
+
+        setTimeline(content(itemCount = 100_000, revision = 8), stale)
+        compose.onNodeWithTag("timeline-grid").assertIsDisplayed()
+        compose.onNodeWithContentDescription("7", substring = true).assertDoesNotExist()
         Unit
     }
 
@@ -116,7 +124,7 @@ class TimelineScreenTest {
         val firstDay = LocalDate.of(2026, 8, 30).toEpochDay()
         val secondDay = firstDay - 1
         setTimeline(
-            content(itemCount = 25_000),
+            content(itemCount = 25_000).copy(navigationIndex = null),
             listOf(
                 item(1, 10_000, epochDay = firstDay, startsDay = true),
                 item(2, 10_001, epochDay = firstDay),
@@ -130,8 +138,8 @@ class TimelineScreenTest {
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading),
             ).fetchSemanticsNodes().size,
         )
-        compose.onNodeWithContentDescription("1", substring = true).assertIsDisplayed()
-        compose.onNodeWithContentDescription("3", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("1, item 10001 of 25000").assertIsDisplayed()
+        compose.onNodeWithContentDescription("3, item 10003 of 25000").assertIsDisplayed()
         Unit
     }
 
@@ -148,9 +156,9 @@ class TimelineScreenTest {
             density = Density(1f),
         )
 
-        val first = compose.onNodeWithContentDescription("1", substring = true)
+        val first = compose.onNodeWithContentDescription("1, item 1 of 20")
             .fetchSemanticsNode().boundsInRoot
-        val second = compose.onNodeWithContentDescription("2", substring = true)
+        val second = compose.onNodeWithContentDescription("2, item 2 of 20")
             .fetchSemanticsNode().boundsInRoot
         assertTrue(first.width >= 48f)
         assertEquals(first.width, first.height, 1f)
@@ -192,13 +200,14 @@ class TimelineScreenTest {
 
     @Test
     fun benchmarkIdentityMarkerRemainsExplicitlyOptIn() = with(fixture) {
+        val markerCenter = with(compose.density) { 12.dp.roundToPx() }
         setTimeline(
             content(itemCount = 1),
             listOf(item(1, 0, startsDay = true)),
             preview = WHITE_PREVIEW,
         )
-        val withoutMarker = compose.onNodeWithContentDescription("1", substring = true)
-            .captureToImage().toPixelMap()[12, 12]
+        val withoutMarker = compose.onNodeWithContentDescription("1, item 1 of 1")
+            .captureToImage().toPixelMap()[markerCenter, markerCenter]
 
         setTimeline(
             content(itemCount = 1),
@@ -206,8 +215,8 @@ class TimelineScreenTest {
             preview = WHITE_PREVIEW,
             renderIdentityMarkers = true,
         )
-        val withMarker = compose.onNodeWithContentDescription("1", substring = true)
-            .captureToImage().toPixelMap()[12, 12]
+        val withMarker = compose.onNodeWithContentDescription("1, item 1 of 1")
+            .captureToImage().toPixelMap()[markerCenter, markerCenter]
 
         assertEquals(Color.White, withoutMarker)
         assertTrue(withMarker != withoutMarker)

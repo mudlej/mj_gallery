@@ -8,6 +8,7 @@ import androidx.room.TypeConverter
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.mediaNameSortKey
 
 enum class AccessPhase { EVALUATING, READY, UNAVAILABLE }
 enum class ReconcileState { UNKNOWN, STAGING, RECONCILING, READY, UNAVAILABLE }
@@ -102,6 +103,23 @@ internal data class CheckpointPresentation(
             ],
         ),
         Index(
+            name = "index_media_item_album_added",
+            value = ["accessEpoch", "volumeName", "relativePath", "dateAddedSortValue", "timelineSortInstant", "kind",
+                "mediaStoreIdSortValue"],
+        ),
+        Index(
+            name = "index_media_item_album_name",
+            value = ["accessEpoch", "volumeName", "relativePath", "nameSortKey", "kind", "mediaStoreIdSortValue"],
+        ),
+        Index(
+            name = "index_media_item_album_size",
+            value = ["accessEpoch", "volumeName", "relativePath", "size", "kind", "mediaStoreIdSortValue"],
+        ),
+        Index(
+            name = "index_media_item_timeline_added",
+            value = ["accessEpoch", "dateAddedSortValue", "timelineSortInstant", "volumeName", "kind", "mediaStoreIdSortValue"],
+        ),
+        Index(
             name = "index_media_item_active_timeline_seek",
             value = [
                 "accessEpoch",
@@ -135,6 +153,9 @@ data class MediaItemEntity(
     val dateAddedSortValue: Long = descendingTimelineComponent(dateAdded),
     @ColumnInfo(defaultValue = "0")
     val mediaStoreIdSortValue: Long = descendingTimelineComponent(mediaStoreId),
+    @ColumnInfo(defaultValue = "''")
+    val nameSortKey: String = mediaNameSortKey(displayName),
+    val dateTakenMillis: Long? = null,
 ) {
     init {
         require(timelineSortInstant == descendingTimelineComponent(timelineInstant))
@@ -200,7 +221,6 @@ data class TimelineDayStateEntity(
     val presentationRevision: Long,
     val accessEpoch: Long,
     val itemCount: Int,
-    val timeZoneId: String,
     val baseRevision: Long,
     val status: TimelineSeekStatus,
 )
@@ -246,6 +266,9 @@ data class ReconcileStagingEntity(
     @ColumnInfo(defaultValue = "''") val displayNameTurkic: String = trashSearchName(displayName, true),
     val candidateAccessEpoch: Long,
     val seenInFinalFence: Boolean = false,
+    @ColumnInfo(defaultValue = "''") val nameSortKey: String = mediaNameSortKey(displayName),
+    val dateTakenMillis: Long? = null,
+    @ColumnInfo(defaultValue = "0") val fileDated: Boolean = false,
 )
 
 data class PublishedProjection(
@@ -342,7 +365,7 @@ data class TimelineSeekRow(
 
 data class CanonicalTimelineChangeRow(
     val previousTimelineInstant: Long?,
-    val nextTimelineInstant: Long,
+    val nextTimelineInstant: Long?,
 )
 
 internal fun descendingTimelineComponent(value: Long): Long {

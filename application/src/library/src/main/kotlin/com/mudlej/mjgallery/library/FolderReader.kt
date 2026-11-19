@@ -7,18 +7,15 @@ import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.FolderId
+import com.mudlej.mjgallery.domain.media.sectionDay
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.db.AccessPhase
 import com.mudlej.mjgallery.library.db.FolderChildPageRow
-import com.mudlej.mjgallery.library.db.FolderDao
 import com.mudlej.mjgallery.library.db.LibraryDatabase
-import com.mudlej.mjgallery.library.db.TimelinePageRow
 import com.mudlej.mjgallery.library.db.TimelinePresentationSnapshot
 import com.mudlej.mjgallery.library.db.currentFolderSortKeyVersion
-import com.mudlej.mjgallery.library.db.descendingTimelineComponent
 import java.text.Collator
-import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import javax.inject.Inject
@@ -59,8 +56,9 @@ class RoomFolderReader @Inject internal constructor(
                     currentCoroutineContext().ensureActive()
                 }
                 val resolvedQuery = query.copy(folder = folder)
-                val listing = FolderListing(database.folderDao(), database.albumDao(), snapshot, resolvedQuery)
+                val listing = FolderListing(database, snapshot, resolvedQuery)
                 listing.prepare()
+                if (!listing.orderReady()) return@withContext FolderReaderFailure.NOT_READY.left()
                 val resolved = listing.resolve(target.takeIf { resolvedQuery == query })
                 val seed = resolved?.let { listing.window(it, DEEP_TIMELINE_PAGE_SIZE) }.orEmpty()
                 if (!listing.isCurrent() || (resolved == null) != (listing.count == 0) ||
@@ -87,14 +85,16 @@ class RoomFolderReader @Inject internal constructor(
 }
 
 internal class FolderListing(
-    private val folders: FolderDao,
-    private val albums: com.mudlej.mjgallery.library.db.AlbumDao,
+    database: LibraryDatabase,
     val snapshot: TimelinePresentationSnapshot,
     private val query: FolderQuery,
 ) {
+    private val folders = database.folderDao()
+    private val albums = database.albumDao()
     private val zone = ZoneId.of(query.timeZoneId)
     private val arabic = Locale.forLanguageTag(query.localeTag).language == "ar"
     private val collator = Collator.getInstance(if (arabic) Locale.forLanguageTag("ar") else Locale.ENGLISH)
+    private val media = FolderMediaRows(database.orderedMediaDao(), snapshot.presentationRevision, query.direction, query.field)
     private var sections = emptyList<FolderSection>()
     var count: Int = 0
         private set
@@ -123,6 +123,9 @@ internal class FolderListing(
             }
         }
     }
+
+    suspend fun orderReady(): Boolean =
+        sections.all { it.directCount == 0 || media.of(it.volume, it.path).orderReady(snapshot.accessEpoch) }
 
     suspend fun isCurrent(): Boolean = albums.presentationSnapshot().matchesAlbum(snapshot)
 
@@ -211,41 +214,11 @@ internal class FolderListing(
     private suspend fun resolveMedia(position: TimelinePosition): FolderPageItem? {
         val section = sections.firstOrNull { it.volume == position.key.volumeName && it.directCount > 0 }
             ?: return null
-        val row = folders.directExact(
-            snapshot.presentationRevision,
-            section.volume,
-            section.path,
-            position.key.kind,
-            position.key.mediaStoreId,
-        ) ?: folders.directAfter(
-            snapshot.presentationRevision,
-            section.volume,
-            section.path,
-            descendingTimelineComponent(position.timelineInstant),
-            descendingTimelineComponent(position.dateAdded),
-            position.key.kind,
-            descendingTimelineComponent(position.key.mediaStoreId),
-            1,
-        ).firstOrNull() ?: folders.directBefore(
-            snapshot.presentationRevision,
-            section.volume,
-            section.path,
-            descendingTimelineComponent(position.timelineInstant),
-            descendingTimelineComponent(position.dateAdded),
-            position.key.kind,
-            descendingTimelineComponent(position.key.mediaStoreId),
-            1,
-        ).firstOrNull() ?: return null
-        val resolved = row.position()
-        val local = folders.directCountBefore(
-            snapshot.presentationRevision,
-            section.volume,
-            section.path,
-            descendingTimelineComponent(resolved.timelineInstant),
-            descendingTimelineComponent(resolved.dateAdded),
-            resolved.key.kind,
-            descendingTimelineComponent(resolved.key.mediaStoreId),
-        )
+        val rows = media.of(section.volume, section.path)
+        val row = rows.exact(position.key) ?: rows.after(position, 1).firstOrNull()
+            ?: rows.before(position, 1).firstOrNull()
+            ?: return null
+        val local = rows.ordinal(row.position).takeIf { it in 0 until section.directCount } ?: return null
         return mediaItems(section, listOf(row), local, null).single()
     }
 
@@ -258,7 +231,7 @@ internal class FolderListing(
         var remaining = limit
         when (val entry = anchor?.entry) {
             is FolderEntry.Media -> {
-                val rows = directAfter(section, entry.item.position, remaining)
+                val rows = media.of(section.volume, section.path).after(entry.item.position, remaining)
                 output += mediaItems(section, rows, entry.item.globalOrdinal + 1, entry.item.position)
                 return
             }
@@ -347,14 +320,14 @@ internal class FolderListing(
 
     private suspend fun mediaStart(section: FolderSection, limit: Int): List<FolderPageItem> = mediaItems(
         section,
-        folders.directStart(snapshot.presentationRevision, section.volume, section.path, minOf(limit, section.directCount)),
+        media.of(section.volume, section.path).start(minOf(limit, section.directCount)),
         0,
         null,
     )
 
     private suspend fun mediaEnd(section: FolderSection, limit: Int): List<FolderPageItem> {
         val expected = minOf(limit, section.directCount)
-        val rows = folders.directEnd(snapshot.presentationRevision, section.volume, section.path, expected)
+        val rows = media.of(section.volume, section.path).end(expected)
         return mediaItems(section, rows.asReversed(), section.directCount - rows.size, null).asReversed()
     }
 
@@ -366,55 +339,30 @@ internal class FolderListing(
         val expected = minOf(limit, anchor.item.globalOrdinal)
         if (expected == 0) return emptyList()
         val needsContext = anchor.item.globalOrdinal > expected
-        val rows = folders.directBefore(
-            snapshot.presentationRevision,
-            section.volume,
-            section.path,
-            descendingTimelineComponent(anchor.item.position.timelineInstant),
-            descendingTimelineComponent(anchor.item.position.dateAdded),
-            anchor.item.position.key.kind,
-            descendingTimelineComponent(anchor.item.position.key.mediaStoreId),
-            expected + if (needsContext) 1 else 0,
-        )
+        val rows = media.of(section.volume, section.path).before(anchor.item.position, expected + if (needsContext) 1 else 0)
         val visible = rows.take(expected).asReversed()
-        val context = rows.getOrNull(expected)?.position()
+        val context = rows.getOrNull(expected)?.position
         return mediaItems(section, visible, anchor.item.globalOrdinal - expected, context).asReversed()
     }
 
-    private suspend fun directAfter(
-        section: FolderSection,
-        position: TimelinePosition,
-        limit: Int,
-    ) = folders.directAfter(
-        snapshot.presentationRevision,
-        section.volume,
-        section.path,
-        descendingTimelineComponent(position.timelineInstant),
-        descendingTimelineComponent(position.dateAdded),
-        position.key.kind,
-        descendingTimelineComponent(position.key.mediaStoreId),
-        limit,
-    )
-
     private fun mediaItems(
         section: FolderSection,
-        rows: List<TimelinePageRow>,
+        rows: List<SortedRow>,
         localStart: Int,
         previous: TimelinePosition?,
     ): List<FolderPageItem> {
-        var previousDay = previous?.epochDay(zone)
+        var previousDay = previous?.let { query.field.sectionDay(it, zone) }
         return rows.mapIndexed { index, row ->
             val local = localStart + index
-            val position = row.position()
-            val day = position.epochDay(zone)
+            val day = query.field.sectionDay(row.position, zone)
             val media = FolderEntry.Media(
                 TimelinePageItem(
-                    row.media(),
-                    position,
+                    row.media,
+                    row.position,
                     local,
                     snapshot.presentationRevision,
                     day,
-                    previousDay != day,
+                    query.field.grouped && previousDay != day,
                 ),
                 section.directCount,
             )
@@ -432,7 +380,8 @@ internal class FolderListing(
                 page
             } else {
                 val current = media.item.media.key.volumeName to media.item.epochDay
-                val starts = if (index == 0 || previous == null) media.item.startsEpochDay else previous != current
+                val starts = if (index == 0 || previous == null) media.item.startsEpochDay
+                    else query.field.grouped && previous != current
                 previous = current
                 page.copy(entry = media.copy(item = media.item.copy(startsEpochDay = starts)))
             }
@@ -544,6 +493,3 @@ private fun FolderChildPageRow.coverMedia() = com.mudlej.mjgallery.domain.media.
     generationModified = coverGenerationModified,
     size = coverSize,
 )
-
-private fun TimelinePosition.epochDay(zone: ZoneId) =
-    Instant.ofEpochMilli(timelineInstant).atZone(zone).toLocalDate().toEpochDay()

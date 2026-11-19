@@ -63,6 +63,9 @@ interface AlbumDao {
     @Query(AlbumSql.CONTENT_COUNT)
     suspend fun contentCount(expectedRevision: Long, volumeName: String, relativePath: String): Int
 
+    @Query(AlbumSql.CONTENT_DETAILS)
+    suspend fun contentDetails(expectedRevision: Long, volumeName: String, relativePath: String): AlbumDetailsRow
+
     @Query(AlbumSql.CONTENT_START)
     suspend fun contentStart(
         expectedRevision: Long,
@@ -141,3 +144,5 @@ interface AlbumDao {
 
 data class AlbumDayRow(val timelineInstant: Long, val timelineSortInstant: Long, val dateAddedSortValue: Long,
     val kind: MediaKind, val mediaStoreIdSortValue: Long)
+
+data class AlbumDetailsRow(val photos: Int, val videos: Int, val bytes: Long, val oldestInstant: Long?, val newestInstant: Long?)

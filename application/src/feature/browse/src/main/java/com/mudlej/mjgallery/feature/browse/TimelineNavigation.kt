@@ -18,7 +18,9 @@ internal class TimelineNavigation(
     val gapPx: Float,
     val firstOrdinal: Int = 0,
     private val headerHeightsPx: IntArray? = null,
+    val grouped: Boolean = true,
 ) {
+    private val headerLines = if (grouped) 1 else 0
     private val ordinals = IntArray(days.size + 1)
     private val offsets = DoubleArray(days.size + 1)
     private val lines = IntArray(days.size + 1)
@@ -46,9 +48,8 @@ internal class TimelineNavigation(
             previous = date
             ordinals[i + 1] = ordinals[i] + count(i)
             val rows = (count(i) + columns - 1) / columns
-            lines[i + 1] = lines[i] + 1 + rows
-            offsets[i + 1] = offsets[i] + headerHeight(i) + gapPx +
-                rows.toDouble() * (tileEdgePx + gapPx)
+            lines[i + 1] = lines[i] + headerLines + rows
+            offsets[i + 1] = offsets[i] + headerSpan(i) + rows.toDouble() * (tileEdgePx + gapPx)
         }
         years = yearStarts.copyOf(yearCount)
         months = monthStarts.copyOf(monthCount)
@@ -64,21 +65,22 @@ internal class TimelineNavigation(
     fun indexOf(epochDay: Long): Int = days.indexOf(epochDay).let { if (it < 0) -1 else canonical(it) }
     fun dayAtOrdinal(ordinal: Int): Int = floorIndex(ordinals, ordinal).coerceAtMost(days.size - 1)
     fun fraction(index: Int): Float = if (scrollRangePx == 0.0) 0f else (offsets[index] / scrollRangePx).toFloat().coerceIn(0f, 1f)
-    fun headerHeight(day: Int): Float = headerHeightsPx?.get(day)?.toFloat() ?: headerHeightPx
+    fun headerHeight(day: Int): Float = if (!grouped) 0f else headerHeightsPx?.get(day)?.toFloat() ?: headerHeightPx
+    private fun headerSpan(day: Int): Double = if (grouped) headerHeight(day) + gapPx.toDouble() else 0.0
     fun dayAtLine(line: Int): Int = floorIndex(lines, line).coerceAtMost(days.size - 1)
-    fun isHeader(line: Int): Boolean = lines[dayAtLine(line)] == line
+    fun isHeader(line: Int): Boolean = grouped && lines[dayAtLine(line)] == line
     fun ordinalAtLine(line: Int): Int {
         val day = dayAtLine(line)
-        return ordinals[day] + (line - lines[day] - 1).coerceAtLeast(0) * columns
+        return ordinals[day] + (line - lines[day] - headerLines).coerceAtLeast(0) * columns
     }
     fun lineAt(ordinal: Int, header: Boolean = false): Int {
         val day = dayAtOrdinal(ordinal)
-        return lines[day] + if (header) 0 else 1 + (ordinal - ordinals[day]) / columns
+        return lines[day] + if (header && grouped) 0 else headerLines + (ordinal - ordinals[day]) / columns
     }
     fun lineOffset(line: Int): Double {
         val day = dayAtLine(line)
-        val row = line - lines[day] - 1
-        return offsets[day] + if (row < 0) 0.0 else headerHeight(day) + gapPx + row.toDouble() * (tileEdgePx + gapPx)
+        val row = line - lines[day] - headerLines
+        return offsets[day] + if (row < 0) 0.0 else headerSpan(day) + row.toDouble() * (tileEdgePx + gapPx)
     }
     fun fractionAtLine(line: Int, offset: Int): Float = if (scrollRangePx == 0.0) 0f else
         ((lineOffset(line) + offset) / scrollRangePx).toFloat().coerceIn(0f, 1f)
@@ -138,7 +140,7 @@ internal class TimelineNavigation(
     fun target(contentFraction: Float): TimelineNavigationPosition {
         val offset = contentFraction.coerceIn(0f, 1f).toDouble() * scrollRangePx
         val day = (upperBound(offsets, offset) - 1).coerceIn(0, days.size - 1)
-        val tileOffset = offsets[day] + headerHeight(day) + gapPx
+        val tileOffset = offsets[day] + headerSpan(day)
         if (offset < tileOffset) return TimelineNavigationPosition(
             epochDay(day), ordinals[day], (offset - offsets[day]).coerceAtLeast(0.0).roundToInt(), true,
         )
@@ -153,7 +155,7 @@ internal class TimelineNavigation(
     fun viewportFraction(ordinal: Int, header: Boolean, scrollOffset: Float): Float {
         if (maxScrollOffset == 0f) return 0f
         val day = dayAtOrdinal(ordinal)
-        val line = if (header) offsets[day] else offsets[day] + headerHeight(day) + gapPx +
+        val line = if (header && grouped) offsets[day] else offsets[day] + headerSpan(day) +
             ((ordinal - ordinals[day]) / columns).toDouble() * (tileEdgePx + gapPx)
         return ((line + scrollOffset) / scrollRangePx).toFloat().coerceIn(0f, 1f)
     }

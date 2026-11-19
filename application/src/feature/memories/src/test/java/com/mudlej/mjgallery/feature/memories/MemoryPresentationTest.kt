@@ -1,0 +1,89 @@
+package com.mudlej.mjgallery.feature.memories
+
+import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.memories.MemoryCohort
+import com.mudlej.mjgallery.domain.memories.MemoryMilestone
+import com.mudlej.mjgallery.domain.memories.MemoryMilestoneUnit
+import com.mudlej.mjgallery.library.MemoryCard
+import com.mudlej.mjgallery.library.MemoryResume
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+
+internal fun memoryTestTile(id: Long) = MediaTile(
+    requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull()),
+    "$id.jpg", "image/jpeg", 4000, 3000, 0, 0, 0, 1, 1,
+)
+
+class MemoryPresentationTest {
+    @Test
+    fun `a phone shows two portrait cards per row`() {
+        val spec = memoryGridSpec(360f)
+
+        assertEquals(2, spec.columns)
+        assertEquals(158f, spec.cardWidthDp, 0.01f)
+        assertEquals(158f * 4f / 3f, spec.cardHeightDp, 0.01f)
+        assertEquals(2, memoryGridSpec(412f).columns)
+        assertEquals(2, memoryGridSpec(280f).columns)
+    }
+
+    @Test
+    fun `wider regions fit as many cards as stay within the maximum width`() {
+        val medium = memoryGridSpec(600f)
+        assertEquals(3, medium.columns)
+        assertEquals(181.33f, medium.cardWidthDp, 0.01f)
+
+        val expanded = memoryGridSpec(840f)
+        assertEquals(4, expanded.columns)
+        assertEquals(193f, expanded.cardWidthDp, 0.01f)
+        assertEquals(193f * 4f / 3f, expanded.cardHeightDp, 0.01f)
+    }
+
+    @Test
+    fun `cards stay between about 140 and 220 dp wide`() {
+        for (width in 360..2400 step 8) {
+            val card = memoryGridSpec(width.toFloat()).cardWidthDp
+            assertTrue(card in 140f..220f, "width $width gave $card")
+        }
+    }
+
+    @Test
+    fun `an album path is isolated left to right and a root has none`() {
+        assertEquals("\u2066\u2068DCIM\u2069/\u2068Camera\u2069\u2069", memoryAlbumPath(AlbumId("external_primary", "DCIM/Camera/")))
+        assertEquals(
+            "\u2066\u2068Pictures\u2069/\u2068رحلة\u2069/\u2068صور\u2069\u2069",
+            memoryAlbumPath(AlbumId("external_primary", "Pictures/رحلة/صور/")),
+        )
+        assertNull(memoryAlbumPath(AlbumId("external_primary", "")))
+    }
+
+    @Test
+    fun `an unfinished memory wins over a seen one`() {
+        assertEquals(MemoryMark.NONE, card().mark())
+        assertEquals(MemoryMark.SEEN, card(seen = true).mark())
+        assertEquals(MemoryMark.CONTINUE, card(seen = true, resumeOrdinal = 3).mark())
+    }
+
+    @Test
+    fun `progress counts the item being resumed`() {
+        assertNull(card().progressFraction())
+        assertNull(card().resumeItemNumber())
+        assertEquals(4, card(resumeOrdinal = 3).resumeItemNumber())
+        assertEquals(4f / 9f, card(resumeOrdinal = 3).progressFraction())
+        assertEquals(9, card(resumeOrdinal = 20).resumeItemNumber())
+        assertEquals(1f, card(resumeOrdinal = 20).progressFraction())
+    }
+
+    private fun card(seen: Boolean = false, resumeOrdinal: Int? = null) = MemoryCard(
+        cohort = MemoryCohort(MemoryMilestone(MemoryMilestoneUnit.YEARS, 1), 20_000, "UTC"),
+        count = 9,
+        cover = memoryTestTile(1),
+        start = memoryTestTile(1),
+        seen = seen,
+        resume = resumeOrdinal?.let { MemoryResume(memoryTestTile(1).key, it, 0, memoryTestTile(1)) },
+    )
+}

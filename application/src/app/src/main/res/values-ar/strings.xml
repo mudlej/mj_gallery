@@ -4,4 +4,5 @@
     <string name="mj_preference_load_failed">تعذّرت قراءة التفضيلات. معرّف التشخيص: %1$s</string>
     <string name="mj_preference_update_failed">تعذّر حفظ تغيير التفضيل. تم الاحتفاظ بالإعدادات الحالية.</string>
     <string name="mj_media_operation_unavailable">يتطلب هذا الإجراء مكتبة وسائط يمكن الوصول إليها. لم تبدأ أي عملية على الوسائط.</string>
+    <string name="mj_unlock_title">أكّد هويتك</string>
 </resources>

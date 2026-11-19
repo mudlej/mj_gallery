@@ -1,7 +1,6 @@
 package com.mudlej.mjgallery.feature.browse
 
 import android.text.BidiFormatter
-import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +31,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -54,6 +54,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mudlej.mjgallery.media.LocalPreviewDemandActive
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
+import com.mudlej.mjgallery.design.MjActionBar
+import com.mudlej.mjgallery.design.MjBarAction
 import com.mudlej.mjgallery.design.MjEmptyState
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjIconGlyph
@@ -65,7 +67,6 @@ import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
 import com.mudlej.mjgallery.domain.media.MediaTile
-import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TrashPosition
 import com.mudlej.mjgallery.library.MutationAction
@@ -119,7 +120,7 @@ internal fun TrashScreen(
         modifier = modifier.semantics { testTagsAsResourceId = true },
         header = {
             Column {
-                if (selection.active) TrashSelectionBar(selection, onClearSelection, onRetrySelection, onMutation)
+                if (selection.active) TrashSelectionBar(selection, onClearSelection, onRetrySelection)
                 else MjTopAppBar(stringResource(R.string.browse_title_trash), actions = {
                     if (snapshot?.limitedAccess == true) MjTopAppBarIconButton(MjIconGlyph.MANAGE_ACCESS,
                         stringResource(R.string.browse_albums_change_access), onRequestAccess)
@@ -136,10 +137,12 @@ internal fun TrashScreen(
                 if (snapshot?.limitedAccess == true) Text(stringResource(R.string.browse_trash_access_limited),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
             }
-        }) { _, _, bottom, regionModifier ->
+        }) { _, _, clearance, regionModifier ->
+        val bottom = if (selection.active) 4f else clearance
         val terminal = permissionRequired || presentation.failed || snapshot?.initialized == true &&
             (snapshot.count == 0 || items.loadState.refresh is LoadState.Error)
-        TrashTerminalLayout(presentation.generation, terminal, onTerminalPlaced, regionModifier) { bodyModifier ->
+        Column(regionModifier) {
+        TrashTerminalLayout(presentation.generation, terminal, onTerminalPlaced, Modifier.weight(1f)) { bodyModifier ->
             when {
                 permissionRequired -> MjPermissionState(MjPermissionScope.IMAGES_AND_VIDEOS, onRequestAccess, bodyModifier)
                 presentation.failed -> MjErrorState(stringResource(R.string.browse_trash_unavailable), onRetry, bodyModifier)
@@ -151,6 +154,8 @@ internal fun TrashScreen(
                     items::retry, bodyModifier)
                 else -> TrashGrid(presentation, items, preview, bottom, onPlaced, onAnchor, bodyModifier)
             }
+        }
+        if (selection.active) TrashActionBar(selection, onMutation)
         }
     }
 }
@@ -177,8 +182,7 @@ internal fun TrashTerminalLayout(
 }
 
 @Composable
-private fun TrashSelectionBar(state: MediaSelectionState, onClear: () -> Unit, onRetry: () -> Unit,
-    onMutation: (MutationAction, List<MediaTile>) -> Unit) {
+private fun TrashSelectionBar(state: MediaSelectionState, onClear: () -> Unit, onRetry: () -> Unit) {
     val numbers = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
     val count = numbers.format(state.items.size)
     val title = pluralStringResource(R.plurals.browse_selection_count, state.items.size, count)
@@ -187,11 +191,19 @@ private fun TrashSelectionBar(state: MediaSelectionState, onClear: () -> Unit, o
             MjTopAppBarIconButton(MjIconGlyph.CLEAR, stringResource(R.string.browse_selection_clear), onClear)
         }, actions = {
             if (state.failed) MjTopAppBarIconButton(MjIconGlyph.REFRESH, stringResource(R.string.browse_timeline_retry), onRetry)
-            MjTopAppBarIconButton(MjIconGlyph.RESTORE, stringResource(R.string.browse_restore),
-                { onMutation(MutationAction.RESTORE, state.items.values.toList()) }, enabled = state.verified)
-            MjTopAppBarIconButton(MjIconGlyph.DELETE_FOREVER, stringResource(R.string.browse_permanent_delete),
-                { onMutation(MutationAction.PERMANENT_DELETE, state.items.values.toList()) }, enabled = state.verified)
         })
+}
+
+@Composable
+private fun TrashActionBar(state: MediaSelectionState, onMutation: (MutationAction, List<MediaTile>) -> Unit) {
+    MjActionBar(listOf(
+        MjBarAction(MjIconGlyph.RESTORE, stringResource(R.string.browse_restore), enabled = state.verified,
+            testTag = "trash-restore") { onMutation(MutationAction.RESTORE, state.items.values.toList()) },
+        MjBarAction(MjIconGlyph.DELETE_FOREVER, stringResource(R.string.browse_permanent_delete), enabled = state.verified,
+            destructive = true, testTag = "trash-delete-forever") {
+            onMutation(MutationAction.PERMANENT_DELETE, state.items.values.toList())
+        },
+    ), Modifier.testTag("media-selection-actions"))
 }
 
 internal sealed interface TrashGridEntry {
@@ -261,14 +273,10 @@ private fun TrashGrid(presentation: TrashPresentation, items: LazyPagingItems<Tr
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp).semantics { heading() })
                     is TrashGridEntry.Media -> {
-                        val item = items[entry.sourceIndex] ?: entry.item
+                        val item = items.liveOr(entry.sourceIndex, entry.item) { it.media.key == entry.item.media.key } ?: entry.item
                         val retention = trashRetentionLabel(item.expiresAtSeconds, nowSeconds)
                         val name = BidiFormatter.getInstance(locale).unicodeWrap(item.media.displayName)
-                        val mediaDescription = if (item.media.key.kind == MediaKind.VIDEO) {
-                            stringResource(R.string.browse_trash_video_duration,
-                                stringResource(R.string.browse_timeline_video_description, name),
-                                DateUtils.formatElapsedTime((item.media.durationMillis / 1_000L).coerceAtLeast(0L)))
-                        } else name
+                        val mediaDescription = mediaTypeDescription(item.media, name)
                         val description = stringResource(R.string.browse_timeline_item_position,
                             stringResource(R.string.browse_trash_item_description, mediaDescription, retention),
                             entry.sourceIndex + 1, items.itemCount)
@@ -276,6 +284,7 @@ private fun TrashGrid(presentation: TrashPresentation, items: LazyPagingItems<Tr
                             Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
                                 preview(item.media, description, stringResource(R.string.browse_timeline_preview_unavailable),
                                     tilePx, Modifier.fillMaxSize().semantics(mergeDescendants = true) {})
+                                MediaTypeBadge(item.media, Modifier.align(Alignment.BottomEnd))
                             }
                             Text(retention, style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.padding(horizontal = 4.dp).clearAndSetSemantics {})
