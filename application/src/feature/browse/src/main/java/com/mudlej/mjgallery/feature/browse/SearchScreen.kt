@@ -170,17 +170,16 @@ private fun SearchBar(field: TextFieldValue, onEdit: (TextFieldValue) -> Unit, l
 
 @Composable
 private fun SearchResultAnnouncement(presentation: SearchPresentation) {
-    var announced by rememberSaveable { mutableStateOf<String?>(null) }
+    var announced by rememberSaveable { mutableStateOf<Int?>(null) }
     var announcedQuery by rememberSaveable { mutableStateOf<String?>(null) }
-    val count = presentation.resultCount
-    val text = pluralStringResource(R.plurals.browse_search_result_count, count,
-        NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(count))
     LaunchedEffect(presentation.activeQuery, presentation.settled) {
         if (!presentation.settled || announcedQuery == presentation.activeQuery) return@LaunchedEffect
         announcedQuery = presentation.activeQuery
-        announced = text
+        announced = presentation.resultCount
     }
-    val message = announced ?: return
+    val count = announced ?: return
+    val message = pluralStringResource(R.plurals.browse_search_result_count, count,
+        NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(count))
     Box(Modifier.size(1.dp).testTag("library-search-count").semantics {
         liveRegion = LiveRegionMode.Polite
         contentDescription = message
