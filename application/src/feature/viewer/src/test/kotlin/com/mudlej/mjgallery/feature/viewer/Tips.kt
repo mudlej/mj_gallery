@@ -52,5 +52,7 @@ internal class Tips(initial: AppPreferences = AppPreferences()) : PreferenceStor
     override suspend fun updateFoldersLayout(layout: CollectionLayout) = Unit.right()
     override suspend fun updateSort(surface: MediaSortSurface, field: MediaSortField, direction: TimelineDirection) =
         Unit.right()
+    override suspend fun updateTrashSort(field: com.mudlej.mjgallery.domain.media.TrashSortField, direction: TimelineDirection) =
+        Unit.right()
     override suspend fun updateNavigationAnimations(enabled: Boolean) = Unit.right()
 }

@@ -117,6 +117,7 @@ class MediaTrashInstalledTest {
                 ui.clickSelectableText("المهملات")
                 tile(fixture, sources.single())
                 ui.waitForText("تاريخ الحذف غير معروف")
+                requireNotNull(ui.device.wait(Until.findObject(By.res("trash-search-open")), 3000)).click()
                 val search = requireNotNull(ui.device.wait(Until.findObject(By.res("trash-search")), 3000))
                 search.text = sources.single().name
                 tile(fixture, sources.single())

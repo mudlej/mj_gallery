@@ -193,6 +193,8 @@ internal class ConfirmStore(confirmTrash: Boolean = true) : PreferenceStore {
     override suspend fun updateAlbumsLayout(layout: CollectionLayout) = Unit.right()
     override suspend fun updateFoldersLayout(layout: CollectionLayout) = Unit.right()
     override suspend fun updateSort(surface: MediaSortSurface, field: MediaSortField, direction: TimelineDirection) = Unit.right()
+    override suspend fun updateTrashSort(field: com.mudlej.mjgallery.domain.media.TrashSortField, direction: TimelineDirection) =
+        Unit.right()
     override suspend fun updateNavigationAnimations(enabled: Boolean) = Unit.right()
     override suspend fun recordHideTipShown() = Unit.right()
     override suspend fun disableHideTip() = Unit.right()

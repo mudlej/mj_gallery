@@ -6,27 +6,39 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import arrow.core.Either
-import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKeyCodec
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TrashPosition
+import com.mudlej.mjgallery.domain.media.TrashSortField
 import com.mudlej.mjgallery.domain.media.ViewerReturnOutcome
 import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
+import com.mudlej.mjgallery.domain.media.savedFields
+import com.mudlej.mjgallery.domain.media.trashPositionFromSaved
+import com.mudlej.mjgallery.library.LibraryCoordinator
+import com.mudlej.mjgallery.library.LibraryState
+import com.mudlej.mjgallery.library.MutationAction
+import com.mudlej.mjgallery.library.RefreshTrigger
+import com.mudlej.mjgallery.library.TrashDay
 import com.mudlej.mjgallery.library.TrashItem
 import com.mudlej.mjgallery.library.TrashReader
 import com.mudlej.mjgallery.library.TrashSnapshot
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 internal data class TrashPresentation(
     val generation: Long = 0,
@@ -38,16 +50,25 @@ internal data class TrashPresentation(
     val anchor: TrashPosition? = null,
     val pixelOffset: Int = 0,
     val positioned: Boolean = false,
+    val field: TrashSortField = TrashSortField.DATE_DELETED,
 )
 
+private typealias TrashOrder = Pair<TrashSortField, TimelineDirection>
+
 @HiltViewModel
-internal class TrashViewModel @Inject constructor(
+internal class TrashViewModel internal constructor(
     private val reader: TrashReader,
     private val savedState: SavedStateHandle,
-    private val coordinator: com.mudlej.mjgallery.library.LibraryCoordinator,
+    private val preferences: PreferenceStore,
+    val libraryState: StateFlow<LibraryState>,
+    private val retryLibrary: () -> Unit,
+    private val refreshAccess: () -> Unit,
 ) : ViewModel() {
-    val libraryState = coordinator.state
-    private val mutablePresentation = MutableStateFlow(TrashPresentation())
+    @Inject constructor(reader: TrashReader, savedState: SavedStateHandle, coordinator: LibraryCoordinator, preferences: PreferenceStore) :
+        this(reader, savedState, preferences, coordinator.state, coordinator::retry,
+            { coordinator.requestRefresh(RefreshTrigger.PERMISSION_RESULT) })
+
+    private val mutablePresentation = MutableStateFlow(TrashPresentation(query = savedState[QUERY] ?: ""))
     val presentation = mutablePresentation.asStateFlow()
     private val mutableReceipt = MutableStateFlow<ViewerReturnReceipt?>(null)
     val receipt = mutableReceipt.asStateFlow()
@@ -59,11 +80,48 @@ internal class TrashViewModel @Inject constructor(
     private var viewport = readAnchor()
     private var viewportOffset = savedState.get<Int>(OFFSET) ?: 0
     private var lastOpened = savedState.get<ByteArray>(OPENED)?.let { MediaKeyCodec().decode(it).getOrNull() }
+    private var order: TrashOrder? = null
+    private var storedOrder: TrashOrder? = null
+    private var pendingTarget: Pair<TrashPosition?, Int> = viewport to viewportOffset
+    private val writes = Mutex()
 
     init {
-        restart(savedState[QUERY] ?: "", savedState.get<String>(DIRECTION)?.let { value ->
-            TimelineDirection.entries.firstOrNull { it.name == value }
-        } ?: TimelineDirection.NEWEST_FIRST, viewport, viewportOffset)
+        viewModelScope.launch {
+            preferences.state.collect { loaded ->
+                if (loaded is PreferenceLoadState.Loading) return@collect
+                val stored = (loaded as? PreferenceLoadState.Ready)?.preferences
+                val next = (stored?.trashSortField ?: TrashSortField.DATE_DELETED) to
+                    (stored?.trashSortDirection ?: TimelineDirection.NEWEST_FIRST)
+                if (next == storedOrder) return@collect
+                storedOrder = next
+                apply(next)
+            }
+        }
+    }
+
+    private val query get() = presentation.value.query
+
+    fun sort(field: TrashSortField, direction: TimelineDirection) {
+        if (order == field to direction) return
+        viewModelScope.launch {
+            writes.withLock {
+                if (preferences.updateTrashSort(field, direction) is Either.Left) apply(field to direction)
+            }
+        }
+    }
+
+    private fun apply(next: TrashOrder) {
+        val previous = order
+        if (previous == next) return
+        order = next
+        if (previous == null) {
+            val (target, offset) = pendingTarget
+            restart(query, target, offset)
+        } else {
+            abandonReturn()
+            clearAnchor()
+            restart(query, null, 0)
+        }
     }
 
     fun search(query: String) {
@@ -71,16 +129,7 @@ internal class TrashViewModel @Inject constructor(
         savedState[QUERY] = query
         abandonReturn()
         clearAnchor()
-        restart(query, presentation.value.direction, null, 0)
-    }
-
-    fun reverse() {
-        val direction = if (presentation.value.direction == TimelineDirection.NEWEST_FIRST)
-            TimelineDirection.OLDEST_FIRST else TimelineDirection.NEWEST_FIRST
-        savedState[DIRECTION] = direction.name
-        abandonReturn()
-        clearAnchor()
-        restart(presentation.value.query, direction, null, 0)
+        restart(query, null, 0)
     }
 
     private fun abandonReturn() {
@@ -89,11 +138,11 @@ internal class TrashViewModel @Inject constructor(
     }
 
     fun retry() {
-        coordinator.retry()
-        restart(presentation.value.query, presentation.value.direction, viewport, viewportOffset)
+        retryLibrary()
+        restart(query, viewport, viewportOffset)
     }
 
-    fun permissionResult() = coordinator.requestRefresh(com.mudlej.mjgallery.library.RefreshTrigger.PERMISSION_RESULT)
+    fun permissionResult() = refreshAccess()
 
     fun opened(item: MediaTile) {
         lastOpened = item.key
@@ -106,8 +155,7 @@ internal class TrashViewModel @Inject constructor(
         mutableReceipt.value = null
         val returned = request.trashPosition
         val same = returned?.key == lastOpened && viewport != null
-        restart(presentation.value.query, presentation.value.direction,
-            if (same || returned == null) viewport else returned, if (same || returned == null) viewportOffset else 0)
+        restart(query, if (same || returned == null) viewport else returned, if (same || returned == null) viewportOffset else 0)
     }
 
     fun cancelReturn() {
@@ -115,14 +163,32 @@ internal class TrashViewModel @Inject constructor(
         mutableReceipt.value = null
     }
 
-    private fun restart(query: String, direction: TimelineDirection, target: TrashPosition?, offset: Int) {
+    suspend fun tiles(day: TrashDay? = null): List<MediaTile>? {
+        val (field, direction) = order ?: return null
+        return reader.tiles(presentation.value.query, field, direction, day).getOrNull()
+    }
+
+    suspend fun dayCount(day: TrashDay): Int? = reader.count(presentation.value.query, day).getOrNull()
+
+    fun emptyTrash(onMutation: (MutationAction, List<MediaTile>) -> Unit) {
+        viewModelScope.launch {
+            tiles()?.takeIf { it.isNotEmpty() }?.let { onMutation(MutationAction.PERMANENT_DELETE, it) }
+        }
+    }
+
+    private fun restart(query: String, target: TrashPosition?, offset: Int) {
+        val (field, direction) = order ?: run {
+            pendingTarget = target to offset
+            mutablePresentation.value = presentation.value.copy(query = query)
+            return
+        }
         observation?.cancel()
         pagingJob?.cancel()
         val pageJob = SupervisorJob(viewModelScope.coroutineContext[Job])
         pagingJob = pageJob
         val pageScope = CoroutineScope(viewModelScope.coroutineContext + pageJob)
         val generation = ++sequence
-        mutablePresentation.value = TrashPresentation(generation, query, direction, anchor = target, pixelOffset = offset)
+        mutablePresentation.value = TrashPresentation(generation, query, direction, anchor = target, pixelOffset = offset, field = field)
         observation = viewModelScope.launch {
             var opened = false
             reader.observe(query).collect { result ->
@@ -139,7 +205,7 @@ internal class TrashViewModel @Inject constructor(
                         }
                         if (!opened) {
                             val anchor = if (target == null || snapshot.count == 0) null else {
-                                when (val window = reader.window(query, direction, target)) {
+                                when (val window = reader.window(query, field, direction, target)) {
                                     is Either.Left -> {
                                         mutablePresentation.value = presentation.value.copy(failed = true)
                                         return@collect
@@ -150,7 +216,7 @@ internal class TrashViewModel @Inject constructor(
                             }
                             returnedExact = returning?.let { it.trashPosition != null && reader.exact(it.position.key).getOrNull() != null } ?: true
                             mutablePresentation.value = presentation.value.copy(snapshot = snapshot, failed = false,
-                                pages = reader.paging(query, direction, anchor).cachedIn(pageScope),
+                                pages = reader.paging(query, field, direction, anchor).cachedIn(pageScope),
                                 anchor = anchor, pixelOffset = if (anchor?.key == target?.key) offset else 0)
                             opened = true
                         } else mutablePresentation.value = presentation.value.copy(snapshot = snapshot, failed = false)
@@ -182,28 +248,27 @@ internal class TrashViewModel @Inject constructor(
         viewport = position
         viewportOffset = offset
         savedState[ANCHOR] = MediaKeyCodec().encode(position.key)
-        savedState[DATE] = position.trashedAtMillis
+        savedState[POSITION] = position.savedFields()
         savedState[OFFSET] = offset
     }
 
     private fun readAnchor(): TrashPosition? {
         val key = savedState.get<ByteArray>(ANCHOR)?.let { MediaKeyCodec().decode(it).getOrNull() } ?: return null
-        return TrashPosition(savedState[DATE], key)
+        return trashPositionFromSaved(savedState.get<ArrayList<String>>(POSITION), key) ?: TrashPosition(null, key)
     }
 
     private fun clearAnchor() {
         viewport = null
         viewportOffset = 0
         savedState.remove<ByteArray>(ANCHOR)
-        savedState.remove<Long>(DATE)
+        savedState.remove<ArrayList<String>>(POSITION)
         savedState.remove<Int>(OFFSET)
     }
 
     private companion object {
         const val QUERY = "trash.query"
-        const val DIRECTION = "trash.direction"
         const val ANCHOR = "trash.anchor"
-        const val DATE = "trash.date"
+        const val POSITION = "trash.position"
         const val OFFSET = "trash.offset"
         const val OPENED = "trash.opened"
     }

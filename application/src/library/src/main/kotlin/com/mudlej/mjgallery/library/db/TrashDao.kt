@@ -30,4 +30,7 @@ abstract class TrashDao {
     abstract fun paging(query: SupportSQLiteQuery): PagingSource<Int, TrashItemEntity>
     @RawQuery abstract suspend fun rows(query: SupportSQLiteQuery): List<TrashItemEntity>
     @RawQuery abstract suspend fun count(query: SupportSQLiteQuery): Int
+    @RawQuery abstract suspend fun summary(query: SupportSQLiteQuery): TrashSummaryRow
 }
+
+data class TrashSummaryRow(val count: Int, val totalSize: Long, val soonestExpiry: Long?)

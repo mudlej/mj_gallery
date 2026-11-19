@@ -2,6 +2,7 @@ package com.mudlej.mjgallery.library
 
 import android.database.sqlite.SQLiteException
 import androidx.room.withTransaction
+import androidx.sqlite.db.SimpleSQLiteQuery
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
@@ -70,13 +71,18 @@ class RoomMediaSelectionReader @Inject constructor(private val database: Library
             if (snapshot?.phase != AccessPhase.READY || database.trashDao().initialized() != true) {
                 TimelineReaderFailure.NOT_READY.left()
             } else {
-                val turkic = java.util.Locale.getDefault().language in setOf("tr", "az")
-                keys.mapNotNull { key ->
-                    database.trashDao().exact(key.volumeName, key.kind, key.mediaStoreId)?.item()?.media
-                        ?.takeIf { scope.query.isBlank() || com.mudlej.mjgallery.library.db.trashSearchName(it.displayName, turkic)
-                            .contains(com.mudlej.mjgallery.library.db.trashSearchName(scope.query, turkic)) }
+                keys.groupBy { it.volumeName to it.kind }.flatMap { (group, members) ->
+                    members.chunked(TRASH_SELECTION_CHUNK).flatMap { chunk ->
+                        val ids = chunk.joinToString(",") { "?" }
+                        database.trashDao().rows(SimpleSQLiteQuery("SELECT m.*" + filteredTrash(scope.query) +
+                            " AND m.volumeName = ? AND m.kind = ? AND m.mediaStoreId IN ($ids)",
+                            arrayOf(*trashArgs(scope.query), group.first, group.second.name, *chunk.map { it.mediaStoreId }.toTypedArray())))
+                            .map { it.item().media }
+                    }
                 }.right()
             }
         }
 
 }
+
+private const val TRASH_SELECTION_CHUNK = 900

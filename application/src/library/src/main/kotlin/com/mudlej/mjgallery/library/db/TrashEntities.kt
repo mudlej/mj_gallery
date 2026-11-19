@@ -1,9 +1,11 @@
 package com.mudlej.mjgallery.library.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.mediaNameSortKey
 
 @Entity(tableName = "trash_item", primaryKeys = ["volumeName", "kind", "mediaStoreId"],
     indices = [
@@ -33,6 +35,7 @@ data class TrashItemEntity(
     val displayNameTurkic: String = trashSearchName(displayName, true),
     val dateUnknown: Int = if (trashedAtMillis == null) 1 else 0,
     val dateTakenMillis: Long? = null,
+    @ColumnInfo(defaultValue = "''") val nameSortKey: String = mediaNameSortKey(displayName),
 )
 
 @Entity(tableName = "trash_state")

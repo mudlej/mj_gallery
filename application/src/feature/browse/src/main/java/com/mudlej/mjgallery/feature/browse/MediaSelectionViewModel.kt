@@ -36,6 +36,20 @@ internal class MediaSelectionViewModel @Inject constructor(private val reader: M
         observe(items, scope)
     }
 
+    fun select(tiles: Collection<MediaTile>, scope: MediaSelectionScope) {
+        if (tiles.isEmpty() || this.scope != null && this.scope != scope) return
+        val items = state.value.items.toMutableMap()
+        tiles.forEach { items.putIfAbsent(it.key, it) }
+        if (items.size != state.value.items.size) observe(items, scope)
+    }
+
+    fun deselect(keys: Collection<MediaKey>, scope: MediaSelectionScope) {
+        if (this.scope != scope) return
+        val items = state.value.items - keys.toSet()
+        if (items.size == state.value.items.size) return
+        if (items.isEmpty()) clear() else observe(items, scope)
+    }
+
     private fun observe(items: Map<MediaKey, MediaTile>, scope: MediaSelectionScope) {
         this.scope = scope
         observation?.cancel()

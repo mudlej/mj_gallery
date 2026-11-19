@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
 import com.mudlej.mjgallery.domain.media.MediaSortField
+import com.mudlej.mjgallery.domain.media.TimelineDirection
+import com.mudlej.mjgallery.domain.media.TrashSortField
 import java.io.File
 import java.nio.file.Path
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +61,31 @@ class SortFieldPreferenceTest {
 
         assertEquals(MediaSortField.DATE_TAKEN, preferences.sortField(MediaSortSurface.TIMELINE))
         assertEquals(MediaSortField.NAME, preferences.sortField(MediaSortSurface.ALBUM_CONTENT))
+    }
+
+    @Test
+    fun `the trash order defaults to date deleted newest first and is remembered`() = runBlocking {
+        val file = file("trash")
+        val first = store(file)
+        assertEquals(TrashSortField.DATE_DELETED to TimelineDirection.NEWEST_FIRST, ready(first).let { it.trashSortField to it.trashSortDirection })
+
+        assertTrue(first.updateTrashSort(TrashSortField.EXPIRING, TimelineDirection.OLDEST_FIRST).isRight())
+        assertEquals(TrashSortField.EXPIRING to TimelineDirection.OLDEST_FIRST,
+            first.state.first { (it as? PreferenceLoadState.Ready)?.preferences?.trashSortField == TrashSortField.EXPIRING }
+                .let { (it as PreferenceLoadState.Ready).preferences.let { p -> p.trashSortField to p.trashSortDirection } })
+        assertEquals(TimelineDirection.NEWEST_FIRST, ready(first).timelineSortDirection)
+    }
+
+    @Test
+    fun `an unknown stored trash order opens in date deleted`() = runBlocking {
+        val file = file("trash-unknown")
+        seed(file, mutablePreferencesOf(stringPreferencesKey("trash_sort_field") to "RANDOM",
+            stringPreferencesKey("trash_sort_direction") to TimelineDirection.OLDEST_FIRST.name))
+
+        val preferences = ready(store(file))
+
+        assertEquals(TrashSortField.DATE_DELETED, preferences.trashSortField)
+        assertEquals(TimelineDirection.OLDEST_FIRST, preferences.trashSortDirection)
     }
 
     private fun store(file: File) = DataStorePreferenceStore(

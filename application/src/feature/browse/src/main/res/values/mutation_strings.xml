@@ -48,8 +48,6 @@
         <item quantity="one">Android removes in about %1$s hour</item>
         <item quantity="other">Android removes in about %1$s hours</item>
     </plurals>
-    <string name="browse_trash_newest">Newest deletion first</string>
-    <string name="browse_trash_oldest">Oldest deletion first</string>
     <string name="browse_trash_access_limited">Only items Android currently lets you access are shown.</string>
     <string name="browse_trash_unavailable">Trash is unavailable. Check access and attached storage.</string>
     <string name="browse_trash_item_description">%1$s, %2$s</string>
@@ -58,4 +56,53 @@
     <string name="browse_mutation_unavailable_item">Unavailable item %1$s</string>
     <string name="browse_mutation_confirm_subset">Continue with available items</string>
     <string name="browse_mutation_storage_unavailable">Operation records are unavailable. Previous results are retained. Check device storage, then retry.</string>
+    <string name="browse_trash_sort_deleted">Date deleted</string>
+    <string name="browse_trash_sort_expiring">Expiring soonest</string>
+    <string name="browse_trash_sort_soonest">Soonest first</string>
+    <string name="browse_trash_sort_latest">Latest first</string>
+    <string name="browse_trash_select_all">Select all</string>
+    <string name="browse_trash_deselect_all">Deselect all</string>
+    <string name="browse_trash_empty_trash">Empty Trash</string>
+    <string name="browse_trash_empty_action">Empty</string>
+    <string name="browse_trash_delete_matches">Delete matches</string>
+    <string name="browse_trash_delete_matches_description">Delete all matches forever</string>
+    <string name="browse_trash_close_search">Close search</string>
+    <string name="browse_trash_clear_search">Clear search</string>
+    <string name="browse_trash_select_day">Select day, %1$s</string>
+    <string name="browse_trash_deselect_day">Deselect day, %1$s</string>
+    <string name="browse_trash_chip_now">Now</string>
+    <plurals name="browse_trash_chip_days">
+        <item quantity="one">%1$sd</item>
+        <item quantity="other">%1$sd</item>
+    </plurals>
+    <plurals name="browse_trash_chip_hours">
+        <item quantity="one">%1$sh</item>
+        <item quantity="other">%1$sh</item>
+    </plurals>
+    <plurals name="browse_trash_summary">
+        <item quantity="one">%1$s item · %2$s</item>
+        <item quantity="other">%1$s items · %2$s</item>
+    </plurals>
+    <plurals name="browse_trash_summary_spoken">
+        <item quantity="one">%1$s item in Trash, %2$s</item>
+        <item quantity="other">%1$s items in Trash, %2$s</item>
+    </plurals>
+    <plurals name="browse_trash_summary_matches">
+        <item quantity="one">%1$s match · %2$s</item>
+        <item quantity="other">%1$s matches · %2$s</item>
+    </plurals>
+    <plurals name="browse_trash_summary_matches_spoken">
+        <item quantity="one">%1$s matching item, %2$s</item>
+        <item quantity="other">%1$s matching items, %2$s</item>
+    </plurals>
+    <plurals name="browse_trash_next_days">
+        <item quantity="one">Next item is deleted in %1$s day</item>
+        <item quantity="other">Next item is deleted in %1$s days</item>
+    </plurals>
+    <plurals name="browse_trash_next_hours">
+        <item quantity="one">Next item is deleted in %1$s hour</item>
+        <item quantity="other">Next item is deleted in %1$s hours</item>
+    </plurals>
+    <string name="browse_trash_next_any_time">Android may delete some items at any time</string>
+    <string name="browse_mutation_review_size">Total size: %1$s</string>
 </resources>

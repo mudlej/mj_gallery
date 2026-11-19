@@ -151,19 +151,19 @@ class TrashProjectionTest {
     @Test fun viewerWindowAndPagingRemainBoundedAndFencedAfterAccessLoss() = runBlocking {
         fixture.publish((1L..600).map { row(it, it * 100) })
         val position = TrashPosition(30000, requireNotNull(MediaKey.create(volume, MediaKind.IMAGE, 300).getOrNull()))
-        val window = reader.window("", TimelineDirection.NEWEST_FIRST, position).getOrNull()!!
+        val window = reader.window("", TrashSortField.DATE_DELETED, TimelineDirection.NEWEST_FIRST, position).getOrNull()!!
         assertEquals(300, window.ordinal)
         assertEquals(12, window.before.size)
         assertEquals(12, window.after.size)
         assertEquals(300L, window.current!!.key.mediaStoreId)
-        val source = TrashPagingSource(fixture.database, "", TimelineDirection.NEWEST_FIRST)
+        val source = TrashPagingSource(fixture.database, "", TrashSortField.DATE_DELETED, TimelineDirection.NEWEST_FIRST)
         val page = source.load(PagingSource.LoadParams.Refresh(300, 60, false)) as PagingSource.LoadResult.Page
         assertEquals(60, page.data.size)
         assertEquals(300, page.data.first().globalOrdinal)
         source.invalidate()
         dao.gateAccess(MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED), false)
         assertNull(reader.exact(position.key).getOrNull())
-        assertTrue(reader.window("", TimelineDirection.NEWEST_FIRST, position).isLeft())
+        assertTrue(reader.window("", TrashSortField.DATE_DELETED, TimelineDirection.NEWEST_FIRST, position).isLeft())
     }
 
     @Test fun emptyCanonicalRefreshPreservesTrashRevisionAndOrderingUsesIndexes() = runBlocking {
@@ -182,7 +182,7 @@ class TrashProjectionTest {
     }
 
     private suspend fun page(direction: TimelineDirection): List<TrashItem> {
-        val source = TrashPagingSource(fixture.database, "", direction)
+        val source = TrashPagingSource(fixture.database, "", TrashSortField.DATE_DELETED, direction)
         val result = source.load(PagingSource.LoadParams.Refresh(null, 60, false)) as PagingSource.LoadResult.Page
         source.invalidate()
         return result.data

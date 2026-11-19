@@ -324,6 +324,11 @@ class SettingsWorkflowViewModelTest {
             direction: com.mudlej.mjgallery.domain.media.TimelineDirection,
         ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
 
+        override suspend fun updateTrashSort(
+            field: com.mudlej.mjgallery.domain.media.TrashSortField,
+            direction: com.mudlej.mjgallery.domain.media.TimelineDirection,
+        ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()
+
         override suspend fun updateNavigationAnimations(
             enabled: Boolean,
         ): Either<PreferenceUpdateFailure, Unit> = nextWrite.await()

@@ -146,7 +146,9 @@ class ViewerViewModel internal constructor(
         val pages = if (page == null) {
             val candidates = state.pages + ViewerPage(source, false)
             if (request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash) {
-                val order = com.mudlej.mjgallery.domain.media.trashPositionComparator(request.collection.direction)
+                val order = com.mudlej.mjgallery.domain.media.trashPositionComparator(
+                    (request.collection.membership as com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash).order,
+                    request.collection.direction)
                 candidates.sortedWith(compareBy(order) {
                     it.media.trashPosition ?: com.mudlej.mjgallery.domain.media.TrashPosition(null, it.media.key)
                 })

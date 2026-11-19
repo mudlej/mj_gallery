@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.preferences
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
 import com.mudlej.mjgallery.domain.media.MediaSortField
+import com.mudlej.mjgallery.domain.media.TrashSortField
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
@@ -132,6 +133,8 @@ data class AppPreferences(
     val albumContentSortDirection: TimelineDirection = TimelineDirection.NEWEST_FIRST,
     val albumContentSortField: MediaSortField = MediaSortField.DATE_TAKEN,
     val timelineSortField: MediaSortField = MediaSortField.DATE_TAKEN,
+    val trashSortField: TrashSortField = TrashSortField.DATE_DELETED,
+    val trashSortDirection: TimelineDirection = TimelineDirection.NEWEST_FIRST,
     val navigationAnimations: Boolean = true,
     val confirmTrash: Boolean = true,
     val shareChoice: ShareChoice? = null,
@@ -217,6 +220,8 @@ interface PreferenceStore {
         field: MediaSortField,
         direction: TimelineDirection,
     ): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun updateTrashSort(field: TrashSortField, direction: TimelineDirection): Either<PreferenceUpdateFailure, Unit>
 
     suspend fun updateNavigationAnimations(enabled: Boolean): Either<PreferenceUpdateFailure, Unit>
 

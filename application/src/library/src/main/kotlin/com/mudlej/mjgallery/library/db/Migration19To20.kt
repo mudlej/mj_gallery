@@ -16,7 +16,7 @@ val MIGRATION_19_20 = object : Migration(19, 20) {
     }
 }
 
-private fun SupportSQLiteDatabase.addColumn(table: String, column: String, type: String) {
+internal fun SupportSQLiteDatabase.addColumn(table: String, column: String, type: String) {
     val present = query("PRAGMA table_info(`$table`)").use { cursor ->
         generateSequence { if (cursor.moveToNext()) cursor.getString(1) else null }.any { it == column }
     }

@@ -39,8 +39,10 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observeTrash(collection: MediaCollection, anchor: com.mudlej.mjgallery.domain.media.TrashPosition) =
         database.invalidationTracker.createFlow("trash_item", "trash_state", "access_state", "volume_checkpoint")
-            .mapLatest { RoomTrashReader(database).window((collection.membership as MediaCollectionMembership.Trash).query,
-                collection.direction, anchor) }
+            .mapLatest {
+                val membership = collection.membership as MediaCollectionMembership.Trash
+                RoomTrashReader(database).window(membership.query, membership.order, collection.direction, anchor)
+            }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observe(collection: MediaCollection, anchor: TimelinePosition) =

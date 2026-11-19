@@ -12,6 +12,8 @@ import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.TimelineDirection
+import com.mudlej.mjgallery.domain.media.TrashSortField
+import com.mudlej.mjgallery.domain.media.toTrashPosition
 
 fun MediaViewingRequest.toViewerBundle(): Bundle = Bundle().apply {
     putInt("version", MEDIA_COLLECTION_DESCRIPTOR_VERSION)
@@ -22,7 +24,10 @@ fun MediaViewingRequest.toViewerBundle(): Bundle = Bundle().apply {
             putString("identity.volume", it.volumeName)
             putString("identity.path", it.relativePath)
         }
-        is MediaCollectionMembership.Trash -> putString("trash.query", membership.query)
+        is MediaCollectionMembership.Trash -> {
+            putString("trash.query", membership.query)
+            putString("trash.order", membership.order.name)
+        }
         is MediaCollectionMembership.Album -> {
             putString("identity.volume", membership.album.volumeName)
             putString("identity.path", membership.album.relativePath)
@@ -46,6 +51,7 @@ fun MediaViewingRequest.toViewerBundle(): Bundle = Bundle().apply {
     putLong("size", item.size)
     putString("read.context", item.readContext.name)
     item.trashPosition?.trashedAtMillis?.let { putLong("trash.at", it) }
+    item.trashPosition?.expiresAtSeconds?.let { putLong("trash.expires", it) }
 }
 
 fun Bundle.viewerRequest(): MediaViewingRequest? {
@@ -53,11 +59,11 @@ fun Bundle.viewerRequest(): MediaViewingRequest? {
     if (REQUIRED_LONG_FIELDS.any { !containsKey(it) || rawValue(it) !is Long }) return null
     val membership = when (getInt("version")) {
         1 -> legacyMembership() ?: return null
-        2, 3, MEDIA_COLLECTION_DESCRIPTOR_VERSION -> membership() ?: return null
+        2, 3, 4, MEDIA_COLLECTION_DESCRIPTOR_VERSION -> membership() ?: return null
         else -> return null
     }
     val direction = TimelineDirection.entries.firstOrNull { it.name == getString("direction") } ?: return null
-    val field = if (getInt("version") < MEDIA_COLLECTION_DESCRIPTOR_VERSION) MediaSortField.DATE_TAKEN
+    val field = if (getInt("version") < 4) MediaSortField.DATE_TAKEN
         else MediaSortField.entries.firstOrNull { it.name == getString("field") } ?: return null
     val key = getByteArray("key")?.let { MediaKeyCodec().decode(it).getOrNull() } ?: return null
     val name = getString("name") ?: return null
@@ -69,16 +75,23 @@ fun Bundle.viewerRequest(): MediaViewingRequest? {
         if (rawValue("trash.at") !is Long || getLong("trash.at") < 0) return null
         getLong("trash.at")
     } else null
-    return MediaViewingRequest(MediaCollection(membership, direction, field), MediaTile(key, name, mime,
-        getInt("width"), getInt("height"), getLong("duration"), getLong("instant"),
+    val expires = if (containsKey("trash.expires")) {
+        if (rawValue("trash.expires") !is Long) return null
+        getLong("trash.expires")
+    } else null
+    val tile = MediaTile(key, name, mime, getInt("width"), getInt("height"), getLong("duration"), getLong("instant"),
         getLong("added"), getLong("generation"), getLong("size"),
-        if (trash) com.mudlej.mjgallery.domain.media.MediaReadContext.TRASH else com.mudlej.mjgallery.domain.media.MediaReadContext.ACTIVE,
-        if (trash) com.mudlej.mjgallery.domain.media.TrashPosition(trashDate, key) else null))
+        if (trash) com.mudlej.mjgallery.domain.media.MediaReadContext.TRASH else com.mudlej.mjgallery.domain.media.MediaReadContext.ACTIVE)
+    return MediaViewingRequest(MediaCollection(membership, direction, field),
+        if (trash) tile.copy(trashPosition = tile.toTrashPosition(trashDate, expires)) else tile)
 }
 
 private fun Bundle.membership(): MediaCollectionMembership? = when (getString("membership")) {
-    MediaCollectionSurface.TRASH.name -> if (getInt("version") >= 3)
-        MediaCollectionMembership.Trash(getString("trash.query") ?: "") else null
+    MediaCollectionSurface.TRASH.name -> if (getInt("version") >= 3) {
+        val order = getString("trash.order")?.let { value -> TrashSortField.entries.firstOrNull { it.name == value } }
+        if (order == null && getInt("version") >= MEDIA_COLLECTION_DESCRIPTOR_VERSION) null
+        else MediaCollectionMembership.Trash(getString("trash.query") ?: "", order ?: TrashSortField.DATE_DELETED)
+    } else null
     MediaCollectionSurface.TIMELINE.name -> if (getString("identity.volume") == null &&
         getString("identity.path") == null) MediaCollectionMembership.Timeline else null
     MediaCollectionSurface.ALBUM.name -> identity()?.let { (volume, path) ->

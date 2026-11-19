@@ -101,9 +101,9 @@ abstract class TrashProjectionDao {
     protected abstract suspend fun deleteTrashOutsideRun(run: String, volume: String?): Int
     @Query("""
         INSERT INTO trash_item (volumeName,kind,mediaStoreId,relativePath,displayName,mimeType,width,height,
-          durationMillis,timelineInstant,dateAdded,generationModified,size,accessEpoch,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,dateUnknown,dateTakenMillis)
+          durationMillis,timelineInstant,dateAdded,generationModified,size,accessEpoch,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,dateUnknown,dateTakenMillis,nameSortKey)
         SELECT volumeName,kind,mediaStoreId,relativePath,displayName,mimeType,width,height,durationMillis,
-          timelineInstant,dateAdded,generationModified,size,candidateAccessEpoch,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,CASE WHEN trashedAtMillis IS NULL THEN 1 ELSE 0 END,dateTakenMillis
+          timelineInstant,dateAdded,generationModified,size,candidateAccessEpoch,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,CASE WHEN trashedAtMillis IS NULL THEN 1 ELSE 0 END,dateTakenMillis,nameSortKey
         FROM reconcile_staging WHERE runId = :run AND (:volume IS NULL OR volumeName = :volume) AND isPending = 0 AND isTrashed = 1
         ON CONFLICT(volumeName,kind,mediaStoreId) DO UPDATE SET
           relativePath=excluded.relativePath,displayName=excluded.displayName,mimeType=excluded.mimeType,width=excluded.width,
@@ -115,7 +115,8 @@ abstract class TrashProjectionDao {
             AND trash_item.expiresAtSeconds IS excluded.expiresAtSeconds THEN CASE WHEN COALESCE(excluded.trashedAtMillis,trash_item.trashedAtMillis) IS NULL THEN 1 ELSE 0 END
             ELSE excluded.dateUnknown END,
           generationAdded=excluded.generationAdded,expiresAtSeconds=excluded.expiresAtSeconds,
-          displayNameSearch=excluded.displayNameSearch,displayNameTurkic=excluded.displayNameTurkic,dateTakenMillis=excluded.dateTakenMillis
+          displayNameSearch=excluded.displayNameSearch,displayNameTurkic=excluded.displayNameTurkic,dateTakenMillis=excluded.dateTakenMillis,
+          nameSortKey=CASE WHEN excluded.nameSortKey='' AND trash_item.displayName=excluded.displayName THEN trash_item.nameSortKey ELSE excluded.nameSortKey END
     """)
     protected abstract suspend fun copyTrashRun(run: String, volume: String?)
     @Query("SELECT EXISTS(SELECT 1 FROM reconcile_staging WHERE runId=:run AND (:volume IS NULL OR volumeName=:volume) AND isPending=0 AND isTrashed=1)")
@@ -130,9 +131,9 @@ abstract class TrashProjectionDao {
     @Query("""
         INSERT OR REPLACE INTO reconcile_staging (runId,volumeName,kind,mediaStoreId,relativePath,displayName,mimeType,
           width,height,durationMillis,timelineInstant,dateAdded,generationModified,size,isPending,isTrashed,
-          candidateAccessEpoch,seenInFinalFence,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,dateTakenMillis)
+          candidateAccessEpoch,seenInFinalFence,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,dateTakenMillis,nameSortKey)
         SELECT :run,volumeName,kind,mediaStoreId,relativePath,displayName,mimeType,width,height,durationMillis,
-          timelineInstant,dateAdded,generationModified,size,0,1,accessEpoch,1,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,dateTakenMillis
+          timelineInstant,dateAdded,generationModified,size,0,1,accessEpoch,1,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,dateTakenMillis,nameSortKey
         FROM trash_item WHERE volumeName = :volume
     """)
     abstract suspend fun stageTrashBackup(run: String, volume: String)

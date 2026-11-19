@@ -207,6 +207,11 @@ class AppLocalePolicyTest {
             layout: CollectionLayout,
         ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
 
+        override suspend fun updateTrashSort(
+            field: com.mudlej.mjgallery.domain.media.TrashSortField,
+            direction: com.mudlej.mjgallery.domain.media.TimelineDirection,
+        ): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
         override suspend fun updateNavigationAnimations(
             enabled: Boolean,
         ): Either<PreferenceUpdateFailure, Unit> = error("Not used")

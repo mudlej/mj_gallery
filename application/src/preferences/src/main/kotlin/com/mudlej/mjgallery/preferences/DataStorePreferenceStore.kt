@@ -19,6 +19,7 @@ import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
 import com.mudlej.mjgallery.domain.media.MediaSortField
+import com.mudlej.mjgallery.domain.media.TrashSortField
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
@@ -339,6 +340,14 @@ internal class DataStorePreferenceStore(
         }
     }
 
+    override suspend fun updateTrashSort(
+        field: TrashSortField,
+        direction: TimelineDirection,
+    ): Either<PreferenceUpdateFailure, Unit> = update {
+        it[Keys.trashSortField] = field.name
+        it[Keys.trashSortDirection] = direction.name
+    }
+
     override suspend fun updateNavigationAnimations(
         enabled: Boolean,
     ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.navigationAnimations] = enabled }
@@ -425,6 +434,8 @@ internal class DataStorePreferenceStore(
             albumContentSortField = stored.enumValue(Keys.albumContentSortField, MediaSortField.DATE_TAKEN),
             timelineSortField = stored.enumValue(Keys.timelineSortField, MediaSortField.DATE_TAKEN)
                 .takeIf { it in TIMELINE_SORT_FIELDS } ?: MediaSortField.DATE_TAKEN,
+            trashSortField = stored.enumValue(Keys.trashSortField, TrashSortField.DATE_DELETED),
+            trashSortDirection = stored.enumValue(Keys.trashSortDirection, TimelineDirection.NEWEST_FIRST),
             navigationAnimations = stored[Keys.navigationAnimations] ?: true,
             confirmTrash = stored[Keys.confirmTrash] ?: true,
             shareChoice = stored[Keys.shareChoice]?.let { value -> ShareChoice.entries.firstOrNull { it.name == value } },
@@ -481,6 +492,8 @@ internal class DataStorePreferenceStore(
         val albumContentSortDirection = stringPreferencesKey("album_content_sort_direction")
         val albumContentSortField = stringPreferencesKey("album_content_sort_field")
         val timelineSortField = stringPreferencesKey("timeline_sort_field")
+        val trashSortField = stringPreferencesKey("trash_sort_field")
+        val trashSortDirection = stringPreferencesKey("trash_sort_direction")
         val navigationAnimations = booleanPreferencesKey("navigation_animations")
         val confirmTrash = booleanPreferencesKey("confirm_trash")
         val shareChoice = stringPreferencesKey("share_choice")

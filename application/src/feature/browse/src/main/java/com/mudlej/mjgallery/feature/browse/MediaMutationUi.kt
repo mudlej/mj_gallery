@@ -42,6 +42,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -167,6 +168,9 @@ fun MediaMutationDialogs(
                     val items = current.review.items
                     Text(stringResource(R.string.browse_mutation_review_count,
                         numbers.format(items.size + current.review.rejected.size)))
+                    if (action == MutationAction.PERMANENT_DELETE && items.isNotEmpty()) Text(stringResource(
+                        R.string.browse_mutation_review_size, android.text.format.Formatter.formatShortFileSize(
+                            LocalContext.current, items.sumOf { it.size })), modifier = Modifier.testTag("mutation-total-size"))
                     if (current.review.rejected.isNotEmpty()) {
                         Text(stringResource(R.string.browse_mutation_subset_review, numbers.format(items.size),
                             numbers.format(current.review.rejected.size)))

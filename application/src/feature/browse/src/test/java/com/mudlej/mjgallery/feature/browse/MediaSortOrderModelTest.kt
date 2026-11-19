@@ -94,6 +94,8 @@ class MediaSortOrderModelTest {
             Unit.right()
         override suspend fun updateAlbumsLayout(layout: CollectionLayout) = Unit.right()
         override suspend fun updateFoldersLayout(layout: CollectionLayout) = Unit.right()
+        override suspend fun updateTrashSort(field: com.mudlej.mjgallery.domain.media.TrashSortField, direction: TimelineDirection) =
+            Unit.right()
         override suspend fun updateNavigationAnimations(enabled: Boolean) = Unit.right()
         override suspend fun updateShareChoice(choice: com.mudlej.mjgallery.preferences.ShareChoice?) = Unit.right()
         override suspend fun updateConfirmTrash(enabled: Boolean) = Unit.right()

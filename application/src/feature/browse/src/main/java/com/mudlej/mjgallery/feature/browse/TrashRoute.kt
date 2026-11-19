@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,6 +24,7 @@ import com.mudlej.mjgallery.library.MediaSelectionScope
 import com.mudlej.mjgallery.library.MutationAction
 import com.mudlej.mjgallery.library.permissionsForMediaAccessRequest
 import com.mudlej.mjgallery.media.PreviewRenderer
+import kotlinx.coroutines.launch
 
 @Composable
 fun TrashRoute(
@@ -51,8 +53,18 @@ fun TrashRoute(
     val preview = rememberSelectableMediaPreview(previewRenderer, selection, MediaSelectionScope.Trash(presentation.query),
         onOpenMedia?.let { open -> { tile ->
             model.opened(tile)
-            open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Trash(presentation.query), presentation.direction), tile))
+            open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Trash(presentation.query, presentation.field),
+                presentation.direction), tile))
         } })
+    val scope = rememberCoroutineScope()
+    val selectionScope = MediaSelectionScope.Trash(presentation.query)
+    val selectAll = { scope.launch { model.tiles()?.let { selection.select(it, selectionScope) } }; Unit }
+    val toggles = TrashDayToggles(selected, model::dayCount) { day, select ->
+        scope.launch {
+            val tiles = model.tiles(day) ?: return@launch
+            if (select) selection.select(tiles, selectionScope) else selection.deselect(tiles.map { it.key }, selectionScope)
+        }
+    }
     LaunchedEffect(viewerReturn) {
         if (viewerReturn == null) model.cancelReturn()
         else model.returnFromViewer(viewerReturn)
@@ -66,8 +78,9 @@ fun TrashRoute(
             setOf(MediaAccessKind.IMAGE, MediaAccessKind.VIDEO))
         if (permissions.isNotEmpty()) access.launch(permissions)
     }
-    TrashScreen(presentation, paging.items, selected, preview, model::search, model::reverse,
+    TrashScreen(presentation, paging.items, selected, preview, model::search, model::sort,
         model::retry, model::placed, model::terminalPlaced, model::updateAnchor, selection::clear, selection::retry,
         onMutation, onOpenSettings, requestAccess, library is LibraryState.Denied, layoutRegions, modifier,
-        onSearchActiveChanged, visible)
+        onSearchActiveChanged, visible, onSelectAll = selectAll, onEmptyTrash = { model.emptyTrash(onMutation) },
+        toggles = toggles)
 }

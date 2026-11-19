@@ -60,8 +60,6 @@
         <item quantity="many">يحذف Android العنصر بعد نحو %1$s ساعةً</item>
         <item quantity="other">يحذف Android العنصر بعد نحو %1$s ساعة</item>
     </plurals>
-    <string name="browse_trash_newest">المحذوفة حديثًا أولًا</string>
-    <string name="browse_trash_oldest">المحذوفة قديمًا أولًا</string>
     <string name="browse_trash_access_limited">تظهر فقط العناصر التي يسمح لك Android بالوصول إليها حاليًا.</string>
     <string name="browse_trash_unavailable">المهملات غير متاحة. تحقّق من إذن الوصول ووحدات التخزين المتصلة.</string>
     <string name="browse_trash_item_description">%1$s، %2$s</string>
@@ -70,4 +68,85 @@
     <string name="browse_mutation_unavailable_item">العنصر غير المتاح %1$s</string>
     <string name="browse_mutation_confirm_subset">المتابعة بالعناصر المتاحة</string>
     <string name="browse_mutation_storage_unavailable">سجلات العمليات غير متاحة. تم الاحتفاظ بالنتائج السابقة. تحقّق من مساحة تخزين الجهاز ثم حاول مجددًا.</string>
+    <string name="browse_trash_sort_deleted">تاريخ الحذف</string>
+    <string name="browse_trash_sort_expiring">الأقرب إلى الحذف النهائي</string>
+    <string name="browse_trash_sort_soonest">الأقرب أولًا</string>
+    <string name="browse_trash_sort_latest">الأبعد أولًا</string>
+    <string name="browse_trash_select_all">تحديد الكل</string>
+    <string name="browse_trash_deselect_all">إلغاء تحديد الكل</string>
+    <string name="browse_trash_empty_trash">إفراغ المهملات</string>
+    <string name="browse_trash_empty_action">إفراغ</string>
+    <string name="browse_trash_delete_matches">حذف المطابقة</string>
+    <string name="browse_trash_delete_matches_description">حذف كل العناصر المطابقة نهائيًا</string>
+    <string name="browse_trash_close_search">إغلاق البحث</string>
+    <string name="browse_trash_clear_search">مسح البحث</string>
+    <string name="browse_trash_select_day">تحديد اليوم، %1$s</string>
+    <string name="browse_trash_deselect_day">إلغاء تحديد اليوم، %1$s</string>
+    <string name="browse_trash_chip_now">الآن</string>
+    <plurals name="browse_trash_chip_days">
+        <item quantity="zero">%1$s ي</item>
+        <item quantity="one">%1$s ي</item>
+        <item quantity="two">%1$s ي</item>
+        <item quantity="few">%1$s ي</item>
+        <item quantity="many">%1$s ي</item>
+        <item quantity="other">%1$s ي</item>
+    </plurals>
+    <plurals name="browse_trash_chip_hours">
+        <item quantity="zero">%1$s س</item>
+        <item quantity="one">%1$s س</item>
+        <item quantity="two">%1$s س</item>
+        <item quantity="few">%1$s س</item>
+        <item quantity="many">%1$s س</item>
+        <item quantity="other">%1$s س</item>
+    </plurals>
+    <plurals name="browse_trash_summary">
+        <item quantity="zero">%1$s عنصر · %2$s</item>
+        <item quantity="one">عنصر واحد · %2$s</item>
+        <item quantity="two">عنصران · %2$s</item>
+        <item quantity="few">%1$s عناصر · %2$s</item>
+        <item quantity="many">%1$s عنصرًا · %2$s</item>
+        <item quantity="other">%1$s عنصر · %2$s</item>
+    </plurals>
+    <plurals name="browse_trash_summary_spoken">
+        <item quantity="zero">%1$s عنصر في المهملات، %2$s</item>
+        <item quantity="one">عنصر واحد في المهملات، %2$s</item>
+        <item quantity="two">عنصران في المهملات، %2$s</item>
+        <item quantity="few">%1$s عناصر في المهملات، %2$s</item>
+        <item quantity="many">%1$s عنصرًا في المهملات، %2$s</item>
+        <item quantity="other">%1$s عنصر في المهملات، %2$s</item>
+    </plurals>
+    <plurals name="browse_trash_summary_matches">
+        <item quantity="zero">%1$s نتيجة مطابقة · %2$s</item>
+        <item quantity="one">نتيجة مطابقة واحدة · %2$s</item>
+        <item quantity="two">نتيجتان مطابقتان · %2$s</item>
+        <item quantity="few">%1$s نتائج مطابقة · %2$s</item>
+        <item quantity="many">%1$s نتيجةً مطابقة · %2$s</item>
+        <item quantity="other">%1$s نتيجة مطابقة · %2$s</item>
+    </plurals>
+    <plurals name="browse_trash_summary_matches_spoken">
+        <item quantity="zero">%1$s عنصر مطابق، %2$s</item>
+        <item quantity="one">عنصر مطابق واحد، %2$s</item>
+        <item quantity="two">عنصران مطابقان، %2$s</item>
+        <item quantity="few">%1$s عناصر مطابقة، %2$s</item>
+        <item quantity="many">%1$s عنصرًا مطابقًا، %2$s</item>
+        <item quantity="other">%1$s عنصر مطابق، %2$s</item>
+    </plurals>
+    <plurals name="browse_trash_next_days">
+        <item quantity="zero">يُحذف العنصر التالي بعد %1$s يوم</item>
+        <item quantity="one">يُحذف العنصر التالي بعد يوم واحد</item>
+        <item quantity="two">يُحذف العنصر التالي بعد يومين</item>
+        <item quantity="few">يُحذف العنصر التالي بعد %1$s أيام</item>
+        <item quantity="many">يُحذف العنصر التالي بعد %1$s يومًا</item>
+        <item quantity="other">يُحذف العنصر التالي بعد %1$s يوم</item>
+    </plurals>
+    <plurals name="browse_trash_next_hours">
+        <item quantity="zero">يُحذف العنصر التالي بعد %1$s ساعة</item>
+        <item quantity="one">يُحذف العنصر التالي بعد ساعة واحدة</item>
+        <item quantity="two">يُحذف العنصر التالي بعد ساعتين</item>
+        <item quantity="few">يُحذف العنصر التالي بعد %1$s ساعات</item>
+        <item quantity="many">يُحذف العنصر التالي بعد %1$s ساعةً</item>
+        <item quantity="other">يُحذف العنصر التالي بعد %1$s ساعة</item>
+    </plurals>
+    <string name="browse_trash_next_any_time">قد يحذف Android بعض العناصر في أي وقت</string>
+    <string name="browse_mutation_review_size">الحجم الإجمالي: %1$s</string>
 </resources>

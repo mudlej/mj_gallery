@@ -66,7 +66,7 @@ class TrashTerminalReturnTest {
                     presentation = TrashPresentation(generation = 12, failed = failed,
                         snapshot = TrashSnapshot(true, if (pagingFailure) 1 else 0, false)),
                     items = pages, selection = MediaSelectionState(),
-                    preview = TimelinePreview { _, _, _, _, _ -> }, onSearch = {}, onReverse = {}, onRetry = {},
+                    preview = TimelinePreview { _, _, _, _, _ -> }, onSearch = {}, onSort = { _, _ -> }, onRetry = {},
                     onPlaced = { error("A terminal surface cannot report ordinary media placement") },
                     onTerminalPlaced = { placed += it }, onAnchor = { _, _ -> }, onClearSelection = {},
                     onRetrySelection = {}, onMutation = { _, _ -> }, onOpenSettings = {}, onRequestAccess = {},
@@ -98,7 +98,7 @@ class TrashTerminalReturnTest {
                     preview = TimelinePreview { media, _, _, _, modifier ->
                         Box(if (media.key == key) modifier.testTag("trash-return-anchor") else modifier)
                     },
-                    onSearch = {}, onReverse = {}, onRetry = {},
+                    onSearch = {}, onSort = { _, _ -> }, onRetry = {},
                     onPlaced = { placed += it; state.value = state.value.copy(positioned = true) },
                     onTerminalPlaced = { error("A populated grid must place its media") },
                     onAnchor = { _, _ -> }, onClearSelection = {}, onRetrySelection = {}, onMutation = { _, _ -> },

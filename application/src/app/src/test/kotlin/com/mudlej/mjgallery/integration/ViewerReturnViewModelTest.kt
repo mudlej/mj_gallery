@@ -11,12 +11,16 @@ class ViewerReturnViewModelTest {
     @Test fun `trash return persists its separate ordering anchor and query`() {
         val saved = SavedStateHandle()
         val model = ViewerReturnViewModel(saved)
-        val request = result(MediaCollectionSurface.TRASH)
+        val request = result(MediaCollectionSurface.TRASH).let {
+            it.copy(collection = it.collection.copy(membership = MediaCollectionMembership.Trash("صور", TrashSortField.EXPIRING)))
+        }
         model.delivered(request.copy(item = request.item.copy(readContext = MediaReadContext.TRASH,
-            trashPosition = TrashPosition(9876, request.item.key))))
+            trashPosition = TrashPosition(9876, request.item.key, 4321, 7, 99, "1name"))))
         val restored = ViewerReturnViewModel(SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
         assertEquals(model.state.value?.pending, restored.state.value?.pending)
-        assertEquals(9876L, restored.state.value?.pending?.trashPosition?.trashedAtMillis)
+        assertEquals(TrashPosition(9876, request.item.key, 4321, 7, 99, "1name"), restored.state.value?.pending?.trashPosition)
+        assertEquals(MediaCollectionMembership.Trash("صور", TrashSortField.EXPIRING),
+            restored.state.value?.pending?.collection?.membership)
     }
 
     @Test fun `delivered result restores only descriptor and identity until a matching terminal receipt`() {

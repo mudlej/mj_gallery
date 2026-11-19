@@ -12,6 +12,10 @@ import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePosition
+import com.mudlej.mjgallery.domain.media.TrashPosition
+import com.mudlej.mjgallery.domain.media.TrashSortField
+import com.mudlej.mjgallery.domain.media.savedFields
+import com.mudlej.mjgallery.domain.media.trashPositionFromSaved
 import com.mudlej.mjgallery.domain.media.ViewerReturnOutcome
 import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
@@ -37,8 +41,10 @@ internal class ViewerReturnViewModel(private val saved: SavedStateHandle) : View
             request.collection.direction.name, request.position.timelineInstant.toString(),
             request.position.dateAdded.toString(), request.collection.field.name, request.position.size.toString(),
             request.position.nameSortKey)
-        saved["viewer.return.trash.query"] = (result.collection.membership as? MediaCollectionMembership.Trash)?.query
-        saved["viewer.return.trash.at"] = result.item.trashPosition?.trashedAtMillis
+        val trash = result.collection.membership as? MediaCollectionMembership.Trash
+        saved["viewer.return.trash.query"] = trash?.query
+        saved["viewer.return.trash.order"] = trash?.order?.name
+        saved["viewer.return.trash.position"] = result.item.trashPosition?.savedFields()
         saved[MEDIA_KEY] = MediaKeyCodec().encode(request.position.key)
         mutableState.value = ViewerReturnState(request, ViewerReturnOutcome.RESOLVING)
     }
@@ -74,11 +80,14 @@ internal class ViewerReturnViewModel(private val saved: SavedStateHandle) : View
         val key = saved.get<ByteArray>(MEDIA_KEY)?.let { MediaKeyCodec().decode(it).getOrNull() } ?: return null
         val instant = fields[5].toLongOrNull()?.takeIf { it >= 0 } ?: return null
         val added = fields[6].toLongOrNull()?.takeIf { it >= 0 } ?: return null
-        val membership = if (surface == MediaCollectionSurface.TRASH) MediaCollectionMembership.Trash(
-            saved.get<String>("viewer.return.trash.query").orEmpty()) else decodeMembership(surface, fields[2], fields[3]) ?: return null
+        val trash = surface == MediaCollectionSurface.TRASH
+        val membership = if (trash) MediaCollectionMembership.Trash(saved.get<String>("viewer.return.trash.query").orEmpty(),
+            saved.get<String>("viewer.return.trash.order")?.let { value -> TrashSortField.entries.firstOrNull { it.name == value } }
+                ?: return null) else decodeMembership(surface, fields[2], fields[3]) ?: return null
+        val trashPosition = if (trash) trashPositionFromSaved(saved.get<ArrayList<String>>("viewer.return.trash.position"), key)
+            ?: TrashPosition(null, key) else null
         return ViewerReturnState(ViewerReturnRequest(fields[0], MediaCollection(membership, direction, field),
-            TimelinePosition(instant, added, key, size, nameKey), if (surface == MediaCollectionSurface.TRASH)
-                com.mudlej.mjgallery.domain.media.TrashPosition(saved.get<Long>("viewer.return.trash.at"), key) else null), ViewerReturnOutcome.RESOLVING)
+            TimelinePosition(instant, added, key, size, nameKey), trashPosition), ViewerReturnOutcome.RESOLVING)
     }
 
     private companion object {

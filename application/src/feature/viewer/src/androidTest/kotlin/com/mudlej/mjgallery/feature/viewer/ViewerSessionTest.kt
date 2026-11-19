@@ -1,5 +1,7 @@
 package com.mudlej.mjgallery.feature.viewer
 
+import com.mudlej.mjgallery.domain.media.TrashSortField
+import com.mudlej.mjgallery.domain.media.toTrashPosition
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import androidx.compose.runtime.Composable
@@ -46,10 +48,11 @@ class ViewerSessionTest {
         @Composable override fun Fit(frame: ViewerFrame, modifier: Modifier) = Unit
     }
     @Test fun trashDescriptorPreservesReadContextOrderAndUnknownDates() {
-        for (date in listOf<Long?>(null, 5000L)) {
+        for ((date, expires) in listOf<Pair<Long?, Long?>>(null to null, 5000L to 1_800_000_000L)) {
             val source = item(1).copy(readContext = com.mudlej.mjgallery.domain.media.MediaReadContext.TRASH,
-                trashPosition = com.mudlej.mjgallery.domain.media.TrashPosition(date, item(1).key))
-            val request = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Trash("صور")), source)
+                trashPosition = item(1).toTrashPosition(date, expires))
+            val order = if (date == null) TrashSortField.DATE_DELETED else TrashSortField.EXPIRING
+            val request = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Trash("صور", order)), source)
             assertEquals(request, request.toViewerBundle().viewerRequest())
             assertNull(request.toViewerBundle().apply { putInt("version", 2) }.viewerRequest())
         }
@@ -72,10 +75,10 @@ class ViewerSessionTest {
         }
         fun trashed(id: Long, date: Long?) = item(id).copy(
             readContext = com.mudlej.mjgallery.domain.media.MediaReadContext.TRASH,
-            trashPosition = com.mudlej.mjgallery.domain.media.TrashPosition(date, item(id).key),
+            trashPosition = item(id).toTrashPosition(date, null),
         )
         val unknown = trashed(2, null)
-        val known = unknown.copy(trashPosition = com.mudlej.mjgallery.domain.media.TrashPosition(5_000, unknown.key))
+        val known = unknown.copy(trashPosition = unknown.toTrashPosition(5_000, null))
         val newer = trashed(3, 6_000)
         val older = trashed(1, 4_000)
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
