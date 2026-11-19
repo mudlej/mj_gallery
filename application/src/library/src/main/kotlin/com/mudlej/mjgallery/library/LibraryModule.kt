@@ -34,6 +34,7 @@ abstract class LibraryAuthorityBindings {
     @Binds abstract fun bindMutationCoordinator(coordinator: RoomMutationCoordinator): MutationCoordinator
     @Binds abstract fun bindMutationConsentGateway(gateway: AndroidMutationConsentGateway): MutationConsentGateway
     @Binds abstract fun bindTrashReader(reader: RoomTrashReader): TrashReader
+    @Binds abstract fun bindSearchReader(reader: RoomSearchReader): SearchReader
     @Binds abstract fun bindMediaShareValidator(validator: AndroidMediaShareValidator): MediaShareValidator
     @Binds abstract fun bindMediaDetailsGateway(gateway: AndroidMediaDetailsGateway): MediaDetailsGateway
     @Binds abstract fun bindMediaSelectionReader(reader: RoomMediaSelectionReader): MediaSelectionReader

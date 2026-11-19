@@ -45,6 +45,7 @@ internal class ViewerReturnViewModel(private val saved: SavedStateHandle) : View
         saved["viewer.return.trash.query"] = trash?.query
         saved["viewer.return.trash.order"] = trash?.order?.name
         saved["viewer.return.trash.position"] = result.item.trashPosition?.savedFields()
+        saved["viewer.return.search.query"] = (result.collection.membership as? MediaCollectionMembership.Search)?.query
         saved[MEDIA_KEY] = MediaKeyCodec().encode(request.position.key)
         mutableState.value = ViewerReturnState(request, ViewerReturnOutcome.RESOLVING)
     }
@@ -65,13 +66,14 @@ internal class ViewerReturnViewModel(private val saved: SavedStateHandle) : View
     private fun restore(): ViewerReturnState? {
         val stored = saved.get<ArrayList<String>>(KEY) ?: return null
         val fields = when {
-            stored.size == 11 && stored[0] == RETURN_DESCRIPTOR_VERSION -> stored.drop(1)
+            stored.size == 11 && stored[0] in setOf("4", RETURN_DESCRIPTOR_VERSION) -> stored.drop(1)
             stored.size == 8 && stored[0] in setOf("2", "3") -> stored.drop(1)
             stored.size == 7 -> stored
             else -> return null
         }
         val surface = MediaCollectionSurface.entries.firstOrNull { it.name == fields[1] } ?: return null
         if (surface == MediaCollectionSurface.TRASH && stored.size != 11 && (stored.size != 8 || stored[0] != "3")) return null
+        if (surface == MediaCollectionSurface.SEARCH && stored[0] != RETURN_DESCRIPTOR_VERSION) return null
         val field = if (fields.size < 10) MediaSortField.DATE_TAKEN
             else MediaSortField.entries.firstOrNull { it.name == fields[7] } ?: return null
         val size = if (fields.size < 10) 0L else fields[8].toLongOrNull()?.takeIf { it >= 0 } ?: return null
@@ -81,9 +83,14 @@ internal class ViewerReturnViewModel(private val saved: SavedStateHandle) : View
         val instant = fields[5].toLongOrNull()?.takeIf { it >= 0 } ?: return null
         val added = fields[6].toLongOrNull()?.takeIf { it >= 0 } ?: return null
         val trash = surface == MediaCollectionSurface.TRASH
-        val membership = if (trash) MediaCollectionMembership.Trash(saved.get<String>("viewer.return.trash.query").orEmpty(),
-            saved.get<String>("viewer.return.trash.order")?.let { value -> TrashSortField.entries.firstOrNull { it.name == value } }
-                ?: return null) else decodeMembership(surface, fields[2], fields[3]) ?: return null
+        val membership = when {
+            trash -> MediaCollectionMembership.Trash(saved.get<String>("viewer.return.trash.query").orEmpty(),
+                saved.get<String>("viewer.return.trash.order")?.let { value -> TrashSortField.entries.firstOrNull { it.name == value } }
+                    ?: return null)
+            surface == MediaCollectionSurface.SEARCH -> if (fields[2].isEmpty() && fields[3].isEmpty())
+                MediaCollectionMembership.Search(saved.get<String>("viewer.return.search.query") ?: return null) else return null
+            else -> decodeMembership(surface, fields[2], fields[3]) ?: return null
+        }
         val trashPosition = if (trash) trashPositionFromSaved(saved.get<ArrayList<String>>("viewer.return.trash.position"), key)
             ?: TrashPosition(null, key) else null
         return ViewerReturnState(ViewerReturnRequest(fields[0], MediaCollection(membership, direction, field),
@@ -93,12 +100,12 @@ internal class ViewerReturnViewModel(private val saved: SavedStateHandle) : View
     private companion object {
         const val KEY = "viewer.return.request"
         const val MEDIA_KEY = "viewer.return.key"
-        const val RETURN_DESCRIPTOR_VERSION = "4"
+        const val RETURN_DESCRIPTOR_VERSION = "5"
     }
 }
 
 private fun MediaCollectionMembership.identityFields(): Pair<String, String> = when (this) {
-    is MediaCollectionMembership.Trash -> "" to ""
+    is MediaCollectionMembership.Trash, is MediaCollectionMembership.Search -> "" to ""
     MediaCollectionMembership.Timeline -> "" to ""
     is MediaCollectionMembership.Hidden -> album?.volumeName.orEmpty() to album?.relativePath.orEmpty()
     is MediaCollectionMembership.Album -> album.volumeName to album.relativePath
@@ -110,7 +117,7 @@ private fun decodeMembership(
     volume: String,
     path: String,
 ): MediaCollectionMembership? = when (surface) {
-    MediaCollectionSurface.TRASH -> null
+    MediaCollectionSurface.TRASH, MediaCollectionSurface.SEARCH -> null
     MediaCollectionSurface.HIDDEN -> if (volume.isEmpty() && path.isEmpty()) MediaCollectionMembership.Hidden()
         else volume.takeIf(String::isNotBlank)?.let { MediaCollectionMembership.Hidden(AlbumId(it, path)) }
     MediaCollectionSurface.TIMELINE -> if (volume.isEmpty() && path.isEmpty()) {

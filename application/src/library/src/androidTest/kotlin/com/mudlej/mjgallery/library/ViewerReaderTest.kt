@@ -77,8 +77,19 @@ class ViewerReaderTest {
             val missing = reader.observe(all, absent).first().getOrNull()!!
             assertNull(missing.current)
             assertTrue(missing.before.isNotEmpty() && missing.after.isNotEmpty())
+            val search = reader.observe(MediaCollection(MediaCollectionMembership.Search("50")), anchor).first().getOrNull()!!
+            val matches = (1000L downTo 1L).filter { it.toString().contains("50") }
+            assertEquals(matches.size, search.count)
+            assertEquals(matches.indexOf(500L), search.ordinal)
+            assertEquals(500L, search.current?.key?.mediaStoreId)
+            assertEquals(matches.take(matches.indexOf(500L)).takeLast(12), search.before.map { it.key.mediaStoreId })
+            assertEquals(matches.drop(matches.indexOf(500L) + 1).take(12), search.after.map { it.key.mediaStoreId })
+            val elsewhere = reader.observe(MediaCollection(MediaCollectionMembership.Search("7")), anchor).first().getOrNull()!!
+            assertNull(elsewhere.current)
+            assertEquals((1000L downTo 501L).count { it.toString().contains("7") }, elsewhere.ordinal)
             dao.beginScopeReplacement(MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED))
             assertTrue(reader.observe(all, anchor).first().isLeft())
+            assertTrue(reader.observe(MediaCollection(MediaCollectionMembership.Search("50")), anchor).first().isLeft())
         } finally { db.close() }
     }
 

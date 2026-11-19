@@ -22,6 +22,7 @@ sealed interface MediaSelectionScope {
     data class Album(val id: AlbumId) : MediaSelectionScope
     data class Folder(val id: FolderId?) : MediaSelectionScope
     data object Hidden : MediaSelectionScope
+    data class Search(val query: String) : MediaSelectionScope
 }
 
 interface MediaSelectionReader {
@@ -38,6 +39,7 @@ class RoomMediaSelectionReader @Inject constructor(private val database: Library
         return try {
             if (scope is MediaSelectionScope.Trash) return readTrash(scope, keys)
             if (scope == MediaSelectionScope.Hidden) return readHiddenSelection(database, keys)
+            if (scope is MediaSelectionScope.Search) return RoomSearchReader(database).selected(scope.query, keys)
             val timeline = database.timelineDao()
             val snapshot = timeline.presentationSnapshot()
             if (snapshot == null || snapshot.phase != AccessPhase.READY ||
@@ -47,7 +49,8 @@ class RoomMediaSelectionReader @Inject constructor(private val database: Library
                 val revision = snapshot.presentationRevision
                 val rows = keys.mapNotNull { key ->
                     when (scope) {
-                        is MediaSelectionScope.Trash, MediaSelectionScope.Hidden -> error("Trash and Hidden use their own readers")
+                        is MediaSelectionScope.Trash, MediaSelectionScope.Hidden, is MediaSelectionScope.Search ->
+                            error("Trash, Hidden and Search use their own readers")
                         MediaSelectionScope.Timeline -> timeline.activeRow(revision, key.volumeName, key.kind, key.mediaStoreId)
                         is MediaSelectionScope.Album -> scope.id.takeIf { it.volumeName == key.volumeName }?.let {
                             database.albumDao().contentExact(revision, it.volumeName, it.relativePath, key.kind, key.mediaStoreId)

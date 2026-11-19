@@ -18,12 +18,17 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ViewerReturnSavedStateTest {
-    @Test fun deliveredResultSurvivesRecreationAndParcelRestoreBeforeReceiptWithGateStillClosed() {
+    @Test fun deliveredResultSurvivesRecreationAndParcelRestoreBeforeReceiptWithGateStillClosed() = restoresAcrossProcess(RESULT)
+
+    @Test fun aSearchResultSurvivesRecreationAndParcelRestoreWithItsQuery() =
+        restoresAcrossProcess(RESULT.copy(collection = MediaCollection(MediaCollectionMembership.Search("رحلة Été"))))
+
+    private fun restoresAcrossProcess(result: MediaViewingRequest) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
             val first = Owner()
             val model = first.model()
-            model.delivered(RESULT)
+            model.delivered(result)
             val request = requireNotNull(model.state.value?.pending)
             val oldView = View(instrumentation.targetContext)
             val oldGate = ViewerReturnDrawGate(oldView)
@@ -44,6 +49,7 @@ class ViewerReturnSavedStateTest {
             val restored = restoredOwner.model()
             assertNotSame(model, restored)
             assertEquals(request, restored.state.value?.pending)
+            assertEquals(result.collection, restored.state.value?.pending?.collection)
             val view = View(instrumentation.targetContext)
             val gate = ViewerReturnDrawGate(view)
             if (restored.state.value?.pending != null) gate.block()

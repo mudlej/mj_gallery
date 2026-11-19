@@ -9,7 +9,7 @@ data class MediaCollection(
         get() = membership.surface
 }
 
-enum class MediaCollectionSurface { TIMELINE, ALBUM, FOLDER, TRASH, HIDDEN }
+enum class MediaCollectionSurface { TIMELINE, ALBUM, FOLDER, TRASH, HIDDEN, SEARCH }
 
 sealed interface MediaCollectionMembership {
     val surface: MediaCollectionSurface
@@ -33,8 +33,12 @@ sealed interface MediaCollectionMembership {
     data class Hidden(val album: AlbumId? = null) : MediaCollectionMembership {
         override val surface = MediaCollectionSurface.HIDDEN
     }
+
+    data class Search(val query: String) : MediaCollectionMembership {
+        override val surface = MediaCollectionSurface.SEARCH
+    }
 }
 
-const val MEDIA_COLLECTION_DESCRIPTOR_VERSION = 5
+const val MEDIA_COLLECTION_DESCRIPTOR_VERSION = 6
 
 data class MediaViewingRequest(val collection: MediaCollection, val item: MediaTile)

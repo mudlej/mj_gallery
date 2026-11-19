@@ -29,6 +29,10 @@ class MediaSelectionReaderTest {
             assertEquals(setOf(key(1), key(89)), read(MediaSelectionScope.Album(AlbumId("external_primary", "Pictures/Selected/"))))
             assertEquals(setOf(key(1), key(89)), read(MediaSelectionScope.Folder(FolderId("external_primary", "Pictures/Selected/"))))
             assertTrue(read(MediaSelectionScope.Folder(FolderId("external_primary", "Pictures/"))).isEmpty())
+            assertEquals(setOf(key(89)), read(MediaSelectionScope.Search(" 8")))
+            assertEquals(setOf(key(1), key(89), key(90)), read(MediaSelectionScope.Search("")) + read(MediaSelectionScope.Search("1")) +
+                read(MediaSelectionScope.Search("9")))
+            assertTrue(read(MediaSelectionScope.Search("  ")).isEmpty())
             fixture.publish(rows.filter { it.mediaStoreId != 1L })
             assertEquals(setOf(key(89), key(90)), read(MediaSelectionScope.Timeline))
             fixture.publication.beginScopeReplacement(MediaAccessScope(MediaGrant.DENIED, MediaGrant.DENIED))

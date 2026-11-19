@@ -50,6 +50,7 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
             .mapLatest {
                 when (val membership = collection.membership) {
                     is MediaCollectionMembership.Hidden -> hidden(anchor, membership)
+                    is MediaCollectionMembership.Search -> RoomSearchReader(database).window(membership.query, anchor)
                     else -> read(collection, anchor)
                 }
             }
@@ -84,7 +85,8 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
         } else {
             val revision = snapshot.presentationRevision
             val window = when (val membership = collection.membership) {
-                is MediaCollectionMembership.Trash, is MediaCollectionMembership.Hidden -> error("Trash and Hidden use their own ordering")
+                is MediaCollectionMembership.Trash, is MediaCollectionMembership.Hidden, is MediaCollectionMembership.Search ->
+                    error("Trash, Hidden and Search use their own readers")
                 MediaCollectionMembership.Timeline -> if (collection.field == MediaSortField.DATE_TAKEN) {
                     timelineWindow(collection.direction, revision, snapshot.itemCount, anchor)
                 } else OrderedMediaRows(database.orderedMediaDao(), MediaScope.TIMELINE, collection.field, collection.direction,

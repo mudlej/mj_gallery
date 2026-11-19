@@ -58,6 +58,7 @@ abstract class LibraryDatabase : RoomDatabase() {
     abstract fun captureDateDao(): CaptureDateDao
     abstract fun orderedMediaDao(): OrderedMediaDao
     abstract fun nameSortKeyDao(): NameSortKeyDao
+    abstract fun searchDao(): SearchDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {
