@@ -15,6 +15,18 @@ fun searchFold(text: String): String {
 }
 
 internal fun foldUnicode(text: String): String {
+    var folded = foldOnce(text)
+    repeat(FOLD_ROUNDS - 1) {
+        val next = foldOnce(folded)
+        if (next == folded) return folded
+        folded = next
+    }
+    return folded
+}
+
+private const val FOLD_ROUNDS = 4
+
+private fun foldOnce(text: String): String {
     val cased = Normalizer.normalize(text, Normalizer.Form.NFKD).uppercase(Locale.ROOT).lowercase(Locale.ROOT)
     val folded = StringBuilder(cased.length)
     var index = 0

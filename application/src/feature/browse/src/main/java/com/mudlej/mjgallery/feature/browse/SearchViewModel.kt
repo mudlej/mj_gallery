@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaKeyCodec
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelinePosition
@@ -51,10 +52,13 @@ internal data class SearchPresentation(
     val anchor: TimelinePosition? = null,
     val pixelOffset: Int = 0,
     val positioned: Boolean = false,
+    val albumsExpanded: Boolean = false,
+    val foldersExpanded: Boolean = false,
 ) {
     val started: Boolean get() = activeQuery.isNotEmpty()
     val settled: Boolean get() = started && snapshot != null && collections != null
     val noMatch: Boolean get() = settled && snapshot!!.count == 0 && collections!!.isEmpty
+    val waiting: Boolean get() = started && !noMatch && (snapshot?.count ?: 0) == 0 && collections?.isEmpty != false
     val resultCount: Int get() = (snapshot?.count ?: 0) + (collections?.let { it.albums.size + it.folders.size } ?: 0)
 }
 
@@ -95,6 +99,8 @@ internal class SearchViewModel internal constructor(
     private var viewport = readAnchor()
     private var viewportOffset = savedState.get<Int>(OFFSET) ?: 0
     private var lastOpened = savedState.get<ByteArray>(OPENED)?.let { MediaKeyCodec().decode(it).getOrNull() }
+    private var albumsExpanded = savedState.get<Boolean>(ALBUMS_EXPANDED) ?: false
+    private var foldersExpanded = savedState.get<Boolean>(FOLDERS_EXPANDED) ?: false
 
     init {
         viewModelScope.launch {
@@ -148,6 +154,11 @@ internal class SearchViewModel internal constructor(
 
     fun returnFromViewer(request: ViewerReturnRequest) {
         if (returning?.id == request.id || receipt.value?.requestId == request.id) return
+        if ((request.collection.membership as? MediaCollectionMembership.Search)?.query?.trim() != activeQuery) {
+            returning = null
+            mutableReceipt.value = ViewerReturnReceipt(request.id, ViewerReturnOutcome.TERMINAL_FALLBACK)
+            return
+        }
         returning = request
         mutableReceipt.value = null
         val returned = request.position
@@ -175,8 +186,18 @@ internal class SearchViewModel internal constructor(
         returning?.let { mutableReceipt.value = ViewerReturnReceipt(it.id, ViewerReturnOutcome.TERMINAL_FALLBACK) }
     }
 
-    fun updateAnchor(position: TimelinePosition, offset: Int) {
+    fun toggle(section: SearchSection) {
+        if (section == SearchSection.ALBUMS) albumsExpanded = !albumsExpanded
+        if (section == SearchSection.FOLDERS) foldersExpanded = !foldersExpanded
+        saveExpansion()
+    }
+
+    fun updateAnchor(position: TimelinePosition?, offset: Int) {
         if (!presentation.value.positioned || receipt.value == null && returning != null) return
+        if (position == null) {
+            clearAnchor()
+            return
+        }
         viewport = position
         viewportOffset = offset
         savedState[ANCHOR] = MediaKeyCodec().encode(position.key)
@@ -188,6 +209,9 @@ internal class SearchViewModel internal constructor(
         if (next == activeQuery) return
         abandonReturn()
         clearAnchor()
+        albumsExpanded = false
+        foldersExpanded = false
+        saveExpansion()
         active.value = next
         restart(null, 0)
     }
@@ -206,7 +230,7 @@ internal class SearchViewModel internal constructor(
         val collections = ranked?.takeIf { it.first == query }?.second
         mutablePresentation.value = SearchPresentation(generation, presentation.value.query, query,
             collections = if (query.isEmpty()) SearchCollectionMatches() else collections, failed = collectionsFailed && query.isNotEmpty(),
-            anchor = target, pixelOffset = offset)
+            anchor = target, pixelOffset = offset, albumsExpanded = albumsExpanded, foldersExpanded = foldersExpanded)
         if (query.isEmpty()) return
         val pageJob = SupervisorJob(viewModelScope.coroutineContext[Job])
         pagingJob = pageJob
@@ -277,6 +301,12 @@ internal class SearchViewModel internal constructor(
         return TimelinePosition(fields[0], fields[1], key)
     }
 
+    private fun saveExpansion() {
+        savedState[ALBUMS_EXPANDED] = albumsExpanded
+        savedState[FOLDERS_EXPANDED] = foldersExpanded
+        mutablePresentation.value = presentation.value.copy(albumsExpanded = albumsExpanded, foldersExpanded = foldersExpanded)
+    }
+
     private fun clearAnchor() {
         viewport = null
         viewportOffset = 0
@@ -291,6 +321,8 @@ internal class SearchViewModel internal constructor(
         const val POSITION = "search.position"
         const val OFFSET = "search.offset"
         const val OPENED = "search.opened"
+        const val ALBUMS_EXPANDED = "search.albumsExpanded"
+        const val FOLDERS_EXPANDED = "search.foldersExpanded"
         val PENDING = setOf(TimelineReaderFailure.NOT_READY, TimelineReaderFailure.STALE_GENERATION)
     }
 }

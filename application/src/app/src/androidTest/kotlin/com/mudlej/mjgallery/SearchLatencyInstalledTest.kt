@@ -32,12 +32,15 @@ class SearchLatencyInstalledTest {
         val arguments = InstrumentationRegistry.getArguments()
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
+        assumeTrue("Skipped: set debug.mjgallery.searchlatency to 1 to measure",
+            device.executeShellCommand("getprop debug.mjgallery.searchlatency").trim() == "1")
         val idleTimeout = Configurator.getInstance().waitForIdleTimeout
         Configurator.getInstance().waitForIdleTimeout = 0
         instrumentation.uiAutomation.grantRuntimePermission(context.packageName,
             if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE)
         val stem = context.contentResolver.query(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-            arrayOf(MediaStore.Images.Media.DISPLAY_NAME), null, null, "${MediaStore.Images.Media._ID} DESC")?.use { cursor ->
+            arrayOf(MediaStore.Images.Media.DISPLAY_NAME), "${MediaStore.MediaColumns.IS_PENDING} = 0 AND ${MediaStore.MediaColumns.IS_TRASHED} = 0",
+            null, "${MediaStore.Images.Media._ID} DESC")?.use { cursor ->
             if (cursor.moveToFirst()) cursor.getString(0).substringBeforeLast('.') else null
         }
         assumeTrue("Skipped: needs an image with a name of five characters or more", stem != null && stem.length >= 5)

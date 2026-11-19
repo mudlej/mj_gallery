@@ -18,6 +18,30 @@ class MediaSearchTest {
     }
 
     @Test
+    fun `capital sharp s folds to the same key as its stored name`() {
+        assertEquals("gross", searchFold("GROẞ"))
+        assertEquals("gross.jpg", searchFold("GROẞ.jpg"))
+        assertEquals("gross", searchFold("groß"))
+    }
+
+    @Test
+    fun `every code point folds to a fixpoint alone and between letters`() {
+        val failures = mutableListOf<String>()
+        var point = 0
+        while (point <= Character.MAX_CODE_POINT) {
+            if (point !in Character.MIN_SURROGATE.code..Character.MAX_SURROGATE.code) {
+                val alone = String(Character.toChars(point))
+                for (text in listOf(alone, "a${alone}b")) {
+                    val once = searchFold(text)
+                    if (searchFold(once) != once && failures.size < 20) failures += "U+%04X".format(point)
+                }
+            }
+            point++
+        }
+        assertEquals(emptyList<String>(), failures)
+    }
+
+    @Test
     fun `the device locale never changes a key`() {
         val previous = Locale.getDefault()
         try {
@@ -58,6 +82,7 @@ class MediaSearchTest {
             "Été" to "ete",
             "ÉTÉ_100%.jpg" to "ete_100%.jpg",
             "Straße" to "strasse",
+            "GROẞ" to "gross",
             "STRASSE" to "strasse",
             "İstanbul" to "istanbul",
             "ISTANBUL" to "istanbul",

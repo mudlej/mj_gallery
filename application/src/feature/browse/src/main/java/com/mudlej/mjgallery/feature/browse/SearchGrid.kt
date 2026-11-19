@@ -21,12 +21,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +48,7 @@ import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.localCaptureEpochDay
 import com.mudlej.mjgallery.library.SearchFolder
 import com.mudlej.mjgallery.preferences.MediaGridDensity
@@ -71,7 +70,7 @@ internal sealed interface SearchGridEntry {
     data class Album(val match: SearchAlbumMatch, val position: GroupPosition) : SearchGridEntry {
         override val key get() = "album:${match.album.id.stableKey()}"
     }
-    data class Folder(val folder: SearchFolder, val position: GroupPosition) : SearchGridEntry {
+    data class Folder(val folder: SearchFolder, val position: GroupPosition, val showVolume: Boolean = false) : SearchGridEntry {
         override val key get() = "folder:${folder.id.stableKey}"
     }
     data class Toggle(val section: SearchSection, val expanded: Boolean, val total: Int) : SearchGridEntry {
@@ -105,7 +104,10 @@ internal fun searchGridEntries(
         if (all.size > SEARCH_COLLAPSED_ROWS) add(SearchGridEntry.Toggle(section, expanded, all.size))
     }
     section(SearchSection.ALBUMS, collections.albums, albumsExpanded, SearchGridEntry::Album)
-    section(SearchSection.FOLDERS, collections.folders, foldersExpanded, SearchGridEntry::Folder)
+    val volumes = collections.folders.mapTo(HashSet()) { it.id.volumeName }.size > 1
+    section(SearchSection.FOLDERS, collections.folders, foldersExpanded) { folder, position ->
+        SearchGridEntry.Folder(folder, position, volumes)
+    }
     if (mediaCount == 0) return@buildList
     add(SearchGridEntry.Heading(SearchSection.MEDIA, mediaCount))
     if (mediaFailed) { add(SearchGridEntry.MediaError); return@buildList }
@@ -120,6 +122,8 @@ internal fun searchGridEntries(
 
 internal const val SEARCH_COLLAPSED_ROWS = 3
 
+private data class GridAnchor(val position: TimelinePosition?, val offset: Int)
+
 @Composable
 internal fun SearchGrid(
     presentation: SearchPresentation,
@@ -133,8 +137,8 @@ internal fun SearchGrid(
 ) {
     val collections = presentation.collections ?: SearchCollectionMatches()
     val mediaCount = presentation.snapshot?.count ?: 0
-    var albumsExpanded by rememberSaveable(presentation.activeQuery) { mutableStateOf(false) }
-    var foldersExpanded by rememberSaveable(presentation.activeQuery) { mutableStateOf(false) }
+    val albumsExpanded = presentation.albumsExpanded
+    val foldersExpanded = presentation.foldersExpanded
     val loaded = items.itemSnapshotList.items
     val entries = remember(collections, mediaCount, loaded, albumsExpanded, foldersExpanded, mediaFailed) {
         searchGridEntries(collections, mediaCount, loaded, albumsExpanded, foldersExpanded, mediaFailed)
@@ -151,7 +155,7 @@ internal fun SearchGrid(
             terminal(presentation.generation)
             return@LaunchedEffect
         }
-        if (target != null && waitingForMedia) return@LaunchedEffect
+        if (target != null && (presentation.snapshot == null || waitingForMedia)) return@LaunchedEffect
         val index = if (target == null) 0 else entries.indexOfFirst { it is SearchGridEntry.Media && it.tile.key == target }
             .takeIf { it >= 0 } ?: entries.indexOfFirst { it is SearchGridEntry.Media }.takeIf { it >= 0 } ?: 0
         grid.scrollToItem(index, if (target == null) 0 else -presentation.pixelOffset)
@@ -159,13 +163,25 @@ internal fun SearchGrid(
         snapshotFlow { grid.layoutInfo.visibleItemsInfo.any { it.key == placedKey } }.first { it }
         placed(presentation.generation)
     }
+    val firstKey = entries.firstOrNull()?.key
+    val shownFirst = remember { arrayOfNulls<String>(1) }
+    SideEffect {
+        val previous = shownFirst[0]
+        shownFirst[0] = firstKey
+        if (previous != null && previous != firstKey && presentation.positioned && grid.firstVisibleItemIndex == 0 &&
+            grid.firstVisibleItemScrollOffset == 0) grid.requestScrollToItem(0)
+    }
     LaunchedEffect(grid, entries, presentation.positioned) {
+        val firstMedia = entries.indexOfFirst { it is SearchGridEntry.Media }
         snapshotFlow {
-            if (!presentation.positioned || grid.isScrollInProgress) return@snapshotFlow null
-            grid.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull { info ->
-                (entries.getOrNull(info.index) as? SearchGridEntry.Media)?.tile?.searchPosition()?.let { it to info.offset.y }
+            if (!presentation.positioned || grid.isScrollInProgress || firstMedia < 0) return@snapshotFlow null
+            val visible = grid.layoutInfo.visibleItemsInfo
+            val first = visible.firstOrNull() ?: return@snapshotFlow null
+            if (first.index < firstMedia) return@snapshotFlow GridAnchor(null, 0)
+            visible.firstNotNullOfOrNull { info ->
+                (entries.getOrNull(info.index) as? SearchGridEntry.Media)?.tile?.searchPosition()?.let { GridAnchor(it, info.offset.y) }
             }
-        }.filterNotNull().distinctUntilChanged().collect { (position, offset) -> callbacks.onAnchor(position, offset) }
+        }.filterNotNull().distinctUntilChanged().collect { callbacks.onAnchor(it.position, it.offset) }
     }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -202,17 +218,14 @@ internal fun SearchGrid(
                     is SearchGridEntry.Heading -> SearchHeading(entry, locale)
                     is SearchGridEntry.Album -> SearchAlbumRow(entry, coverPreview, callbacks.onOpenAlbum)
                     is SearchGridEntry.Folder -> SearchFolderRow(entry, coverPreview, callbacks.onOpenFolder)
-                    is SearchGridEntry.Toggle -> SearchToggle(entry) {
-                        if (entry.section == SearchSection.ALBUMS) albumsExpanded = !albumsExpanded
-                        else foldersExpanded = !foldersExpanded
-                    }
+                    is SearchGridEntry.Toggle -> SearchToggle(entry) { callbacks.onToggle(entry.section) }
                     is SearchGridEntry.Day -> Text(dayLabel(entry.epochDay, locale, today, yesterday),
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 8.dp, top = 14.dp)
                             .semantics { heading() })
                     is SearchGridEntry.Media -> {
                         val tile = items.liveOr(entry.sourceIndex, entry.tile) { it.key == entry.tile.key } ?: entry.tile
-                        SearchTile(tile, entry.sourceIndex, mediaCount, tilePx, preview)
+                        SearchTile(tile, tilePx, preview)
                     }
                     SearchGridEntry.MediaError -> MjErrorState(stringResource(R.string.browse_search_unavailable), items::retry,
                         Modifier.fillMaxWidth())
@@ -265,7 +278,9 @@ private fun SearchFolderRow(entry: SearchGridEntry.Folder, preview: TimelinePrev
     val bidi = BidiFormatter.getInstance(locale)
     val folder = entry.folder
     val name = bidi.unicodeWrap(folder.displayName)
-    val path = folder.id.relativePath.split('/').filter(String::isNotEmpty).joinToString("/") { bidi.unicodeWrap(it) }
+    val relative = folder.id.relativePath.split('/').filter(String::isNotEmpty).joinToString("/") { bidi.unicodeWrap(it) }
+    val path = if (entry.showVolume) stringResource(R.string.browse_folder_context, volumeLabel(folder.id.volumeName), relative)
+        else relative
     val count = pluralStringResource(R.plurals.browse_album_item_count, folder.itemCount,
         NumberFormat.getIntegerInstance(locale).format(folder.itemCount))
     val description = stringResource(R.string.browse_folder_description, name, count, path)
@@ -287,9 +302,9 @@ private fun SearchToggle(entry: SearchGridEntry.Toggle, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SearchTile(tile: MediaTile, index: Int, count: Int, tilePx: Int, preview: TimelinePreview) {
+private fun SearchTile(tile: MediaTile, tilePx: Int, preview: TimelinePreview) {
     val name = BidiFormatter.getInstance(LocalConfiguration.current.locales[0]).unicodeWrap(tile.displayName)
-    val description = stringResource(R.string.browse_timeline_item_position, mediaTypeDescription(tile, name), index + 1, count)
+    val description = mediaTypeDescription(tile, name)
     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.small)
         .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
         preview(tile, description, stringResource(R.string.browse_timeline_preview_unavailable), tilePx,

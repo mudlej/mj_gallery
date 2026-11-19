@@ -37,7 +37,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
@@ -65,7 +67,8 @@ internal data class SearchCallbacks(
     val onRetry: () -> Unit = {},
     val onPlaced: (Long) -> Unit = {},
     val onTerminalPlaced: (Long) -> Unit = {},
-    val onAnchor: (TimelinePosition, Int) -> Unit = { _, _ -> },
+    val onAnchor: (TimelinePosition?, Int) -> Unit = { _, _ -> },
+    val onToggle: (SearchSection) -> Unit = {},
     val onOpenAlbum: (AlbumId) -> Unit = {},
     val onOpenFolder: (FolderId) -> Unit = {},
     val onRequestAccess: () -> Unit = {},
@@ -88,12 +91,22 @@ internal fun SearchScreen(
 ) {
     val snapshot = presentation.snapshot
     val limited = snapshot?.limitedAccess == true
+    var field by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(presentation.query, TextRange(presentation.query.length)))
+    }
+    val edit: (TextFieldValue) -> Unit = { value ->
+        val next = if (value.text.length > SEARCH_QUERY_LIMIT) TextFieldValue(value.text.take(SEARCH_QUERY_LIMIT),
+            TextRange(SEARCH_QUERY_LIMIT)) else value
+        val changed = next.text != field.text
+        field = next
+        if (changed) callbacks.onQuery(next.text)
+    }
     MjRegionAwareRootLayout(layoutRegions = layoutRegions, ready = false,
         modifier = modifier.semantics { testTagsAsResourceId = true },
         header = {
             Column {
                 if (selection.active) selectionBar()
-                else SearchBar(presentation.query, limited, callbacks)
+                else SearchBar(field, edit, limited, callbacks)
                 if (limited) Text(stringResource(R.string.browse_trash_access_limited),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
                 SearchResultAnnouncement(presentation)
@@ -109,7 +122,7 @@ internal fun SearchScreen(
                     bodyModifier)
                 !presentation.started -> MjEmptyState(stringResource(R.string.browse_search_start_title),
                     stringResource(R.string.browse_search_start_message), bodyModifier)
-                !presentation.settled || presentation.noMatch && typing ->
+                presentation.waiting || presentation.noMatch && typing ->
                     MjLoadingState(stringResource(com.mudlej.mjgallery.design.R.string.design_loading_title), bodyModifier)
                 presentation.noMatch -> MjEmptyState(stringResource(R.string.browse_empty_search_title),
                     stringResource(R.string.browse_empty_search_message), bodyModifier)
@@ -120,7 +133,7 @@ internal fun SearchScreen(
 }
 
 @Composable
-private fun SearchBar(query: String, limited: Boolean, callbacks: SearchCallbacks) {
+private fun SearchBar(field: TextFieldValue, onEdit: (TextFieldValue) -> Unit, limited: Boolean, callbacks: SearchCallbacks) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
@@ -128,7 +141,7 @@ private fun SearchBar(query: String, limited: Boolean, callbacks: SearchCallback
     LaunchedEffect(Unit) {
         if (opened) return@LaunchedEffect
         opened = true
-        if (query.isEmpty()) {
+        if (field.text.isEmpty()) {
             focus.requestFocus()
             keyboard?.show()
         }
@@ -137,7 +150,7 @@ private fun SearchBar(query: String, limited: Boolean, callbacks: SearchCallback
         verticalAlignment = Alignment.CenterVertically) {
         MjTopAppBarIconButton(MjIconGlyph.BACK, stringResource(R.string.browse_hidden_back), callbacks.onBack,
             Modifier.testTag("library-search-back"))
-        TextField(query, callbacks.onQuery, placeholder = { Text(stringResource(R.string.browse_search_field_hint), maxLines = 1) },
+        TextField(field, onEdit, placeholder = { Text(stringResource(R.string.browse_search_field_hint), maxLines = 1) },
             singleLine = true, modifier = Modifier.weight(1f).focusRequester(focus).testTag("library-search"),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = {
@@ -145,9 +158,9 @@ private fun SearchBar(query: String, limited: Boolean, callbacks: SearchCallback
                 keyboard?.hide()
                 focusManager.clearFocus()
             }),
-            trailingIcon = if (query.isEmpty()) null else {
+            trailingIcon = if (field.text.isEmpty()) null else {
                 { MjTopAppBarIconButton(MjIconGlyph.CLEAR, stringResource(R.string.browse_clear_search),
-                    { callbacks.onQuery(""); focus.requestFocus() }, Modifier.testTag("library-search-clear")) }
+                    { onEdit(TextFieldValue()); focus.requestFocus() }, Modifier.testTag("library-search-clear")) }
             },
             colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent))
         if (limited) MjTopAppBarIconButton(MjIconGlyph.MANAGE_ACCESS, stringResource(R.string.browse_albums_change_access),

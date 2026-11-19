@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -27,12 +28,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.test.espresso.Espresso
@@ -49,16 +54,29 @@ import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.TimelineDirection
+import com.mudlej.mjgallery.domain.media.TimelinePosition
+import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
+import com.mudlej.mjgallery.domain.media.searchFold
 import com.mudlej.mjgallery.library.AlbumSummary
+import com.mudlej.mjgallery.library.LibraryState
+import com.mudlej.mjgallery.library.SearchCollections
+import com.mudlej.mjgallery.library.SearchReader
+import com.mudlej.mjgallery.library.ViewerWindow
 import com.mudlej.mjgallery.library.MediaSelectionReader
 import com.mudlej.mjgallery.library.MediaSelectionScope
 import com.mudlej.mjgallery.library.SearchFolder
 import com.mudlej.mjgallery.library.SearchMediaSnapshot
 import com.mudlej.mjgallery.media.PreviewRenderer
 import java.util.Locale
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onEach
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,6 +85,7 @@ import org.junit.runner.RunWith
 class SearchScreenTest {
     @get:Rule val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
+    private val models = mutableListOf<SearchViewModel>()
     private val tiles = listOf(tile(1, "beach one.jpg", 3 * DAY + 10), tile(2, "beach two.jpg", 3 * DAY), tile(3, "beach old.jpg", DAY))
 
     @Test fun theStartStateFocusesTheFieldWithItsHint() {
@@ -186,6 +205,132 @@ class SearchScreenTest {
         assertEquals(3, count("search-album:"))
     }
 
+    @Test fun mediaShowsBeforeAlbumsAndFoldersAndTheCountWaitsForBoth() {
+        val state = mutableStateOf(results().copy(collections = null))
+        show(state)
+        compose.onNodeWithText("Photos and videos").assertExists()
+        compose.onNodeWithTag(tileTag(1)).assertExists()
+        compose.onNodeWithTag("library-search-count").assertDoesNotExist()
+        compose.runOnIdle { state.value = state.value.copy(collections = results(albums = listOf(album("Pictures/Beach/"))).collections) }
+        compose.onNodeWithTag("search-heading:ALBUMS").assertIsDisplayed()
+        compose.onNodeWithContentDescription("4 results").assertExists()
+    }
+
+    @Test fun albumsShowWhileMediaIsStillReadingAndNoMatchNeedsBoth() {
+        val albums = results(albums = listOf(album("Pictures/Beach/")))
+        val state = mutableStateOf(albums.copy(snapshot = null))
+        show(state)
+        compose.onNodeWithTag("search-heading:ALBUMS").assertIsDisplayed()
+        compose.onNodeWithTag("search-heading:MEDIA").assertDoesNotExist()
+        compose.onNodeWithTag("library-search-count").assertDoesNotExist()
+        compose.runOnIdle { state.value = albums.copy(snapshot = SearchMediaSnapshot(0, 1, false), collections = null) }
+        compose.onNodeWithTag("search-results").assertDoesNotExist()
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Loading library")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("No matching names").assertDoesNotExist()
+        compose.runOnIdle { state.value = state.value.copy(collections = SearchCollectionMatches()) }
+        compose.onNodeWithText("No matching names").assertExists()
+    }
+
+    @Test fun tilesAnnounceTheirTypeAndNameWithoutAPosition() {
+        show(mutableStateOf(results()))
+        compose.onNodeWithTag(tileTag(2)).assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription,
+            listOf("beach two.jpg")))
+        compose.onNodeWithContentDescription("of 3", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun foldersOnSeveralVolumesNameTheirVolume() {
+        val camera = "DCIM/Camera/"
+        val state = mutableStateOf(results(folders = listOf(folder(camera, "Camera"),
+            folder(camera, "Camera", volume = "1234-5678"))))
+        show(state)
+        val described = compose.onAllNodes(SemanticsMatcher("folder rows") {
+            it.config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()?.startsWith("Folder Camera") == true
+        }).fetchSemanticsNodes().map { it.config[SemanticsProperties.ContentDescription].first() }
+        assertEquals(2, described.size)
+        assertTrue(described.toString(), described.any { "Internal / " in it } && described.any { "External (" in it && "1234-5678" in it })
+        compose.runOnIdle { state.value = results(folders = listOf(folder(camera, "Camera"))) }
+        compose.onNodeWithContentDescription("Internal", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun showAllSurvivesRetryAndAViewerReturn() {
+        val model = model(albums = (1..5).map { album("Pictures/Beach $it/") })
+        showModel(model)
+        compose.onNodeWithText("Show all (5)").performClick()
+        compose.waitUntil(5_000) { count("search-album:") == 5 }
+        compose.runOnIdle { model.retry() }
+        compose.waitUntil(5_000) { model.presentation.value.positioned }
+        assertEquals(5, count("search-album:"))
+        compose.runOnIdle {
+            model.opened(tiles[0])
+            model.returnFromViewer(ViewerReturnRequest("back", MediaCollection(MediaCollectionMembership.Search("beach")),
+                tiles[0].searchPosition()))
+        }
+        compose.waitUntil(5_000) { model.receipt.value != null }
+        assertEquals(5, count("search-album:"))
+        compose.onNodeWithText("Show fewer").assertExists()
+    }
+
+    @Test fun scrollingBackToTheTopClearsTheSavedAnchor() {
+        val many = (1L..90L).map { tile(it, "beach $it.jpg", 100L * DAY - it * 1_000) }
+        val saved = SavedStateHandle(mapOf("search.query" to "beach"))
+        val model = model(tiles = many, saved = saved, albums = listOf(album("Pictures/Beach/")))
+        showModel(model)
+        compose.waitUntil(5_000) { model.presentation.value.positioned }
+        compose.onNodeWithTag("search-results").performScrollToIndex(40)
+        compose.waitUntil(5_000) { saved.contains("search.anchor") }
+        compose.onNodeWithTag("search-results").performScrollToIndex(0)
+        compose.waitUntil(5_000) { !saved.contains("search.anchor") }
+    }
+
+    @Test fun fastTypingKeepsEveryCharacterInTheFieldAndTheQuery() {
+        val model = model(saved = SavedStateHandle())
+        showModel(model, echoLagMillis = 40)
+        val typed = "abcdefghijklmnopqrstuvwxyzabcd"
+        typed.forEach { compose.onNodeWithTag("library-search").performTextInput(it.toString()) }
+        compose.waitUntil(5_000) { model.presentation.value.activeQuery == typed }
+        compose.onNodeWithTag("library-search").assert(hasText(typed))
+        assertEquals(typed, model.presentation.value.query)
+    }
+
+    private fun model(
+        tiles: List<MediaTile> = this.tiles,
+        saved: SavedStateHandle = SavedStateHandle(mapOf("search.query" to "beach")),
+        albums: List<AlbumSummary> = emptyList(),
+    ) = compose.runOnUiThread {
+        SearchViewModel(Reader(tiles, albums), saved, MutableStateFlow<LibraryState>(LibraryState.Bootstrapping), {}, {},
+            rankContext = EmptyCoroutineContext).also {
+            it.setNaming(SearchNaming("Internal", "External", Locale.ENGLISH))
+            models += it
+        }
+    }
+
+    @After fun cancelModels() = compose.runOnUiThread { models.forEach { it.viewModelScope.cancel() } }
+
+    private fun showModel(model: SearchViewModel, echoLagMillis: Long = 0) {
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = MediaSelectionViewModel(SelectionReader(tiles)) as T
+        }
+        val initial = model.presentation.value
+        compose.setContent {
+            MaterialTheme {
+                val echoes = remember { if (echoLagMillis == 0L) model.presentation else model.presentation.onEach { delay(echoLagMillis) } }
+                val presentation by echoes.collectAsState(initial)
+                val pages = PagingCollection(presentation.generation, presentation.pages).collectAsPresentedPagingCollection()
+                val selection = rememberMediaSelection(factory, true) {}
+                val selected by selection.state.collectAsState()
+                val preview = rememberSelectableMediaPreview(PreviewRenderer { _, modifier -> Box(modifier) }, selection,
+                    MediaSelectionScope.Search(presentation.activeQuery)) {}
+                SearchScreen(presentation, pages.items, selected, preview, TimelinePreview { _, _, _, _, modifier -> Box(modifier) },
+                    SearchCallbacks(onQuery = model::search, onSubmit = model::submit, onRetry = model::retry, onPlaced = model::placed,
+                        onTerminalPlaced = model::terminalPlaced, onAnchor = model::updateAnchor, onToggle = model::toggle),
+                    selectionBar = { MediaSelectionBar(selected, selection::clear, selection::retry, {}) },
+                    modifier = Modifier.fillMaxSize())
+            }
+        }
+        compose.waitForIdle()
+    }
+
     private fun show(
         state: MutableState<SearchPresentation>,
         opened: MutableList<MediaViewingRequest> = mutableListOf(),
@@ -217,7 +362,11 @@ class SearchScreenTest {
                     }
                     SearchScreen(presentation, pages, selected, preview, TimelinePreview { _, _, _, _, modifier -> Box(modifier) },
                         callbacks.copy(onPlaced = { state.value = state.value.copy(positioned = true) },
-                            onTerminalPlaced = { state.value = state.value.copy(positioned = true) }),
+                            onTerminalPlaced = { state.value = state.value.copy(positioned = true) },
+                            onToggle = { section -> state.value = state.value.let {
+                                if (section == SearchSection.ALBUMS) it.copy(albumsExpanded = !it.albumsExpanded)
+                                else it.copy(foldersExpanded = !it.foldersExpanded)
+                            } }),
                         selectionBar = { MediaSelectionBar(selected, selection::clear, selection::retry, {}) },
                         modifier = Modifier.fillMaxSize())
                 }
@@ -248,7 +397,23 @@ class SearchScreenTest {
 
     private fun album(path: String) = AlbumSummary(AlbumId("external_primary", path), 2, 1, false, tile(100, "c.jpg", 1))
 
-    private fun folder(path: String, name: String) = SearchFolder(FolderId("external_primary", path), name, 2, tile(101, "f.jpg", 1))
+    private fun folder(path: String, name: String, volume: String = "external_primary") =
+        SearchFolder(FolderId(volume, path), name, 2, tile(101, "f.jpg", 1))
+
+    private class Reader(private val tiles: List<MediaTile>, private val albums: List<AlbumSummary>) : SearchReader {
+        private fun matching(query: String) = searchFold(query.trim()).let { folded ->
+            tiles.filter { folded.isNotEmpty() && searchFold(it.displayName).contains(folded) }
+        }
+        override fun observe(query: String) = flowOf(SearchMediaSnapshot(matching(query).size, 1, false).right())
+        override fun paging(query: String, anchor: TimelinePosition?) = flowOf(PagingData.from(matching(query)))
+        override suspend fun window(query: String, anchor: TimelinePosition) = matching(query).let { rows ->
+            val index = rows.indexOfFirst { it.key == anchor.key }
+            ViewerWindow(rows.take(index.coerceAtLeast(0)), rows.getOrNull(index), rows.drop(index + 1), index.coerceAtLeast(0),
+                rows.size, 1).right()
+        }
+        override suspend fun exact(query: String, key: MediaKey) = matching(query).firstOrNull { it.key == key }.right()
+        override fun collections() = flowOf(SearchCollections(albums, emptyList(), 1).right())
+    }
 
     private class SelectionReader(private val tiles: List<MediaTile>) : MediaSelectionReader {
         override fun observe(scope: MediaSelectionScope, keys: Set<MediaKey>) =

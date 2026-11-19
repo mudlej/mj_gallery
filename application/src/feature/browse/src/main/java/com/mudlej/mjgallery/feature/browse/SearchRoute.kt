@@ -124,6 +124,7 @@ fun SearchRoute(
             onPlaced = model::placed,
             onTerminalPlaced = model::terminalPlaced,
             onAnchor = model::updateAnchor,
+            onToggle = model::toggle,
             onOpenAlbum = onOpenAlbum,
             onOpenFolder = onOpenFolder,
             onRequestAccess = requestAccess,

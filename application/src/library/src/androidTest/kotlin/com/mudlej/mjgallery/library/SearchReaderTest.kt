@@ -197,6 +197,26 @@ class SearchReaderTest {
         assertTrue(shown.folders.none { it.id.relativePath.isEmpty() })
     }
 
+    @Test fun foldersNeverWaitForTheFolderSortKeys(): Unit = runBlocking {
+        val lonely = row(1).copy(mediaStoreId = LONELY_ID, relativePath = LONELY, displayName = "lonely.jpg", kind = MediaKind.IMAGE,
+            volumeName = PRIMARY)
+        val lonelyKey = requireNotNull(MediaKey.create(PRIMARY, MediaKind.IMAGE, LONELY_ID).getOrNull())
+        fixture.publish(rows + lonely)
+        fixture.publication.publishMissingFolderSortKeys()
+        val shown = reader.collections().first().getOrNull()!!.folders.map { Triple(it.id, it.itemCount, it.cover) }.toSet()
+        assertTrue(shown.any { it.first == FolderId(PRIMARY, LONELY) })
+        val hidden = RoomHiddenMedia(database) {}
+        assertEquals(1, hidden.hide(listOf(lonelyKey)))
+        fixture.publication.publishMissingFolderSortKeys()
+        assertTrue(reader.collections().first().getOrNull()!!.folders.none { it.id == FolderId(PRIMARY, LONELY) })
+        assertEquals(1, hidden.unhide(listOf(lonelyKey)))
+        assertEquals("", database.folderDao().collectionSortKeyVersion())
+        assertEquals(shown, reader.collections().first().getOrNull()?.folders?.map { Triple(it.id, it.itemCount, it.cover) }?.toSet())
+        database.openHelper.writableDatabase.execSQL("UPDATE folder_sort_key SET keysReady = 0 WHERE volumeName = ? AND relativePath = ?",
+            arrayOf(PRIMARY, "DCIM/Camera/"))
+        assertEquals(shown, reader.collections().first().getOrNull()?.folders?.map { Triple(it.id, it.itemCount, it.cover) }?.toSet())
+    }
+
     @Test fun searchedRangesWalkTheSearchIndexAndKeysUseThePrimaryKey(): Unit = runBlocking {
         publish()
         val revision = fixture.timeline.presentationSnapshot()!!.presentationRevision
@@ -215,7 +235,8 @@ class SearchReaderTest {
         }
         for ((label, sql) in listOf("albums" to AlbumSql.CATALOG_ALL, "folders" to FolderSql.ALL_DIRECTORIES)) {
             val plan = database.plan(SimpleSQLiteQuery(sql, arrayOf(revision))).also { android.util.Log.i("MJSearchPlans", "$label $it") }
-            assertFalse("$label $plan", plan.any { it.startsWith("SCAN m") || it.startsWith("SCAN c") || it.startsWith("SCAN n") })
+            assertFalse("$label $plan", plan.any { it.startsWith("SCAN m") || it.startsWith("SCAN c") || it.startsWith("SCAN s") })
+            assertEquals("$label $plan", if (label == "albums") 0 else 1, plan.count { it.startsWith("SCAN n") })
             assertEquals("$label $plan", if (label == "albums") 0 else 1, plan.count { it.contains("TEMP B-TREE") })
         }
         for ((label, query) in listOf("exact" to sql.exact(key(3)), "keys" to sql.keys(PRIMARY, MediaKind.IMAGE, listOf(1, 2, 3)))) {
@@ -321,6 +342,8 @@ class SearchReaderTest {
         const val PRIMARY = "external_primary"
         const val CARD = "1234-5678"
         const val PRIVATE = "Pictures/Private/"
+        const val LONELY = "Pictures/Lonely/"
+        const val LONELY_ID = 5_000L
         val PATHS = listOf("DCIM/Camera/", "Pictures/Screenshots/", PRIVATE, "WhatsApp/Media/WhatsApp Images/", null, "")
         val NAMES = listOf("IMG_0012.jpg", "IMG_0013.JPG", "img_1001.jpg", "Screenshot_2023-05-01.png", "VID_2023_trip.mp4",
             "WhatsApp Image 2023-01-02.jpeg", "Été à Paris.jpg", "ete.jpg", "ÉTÉ.JPG", "café.jpg", "CAFE.jpg", "صورة العائلة.jpg",

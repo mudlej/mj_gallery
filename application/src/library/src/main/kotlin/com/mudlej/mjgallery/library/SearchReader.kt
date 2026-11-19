@@ -20,7 +20,6 @@ import com.mudlej.mjgallery.library.db.SearchDao
 import com.mudlej.mjgallery.library.db.SearchFolderRow
 import com.mudlej.mjgallery.library.db.SearchSql
 import com.mudlej.mjgallery.library.db.TimelinePresentationSnapshot
-import com.mudlej.mjgallery.library.db.currentFolderSortKeyVersion
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -87,8 +86,7 @@ class RoomSearchReader @Inject constructor(private val database: LibraryDatabase
     private suspend fun readCollections(): Either<TimelineReaderFailure, SearchCollections> = try {
         val albums = database.albumDao()
         val snapshot = albums.presentationSnapshot()
-        if (snapshot == null || snapshot.phase != AccessPhase.READY || !snapshot.albumMetadataReady ||
-            database.folderDao().collectionSortKeyVersion() != currentFolderSortKeyVersion()) {
+        if (snapshot == null || snapshot.phase != AccessPhase.READY || !snapshot.albumMetadataReady) {
             TimelineReaderFailure.NOT_READY.left()
         } else {
             val revision = snapshot.presentationRevision

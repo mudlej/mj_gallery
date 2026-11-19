@@ -201,8 +201,7 @@ internal object FolderSql {
     private const val CHILD_SELECT = """
         SELECT n.volumeName, n.relativePath, $VISIBLE_COUNT AS itemCount, s.englishKey, s.arabicKey,
     """ + COVER_COLUMNS
-    private const val CHILD_TABLES = """
-        JOIN folder_node AS n ON n.volumeName = s.volumeName AND n.relativePath = s.relativePath
+    private const val NODE_COVER_TABLES = """
         JOIN access_state AS a ON a.singletonId = 1 AND a.phase = 'READY'
           AND a.albumMetadataReady = 1 AND a.presentationRevision = :expectedRevision
         JOIN volume_checkpoint AS v ON v.volumeName = n.volumeName AND v.mounted = 1
@@ -211,6 +210,9 @@ internal object FolderSql {
         JOIN media_item AS c ON c.volumeName = f.folderVolumeName AND c.kind = f.kind
           AND c.mediaStoreId = f.mediaStoreId AND c.accessEpoch = a.accessEpoch
     """
+    private const val CHILD_TABLES = """
+        JOIN folder_node AS n ON n.volumeName = s.volumeName AND n.relativePath = s.relativePath
+""" + NODE_COVER_TABLES
     private const val CHILD_JOINS = CHILD_TABLES + """
         WHERE s.volumeName = :volumeName AND s.parentPath = :parent AND s.keysReady = 1 $SHOWN_NODE
     """
@@ -298,7 +300,7 @@ internal object FolderSql {
         " AND (s.arabicKey, s.relativePath) < (:sortKey, :relativePath)"
 
     const val ALL_DIRECTORIES = "SELECT n.volumeName, n.relativePath, n.displayName, $VISIBLE_COUNT AS itemCount, " +
-        COVER_COLUMNS + " FROM folder_sort_key AS s " + CHILD_TABLES + " WHERE s.keysReady = 1 AND s.parentPath IS NOT NULL $SHOWN_NODE"
+        COVER_COLUMNS + " FROM folder_node AS n " + NODE_COVER_TABLES + " WHERE n.parentPath IS NOT NULL $SHOWN_NODE"
 
     const val DIRECT_COUNT = "SELECT COUNT(*) " + DIRECT
     const val DIRECT_EXACT = MEDIA + DIRECT +

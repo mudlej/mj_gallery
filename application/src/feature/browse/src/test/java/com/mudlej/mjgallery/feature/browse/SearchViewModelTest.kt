@@ -289,6 +289,116 @@ class SearchViewModelTest {
         model.viewModelScope.cancel()
     }
 
+    @Test fun `media results show without waiting for albums and folders`() = runBlocking {
+        val pauses = Channel<Unit>()
+        val reader = Reader(tiles)
+        reader.collectionResult.value = TimelineReaderFailure.NOT_READY.left()
+        val model = model(reader, pauses = pauses)
+        model.search("beach")
+        pauses.send(Unit)
+        with(model.presentation.value) {
+            assertEquals(3, snapshot?.count)
+            assertNull(collections)
+            assertFalse(waiting)
+            assertFalse(settled)
+            assertFalse(noMatch)
+        }
+        model.search("zebra")
+        pauses.send(Unit)
+        with(model.presentation.value) {
+            assertEquals(0, snapshot?.count)
+            assertTrue(waiting)
+            assertFalse(noMatch)
+        }
+        reader.collectionResult.value = SearchCollections(listOf(album("Pictures/Zebra/")), emptyList(), 1).right()
+        with(model.presentation.value) {
+            assertFalse(waiting)
+            assertTrue(settled)
+            assertFalse(noMatch)
+        }
+        model.viewModelScope.cancel()
+    }
+
+    @Test fun `nothing known yet is waiting and albums alone are results`() {
+        val base = SearchPresentation(generation = 1, query = "zebra", activeQuery = "zebra")
+        assertTrue(base.waiting)
+        val albums = SearchCollectionMatches(listOf(SearchAlbumMatch(album("Pictures/Zebra/"),
+            AlbumDisplayName(listOf("Zebra")), false)))
+        assertFalse(base.copy(collections = albums).waiting)
+        assertTrue(base.copy(collections = SearchCollectionMatches()).waiting)
+        assertFalse(base.copy(collections = SearchCollectionMatches(), snapshot = SearchMediaSnapshot(0, 1, false)).waiting)
+        assertTrue(base.copy(collections = SearchCollectionMatches(), snapshot = SearchMediaSnapshot(0, 1, false)).noMatch)
+        assertFalse(SearchPresentation().waiting)
+    }
+
+    @Test fun `show all survives retry, viewer return and recreation and resets for a new query`() = runBlocking {
+        val pauses = Channel<Unit>()
+        val reader = Reader(tiles)
+        val saved = SavedStateHandle(mapOf("search.query" to "beach"))
+        val model = model(reader, saved, pauses)
+        model.toggle(SearchSection.ALBUMS)
+        assertTrue(model.presentation.value.albumsExpanded)
+        assertFalse(model.presentation.value.foldersExpanded)
+        model.retry()
+        assertTrue(model.presentation.value.albumsExpanded)
+        model.placed(model.presentation.value.generation)
+        model.opened(tiles[0])
+        model.returnFromViewer(request("back", "beach", tiles[0]))
+        assertTrue(model.presentation.value.albumsExpanded)
+        model.toggle(SearchSection.FOLDERS)
+        model.viewModelScope.cancel()
+
+        val restored = model(reader, SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }), pauses)
+        assertTrue(restored.presentation.value.albumsExpanded)
+        assertTrue(restored.presentation.value.foldersExpanded)
+        restored.toggle(SearchSection.FOLDERS)
+        assertFalse(restored.presentation.value.foldersExpanded)
+        restored.search("beach p")
+        pauses.send(Unit)
+        assertFalse(restored.presentation.value.albumsExpanded)
+        assertFalse(restored.presentation.value.foldersExpanded)
+        restored.viewModelScope.cancel()
+    }
+
+    @Test fun `scrolling back above the media clears the saved anchor`() = runBlocking {
+        val reader = Reader(tiles)
+        val saved = SavedStateHandle(mapOf("search.query" to "beach"))
+        val model = model(reader, saved)
+        model.placed(model.presentation.value.generation)
+        model.updateAnchor(tiles[3].searchPosition(), -12)
+        assertTrue(saved.contains("search.anchor"))
+        model.updateAnchor(null, 0)
+        assertNull(saved.get<ByteArray>("search.anchor"))
+        model.retry()
+        assertNull(model.presentation.value.anchor)
+        model.viewModelScope.cancel()
+
+        val restored = model(reader, SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+        assertNull(restored.presentation.value.anchor)
+        assertEquals("beach" to null, reader.paged.last())
+        restored.viewModelScope.cancel()
+    }
+
+    @Test fun `a viewer return for an older query is receipted at once and keeps the current results`() = runBlocking {
+        val pauses = Channel<Unit>()
+        val reader = Reader(tiles)
+        val model = model(reader, SavedStateHandle(mapOf("search.query" to "beach")), pauses)
+        model.placed(model.presentation.value.generation)
+        model.opened(tiles[0])
+        model.search("cat")
+        pauses.send(Unit)
+        model.placed(model.presentation.value.generation)
+        val before = model.presentation.value
+        val paged = reader.paged.size
+        model.returnFromViewer(request("old", "beach", tiles[3]))
+        assertEquals(ViewerReturnReceipt("old", ViewerReturnOutcome.TERMINAL_FALLBACK), model.receipt.value)
+        assertEquals(before.generation, model.presentation.value.generation)
+        assertEquals("cat", model.presentation.value.activeQuery)
+        assertNull(model.presentation.value.anchor)
+        assertEquals(paged, reader.paged.size)
+        model.viewModelScope.cancel()
+    }
+
     @Test fun `the viewer collection is the active query in Timeline order`() {
         val request = request("id", "beach", tiles[0])
         assertEquals(MediaCollectionMembership.Search("beach"), request.collection.membership)

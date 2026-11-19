@@ -400,7 +400,7 @@ internal fun CollectionRow(
 private val CollectionRowCoverShape = RoundedCornerShape(14.dp)
 
 @Composable
-private fun volumeLabel(volume: String): String = if (volume == "external_primary")
+internal fun volumeLabel(volume: String): String = if (volume == "external_primary")
     stringResource(R.string.browse_album_volume_internal) else stringResource(R.string.browse_folder_external_volume,
         BidiFormatter.getInstance(LocalConfiguration.current.locales[0]).unicodeWrap(volume))
 
