@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 22,
-    "identityHash": "ae2c067536d1a8c3a9d7e4a53c3ebd99",
+    "identityHash": "f47c2dd828b95a0810ac5850671b9052",
     "entities": [
       {
         "tableName": "transfer_operation",
@@ -243,161 +243,6 @@
           "columnNames": [
             "operationId",
             "ordinal"
-          ]
-        }
-      },
-      {
-        "tableName": "edit_commit",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`operationId` TEXT NOT NULL, `mode` TEXT NOT NULL, `phase` TEXT NOT NULL, `sourceVolume` TEXT NOT NULL, `kind` TEXT NOT NULL, `sourceId` INTEGER NOT NULL, `sourceName` TEXT NOT NULL, `sourceVersion` TEXT NOT NULL, `sourceGeneration` INTEGER NOT NULL, `sourceSize` INTEGER NOT NULL, `sourceDateTaken` INTEGER, `mimeType` TEXT NOT NULL, `extension` TEXT NOT NULL, `stagedPath` TEXT NOT NULL, `stagedBytes` INTEGER NOT NULL, `stagedSha256` TEXT NOT NULL, `backupPath` TEXT, `backupSha256` TEXT, `outputUri` TEXT, `outputId` INTEGER, `failure` TEXT, `originalKept` INTEGER NOT NULL, `acknowledged` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL, `observedGeneration` INTEGER, PRIMARY KEY(`operationId`))",
-        "fields": [
-          {
-            "fieldPath": "operationId",
-            "columnName": "operationId",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "mode",
-            "columnName": "mode",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "phase",
-            "columnName": "phase",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "sourceVolume",
-            "columnName": "sourceVolume",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "kind",
-            "columnName": "kind",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "sourceId",
-            "columnName": "sourceId",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "sourceName",
-            "columnName": "sourceName",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "sourceVersion",
-            "columnName": "sourceVersion",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "sourceGeneration",
-            "columnName": "sourceGeneration",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "sourceSize",
-            "columnName": "sourceSize",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "sourceDateTaken",
-            "columnName": "sourceDateTaken",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "mimeType",
-            "columnName": "mimeType",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "extension",
-            "columnName": "extension",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "stagedPath",
-            "columnName": "stagedPath",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "stagedBytes",
-            "columnName": "stagedBytes",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "stagedSha256",
-            "columnName": "stagedSha256",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "backupPath",
-            "columnName": "backupPath",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "backupSha256",
-            "columnName": "backupSha256",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "outputUri",
-            "columnName": "outputUri",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "outputId",
-            "columnName": "outputId",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "failure",
-            "columnName": "failure",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "originalKept",
-            "columnName": "originalKept",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "acknowledged",
-            "columnName": "acknowledged",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "createdAtMillis",
-            "columnName": "createdAtMillis",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "observedGeneration",
-            "columnName": "observedGeneration",
-            "affinity": "INTEGER"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "operationId"
           ]
         }
       },
@@ -1377,7 +1222,7 @@
       },
       {
         "tableName": "media_item",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`volumeName` TEXT NOT NULL, `kind` TEXT NOT NULL, `mediaStoreId` INTEGER NOT NULL, `relativePath` TEXT, `displayName` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `durationMillis` INTEGER NOT NULL, `timelineInstant` INTEGER NOT NULL, `dateAdded` INTEGER NOT NULL, `generationModified` INTEGER NOT NULL, `size` INTEGER NOT NULL, `accessEpoch` INTEGER NOT NULL, `timelineSortInstant` INTEGER NOT NULL DEFAULT 0, `dateAddedSortValue` INTEGER NOT NULL DEFAULT 0, `mediaStoreIdSortValue` INTEGER NOT NULL DEFAULT 0, `nameSortKey` TEXT NOT NULL DEFAULT '', `dateTakenMillis` INTEGER, PRIMARY KEY(`volumeName`, `kind`, `mediaStoreId`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`volumeName` TEXT NOT NULL, `kind` TEXT NOT NULL, `mediaStoreId` INTEGER NOT NULL, `relativePath` TEXT, `displayName` TEXT NOT NULL, `mimeType` TEXT NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `durationMillis` INTEGER NOT NULL, `timelineInstant` INTEGER NOT NULL, `dateAdded` INTEGER NOT NULL, `generationModified` INTEGER NOT NULL, `size` INTEGER NOT NULL, `accessEpoch` INTEGER NOT NULL, `timelineSortInstant` INTEGER NOT NULL DEFAULT 0, `dateAddedSortValue` INTEGER NOT NULL DEFAULT 0, `mediaStoreIdSortValue` INTEGER NOT NULL DEFAULT 0, `nameSortKey` TEXT NOT NULL DEFAULT '', `dateTakenMillis` INTEGER, `displayNameSearch` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`volumeName`, `kind`, `mediaStoreId`))",
         "fields": [
           {
             "fieldPath": "volumeName",
@@ -1494,6 +1339,13 @@
             "fieldPath": "dateTakenMillis",
             "columnName": "dateTakenMillis",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "displayNameSearch",
+            "columnName": "displayNameSearch",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
           }
         ],
         "primaryKey": {
@@ -1597,6 +1449,22 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_media_item_timeline_added` ON `${TABLE_NAME}` (`accessEpoch`, `dateAddedSortValue`, `timelineSortInstant`, `volumeName`, `kind`, `mediaStoreIdSortValue`)"
+          },
+          {
+            "name": "index_media_item_search",
+            "unique": false,
+            "columnNames": [
+              "accessEpoch",
+              "timelineSortInstant",
+              "dateAddedSortValue",
+              "volumeName",
+              "kind",
+              "mediaStoreIdSortValue",
+              "displayNameSearch",
+              "relativePath"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_media_item_search` ON `${TABLE_NAME}` (`accessEpoch`, `timelineSortInstant`, `dateAddedSortValue`, `volumeName`, `kind`, `mediaStoreIdSortValue`, `displayNameSearch`, `relativePath`)"
           },
           {
             "name": "index_media_item_active_timeline_seek",
@@ -2402,7 +2270,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'ae2c067536d1a8c3a9d7e4a53c3ebd99')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'f47c2dd828b95a0810ac5850671b9052')"
     ]
   }
 }

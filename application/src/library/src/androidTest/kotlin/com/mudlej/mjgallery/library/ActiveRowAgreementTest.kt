@@ -10,6 +10,7 @@ import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.TimelineDirection
+import com.mudlej.mjgallery.domain.media.searchFold
 import com.mudlej.mjgallery.library.db.COLLECTION_PROJECTION_CALLBACK
 import com.mudlej.mjgallery.library.db.LibraryDatabase
 import com.mudlej.mjgallery.library.db.MediaScope
@@ -84,6 +85,13 @@ class ActiveRowAgreementTest {
                 assertEquals("$name ${scope.relativePath}", size, ordered.end(LIMIT).size)
             }
         }
+        val search = SearchRows(database.searchDao(), revision, searchFold("IMG_"))
+        assertEquals("$state search", timeline, search.count())
+        val found = search.start(LIMIT)
+        assertEquals("$state search", timeline, found.size)
+        assertEquals("$state search", timeline - 1, search.ordinal(found.last().position))
+        assertEquals("$state search", found.map { it.media.key },
+            database.timelineDao().newestRows(revision, LIMIT).map { it.media().key })
         for (direction in TimelineDirection.entries) {
             val ordered = OrderedMediaRows(database.orderedMediaDao(), MediaScope.TIMELINE, MediaSortField.DATE_ADDED, direction, revision)
             assertEquals("$state $direction", timeline, ordered.count())

@@ -9,6 +9,7 @@ import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.mediaNameSortKey
+import com.mudlej.mjgallery.domain.media.searchFold
 
 enum class AccessPhase { EVALUATING, READY, UNAVAILABLE }
 enum class ReconcileState { UNKNOWN, STAGING, RECONCILING, READY, UNAVAILABLE }
@@ -120,6 +121,11 @@ internal data class CheckpointPresentation(
             value = ["accessEpoch", "dateAddedSortValue", "timelineSortInstant", "volumeName", "kind", "mediaStoreIdSortValue"],
         ),
         Index(
+            name = MEDIA_SEARCH_INDEX,
+            value = ["accessEpoch", "timelineSortInstant", "dateAddedSortValue", "volumeName", "kind", "mediaStoreIdSortValue",
+                "displayNameSearch", "relativePath"],
+        ),
+        Index(
             name = "index_media_item_active_timeline_seek",
             value = [
                 "accessEpoch",
@@ -156,6 +162,8 @@ data class MediaItemEntity(
     @ColumnInfo(defaultValue = "''")
     val nameSortKey: String = mediaNameSortKey(displayName),
     val dateTakenMillis: Long? = null,
+    @ColumnInfo(defaultValue = "''")
+    val displayNameSearch: String = searchFold(displayName),
 ) {
     init {
         require(timelineSortInstant == descendingTimelineComponent(timelineInstant))
@@ -262,8 +270,8 @@ data class ReconcileStagingEntity(
     val expiresAtSeconds: Long? = null,
     val generationAdded: Long? = null,
     val trashedAtMillis: Long? = null,
-    @ColumnInfo(defaultValue = "''") val displayNameSearch: String = trashSearchName(displayName),
-    @ColumnInfo(defaultValue = "''") val displayNameTurkic: String = trashSearchName(displayName, true),
+    @ColumnInfo(defaultValue = "''") val displayNameSearch: String = searchFold(displayName),
+    @ColumnInfo(defaultValue = "''") val displayNameTurkic: String = "",
     val candidateAccessEpoch: Long,
     val seenInFinalFence: Boolean = false,
     @ColumnInfo(defaultValue = "''") val nameSortKey: String = mediaNameSortKey(displayName),

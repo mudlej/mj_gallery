@@ -41,7 +41,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         FolderSortKeyEntity::class,
         CollectionProjectionControlEntity::class,
     ],
-    version = 22,
+    version = 23,
     exportSchema = true,
 )
 @TypeConverters(LibraryTypeConverters::class)
@@ -60,6 +60,7 @@ abstract class LibraryDatabase : RoomDatabase() {
     abstract fun captureDateDao(): CaptureDateDao
     abstract fun orderedMediaDao(): OrderedMediaDao
     abstract fun nameSortKeyDao(): NameSortKeyDao
+    abstract fun searchDao(): SearchDao
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {

@@ -25,6 +25,7 @@ import com.mudlej.mjgallery.navigation.FolderKey
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
 import com.mudlej.mjgallery.navigation.HiddenKey
+import com.mudlej.mjgallery.navigation.SearchKey
 import com.mudlej.mjgallery.navigation.DiagnosticsKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
 import com.mudlej.mjgallery.navigation.LicensesKey
@@ -50,6 +51,7 @@ internal fun AppNavKey.processRouteCategory(): ProcessRouteCategory = when (this
     LicensesKey, is LicenseDetailsKey -> ProcessRouteCategory.LICENSES
     DiagnosticsKey, DiagnosticExportReviewKey -> ProcessRouteCategory.DIAGNOSTICS
     HiddenKey -> ProcessRouteCategory.TRASH
+    SearchKey -> ProcessRouteCategory.TIMELINE
 }
 
 internal fun AppNavKey.toStageZeroProcessSummary(): ProcessSummaryState = ProcessSummaryState(

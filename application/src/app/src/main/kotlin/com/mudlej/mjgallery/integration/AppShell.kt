@@ -231,7 +231,7 @@ internal fun AppShell(
     SideEffect { motion.animated = preferences.navigationAnimations }
     val navigate: (AppNavKey) -> Unit = navigation::push
     fun resolveFolder(folder: FolderId?, completed: (Boolean) -> Unit) {
-        val index = if (folder == null) 0 else navigation.state.shown.indexOf(FolderKey(folder))
+        val index = navigation.state.shown.folderResolutionIndex(folder)
         if (index < 0) completed(false) else navigation.popTo(index, completed)
     }
     fun pop(onCompleted: ((Boolean) -> Unit)? = null) {

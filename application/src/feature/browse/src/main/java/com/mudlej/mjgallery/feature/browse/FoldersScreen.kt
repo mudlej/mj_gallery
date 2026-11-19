@@ -99,6 +99,7 @@ internal fun FoldersScreen(
     selectionBar: (@Composable () -> Unit)? = null,
     additionalActions: @Composable () -> Unit = {},
     sort: MediaSortControl? = null,
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     val content = state as? FoldersState.Content
     val pageRefreshFailed = content != null && !content.outdated && pagingIdentity == content.identity &&
@@ -112,6 +113,7 @@ internal fun FoldersScreen(
                 if (folder != null) MjTopAppBarIconButton(MjIconGlyph.BACK,
                     stringResource(R.string.browse_folder_back), onBack)
             }, actions = {
+                if (folder == null) onOpenSearch?.let { SearchOpenButton(it) }
                 additionalActions()
                 if (content?.scope?.isPartial == true || state is FoldersState.Empty && state.scope.isPartial) {
                     MjTopAppBarIconButton(MjIconGlyph.MANAGE_ACCESS, stringResource(R.string.browse_albums_change_access), onRequestAccess)

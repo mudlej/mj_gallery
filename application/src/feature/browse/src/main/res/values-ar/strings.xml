@@ -157,4 +157,21 @@
     <string name="browse_sort_z_to_a">من ي إلى أ</string>
     <string name="browse_sort_largest_first">الأكبر أولًا</string>
     <string name="browse_sort_smallest_first">الأصغر أولًا</string>
+    <string name="browse_search_field_hint">ابحث بالاسم</string>
+    <string name="browse_search_start_title">ابحث في مكتبتك</string>
+    <string name="browse_search_start_message">اعثر على الصور والفيديوهات والألبومات والمجلدات بالاسم.</string>
+    <string name="browse_search_section_albums">الألبومات</string>
+    <string name="browse_search_section_folders">المجلدات</string>
+    <string name="browse_search_section_media">الصور والفيديوهات</string>
+    <string name="browse_search_show_all">عرض الكل (%1$s)</string>
+    <string name="browse_search_show_fewer">عرض أقل</string>
+    <string name="browse_search_unavailable">تعذّر تحميل نتائج البحث.</string>
+    <plurals name="browse_search_result_count">
+        <item quantity="zero">لا نتائج</item>
+        <item quantity="one">نتيجة واحدة</item>
+        <item quantity="two">نتيجتان</item>
+        <item quantity="few">%1$s نتائج</item>
+        <item quantity="many">%1$s نتيجة</item>
+        <item quantity="other">%1$s نتيجة</item>
+    </plurals>
 </resources>

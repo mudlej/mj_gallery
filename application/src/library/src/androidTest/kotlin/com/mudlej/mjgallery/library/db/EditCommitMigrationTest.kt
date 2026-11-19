@@ -15,12 +15,12 @@ class EditCommitMigrationTest {
     @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(),
         LibraryDatabase::class.java, emptyList(), FrameworkSQLiteOpenHelperFactory())
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val name = "library-v21-v22"
+    private val name = "library-v22-v23"
 
     @After fun delete() { context.deleteDatabase(name) }
 
     @Test fun upgradeKeepsJournalsAndClaimsAndAddsAnEmptyEditJournal() {
-        helper.createDatabase(name, 21).use { db ->
+        helper.createDatabase(name, 22).use { db ->
             db.execSQL("INSERT INTO mutation_key_claim (volumeName, kind, mediaStoreId, operationId) VALUES ('external_primary', 'IMAGE', 5, 'op')")
             db.execSQL("""INSERT INTO trash_item (volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
                 durationMillis, timelineInstant, dateAdded, generationModified, size, accessEpoch, generationAdded, expiresAtSeconds,
@@ -28,7 +28,7 @@ class EditCommitMigrationTest {
                 VALUES ('external_primary', 'IMAGE', 9, 'DCIM/', 'a.jpg', 'image/jpeg', 1, 1, 0, 1000, 1, 1, 10, 3, NULL, 1800000000, 1700000000000,
                 'a.jpg', 'a.jpg', 0, NULL, 'a.jpg')""")
         }
-        helper.runMigrationsAndValidate(name, 22, true, MIGRATION_21_22).use { db ->
+        helper.runMigrationsAndValidate(name, 23, true, MIGRATION_22_23).use { db ->
             db.query("SELECT operationId FROM mutation_key_claim").use { it.moveToFirst(); assertEquals("op", it.getString(0)) }
             db.query("SELECT displayName, trashedAtMillis FROM trash_item").use {
                 it.moveToFirst()

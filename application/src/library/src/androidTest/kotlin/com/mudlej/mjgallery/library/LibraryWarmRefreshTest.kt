@@ -106,7 +106,7 @@ class LibraryWarmRefreshTest {
         coordinator.refreshForTest()
         store.rows = listOf(
             row("external_primary", MediaKind.IMAGE, 1).copy(
-                generationModified = 2, relativePath = "Pictures/Moved/", displayName = "changed",
+                generationModified = 2, relativePath = "Pictures/Moved/", displayName = "Changé.JPG",
             ),
             row("external_primary", MediaKind.VIDEO, 4).copy(generationModified = 2),
         )
@@ -117,7 +117,8 @@ class LibraryWarmRefreshTest {
         val rows = dao.mediaRowsForTest()
         assertEquals(listOf(4L, 1L), rows.map { it.mediaStoreId })
         assertEquals("Pictures/Moved/", rows.last().relativePath)
-        assertEquals("changed", rows.last().displayName)
+        assertEquals("Changé.JPG", rows.last().displayName)
+        assertEquals("change.jpg", rows.last().displayNameSearch)
         assertEquals(2L, dao.checkpoint("external_primary")?.durableGeneration)
         assertEquals(1L, dao.checkpoint("card")?.durableGeneration)
         assertEquals(2, store.canonicalRowsRead)

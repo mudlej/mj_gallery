@@ -169,13 +169,13 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         INSERT INTO media_item (
             volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, accessEpoch,
-            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue, nameSortKey, dateTakenMillis
+            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue, nameSortKey, dateTakenMillis, displayNameSearch
         )
         SELECT volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, candidateAccessEpoch,
             9223372036854775807 - timelineInstant,
             9223372036854775807 - dateAdded,
-            9223372036854775807 - mediaStoreId, nameSortKey, dateTakenMillis
+            9223372036854775807 - mediaStoreId, nameSortKey, dateTakenMillis, displayNameSearch
         FROM reconcile_staging
         WHERE runId = :runId AND isPending = 0 AND isTrashed = 0
         """,

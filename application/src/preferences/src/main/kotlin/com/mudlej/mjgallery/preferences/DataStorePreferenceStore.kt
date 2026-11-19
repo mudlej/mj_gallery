@@ -26,6 +26,7 @@ import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
 import com.mudlej.mjgallery.domain.navigation.isValidForRoot
 import com.mudlej.mjgallery.domain.navigation.HiddenRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.SearchRouteDescriptor
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -286,7 +287,7 @@ internal class DataStorePreferenceStore(
         }
         return update {
             it[Keys.selectedRoot] = selectedRoot.name
-            it[Keys.secondaryRoutes] = Json.encodeToString(secondaryRoutes.withoutHidden())
+            it[Keys.secondaryRoutes] = Json.encodeToString(secondaryRoutes.withoutHiddenOrSearch())
         }
     }
 
@@ -450,7 +451,7 @@ internal class DataStorePreferenceStore(
         return try {
             Json.decodeFromString<List<SecondaryRouteDescriptor>>(encoded)
                 .takeIf { it.isValidForRoot(root) }
-                ?.withoutHidden()
+                ?.withoutHiddenOrSearch()
         } catch (_: SerializationException) {
             null
         }
@@ -530,5 +531,5 @@ internal fun decodeTimelineGridColumnChoice(
         ?.takeIf { it.isValidFor(profile) }
 }
 
-private fun List<SecondaryRouteDescriptor>.withoutHidden(): List<SecondaryRouteDescriptor> =
-    takeUnless { HiddenRouteDescriptor in it }.orEmpty()
+private fun List<SecondaryRouteDescriptor>.withoutHiddenOrSearch(): List<SecondaryRouteDescriptor> =
+    takeUnless { HiddenRouteDescriptor in it || SearchRouteDescriptor in it }.orEmpty()

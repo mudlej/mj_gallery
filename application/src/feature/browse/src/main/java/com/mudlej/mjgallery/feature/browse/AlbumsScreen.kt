@@ -89,6 +89,7 @@ internal fun AlbumsScreen(
     onWarmupAlbumPage: (suspend (AlbumId, Long) -> List<com.mudlej.mjgallery.domain.media.MediaTile>)? = null,
     onAlbumDetails: (AlbumId, String) -> Unit = { _, _ -> },
     onHideAlbum: ((AlbumId, String, Int) -> Unit)? = null,
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     val content = state as? AlbumsScreenState.Content
     val pageRefreshFailed = content != null && !content.catalogOutdated && pagingIdentity == content.identity &&
@@ -102,6 +103,7 @@ internal fun AlbumsScreen(
                 MjTopAppBar(
                     title = stringResource(R.string.browse_title_albums),
                     actions = {
+                        onOpenSearch?.let { SearchOpenButton(it) }
                         if (content?.scope?.isPartial == true) {
                             MjTopAppBarIconButton(
                                 MjIconGlyph.MANAGE_ACCESS,

@@ -25,6 +25,14 @@ class RetainedBrowseSelectionTest {
         assertEquals(setOf("albums-entry", "folders-entry", "album-entry"), selection.next(timeline, 0).retainedKeys)
     }
 
+    @Test fun searchIsKeptBehindTheAlbumItOpens() {
+        val search = com.mudlej.mjgallery.navigation.SearchKey to "search-entry"
+        val album = AlbumKey(AlbumId("external_primary", "DCIM/Camera/")) to "album-entry"
+        val onSearch = RetainedBrowseSelection().next(timeline, 0).next(search, 0)
+        assertEquals(setOf("timeline-entry"), onSearch.retainedKeys)
+        assertEquals(setOf("timeline-entry", "search-entry"), onSearch.next(album, 0).retainedKeys)
+    }
+
     @Test fun memoriesKeepsTheVisitedRoots() {
         val selection = RetainedBrowseSelection().next(timeline, 0).next(albums, 0).next(memories, 0)
         assertEquals(setOf("timeline-entry", "albums-entry"), selection.retainedKeys)

@@ -190,8 +190,7 @@ internal object FolderSql {
           OR (:parent != '' AND m.relativePath = :parent))
         AND NOT EXISTS (SELECT 1 FROM hidden_album AS ha WHERE ha.volumeName = :volumeName AND ha.relativePath = :parent)
     """
-    private const val CHILD_SELECT = """
-        SELECT n.volumeName, n.relativePath, $VISIBLE_COUNT AS itemCount, s.englishKey, s.arabicKey,
+    private const val COVER_COLUMNS = """
                c.kind AS coverKind, c.mediaStoreId AS coverMediaStoreId,
                c.displayName AS coverDisplayName, c.mimeType AS coverMimeType,
                c.width AS coverWidth, c.height AS coverHeight,
@@ -199,7 +198,10 @@ internal object FolderSql {
                c.timelineInstant AS coverTimelineInstant, c.dateAdded AS coverDateAdded,
                c.generationModified AS coverGenerationModified, c.size AS coverSize
     """
-    private const val CHILD_JOINS = """
+    private const val CHILD_SELECT = """
+        SELECT n.volumeName, n.relativePath, $VISIBLE_COUNT AS itemCount, s.englishKey, s.arabicKey,
+    """ + COVER_COLUMNS
+    private const val CHILD_TABLES = """
         JOIN folder_node AS n ON n.volumeName = s.volumeName AND n.relativePath = s.relativePath
         JOIN access_state AS a ON a.singletonId = 1 AND a.phase = 'READY'
           AND a.albumMetadataReady = 1 AND a.presentationRevision = :expectedRevision
@@ -208,6 +210,8 @@ internal object FolderSql {
         JOIN folder_membership AS f ON f.rowid = ($COVER_ROW)
         JOIN media_item AS c ON c.volumeName = f.folderVolumeName AND c.kind = f.kind
           AND c.mediaStoreId = f.mediaStoreId AND c.accessEpoch = a.accessEpoch
+    """
+    private const val CHILD_JOINS = CHILD_TABLES + """
         WHERE s.volumeName = :volumeName AND s.parentPath = :parent AND s.keysReady = 1 $SHOWN_NODE
     """
     private const val CHILD_FROM_EN = """
@@ -292,6 +296,9 @@ internal object FolderSql {
         " AND (s.englishKey, s.relativePath) < (:sortKey, :relativePath)"
     const val CHILDREN_AR_COUNT_BEFORE = "SELECT COUNT(*) " + CHILD_COUNT_FROM_AR +
         " AND (s.arabicKey, s.relativePath) < (:sortKey, :relativePath)"
+
+    const val ALL_DIRECTORIES = "SELECT n.volumeName, n.relativePath, n.displayName, $VISIBLE_COUNT AS itemCount, " +
+        COVER_COLUMNS + " FROM folder_sort_key AS s " + CHILD_TABLES + " WHERE s.keysReady = 1 AND s.parentPath IS NOT NULL $SHOWN_NODE"
 
     const val DIRECT_COUNT = "SELECT COUNT(*) " + DIRECT
     const val DIRECT_EXACT = MEDIA + DIRECT +
