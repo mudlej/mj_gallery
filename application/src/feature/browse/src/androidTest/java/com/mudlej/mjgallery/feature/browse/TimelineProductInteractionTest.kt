@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.feature.browse
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -181,14 +182,15 @@ class TimelineProductInteractionTest {
             await("Direct grid input moves beyond the selected pinned date") {
                 leadingDate(nodes())?.let { it != "2026-08-28" && it != "2026-08-31" } == true
             }
-            var settledDate: String? = null
+            var settledViewport: List<Pair<String, Rect>>? = null
             var settledSince = 0L
             var expectedLabel = ""
             await("Pinned wheels follow the manually owned viewport date once the grid settles") {
                 val tree = nodes()
                 val leading = leadingDate(tree)
-                if (leading != settledDate) settledSince = android.os.SystemClock.uptimeMillis()
-                settledDate = leading
+                val viewport = tree.filter { it.description.contains("parity-") }.map { it.description to it.bounds }
+                if (viewport != settledViewport) settledSince = android.os.SystemClock.uptimeMillis()
+                settledViewport = viewport
                 val settled = leading != null && android.os.SystemClock.uptimeMillis() - settledSince >= 400
                 expectedLabel = leading?.let { LocalDate.parse(it).format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)) }.orEmpty()
                 settled && tree.singleOrNull { it.tag == LABELS }?.description == expectedLabel

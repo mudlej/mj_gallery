@@ -42,28 +42,28 @@ class MemorySourcesTest {
 
     private suspend fun MemoriesTestLibrary.played() = play(cohort(YEARS, 1, today)).map { it.key.mediaStoreId }
 
-    @Test fun theDefaultSourcesAreCameraAndScreenshotsOnEveryVolumeAndACameraItemLeadsTheCovers(): Unit = runBlocking {
+    @Test fun theDefaultSourcesAreTheCameraAlbumsOnEveryVolumeAndACameraItemLeadsTheCovers(): Unit = runBlocking {
         val library = MemoriesTestLibrary()
         try {
             library.seed()
-            assertEquals(listOf(1L, 3L, 5L, 7L), library.played())
+            assertEquals(listOf(3L, 5L), library.played())
             val cards = library.cards(today)
-            assertEquals(listOf(library.cohort(MONTHS, 3, today), library.cohort(YEARS, 1, today)), cards.map { it.cohort })
-            assertEquals(listOf(20L, 3L), cards.map { it.cover.key.mediaStoreId })
-            assertEquals(listOf(20L, 1L), cards.map { it.start.key.mediaStoreId })
-            assertEquals(listOf(1, 4), cards.map { it.count })
-            val window = library.story(cards.last().cohort, position(library.play(cards.last().cohort)[2]))
-            assertEquals(2 to 4, window.ordinal to window.count)
+            assertEquals(listOf(library.cohort(YEARS, 1, today)), cards.map { it.cohort })
+            assertEquals(listOf(3L), cards.map { it.cover.key.mediaStoreId })
+            assertEquals(listOf(3L), cards.map { it.start.key.mediaStoreId })
+            assertEquals(listOf(2), cards.map { it.count })
+            val window = library.story(cards.last().cohort, position(library.play(cards.last().cohort)[1]))
+            assertEquals(1 to 2, window.ordinal to window.count)
 
             val choices = library.choices()
             assertEquals(
-                listOf(AlbumId(PRIMARY, CAMERA), AlbumId(CARD, "DCIM/camera/"), AlbumId(PRIMARY, SCREENSHOTS), AlbumId(PRIMARY, "Screenshots/"),
-                    AlbumId(PRIMARY, "DCIM/OldCamera/"), AlbumId(PRIMARY, WHATSAPP)),
+                listOf(AlbumId(PRIMARY, CAMERA), AlbumId(CARD, "DCIM/camera/"), AlbumId(PRIMARY, "DCIM/OldCamera/"),
+                    AlbumId(PRIMARY, SCREENSHOTS), AlbumId(PRIMARY, WHATSAPP), AlbumId(PRIMARY, "Screenshots/")),
                 choices.map { it.album },
             )
-            assertEquals(listOf(true, true, true, true, false, false), choices.map { it.included })
+            assertEquals(listOf(true, true, false, false, false, false), choices.map { it.included })
             assertEquals(choices.map { it.included }, choices.map { it.suggested })
-            assertEquals(listOf(1, 1, 2, 1, 1, 3), choices.map { it.itemCount })
+            assertEquals(listOf(1, 1, 1, 2, 3, 1), choices.map { it.itemCount })
             assertTrue(choices.all { it.cover != null })
         } finally { library.close() }
     }
@@ -73,18 +73,18 @@ class MemorySourcesTest {
         try {
             library.seed()
             val more = async(Dispatchers.Default) {
-                library.reader.observeCards(today, library.zone).first { it.getOrNull()?.lastOrNull()?.count == 5 }.getOrNull()!!
+                library.reader.observeCards(today, library.zone).first { it.getOrNull()?.lastOrNull()?.count == 3 }.getOrNull()!!
             }
             library.cards(today)
             library.sources.setIncluded(AlbumId(PRIMARY, WHATSAPP), true)
-            assertEquals(5, withTimeout(10_000) { more.await() }.last().count)
-            assertEquals(listOf(1L, 2L, 3L, 5L, 7L), library.played())
-            assertEquals(listOf(true, true, true, true, false, true), library.choices().map { it.included })
+            assertEquals(3, withTimeout(10_000) { more.await() }.last().count)
+            assertEquals(listOf(2L, 3L, 5L), library.played())
+            assertEquals(listOf(true, true, false, false, true, false), library.choices().map { it.included })
             assertEquals(listOf(MONTHS to 3, MONTHS to 6, YEARS to 1), library.cards(today).map { it.cohort.milestone.unit to it.cohort.milestone.amount })
 
             library.sources.setIncluded(AlbumId(PRIMARY, CAMERA), false)
-            assertEquals(listOf(1L, 2L, 5L, 7L), library.played())
-            assertEquals(5L to 1L, library.cards(today).last().let { it.cover.key.mediaStoreId to it.start.key.mediaStoreId })
+            assertEquals(listOf(2L, 5L), library.played())
+            assertEquals(5L to 2L, library.cards(today).last().let { it.cover.key.mediaStoreId to it.start.key.mediaStoreId })
 
             for (choice in library.choices().filter { it.included }) library.sources.setIncluded(choice.album, false)
             assertEquals(listOf(false, false, false, false, false, false), library.choices().map { it.included })
@@ -92,7 +92,7 @@ class MemorySourcesTest {
             assertEquals(0, library.story(library.cohort(YEARS, 1, today), null).count)
 
             library.sources.resetToDefault()
-            assertEquals(listOf(1L, 3L, 5L, 7L), library.played())
+            assertEquals(listOf(3L, 5L), library.played())
             assertEquals(listOf(0, 0), listOf(library.rowCount("memory_source_state"), library.rowCount("memory_source_album")))
         } finally { library.close() }
     }
@@ -103,12 +103,12 @@ class MemorySourcesTest {
             library.seed()
             library.sources.setIncluded(AlbumId(PRIMARY, WHATSAPP), true)
             assertEquals(1, library.hidden.hide(listOf(key(PRIMARY, MediaKind.IMAGE, 3))))
-            assertEquals(listOf(1L, 2L, 5L, 7L), library.played())
+            assertEquals(listOf(2L, 5L), library.played())
             library.hidden.hideAlbum(AlbumId(PRIMARY, WHATSAPP))
-            assertEquals(listOf(1L, 5L, 7L), library.played())
+            assertEquals(listOf(5L), library.played())
             assertTrue(library.choices().none { it.album == AlbumId(PRIMARY, WHATSAPP) })
-            assertEquals(listOf(MONTHS to 3, YEARS to 1), library.cards(today).map { it.cohort.milestone.unit to it.cohort.milestone.amount })
-            assertEquals(5L to 1L, library.cards(today).last().let { it.cover.key.mediaStoreId to it.start.key.mediaStoreId })
+            assertEquals(listOf(YEARS to 1), library.cards(today).map { it.cohort.milestone.unit to it.cohort.milestone.amount })
+            assertEquals(5L to 5L, library.cards(today).last().let { it.cover.key.mediaStoreId to it.start.key.mediaStoreId })
         } finally { library.close() }
     }
 

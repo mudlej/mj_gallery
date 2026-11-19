@@ -24,6 +24,13 @@ class MediaDetailsTest {
         assertNull(tile.details(MediaStoreDetails(dateTakenMillis = 0), null).dates.taken)
     }
 
+    @Test fun `a date taken the sort rule rejects as future is not shown as taken`() {
+        val now = 1_750_000_000_000L
+        assertNull(tile.details(MediaStoreDetails(dateTakenMillis = now + 2 * 86_400_000L), null, now).dates.taken)
+        assertEquals(TakenTime.Recorded(LocalDateTime.ofEpochSecond(tile.timelineInstant / 1_000L, 0, java.time.ZoneOffset.UTC), null),
+            tile.details(MediaStoreDetails(dateTakenMillis = now - 1_000L), null, now).dates.taken)
+    }
+
     @Test fun `store facts fill file section and absent probe keeps tile facts`() {
         val details = tile.details(MediaStoreDetails("DCIM/Camera/", "Internal storage", null, 1_700, 90), null)
         assertEquals("DCIM/Camera/", details.file.relativePath)

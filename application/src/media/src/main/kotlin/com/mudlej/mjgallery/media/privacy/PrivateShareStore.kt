@@ -3,12 +3,14 @@ package com.mudlej.mjgallery.media.privacy
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileNotFoundException
 import java.security.SecureRandom
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -16,10 +18,13 @@ internal const val PRIVATE_SHARE_LIFETIME_MS = 60 * 60 * 1000L
 private const val ROOT = "private-share"
 private const val PART = ".part"
 
+internal fun privateShareAgeLive(ageMillis: Long): Boolean = ageMillis in -PRIVATE_SHARE_LIFETIME_MS until PRIVATE_SHARE_LIFETIME_MS
+
 @Singleton
 internal class PrivateShareStore @Inject constructor(@ApplicationContext private val context: Context) {
     private val root get() = File(context.cacheDir, ROOT)
     private val active = Collections.synchronizedSet(HashSet<String>())
+    private val published = ConcurrentHashMap<String, Long>()
     private val random = SecureRandom()
 
     val authority get() = "${context.packageName}.privateshare"
@@ -49,6 +54,7 @@ internal class PrivateShareStore @Inject constructor(@ApplicationContext private
         if (!part.renameTo(target) || !target.setLastModified(System.currentTimeMillis())) {
             throw java.io.IOException("Cannot publish ${part.name}")
         }
+        published[target.path] = SystemClock.elapsedRealtime()
         return target
     }
 
@@ -66,6 +72,7 @@ internal class PrivateShareStore @Inject constructor(@ApplicationContext private
             directory.listFiles()?.filter { it.name.endsWith(PART) || !live(it, nowMillis) }?.forEach(File::deleteRecursively)
             if (directory.list().isNullOrEmpty()) directory.delete()
         }
+        published.keys.removeAll { !File(it).isFile }
     }
 
     internal fun file(uri: Uri): File? {
@@ -75,8 +82,8 @@ internal class PrivateShareStore @Inject constructor(@ApplicationContext private
         return candidate.takeIf { it.canonicalFile.parentFile?.parentFile == root.canonicalFile }
     }
 
-    private fun live(file: File, nowMillis: Long): Boolean =
-        file.isFile && !file.name.endsWith(PART) && nowMillis - file.lastModified() in 0 until PRIVATE_SHARE_LIFETIME_MS
+    private fun live(file: File, nowMillis: Long): Boolean = file.isFile && !file.name.endsWith(PART) &&
+        privateShareAgeLive(published[file.path]?.let { SystemClock.elapsedRealtime() - it } ?: (nowMillis - file.lastModified()))
 
     private fun createdAt(directory: File): Long? = directory.name.substringBefore('-').toLongOrNull()
 

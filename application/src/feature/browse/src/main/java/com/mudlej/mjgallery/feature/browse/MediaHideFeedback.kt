@@ -72,7 +72,7 @@ class MediaHideViewModel @Inject constructor(
     fun hide(items: List<MediaTile>, done: () -> Unit) {
         viewModelScope.launch {
             try {
-                hidden.hide(items.map { it.key })
+                withContext(NonCancellable) { hidden.hide(items.map { it.key }) }
             } catch (_: SQLiteException) {
                 failures.trySend(Unit)
                 return@launch

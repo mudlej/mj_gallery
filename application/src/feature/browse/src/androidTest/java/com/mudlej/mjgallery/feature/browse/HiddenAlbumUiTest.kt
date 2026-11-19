@@ -37,6 +37,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -66,7 +67,8 @@ class HiddenAlbumUiTest {
         }
         compose.onNodeWithText("Albums").assertIsDisplayed()
         compose.onNodeWithText("3 items").assertIsDisplayed()
-        compose.onNodeWithText("0 items").assertIsDisplayed()
+        compose.onNodeWithText("Moved or renamed").assertIsDisplayed()
+        compose.onNodeWithContentDescription(", Moved or renamed,", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Items").assertIsDisplayed()
         compose.onNodeWithText("Camera").assertIsDisplayed()
         compose.onNodeWithTag(empty.hiddenTag()).performClick()
@@ -163,6 +165,14 @@ class HiddenAlbumUiTest {
             .fetchSemanticsNodes().isNotEmpty() }
         assertEquals(before.top, compose.onNodeWithContentDescription(target.displayName, substring = true)
             .fetchSemanticsNode().boundsInRoot.top, 1f)
+    }
+
+    @Test
+    fun aHiddenAlbumWithNoItemsSaysItMovedInArabicToo() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val arabic = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale("ar")) })
+        assertEquals("نُقل أو أُعيدت تسميته", arabic.getString(R.string.browse_hidden_album_moved))
+        assertTrue(arabic.getString(R.string.browse_hidden_album_moved_message).contains("المخفية"))
     }
 
     @Test

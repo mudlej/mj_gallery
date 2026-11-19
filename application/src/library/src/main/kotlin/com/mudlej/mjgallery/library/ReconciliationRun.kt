@@ -17,7 +17,10 @@ internal abstract class ReconciliationRun(
         roomWrite {
             dao.insertStaging(rows.map { row -> row.toStaging(id, accessEpoch) })
             rows.groupBy { it.volumeName to it.kind }.forEach { (key, group) ->
-                group.map(StagedMedia::mediaStoreId).chunked(CARRY_CHUNK).forEach { dao.carryIndexedDates(id, key.first, key.second, it) }
+                group.map(StagedMedia::mediaStoreId).chunked(CARRY_CHUNK).forEach {
+                    dao.carryTrashedDates(id, key.first, key.second, it)
+                    dao.carryIndexedDates(id, key.first, key.second, it)
+                }
             }
         }
     }
@@ -69,8 +72,15 @@ internal class CanonicalDeltaRun(
     dao: LibraryProjectionDao,
     accessEpoch: Long,
     private val volumeName: String,
+    override val idSweepAfterGeneration: Long? = null,
 ) : ReconciliationRun(dao, accessEpoch) {
     private val accessibleIds = LinkedHashMap<MediaKind, MutableSet<Long>>()
+    private val stagedIds = LinkedHashMap<MediaKind, MutableSet<Long>>()
+
+    override suspend fun stage(rows: List<StagedMedia>) {
+        super.stage(rows)
+        rows.forEach { stagedIds.getOrPut(it.kind, ::LinkedHashSet) += it.mediaStoreId }
+    }
 
     override suspend fun markAccessible(
         volumeName: String,
@@ -79,17 +89,19 @@ internal class CanonicalDeltaRun(
     ) {
         require(volumeName == this.volumeName)
         accessibleIds.getOrPut(kind, ::LinkedHashSet).addAll(mediaStoreIds)
-        markStagedRowsAccessible(volumeName, kind, mediaStoreIds)
     }
 
     override suspend fun discardInaccessible(volumeName: String, kind: MediaKind) {
         require(volumeName == this.volumeName)
-        accessibleIds.getOrPut(kind, ::LinkedHashSet)
+        val accessible = accessibleIds.getOrPut(kind, ::LinkedHashSet)
+        stagedIds[kind].orEmpty().filter(accessible::contains).chunked(CARRY_CHUNK).forEach {
+            markStagedRowsAccessible(volumeName, kind, it)
+        }
         discardStagedRowsOutsideFence(volumeName, kind)
     }
 
     fun activeIds(): Map<MediaKind, Set<Long>> =
-        accessibleIds.mapValues { (_, ids) -> ids.toSet() }
+        if (idSweepAfterGeneration != null) emptyMap() else accessibleIds
 }
 
 internal class RoomStagingException(cause: SQLiteException) : RuntimeException(cause)
@@ -109,6 +121,7 @@ internal fun StagedMedia.toMediaItem(epoch: Long) = MediaItemEntity(
     generationModified = generationModified,
     size = size,
     accessEpoch = epoch,
+    dateTakenMillis = dateTakenMillis,
 )
 
 private fun StagedMedia.toStaging(runId: String, epoch: Long) = ReconcileStagingEntity(
@@ -131,12 +144,15 @@ private fun StagedMedia.toStaging(runId: String, epoch: Long) = ReconcileStaging
     expiresAtSeconds = expiresAtSeconds,
     generationAdded = generationAdded,
     candidateAccessEpoch = epoch,
+    dateTakenMillis = dateTakenMillis,
+    fileDated = fileDated,
 )
 
 internal fun StagedMedia.toTrashItem(epoch: Long, knownTrashedAtMillis: Long? = null) =
     com.mudlej.mjgallery.library.db.TrashItemEntity(
         volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height, durationMillis,
         timelineInstant, dateAdded, generationModified, size, epoch, generationAdded, expiresAtSeconds, knownTrashedAtMillis,
+        dateTakenMillis = dateTakenMillis,
     )
 
 private const val CARRY_CHUNK = 900

@@ -13,6 +13,7 @@ import com.mudlej.mjgallery.library.MediaShareValidation
 import com.mudlej.mjgallery.library.MediaShareValidator
 import com.mudlej.mjgallery.media.privacy.PrivateShareCopy
 import com.mudlej.mjgallery.media.privacy.PrivateShareExporter
+import com.mudlej.mjgallery.media.privacy.PrivateShareFailure
 import com.mudlej.mjgallery.media.privacy.PrivateShareSource
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
@@ -36,7 +37,7 @@ enum class MediaShareMode { ORIGINAL, PRIVATE }
 internal const val REMEMBERED_SHARE_VIDEO_LIMIT = 5L * 1024 * 1024
 
 internal fun shareChoiceApplies(items: List<MediaTile>): Boolean =
-    items.isNotEmpty() && items.all { it.key.kind == MediaKind.IMAGE || it.size < REMEMBERED_SHARE_VIDEO_LIMIT }
+    items.isNotEmpty() && items.all { it.key.kind == MediaKind.IMAGE || it.size in 1 until REMEMBERED_SHARE_VIDEO_LIMIT }
 
 internal data class MediaShareClaim(val items: List<MediaTile>, val mode: MediaShareMode, val copies: List<PrivateShareCopy> = emptyList()) {
     fun payload(): MediaSharePayload = if (mode == MediaShareMode.PRIVATE) {
@@ -46,7 +47,8 @@ internal data class MediaShareClaim(val items: List<MediaTile>, val mode: MediaS
 
 internal sealed interface MediaShareState {
     data object Idle : MediaShareState
-    data class Review(val items: List<MediaTile>, val offerRemember: Boolean = false, val remember: Boolean = false) : MediaShareState
+    data class Review(val items: List<MediaTile>, val offerRemember: Boolean = false, val remember: Boolean = false,
+        val unsupported: Int = 0, val stripped: Partial? = null) : MediaShareState
     data class Checking(val id: Long, val mode: MediaShareMode) : MediaShareState
     data class Stripping(val id: Long, val done: Int, val total: Int) : MediaShareState
     data class Partial(val result: MediaShareValidation, val mode: MediaShareMode = MediaShareMode.ORIGINAL,
@@ -80,7 +82,7 @@ class MediaShareViewModel @Inject constructor(
         this.unlock = unlock
         val distinct = items.distinctBy { it.key }
         val remembered = storedChoice.value?.takeIf { shareChoiceApplies(distinct) }
-        if (remembered == null) mutableState.value = reviewOf(distinct) else check(distinct, remembered.mode())
+        if (remembered == null) mutableState.value = reviewOf(distinct) else check(distinct, remembered.mode(), remembered = true)
         if (unlock != null) lockWatch = viewModelScope.launch { unlock.first { !it }; dismiss() }
     }
 
@@ -90,11 +92,15 @@ class MediaShareViewModel @Inject constructor(
 
     private fun reviewOf(items: List<MediaTile>) = MediaShareState.Review(items, offerRemember = shareChoiceApplies(items))
 
-    internal fun confirm(mode: MediaShareMode = MediaShareMode.ORIGINAL) {
+    internal fun confirm(mode: MediaShareMode? = null) {
         when (val current = state.value) {
             is MediaShareState.Review -> {
-                if (current.offerRemember && current.remember) remember(mode)
-                check(current.items, mode)
+                val picked = mode ?: return
+                if (current.offerRemember && current.remember) remember(picked)
+                when {
+                    picked == MediaShareMode.ORIGINAL || current.unsupported == 0 -> check(current.items, picked)
+                    current.stripped != null -> mutableState.value = current.stripped
+                }
             }
             is MediaShareState.Partial -> when {
                 current.result.readable.isEmpty() -> Unit
@@ -107,7 +113,7 @@ class MediaShareViewModel @Inject constructor(
         }
     }
 
-    private fun check(items: List<MediaTile>, mode: MediaShareMode) {
+    private fun check(items: List<MediaTile>, mode: MediaShareMode, remembered: Boolean = false) {
         if (items.isEmpty()) return
         val id = ++nextId
         mutableState.value = MediaShareState.Checking(id, mode)
@@ -117,12 +123,12 @@ class MediaShareViewModel @Inject constructor(
             when {
                 result.rejected.isNotEmpty() -> mutableState.value = MediaShareState.Partial(result, mode)
                 mode == MediaShareMode.ORIGINAL -> mutableState.value = MediaShareState.Ready(id, result.readable)
-                else -> strip(id, result.readable)
+                else -> strip(id, result.readable, remembered)
             }
         }
     }
 
-    private suspend fun strip(id: Long, items: List<MediaTile>) {
+    private suspend fun strip(id: Long, items: List<MediaTile>, remembered: Boolean) {
         mutableState.value = MediaShareState.Stripping(id, 0, items.size)
         val result = exporter.export(items.map { PrivateShareSource(it.key, it.size) }) { done, total ->
             mutableState.compareAndSet(MediaShareState.Stripping(id, done - 1, total), MediaShareState.Stripping(id, done, total))
@@ -131,9 +137,16 @@ class MediaShareViewModel @Inject constructor(
         val copied = result.copies.associateBy { it.source }
         val readable = items.filter { it.key in copied }
         val copies = readable.map { copied.getValue(it.key) }
-        mutableState.value = if (result.failed.isEmpty()) MediaShareState.Ready(id, readable, MediaShareMode.PRIVATE, copies)
-            else MediaShareState.Partial(MediaShareValidation(readable, items.filter { it.key in result.failed }
-                .map { MediaShareRejected(it, MediaShareFailure.METADATA_NOT_REMOVED) }), MediaShareMode.PRIVATE, copies)
+        if (result.failed.isEmpty()) {
+            mutableState.value = MediaShareState.Ready(id, readable, MediaShareMode.PRIVATE, copies)
+            return
+        }
+        val partial = MediaShareState.Partial(MediaShareValidation(readable, items.filter { it.key in result.failed }
+            .map { MediaShareRejected(it, MediaShareFailure.METADATA_NOT_REMOVED) }), MediaShareMode.PRIVATE, copies)
+        val unsupported = result.failed.values.count { it == PrivateShareFailure.UNSUPPORTED_FORMAT }
+        mutableState.value = if (unsupported > 0 && (remembered || readable.isEmpty())) {
+            MediaShareState.Review(items, unsupported = unsupported, stripped = partial.takeIf { readable.isNotEmpty() })
+        } else partial
     }
 
     private fun ready(items: List<MediaTile>, copies: List<PrivateShareCopy>) {

@@ -74,7 +74,7 @@ internal class MemoriesViewModel(
             Access.UNAVAILABLE -> show(MemoriesScreenState.Unavailable)
             Access.READY, Access.READY_REFRESH_FAILED -> {
                 if (shown !is MemoriesScreenState.Ready && shown != MemoriesScreenState.Empty) show(MemoriesScreenState.Loading)
-                if (purged != day && progress.purgeObsolete(day.today, day.zone) is Either.Right) purged = day
+                if (purged != day && progress.purgeObsolete(day.today) is Either.Right) purged = day
                 reader.observeCards(day.today, day.zone).collect { result ->
                     when (result) {
                         is Either.Right -> show(when {

@@ -85,8 +85,10 @@ internal class InstalledAppearanceProbe(
     }
 
     fun setNightMode(mode: String) {
+        val changed = currentNightMode() != mode
+        val before = activity.currentActivity()
         ui.shell("cmd uimode night $mode")
-        activity.recreate()
+        if (changed) activity.awaitRelaunchFrom(before) else activity.awaitResumed()
         repeat(20) {
             if (ui.device.findObject(By.desc("Main destinations")) != null ||
                 ui.device.findObject(By.desc("الوجهات الرئيسية")) != null

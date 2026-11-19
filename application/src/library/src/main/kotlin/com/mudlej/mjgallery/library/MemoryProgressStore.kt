@@ -17,7 +17,6 @@ import com.mudlej.mjgallery.library.db.LibraryDatabase
 import com.mudlej.mjgallery.library.db.MemoryProgressEntity
 import com.mudlej.mjgallery.library.db.MemorySeenItemEntity
 import java.time.LocalDate
-import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -27,7 +26,7 @@ interface MemoryProgressStore {
     suspend fun markSeen(cohort: MemoryCohort, today: LocalDate, keys: Collection<MediaKey>): Either<TimelineReaderFailure, Unit>
     suspend fun markCompleted(cohort: MemoryCohort, today: LocalDate): Either<TimelineReaderFailure, Unit>
     suspend fun clearResume(cohort: MemoryCohort): Either<TimelineReaderFailure, Unit>
-    suspend fun purgeObsolete(today: LocalDate, zone: ZoneId): Either<TimelineReaderFailure, Unit>
+    suspend fun purgeObsolete(today: LocalDate): Either<TimelineReaderFailure, Unit>
 }
 
 @Singleton
@@ -55,14 +54,14 @@ class RoomMemoryProgressStore @Inject constructor(
 
     override suspend fun clearResume(cohort: MemoryCohort) = write { dao.clearResume(cohort.id) }
 
-    override suspend fun purgeObsolete(today: LocalDate, zone: ZoneId) = write {
-        dao.deleteObsoleteProgress(today.toEpochDay(), zone.id)
+    override suspend fun purgeObsolete(today: LocalDate) = write {
+        dao.deleteObsoleteProgress(today.toEpochDay())
         dao.deleteSeenWithoutProgress()
     }
 
     private suspend fun currentState(cohort: MemoryCohort, today: LocalDate): MemoryProgressEntity? {
         val stored = dao.progressOf(cohort.id) ?: return null
-        if (stored.localEpochDay == today.toEpochDay() && stored.timeZoneId == cohort.timeZoneId) return stored
+        if (stored.localEpochDay == today.toEpochDay()) return stored
         dao.deleteSeen(cohort.id)
         return null
     }

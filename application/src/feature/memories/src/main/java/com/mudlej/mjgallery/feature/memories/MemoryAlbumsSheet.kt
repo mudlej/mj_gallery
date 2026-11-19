@@ -34,7 +34,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.mudlej.mjgallery.design.ltrIsolated
+import com.mudlej.mjgallery.design.ltrSegmentsIsolated
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.library.MemoryAlbumChoice
 import com.mudlej.mjgallery.media.PreviewRenderer
@@ -157,5 +157,5 @@ private fun memoryAlbumName(album: AlbumId): String {
     }
 }
 
-internal fun memoryAlbumPath(album: AlbumId): String? =
-    album.relativePath.trimEnd('/').takeIf { it.isNotEmpty() }?.let(::ltrIsolated)
+internal fun memoryAlbumPath(album: AlbumId): String? = album.relativePath.trimEnd('/').takeIf { it.isNotEmpty() }
+    ?.let(::ltrSegmentsIsolated)

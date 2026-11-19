@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="browse_share_unsupported">
+        <item quantity="zero">لا يمكن إزالة البيانات الوصفية من أي عنصر بسبب صيغة ملفه.</item>
+        <item quantity="one">لا يمكن إزالة البيانات الوصفية من عنصر واحد بسبب صيغة ملفه.</item>
+        <item quantity="two">لا يمكن إزالة البيانات الوصفية من عنصرين بسبب صيغة ملفيهما.</item>
+        <item quantity="few">لا يمكن إزالة البيانات الوصفية من %1$s عناصر بسبب صيغة ملفاتها.</item>
+        <item quantity="many">لا يمكن إزالة البيانات الوصفية من %1$s عنصرًا بسبب صيغة ملفاتها.</item>
+        <item quantity="other">لا يمكن إزالة البيانات الوصفية من %1$s عنصر بسبب صيغة ملفاتها.</item>
+    </plurals>
+    <string name="browse_share_original_notice">قد تتضمن الملفات الأصلية الموقع وتاريخ الالتقاط وتفاصيل الكاميرا.</string>
+    <string name="browse_share_private_none">%1$s.</string>
+</resources>

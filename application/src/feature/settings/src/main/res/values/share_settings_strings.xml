@@ -2,4 +2,5 @@
 <resources>
     <string name="settings_ask_share">Ask how to share</string>
     <string name="settings_ask_share_summary">Ask whether to share the original or a copy without metadata. To stop asking, tick “Remember my choice” when sharing.</string>
+    <string name="settings_keywords_ask_share">share sharing metadata location privacy original copy remember choice</string>
 </resources>

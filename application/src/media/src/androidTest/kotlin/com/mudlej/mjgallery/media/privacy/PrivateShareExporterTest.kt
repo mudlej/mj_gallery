@@ -87,12 +87,28 @@ class PrivateShareExporterTest {
             assertTrue("$mime stays animated", ImageDecoder.decodeDrawable(ImageDecoder.createSource(copy)) is AnimatedImageDrawable)
         }
         assertTrue(String(gif.readBytes(), Charsets.ISO_8859_1).contains("secret comment"))
-        val copy = exportOne(insert(avif, "image/avif", MediaKind.IMAGE))
-        assertEquals(avif.length(), copy.length())
-        val decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(copy))
-        assertEquals(64 to 48, decoded.width to decoded.height)
+        val avifKey = insert(avif, "image/avif", MediaKind.IMAGE)
+        if (decodes(avif)) {
+            val copy = exportOne(avifKey)
+            assertEquals(avif.length(), copy.length())
+            val decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(copy))
+            assertEquals(64 to 48, decoded.width to decoded.height)
+        } else {
+            val shared = File(context.cacheDir, "private-share").walk().filter { it.isFile }.toSet()
+            val result = exporter.export(listOf(PrivateShareSource(avifKey, avif.length()))) { _, _ -> }
+            assertTrue("An AVIF this platform cannot decode is never shared unverified", result.copies.isEmpty())
+            assertEquals(PrivateShareFailure.VERIFY_FAILED, result.failed[avifKey])
+            assertEquals(shared, File(context.cacheDir, "private-share").walk().filter { it.isFile }.toSet())
+        }
         listOf(gif, webp, avif).forEach(File::delete)
     }
+
+    private fun decodes(file: File) = try {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, _, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }.recycle()
+        true
+    } catch (_: java.io.IOException) { false }
 
     @Test fun videoLosesLocationAndKeepsGeometry() = runBlocking<Unit> {
         val file = File(context.cacheDir, "$token.mp4")
@@ -138,6 +154,28 @@ class PrivateShareExporterTest {
         store.cleanup(now)
         assertTrue(!expired.exists())
         assertEquals(listOf("MJ_y.jpg"), live.list()?.toList())
+    }
+
+    @Test fun copiesStayLiveWhenTheWallClockMovesBack() = runBlocking<Unit> {
+        val root = File(context.cacheDir, "private-share")
+        val now = System.currentTimeMillis()
+        val directory = File(root, "$now-ahead").apply { mkdirs() }
+        val ahead = File(directory, "MJ_z.jpg").apply { writeText("z"); setLastModified(now + 10_000) }
+        assertTrue(store.live(store.uri(ahead), now))
+        store.cleanup(now)
+        assertTrue(ahead.exists())
+
+        val file = File(context.cacheDir, "$token.png")
+        Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(0xff3366cc.toInt()) }.let { bitmap ->
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
+            bitmap.recycle()
+        }
+        val copy = exportOne(insert(file, "image/png", MediaKind.IMAGE))
+        val uri = store.uri(copy)
+        assertTrue(store.live(uri, now - 2 * PRIVATE_SHARE_LIFETIME_MS))
+        store.cleanup(now - 2 * PRIVATE_SHARE_LIFETIME_MS)
+        assertTrue(copy.exists())
+        file.delete()
     }
 
     private suspend fun exportOne(key: MediaKey): File {

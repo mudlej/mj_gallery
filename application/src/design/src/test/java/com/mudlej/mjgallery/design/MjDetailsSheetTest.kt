@@ -11,4 +11,11 @@ class MjDetailsSheetTest {
         assertEquals("صورة.jpg", withoutBidiControls(wrapped))
         assertEquals("a b", withoutBidiControls("a b"))
     }
+
+    @Test fun `a path isolates each segment inside one left-to-right run`() {
+        val (lri, fsi, pdi) = listOf(0x2066, 0x2068, 0x2069).map { Char(it).toString() }
+        assertEquals("${lri}${fsi}Pictures$pdi/${fsi}رحلة$pdi/${fsi}صور$pdi$pdi", ltrSegmentsIsolated("Pictures/رحلة/صور"))
+        assertEquals("$lri/$pdi", ltrSegmentsIsolated("/"))
+        assertEquals("Pictures/رحلة/صور", withoutBidiControls(ltrSegmentsIsolated("Pictures/رحلة/صور")))
+    }
 }

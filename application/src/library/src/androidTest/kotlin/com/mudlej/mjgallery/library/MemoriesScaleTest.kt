@@ -65,8 +65,13 @@ class MemoriesScaleTest {
                 assertEquals(oldest, card.cover)
             }
             val anchor = database.memoryDao().playRows(revision, span.afterSort, span.throughSort, 1, DEEP).single().position()
-            val storyMillis = median {
+            val openMillis = median {
                 val window = reader.observeStory(cohort, anchor).first().getOrNull()!!
+                assertEquals(members, window.members?.keys?.size)
+            }
+            val fixed = reader.observeStory(cohort, null).first().getOrNull()!!.members!!
+            val storyMillis = median {
+                val window = reader.observeStory(cohort, anchor, fixed).first().getOrNull()!!
                 assertEquals(anchor.key, window.current?.key)
                 assertEquals(DEEP to members, window.ordinal to window.count)
                 assertEquals(12 to 12, window.before.size to window.after.size)
@@ -83,7 +88,12 @@ class MemoriesScaleTest {
                 val count = reader.observeCards(today, zone).first().getOrNull()!!.single { it.cohort == cohort }.count
                 assertTrue("$count", count >= members + BIG / 10)
             }
-            Log.i(TAG, "customizedCards=${customizedCardsMillis}ms")
+            Log.i(TAG, "customizedCards=${customizedCardsMillis}ms storyOpen=${openMillis}ms")
+            insertEpochItem(database)
+            val sparseCardsMillis = median {
+                assertEquals(CARDS, reader.observeCards(today, zone).first().getOrNull()!!.size)
+            }
+            Log.i(TAG, "sparseCardsWithA1970Item=${sparseCardsMillis}ms")
             Log.i(TAG, "items=$COUNT cohort=$members hidden=$HIDDEN cards=${cardsMillis}ms cardsWithSeenCheck=${seenCardsMillis}ms " +
                 "storyWindowAtOrdinal$DEEP=${storyMillis}ms markSeenAll=${seenAllMillis}ms markSeenOne=${seenOneMillis}ms " +
                 "markCompleted=${completeMillis}ms markCompletedAgain=${repeatMillis}ms")
@@ -91,20 +101,23 @@ class MemoriesScaleTest {
             val plans = plans(database, revision, span, cohort.id)
             plans.forEach { (query, plan) -> Log.i(TAG, "plan $query=$plan") }
             for ((query, plan) in plans) {
-                assertTrue("$query $plan", plan.none { it == "SCAN m" || it.startsWith("SCAN m ") || "TEMP B-TREE" in it || "AUTOMATIC" in it })
-                assertTrue("$query $plan", plan.any { SEEK_INDEX in it || query == "member" && "sqlite_autoindex_media_item_1" in it })
+                val grouping = query == "dayCounts"
+                assertTrue("$query $plan", plan.none {
+                    it == "SCAN m" || it.startsWith("SCAN m ") || "AUTOMATIC" in it || "TEMP B-TREE" in it && !(grouping && "GROUP BY" in it)
+                })
+                assertTrue("$query $plan", plan.any { SEEK_INDEX in it || query in BY_KEY && "sqlite_autoindex_media_item_1" in it })
             }
-            for (query in listOf("count", "countBefore")) {
+            for (query in listOf("dayCounts", "dayKeys", "countBefore")) {
                 assertTrue("$query ${plans[query]}", plans.getValue(query).any { "SEARCH m USING INDEX $SEEK_INDEX" in it })
             }
-            for (query in listOf("before", "after", "countBefore")) {
-                assertTrue("$query ${plans[query]}", plans.getValue(query).any { ROW_VALUE_SEEK in it })
-            }
+            assertTrue("countBefore ${plans["countBefore"]}", plans.getValue("countBefore").any { ROW_VALUE_SEEK in it })
 
             assertTrue("cards $cardsMillis", cardsMillis < CARDS_LIMIT_MILLIS)
             assertTrue("cards with seen check $seenCardsMillis", seenCardsMillis < CARDS_LIMIT_MILLIS)
             assertTrue("customized cards $customizedCardsMillis", customizedCardsMillis < CARDS_LIMIT_MILLIS)
+            assertTrue("sparse cards $sparseCardsMillis", sparseCardsMillis < CARDS_LIMIT_MILLIS)
             assertTrue("story $storyMillis", storyMillis < STORY_LIMIT_MILLIS)
+            assertTrue("story open $openMillis", openMillis < STORY_LIMIT_MILLIS)
             assertTrue("markCompleted $completeMillis", completeMillis < COMPLETE_LIMIT_MILLIS)
             assertTrue("markSeen one $seenOneMillis", seenOneMillis < COMPLETE_LIMIT_MILLIS)
         } finally { database.close() }
@@ -114,17 +127,26 @@ class MemoriesScaleTest {
         val day = arrayOf<Any>(revision, span.afterSort, span.throughSort)
         val anchor = arrayOf<Any>(span.throughSort - 1_000, descendingTimelineComponent(100), volume, "IMAGE", descendingTimelineComponent(100))
         return mapOf(
-            "count" to SimpleSQLiteQuery(MemorySql.COUNT, day),
+            "dayCounts" to SimpleSQLiteQuery(MemorySql.DAY_COUNTS, day),
             "play" to SimpleSQLiteQuery(MemorySql.PLAY, arrayOf(*day, 1, 3_000)),
-            "newest" to SimpleSQLiteQuery(MemorySql.NEWEST, arrayOf(*day, 12)),
+            "playKeys" to SimpleSQLiteQuery(MemorySql.PLAY_KEYS, day),
             "firstCamera" to SimpleSQLiteQuery(MemorySql.FIRST_CAMERA, day),
             "member" to SimpleSQLiteQuery(MemorySql.MEMBER, arrayOf(*day, volume, "IMAGE", 100)),
-            "before" to SimpleSQLiteQuery(MemorySql.BEFORE, arrayOf(revision, span.throughSort, *anchor, 12)),
-            "after" to SimpleSQLiteQuery(MemorySql.AFTER, arrayOf(revision, span.afterSort, *anchor, 12)),
+            "dayKeys" to SimpleSQLiteQuery(MemorySql.DAY_KEYS, day),
             "countBefore" to SimpleSQLiteQuery(MemorySql.COUNT_BEFORE, arrayOf(revision, span.throughSort, *anchor)),
             "hasUnseen" to SimpleSQLiteQuery(MemorySql.HAS_UNSEEN, arrayOf(*day, cohortId)),
         ).mapValues { (_, query) -> database.plan(query) }
     }
+
+    private fun insertEpochItem(database: LibraryDatabase) = database.openHelper.writableDatabase.execSQL("""
+        INSERT INTO media_item (volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
+            durationMillis, timelineInstant, dateAdded, generationModified, size, accessEpoch, timelineSortInstant,
+            dateAddedSortValue, mediaStoreIdSortValue, nameSortKey)
+        SELECT volumeName, kind, ${COUNT + 1}, relativePath, 'epoch', mimeType, width, height, durationMillis, $EPOCH_ITEM_MILLIS,
+            dateAdded, generationModified, size, accessEpoch, ${descendingTimelineComponent(EPOCH_ITEM_MILLIS)}, dateAddedSortValue,
+            ${descendingTimelineComponent(COUNT + 1L)}, nameSortKey
+        FROM media_item WHERE volumeName = '$volume' AND kind = 'IMAGE' AND mediaStoreId = 1
+    """.trimIndent())
 
     private suspend fun median(block: suspend () -> Unit): Double {
         repeat(2) { block() }
@@ -169,6 +191,8 @@ class MemoriesScaleTest {
         const val DEEP = 3_000
         const val HIDDEN = 300
         const val SPREAD_STEP_MILLIS = 5_400_000L
+        const val EPOCH_ITEM_MILLIS = 100_000_000L
+        val BY_KEY = setOf("member")
         const val RUNS = 9
         const val CARDS_LIMIT_MILLIS = 300.0
         const val STORY_LIMIT_MILLIS = 100.0

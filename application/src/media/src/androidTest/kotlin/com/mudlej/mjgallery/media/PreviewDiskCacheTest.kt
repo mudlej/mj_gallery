@@ -182,6 +182,7 @@ class PreviewDiskCacheTest {
 
             val entered = CompletableDeferred<Unit>()
             authority.beforeRead = { entered.complete(Unit); CompletableDeferred<Unit>().await() }
+            authority.recorded = false
             val beforeCancel = counters.snapshot().originalSourceDecodes
             val cancelled = launch { loader.execute(source.copy(actualEdgePx = 96).imageRequest(context) {}) }
             withTimeout(3_000) { entered.await() }
@@ -224,7 +225,7 @@ class PreviewDiskCacheTest {
             loader.diskCache!!.clear()
             assertTrue(loader.execute(source.imageRequest(context) {}) is SuccessResult)
             withTimeout(3_000) { while (counters.snapshot().thumbnailDiskWrites == 0L) delay(10) }
-            assertEquals("Unrecorded source, post-decode, and two write checks", 4, authority.authorizations.get())
+            assertEquals("Unrecorded source and post-decode checks; the write reuses the recorded permit", 2, authority.authorizations.get())
 
             authority.recorded = true
             authority.authorizations.set(0)

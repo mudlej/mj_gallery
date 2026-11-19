@@ -67,7 +67,7 @@ class DateWorkScaleTest {
             db.execSQL(
                 """
                 INSERT INTO pending_date
-                SELECT volumeName, kind, mediaStoreId, generationModified, timelineInstant + 1
+                SELECT volumeName, kind, mediaStoreId, generationModified, timelineInstant + 1001
                 FROM media_item WHERE mediaStoreId <= 50000 AND mediaStoreId % 50 = 7
                 """.trimIndent(),
             )
@@ -76,7 +76,7 @@ class DateWorkScaleTest {
             assertEquals(1_000, count("media_item WHERE mediaStoreId <= 50000 AND timelineInstant % 1000 = 1", database))
             assertEquals(0, count(MEMBERSHIP_MISMATCH, database))
 
-            db.execSQL("INSERT INTO pending_date SELECT volumeName, kind, mediaStoreId, generationModified, timelineInstant + 2 FROM media_item WHERE mediaStoreId = 12")
+            db.execSQL("INSERT INTO pending_date SELECT volumeName, kind, mediaStoreId, generationModified, timelineInstant + 1002 FROM media_item WHERE mediaStoreId = 12")
             val single = timed { assertTrue(store.applyPending(epoch)) }
 
             db.execSQL(
@@ -92,7 +92,7 @@ class DateWorkScaleTest {
                 FROM media_item
                 """.trimIndent(),
             )
-            db.execSQL("INSERT INTO pending_date SELECT volumeName, kind, mediaStoreId, generationModified, timelineInstant + 3 FROM media_item WHERE mediaStoreId = 13")
+            db.execSQL("INSERT INTO pending_date SELECT volumeName, kind, mediaStoreId, generationModified, timelineInstant + 1003 FROM media_item WHERE mediaStoreId = 13")
             val singleWhileStaged = timed { assertTrue(store.applyPending(epoch)) }
             assertEquals(1, count("reconcile_staging AS s JOIN media_item AS m ON m.mediaStoreId = s.mediaStoreId " +
                 "WHERE s.runId = 'same' AND s.mediaStoreId = 13 AND s.timelineInstant = m.timelineInstant AND m.timelineInstant % 1000 = 3", database))

@@ -85,6 +85,7 @@ internal class MutationAuthority @Inject constructor(
                         keyId = key.mediaStoreId,
                         trashItem = row?.takeIf { it.isTrashed && !it.isPending }
                             ?.toTrashItem(projection.accessEpoch, knownTime.takeIf { outcome.status == MutationItemStatus.CHANGED.name }),
+                        fileDated = row?.fileDated == true,
                     ).not()
                 ) persist(item.unresolved(MutationReason.PROVIDER_UNAVAILABLE)) else persist(outcome)
             }

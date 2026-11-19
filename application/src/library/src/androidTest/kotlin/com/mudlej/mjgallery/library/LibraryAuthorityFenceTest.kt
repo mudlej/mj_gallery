@@ -68,10 +68,13 @@ class LibraryAuthorityFenceTest {
         try {
             fixture.invalidations.emit(LibraryInvalidation.Exact(key(primary, MediaKind.IMAGE, 1)))
             reached.await()
+            store.rows = if (missing) listOf(row(primary, MediaKind.IMAGE, 1)) else store.rows.map { it.copy(displayName = "fresh") }
             store.fence = store.fence.withFence(primary, "v1", 2)
             release.complete(Unit)
             canonicalStarted.await()
-            assertEquals(original, dao.mediaRowsForTest())
+            assertEquals(2, store.exactCalls)
+            if (missing) assertEquals(original, dao.mediaRowsForTest())
+            else assertEquals(original.map { it.copy(displayName = "fresh", nameSortKey = "1fresh") }, dao.mediaRowsForTest())
             assertEquals(checkpoint, dao.checkpoint(primary))
             assertEquals(1, dao.timelineCount())
         } finally {

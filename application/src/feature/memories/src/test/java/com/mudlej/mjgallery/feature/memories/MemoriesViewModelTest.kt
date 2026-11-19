@@ -15,6 +15,7 @@ import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.MemoriesReader
 import com.mudlej.mjgallery.library.MemoryCard
 import com.mudlej.mjgallery.library.MemoryProgressStore
+import com.mudlej.mjgallery.library.MemoryStoryMembers
 import com.mudlej.mjgallery.library.MemoryStoryWindow
 import com.mudlej.mjgallery.library.TimelineReaderFailure
 import java.time.LocalDate
@@ -97,7 +98,7 @@ class MemoriesViewModelTest {
 
         val days = listOf(MemoryDay(TODAY, ZONE), MemoryDay(TODAY.plusDays(1), ZONE), MemoryDay(TODAY.plusDays(1), OTHER_ZONE))
         assertEquals(days, reader.subscriptions)
-        assertEquals(days, progress.purges)
+        assertEquals(days.map(MemoryDay::today), progress.purges)
     }
 
     @Test
@@ -182,19 +183,22 @@ class MemoriesViewModelTest {
             return MutableSharedFlow<Either<TimelineReaderFailure, List<MemoryCard>>>().also { current = it }
         }
 
-        override fun observeStory(cohort: MemoryCohort, anchor: TimelinePosition?): Flow<Either<TimelineReaderFailure, MemoryStoryWindow>> =
-            emptyFlow()
+        override fun observeStory(
+            cohort: MemoryCohort,
+            anchor: TimelinePosition?,
+            members: MemoryStoryMembers?,
+        ): Flow<Either<TimelineReaderFailure, MemoryStoryWindow>> = emptyFlow()
     }
 
     private class FakeProgress : MemoryProgressStore {
-        val purges = mutableListOf<MemoryDay>()
+        val purges = mutableListOf<LocalDate>()
 
         override suspend fun saveResume(cohort: MemoryCohort, today: LocalDate, key: MediaKey, positionMillis: Long) = Unit.right()
         override suspend fun markCompleted(cohort: MemoryCohort, today: LocalDate) = Unit.right()
         override suspend fun markSeen(cohort: MemoryCohort, today: LocalDate, keys: Collection<MediaKey>) = Unit.right()
         override suspend fun clearResume(cohort: MemoryCohort) = Unit.right()
-        override suspend fun purgeObsolete(today: LocalDate, zone: ZoneId): Either<TimelineReaderFailure, Unit> {
-            purges += MemoryDay(today, zone)
+        override suspend fun purgeObsolete(today: LocalDate): Either<TimelineReaderFailure, Unit> {
+            purges += today
             return Unit.right()
         }
     }

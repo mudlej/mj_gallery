@@ -155,6 +155,7 @@ data class MediaItemEntity(
     val mediaStoreIdSortValue: Long = descendingTimelineComponent(mediaStoreId),
     @ColumnInfo(defaultValue = "''")
     val nameSortKey: String = mediaNameSortKey(displayName),
+    val dateTakenMillis: Long? = null,
 ) {
     init {
         require(timelineSortInstant == descendingTimelineComponent(timelineInstant))
@@ -266,6 +267,8 @@ data class ReconcileStagingEntity(
     val candidateAccessEpoch: Long,
     val seenInFinalFence: Boolean = false,
     @ColumnInfo(defaultValue = "''") val nameSortKey: String = mediaNameSortKey(displayName),
+    val dateTakenMillis: Long? = null,
+    @ColumnInfo(defaultValue = "0") val fileDated: Boolean = false,
 )
 
 data class PublishedProjection(

@@ -71,7 +71,7 @@ class DateCorrectionRelaunchTest {
                 override fun rows(volumeName: String, kind: MediaKind, generationAfter: Long?) =
                     if (kind != MediaKind.IMAGE) emptyList() else ids.filter { generationAfter == null || 1 > generationAfter }
                         .map { DateRow(MediaKind.IMAGE, it, "$it", "image/jpeg", 1, 0, it, it, 1) }
-                override fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long) =
+                override fun probe(volumeName: String, mediaStoreId: Long) =
                     CaptureProbe.Read(EmbeddedCaptureDate(embedded, weak = false))
             },
             store = RoomCaptureDateStore(database),

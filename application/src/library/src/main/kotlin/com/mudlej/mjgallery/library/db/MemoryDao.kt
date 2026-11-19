@@ -30,6 +30,10 @@ data class MemorySeenItemEntity(
     val mediaStoreId: Long,
 )
 
+data class MemoryKeyRow(val volumeName: String, val kind: MediaKind, val mediaStoreId: Long)
+
+data class MemoryDayCount(val epochDay: Long, val count: Int)
+
 internal object MemorySql {
     private const val AFTER_BOUND = " AND m.timelineSortInstant > :afterSort"
     private const val THROUGH_BOUND = " AND m.timelineSortInstant <= :throughSort"
@@ -39,15 +43,15 @@ internal object MemorySql {
     private const val TUPLE = "(m.timelineSortInstant, m.dateAddedSortValue, m.volumeName, m.kind, m.mediaStoreIdSortValue)"
     private const val ANCHOR = "(:timelineSortInstant, :dateAddedSortValue, :volumeName, :kind, :mediaStoreIdSortValue)"
 
-    const val COUNT = "SELECT COUNT(*) " + ROWS + DAY
     const val PLAY = SELECT + DAY + TimelineSql.OLDEST_ORDER + " LIMIT :limit OFFSET :offset"
     const val FIRST_CAMERA = SELECT + DAY + " AND " + MemorySourceSql.CAMERA_ROW + TimelineSql.OLDEST_ORDER + " LIMIT 1"
-    const val NEWEST = SELECT + DAY + TimelineSql.NEWEST_ORDER + " LIMIT :limit"
+    const val PLAY_KEYS = "SELECT m.volumeName, m.kind, m.mediaStoreId " + ROWS + DAY + TimelineSql.OLDEST_ORDER
+
+    const val DAY_COUNTS = "SELECT m.timelineInstant / 86400000 AS epochDay, COUNT(*) AS count " + ROWS + DAY + " GROUP BY epochDay"
     const val MEMBER = SELECT + DAY +
         " AND m.volumeName = :volumeName AND m.kind = :kind AND m.mediaStoreId = :mediaStoreId LIMIT 1"
+    const val DAY_KEYS = "SELECT m.volumeName, m.kind, m.mediaStoreId " + TimelineSql.ACTIVE_ROWS + DAY
 
-    const val BEFORE = SELECT + THROUGH_BOUND + " AND $TUPLE > $ANCHOR" + TimelineSql.NEWEST_ORDER + " LIMIT :limit"
-    const val AFTER = SELECT + AFTER_BOUND + " AND $TUPLE < $ANCHOR" + TimelineSql.OLDEST_ORDER + " LIMIT :limit"
     const val COUNT_BEFORE = "SELECT COUNT(*) " + ROWS + THROUGH_BOUND + " AND $TUPLE > $ANCHOR"
 
     private const val NOT_SEEN = """
@@ -60,17 +64,20 @@ internal object MemorySql {
 
 @Dao
 abstract class MemoryDao {
-    @Query(MemorySql.COUNT)
-    abstract suspend fun count(expectedRevision: Long, afterSort: Long, throughSort: Long): Int
-
     @Query(MemorySql.PLAY)
     abstract suspend fun playRows(expectedRevision: Long, afterSort: Long, throughSort: Long, limit: Int, offset: Int): List<TimelinePageRow>
 
     @Query(MemorySql.FIRST_CAMERA)
     abstract suspend fun firstCameraRow(expectedRevision: Long, afterSort: Long, throughSort: Long): TimelinePageRow?
 
-    @Query(MemorySql.NEWEST)
-    abstract suspend fun newestRows(expectedRevision: Long, afterSort: Long, throughSort: Long, limit: Int): List<TimelinePageRow>
+    @Query(MemorySql.PLAY_KEYS)
+    abstract suspend fun playKeys(expectedRevision: Long, afterSort: Long, throughSort: Long): List<MemoryKeyRow>
+
+    @Query(MemorySql.DAY_COUNTS)
+    abstract suspend fun dayCounts(expectedRevision: Long, afterSort: Long, throughSort: Long): List<MemoryDayCount>
+
+    @Query(MemorySql.DAY_KEYS)
+    abstract suspend fun dayKeys(expectedRevision: Long, afterSort: Long, throughSort: Long): List<MemoryKeyRow>
 
     @Query(MemorySql.MEMBER)
     abstract suspend fun member(
@@ -81,30 +88,6 @@ abstract class MemoryDao {
         kind: MediaKind,
         mediaStoreId: Long,
     ): TimelinePageRow?
-
-    @Query(MemorySql.BEFORE)
-    abstract suspend fun rowsBefore(
-        expectedRevision: Long,
-        throughSort: Long,
-        timelineSortInstant: Long,
-        dateAddedSortValue: Long,
-        volumeName: String,
-        kind: MediaKind,
-        mediaStoreIdSortValue: Long,
-        limit: Int,
-    ): List<TimelinePageRow>
-
-    @Query(MemorySql.AFTER)
-    abstract suspend fun rowsAfter(
-        expectedRevision: Long,
-        afterSort: Long,
-        timelineSortInstant: Long,
-        dateAddedSortValue: Long,
-        volumeName: String,
-        kind: MediaKind,
-        mediaStoreIdSortValue: Long,
-        limit: Int,
-    ): List<TimelinePageRow>
 
     @Query(MemorySql.COUNT_BEFORE)
     abstract suspend fun countBefore(
@@ -123,8 +106,8 @@ abstract class MemoryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     abstract suspend fun insertSeen(rows: List<MemorySeenItemEntity>)
 
-    @Query("SELECT * FROM memory_progress WHERE localEpochDay = :localEpochDay AND timeZoneId = :timeZoneId")
-    abstract suspend fun progress(localEpochDay: Long, timeZoneId: String): List<MemoryProgressEntity>
+    @Query("SELECT * FROM memory_progress WHERE localEpochDay = :localEpochDay")
+    abstract suspend fun progress(localEpochDay: Long): List<MemoryProgressEntity>
 
     @Query("SELECT * FROM memory_progress WHERE cohortId = :cohortId")
     abstract suspend fun progressOf(cohortId: String): MemoryProgressEntity?
@@ -140,8 +123,8 @@ abstract class MemoryDao {
     @Query("DELETE FROM memory_seen_item WHERE cohortId = :cohortId")
     abstract suspend fun deleteSeen(cohortId: String)
 
-    @Query("DELETE FROM memory_progress WHERE localEpochDay != :localEpochDay OR timeZoneId != :timeZoneId")
-    abstract suspend fun deleteObsoleteProgress(localEpochDay: Long, timeZoneId: String)
+    @Query("DELETE FROM memory_progress WHERE localEpochDay != :localEpochDay")
+    abstract suspend fun deleteObsoleteProgress(localEpochDay: Long)
 
     @Query("DELETE FROM memory_seen_item WHERE cohortId NOT IN (SELECT cohortId FROM memory_progress)")
     abstract suspend fun deleteSeenWithoutProgress()

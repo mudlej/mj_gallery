@@ -22,11 +22,14 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -37,6 +40,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import arrow.core.Either
+import arrow.core.left
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjPalette
 import com.mudlej.mjgallery.design.MjThemeMode
@@ -49,8 +54,6 @@ import com.mudlej.mjgallery.domain.memories.MemoryMilestoneUnit
 import com.mudlej.mjgallery.media.PreviewLoader
 import com.mudlej.mjgallery.media.ViewerFrame
 import com.mudlej.mjgallery.media.ViewerMediaFailure
-import arrow.core.Either
-import arrow.core.left
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
@@ -172,6 +175,17 @@ class MemoryStoryScreenTest {
     }
 
     @Test
+    fun anItemThatLeftTheStoryShowsNothingOfItsOwn() {
+        show(state(PHOTO, 3, 9, frame = false, unavailable = true, removed = true, playing = false))
+
+        compose.onNodeWithText("This item is no longer available").assertIsDisplayed()
+        compose.onAllNodes(hasText("August 16", substring = true)).assertCountEquals(0)
+        compose.onAllNodes(hasContentDescription("August 16", substring = true)).assertCountEquals(0)
+        listOf("Share", "Open in Viewer").forEach { compose.onNodeWithContentDescription(it).assertIsNotEnabled() }
+        compose.onNodeWithText("3 months ago").assertIsDisplayed()
+    }
+
+    @Test
     fun aLargeMemoryKeepsTheExactPositionOnOneContinuousBar() {
         show(state(PHOTO, ordinal = 15, count = 31))
 
@@ -250,6 +264,7 @@ class MemoryStoryScreenTest {
             kind: StoryMediaKind = StoryMediaKind.STILL,
             frame: Boolean = true,
             unavailable: Boolean = false,
+            removed: Boolean = false,
             playing: Boolean = true,
             muted: Boolean = true,
         ) = MemoryStoryState(
@@ -260,6 +275,7 @@ class MemoryStoryScreenTest {
             count = count,
             frame = if (frame) FakeFrame(item) else null,
             unavailable = unavailable,
+            removed = removed,
             playing = playing,
             muted = muted,
         )

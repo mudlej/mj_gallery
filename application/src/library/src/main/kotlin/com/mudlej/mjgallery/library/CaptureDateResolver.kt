@@ -7,10 +7,15 @@ import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.TimelineDateSources
 import com.mudlej.mjgallery.domain.media.timelineInstant
+import com.mudlej.mjgallery.domain.media.MediaGrant
+import com.mudlej.mjgallery.domain.media.TIMELINE_DATE_RULE_VERSION
 import com.mudlej.mjgallery.library.db.CaptureDateEntity
+import com.mudlej.mjgallery.library.db.DateRuleStateEntity
+import com.mudlej.mjgallery.library.db.SAME_SECOND_MILLIS
 import com.mudlej.mjgallery.library.db.IndexedDate
 import com.mudlej.mjgallery.library.db.PendingDateEntity
 import java.time.ZoneId
+import kotlin.math.abs
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -45,7 +50,7 @@ internal sealed interface CaptureProbe {
 
 internal interface CaptureDateSource {
     fun rows(volumeName: String, kind: MediaKind, generationAfter: Long?): List<DateRow>?
-    fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long): CaptureProbe
+    fun probe(volumeName: String, mediaStoreId: Long): CaptureProbe
 }
 
 internal interface CaptureDateStore {
@@ -53,8 +58,8 @@ internal interface CaptureDateStore {
     suspend fun prune(volumeName: String, mediaStoreIds: List<Long>)
     suspend fun indexed(volumeName: String, kind: MediaKind, epoch: Long, mediaStoreIds: List<Long>): Map<Long, IndexedDate>
     suspend fun save(cache: List<CaptureDateEntity>, pending: List<PendingDateEntity>)
-    suspend fun ruleCurrent(volumeName: String): Boolean
-    suspend fun markRuleCurrent(volumeName: String)
+    suspend fun passState(volumeName: String): DateRuleStateEntity?
+    suspend fun savePass(state: DateRuleStateEntity)
     suspend fun hasPending(): Boolean
     suspend fun visiblePendingCount(epoch: Long): Int
     suspend fun applyPending(epoch: Long): Boolean
@@ -98,10 +103,7 @@ class CaptureDateResolver internal constructor(
     private val mutablePending = MutableStateFlow(0)
     override val pending: StateFlow<Int> = mutablePending.asStateFlow()
     @Volatile private var scope: CoroutineScope? = null
-    @Volatile private var rederive = false
-    private val completed = HashSet<String>()
-    private val highestGeneration = HashMap<String, Long>()
-    private var identity: Pair<MediaAccessScope, LibraryVisibility?>? = null
+    private val failedReads = HashSet<Pair<String, Long>>()
     private var opened = false
     private var settled = false
 
@@ -140,71 +142,61 @@ class CaptureDateResolver internal constructor(
         }
         val changed = store.applyPending(epoch)
         mutablePending.value = if (store.hasPending()) store.visiblePendingCount(epoch) else 0
-        if (changed) {
-            rederive = true
-            republish()
-        }
+        if (changed) republish()
     }
 
     private suspend fun pass(ready: LibraryState.Ready) {
-        val epoch = ready.visibility?.accessEpoch ?: return
+        val visibility = ready.visibility ?: return
         if (permissions.currentScope() != ready.scope) return
-        val current = ready.scope to ready.visibility
-        if (current != identity || rederive) {
-            identity = current
-            rederive = false
-            completed.clear()
-            highestGeneration.clear()
-        }
         for (volume in mounts.currentSpecificVolumes().sorted()) {
-            if (!resolve(volume, ready.scope, epoch)) return
+            if (!resolve(volume, ready.scope, visibility.accessEpoch, visibility.volumeVersions[volume])) return
         }
-        gate.withLock { mutablePending.value = if (store.hasPending()) store.visiblePendingCount(epoch) else 0 }
+        gate.withLock { mutablePending.value = if (store.hasPending()) store.visiblePendingCount(visibility.accessEpoch) else 0 }
     }
 
-    private suspend fun resolve(volume: String, scope: MediaAccessScope, epoch: Long): Boolean {
-        val full = !store.ruleCurrent(volume)
-        val complete = full || volume !in completed
-        val after = if (complete) null else highestGeneration[volume]
-        val rows = ArrayList<DateRow>()
-        if (!scope.imagesDenied) rows += source.rows(volume, MediaKind.IMAGE, after) ?: return true
-        if (full && !scope.videosDenied) rows += source.rows(volume, MediaKind.VIDEO, null) ?: return true
+    private suspend fun resolve(volume: String, scope: MediaAccessScope, epoch: Long, version: String?): Boolean {
+        if (scope.imagesDenied) return true
+        val stored = store.passState(volume)
+        val ruleCurrent = stored?.ruleVersion == TIMELINE_DATE_RULE_VERSION
+        val covered = stored?.takeIf {
+            ruleCurrent && version != null && it.passVersion == version && it.passEpoch == epoch && it.passImages == scope.images
+        }?.passGeneration
+        val complete = covered == null
+        val rows = source.rows(volume, MediaKind.IMAGE, covered) ?: return true
         if (rows.isEmpty() && !complete) return true
-        val images = rows.filter { it.kind == MediaKind.IMAGE }.map(DateRow::mediaStoreId)
+        val images = rows.map(DateRow::mediaStoreId)
         val cached = store.cached(volume, if (complete) null else images)
-        if (complete && !scope.imagesDenied) store.prune(volume, (cached.keys - images.toSet()).toList())
-        var top = if (complete) -1L else highestGeneration[volume] ?: -1L
+        if (complete && rows.isEmpty() && cached.isNotEmpty()) return true
+        if (complete && scope.images == MediaGrant.FULL) store.prune(volume, (cached.keys - images.toSet()).toList())
+        var top = covered ?: -1L
+        var retryAfter = Long.MAX_VALUE
         val now = nowMillis()
         val zone = zone()
         for (chunk in rows.chunked(CHUNK)) {
             val cache = ArrayList<CaptureDateEntity>()
             val wanted = ArrayList<PendingDateEntity>()
-            val embeddedIds = HashSet<Long>()
             for (row in chunk) {
                 currentCoroutineContext().ensureActive()
                 top = maxOf(top, row.generationModified)
-                val embedded = if (row.kind == MediaKind.IMAGE) embedded(volume, row, cached, cache, now) else null
+                val embedded = embedded(volume, row, cached, cache) { retryAfter = minOf(retryAfter, row.generationModified - 1) }
+                    ?: continue
                 val sources = TimelineDateSources(
                     row.dateTakenMillis, row.dateModifiedSeconds, row.dateAddedSeconds, row.displayName, embedded,
                 )
                 val instant = timelineInstant(sources, now, zone)
-                val decides = embedded != null && instant == embedded.localMillis
-                if (!decides && !full) continue
-                if (decides) embeddedIds += row.mediaStoreId
-                wanted += PendingDateEntity(volume, row.kind, row.mediaStoreId, row.generationModified, instant)
+                if (instant == embedded.localMillis) {
+                    wanted += PendingDateEntity(volume, row.kind, row.mediaStoreId, row.generationModified, instant)
+                }
             }
-            val pending = ArrayList<PendingDateEntity>(wanted.size)
-            for ((kind, group) in wanted.groupBy(PendingDateEntity::kind)) {
-                val indexed = store.indexed(volume, kind, epoch, group.map(PendingDateEntity::mediaStoreId))
-                group.filterTo(pending) { it.needed(indexed[it.mediaStoreId], it.mediaStoreId in embeddedIds) }
-            }
+            val indexed = if (wanted.isEmpty()) emptyMap()
+            else store.indexed(volume, MediaKind.IMAGE, epoch, wanted.map(PendingDateEntity::mediaStoreId))
+            val pending = wanted.filter { it.needed(indexed[it.mediaStoreId]) }
             if (cache.isNotEmpty() || pending.isNotEmpty()) store.save(cache, pending)
             val live = state.value as? LibraryState.Ready
             if (live == null || live.refreshing || live.visibility?.accessEpoch != epoch) return false
         }
-        completed += volume
-        highestGeneration[volume] = top
-        if (full) store.markRuleCurrent(volume)
+        val next = DateRuleStateEntity(volume, TIMELINE_DATE_RULE_VERSION, minOf(top, retryAfter), epoch, version, scope.images)
+        if (next != stored) store.savePass(next)
         return true
     }
 
@@ -213,12 +205,18 @@ class CaptureDateResolver internal constructor(
         row: DateRow,
         cached: Map<Long, CaptureDateEntity>,
         cache: MutableList<CaptureDateEntity>,
-        now: Long,
+        failed: () -> Unit,
     ): EmbeddedCaptureDate? {
         val known = cached[row.mediaStoreId]?.takeIf { it.matches(row.dateModifiedSeconds, row.size) }
         if (known != null) return known.embeddedFor(row.dateModifiedSeconds, row.size)
         if (row.mimeType.lowercase() in UNPROBED_MIME_TYPES) return null
-        val probe = source.probe(volume, row.mediaStoreId, now) as? CaptureProbe.Read ?: return null
+        val key = volume to row.mediaStoreId
+        val probe = (if (key in failedReads) CaptureProbe.Failed else source.probe(volume, row.mediaStoreId)) as? CaptureProbe.Read
+        if (probe == null) {
+            failedReads += key
+            failed()
+            return null
+        }
         cache += CaptureDateEntity(
             volume, MediaKind.IMAGE, row.mediaStoreId, row.dateModifiedSeconds, row.size,
             probe.date?.localMillis, probe.date?.weak == true, probe.date?.offsetSeconds,
@@ -241,7 +239,7 @@ class CaptureDateResolver internal constructor(
     }
 }
 
-private fun PendingDateEntity.needed(indexed: IndexedDate?, fromFile: Boolean): Boolean = when {
-    indexed == null || indexed.generationModified < generationModified -> fromFile
-    else -> indexed.generationModified == generationModified && indexed.timelineInstant != timelineInstant
+private fun PendingDateEntity.needed(indexed: IndexedDate?): Boolean = when {
+    indexed == null || indexed.generationModified < generationModified -> true
+    else -> indexed.generationModified == generationModified && abs(indexed.timelineInstant - timelineInstant) >= SAME_SECOND_MILLIS
 }

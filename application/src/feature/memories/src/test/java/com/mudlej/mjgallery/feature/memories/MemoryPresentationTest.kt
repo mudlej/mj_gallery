@@ -53,7 +53,11 @@ class MemoryPresentationTest {
 
     @Test
     fun `an album path is isolated left to right and a root has none`() {
-        assertEquals("\u2066DCIM/Camera\u2069", memoryAlbumPath(AlbumId("external_primary", "DCIM/Camera/")))
+        assertEquals("\u2066\u2068DCIM\u2069/\u2068Camera\u2069\u2069", memoryAlbumPath(AlbumId("external_primary", "DCIM/Camera/")))
+        assertEquals(
+            "\u2066\u2068Pictures\u2069/\u2068رحلة\u2069/\u2068صور\u2069\u2069",
+            memoryAlbumPath(AlbumId("external_primary", "Pictures/رحلة/صور/")),
+        )
         assertNull(memoryAlbumPath(AlbumId("external_primary", "")))
     }
 

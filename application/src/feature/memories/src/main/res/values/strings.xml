@@ -44,7 +44,7 @@
     <string name="memories_choose_albums">Choose albums</string>
     <string name="memories_albums_title">Albums in Memories</string>
     <string name="memories_albums_message">Memories use these albums.</string>
-    <string name="memories_albums_reset">Reset to Camera and Screenshots</string>
+    <string name="memories_albums_reset">Reset to Camera</string>
     <string name="memories_albums_loading">Loading albums.</string>
     <string name="memories_albums_unavailable">Albums are unavailable.</string>
     <string name="memories_albums_none">No albums yet.</string>

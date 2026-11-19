@@ -2,4 +2,5 @@
 <resources>
     <string name="settings_ask_share">السؤال عن طريقة المشاركة</string>
     <string name="settings_ask_share_summary">السؤال عمّا إذا كنت تريد مشاركة الملف الأصلي أو نسخة دون بيانات وصفية. لإيقاف السؤال، حدّد «تذكّر اختياري» عند المشاركة.</string>
+    <string name="settings_keywords_ask_share">مشاركة بيانات وصفية موقع خصوصية أصلي نسخة تذكر اختيار</string>
 </resources>

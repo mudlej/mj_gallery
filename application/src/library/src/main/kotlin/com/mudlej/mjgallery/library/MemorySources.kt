@@ -57,7 +57,7 @@ class RoomMemorySources @Inject constructor(private val database: LibraryDatabas
                         itemCount = row.album.itemCount,
                         cover = row.album.toCatalogItem(0, snapshot.presentationRevision).summary.cover,
                         included = row.included,
-                        suggested = row.album.pinRank < 2,
+                        suggested = row.album.pinRank == 0,
                     )
                 }.right()
             }

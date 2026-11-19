@@ -5,7 +5,9 @@ import com.mudlej.mjgallery.diagnostics.DiagnosticEvent
 import com.mudlej.mjgallery.diagnostics.DiagnosticSink
 import com.mudlej.mjgallery.domain.media.EmbeddedCaptureDate
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.TIMELINE_DATE_RULE_VERSION
 import com.mudlej.mjgallery.library.db.CaptureDateEntity
+import com.mudlej.mjgallery.library.db.DateRuleStateEntity
 import com.mudlej.mjgallery.library.db.PendingDateEntity
 import java.time.ZoneOffset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -35,7 +37,7 @@ class CaptureDateContainmentTest {
                 source = object : CaptureDateSource {
                     override fun rows(volumeName: String, kind: MediaKind, generationAfter: Long?) =
                         if (kind == MediaKind.IMAGE) listOf(row) else emptyList()
-                    override fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long) =
+                    override fun probe(volumeName: String, mediaStoreId: Long) =
                         CaptureProbe.Read(EmbeddedCaptureDate(1_500_000_000_000L, weak = false))
                 },
                 store = store,
@@ -45,7 +47,7 @@ class CaptureDateContainmentTest {
                 settleMillis = 0,
                 diagnostics = object : DiagnosticSink { override fun record(event: DiagnosticEvent) { events += event } },
             )
-            store.markRuleCurrent(volume)
+            store.savePass(DateRuleStateEntity(volume, TIMELINE_DATE_RULE_VERSION))
             resolver.start(backgroundScope)
 
             state.value = LibraryState.Ready(FULL, 1, 1, visibility = LibraryVisibility(epoch, mapOf(volume to "v1")))

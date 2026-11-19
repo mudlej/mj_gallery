@@ -56,9 +56,9 @@
     <string name="memories_choose_albums">اختيار الألبومات</string>
     <string name="memories_albums_title">الألبومات في الذكريات</string>
     <string name="memories_albums_message">تستخدم الذكريات هذه الألبومات.</string>
-    <string name="memories_albums_reset">إعادة التعيين إلى الكاميرا ولقطات الشاشة</string>
+    <string name="memories_albums_reset">إعادة التعيين إلى الكاميرا</string>
     <string name="memories_albums_loading">جارٍ تحميل الألبومات.</string>
     <string name="memories_albums_unavailable">الألبومات غير متاحة.</string>
     <string name="memories_albums_none">لا توجد ألبومات بعد.</string>
-    <string name="memories_album_internal_storage">وحدة التخزين الداخلية</string>
+    <string name="memories_album_internal_storage">داخلي</string>
 </resources>

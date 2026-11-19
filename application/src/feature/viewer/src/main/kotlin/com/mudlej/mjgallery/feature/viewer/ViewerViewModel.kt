@@ -209,7 +209,7 @@ class ViewerViewModel internal constructor(
         val index = current.pages.indexOfFirst { it.media.key == request.item.key }
         val next = current.pages.getOrNull(index + 1)?.media ?: current.pages.getOrNull(index - 1)?.media
         viewModelScope.launch {
-            val changed = try { change(listOf(request.item.key)) } catch (_: android.database.sqlite.SQLiteException) {
+            val changed = try { withContext(NonCancellable) { change(listOf(request.item.key)) } } catch (_: android.database.sqlite.SQLiteException) {
                 mutableMessages.trySend(failure)
                 0
             }

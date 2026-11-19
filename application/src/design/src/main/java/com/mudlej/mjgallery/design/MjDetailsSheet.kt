@@ -2,6 +2,7 @@ package com.mudlej.mjgallery.design
 
 import android.content.ClipData
 import android.os.Build
+import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,13 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 fun ltrIsolated(text: String): String = "${Char(0x2066)}$text${Char(0x2069)}"
+
+fun ltrSegmentsIsolated(path: String): String =
+    ltrIsolated(path.split('/').joinToString("/") { if (it.isEmpty()) it else "${Char(0x2068)}$it${Char(0x2069)}" })
+
+fun sensitiveClip(label: String, text: String): ClipData = ClipData.newPlainText(label, text).apply {
+    description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+}
 
 fun withoutBidiControls(text: String): String = text.filterNot {
     it.code == 0x061C || it.code in 0x200E..0x200F || it.code in 0x202A..0x202E || it.code in 0x2066..0x2069
@@ -92,7 +100,7 @@ fun MjDetailsRow(label: String, value: String?, modifier: Modifier = Modifier, l
     val copy = {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         scope.launch {
-            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(label, withoutBidiControls(value))))
+            clipboard.setClipEntry(ClipEntry(sensitiveClip(label, withoutBidiControls(value))))
             if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
         }
         Unit
@@ -104,6 +112,6 @@ fun MjDetailsRow(label: String, value: String?, modifier: Modifier = Modifier, l
         }
         .padding(horizontal = 24.dp, vertical = 6.dp)) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(if (ltr) ltrIsolated(value) else value, style = MaterialTheme.typography.bodyLarge)
+        Text(if (ltr) ltrSegmentsIsolated(value) else value, style = MaterialTheme.typography.bodyLarge)
     }
 }

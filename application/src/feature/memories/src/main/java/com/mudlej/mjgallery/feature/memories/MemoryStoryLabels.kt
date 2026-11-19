@@ -41,7 +41,7 @@ internal data class MemoryStoryLabels(
 internal fun memoryStoryLabels(state: MemoryStoryState, formats: MemoryStoryFormats, cards: MemoryFormats): MemoryStoryLabels {
     val milestone = state.cohort?.let { memoryMilestoneLabel(it.milestone, cards) }.orEmpty()
     val item = state.item
-    val dateTime = if (item == null) "" else stringResource(
+    val dateTime = if (item == null || state.removed) "" else stringResource(
         R.string.memories_story_date_time, formats.date(item.timelineInstant), formats.time(item.timelineInstant),
     )
     val ordinal = formats.number((state.ordinal + 1).coerceIn(1, state.count.coerceAtLeast(1)))

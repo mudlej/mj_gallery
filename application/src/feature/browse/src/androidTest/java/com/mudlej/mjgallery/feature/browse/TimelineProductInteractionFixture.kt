@@ -264,7 +264,10 @@ internal class TimelineProductInteractionFixture {
             val rows = (handle.top until handle.bottom).filter { y ->
                 screenshot.getPixel(if (rtl) handle.left + 4 else handle.right - 4, y) == thumbColor
             }
-            assertTrue("Expected one 44px thumb fill (allowing its 1px border), got rows=$rows", rows.size in 42..44)
+            assertTrue(
+                "Expected one 44px thumb: 42 fill rows inside its 1px edges, 41 at a subpixel offset; got rows=$rows",
+                rows.size in 41..44,
+            )
             assertEquals("Thumb fill must be contiguous", rows.size, rows.last() - rows.first() + 1)
             return Rect(if (rtl) handle.left else handle.right - 32, rows.first(),
                 if (rtl) handle.left + 32 else handle.right, rows.last() + 1)

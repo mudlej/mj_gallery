@@ -62,7 +62,7 @@ class MediaSelectionAndShareTest {
             model.review(listOf(a, a))
             assertTrue(validator.requests.isEmpty())
             assertEquals(listOf(a), (model.state.value as MediaShareState.Review).items)
-            model.confirm(); model.confirm()
+            model.confirm(MediaShareMode.ORIGINAL); model.confirm(MediaShareMode.ORIGINAL)
             assertEquals(listOf(listOf(a)), validator.requests)
             val ready = model.state.value as MediaShareState.Ready
             assertEquals(listOf(a), model.claim(ready.id)?.items)
@@ -75,7 +75,7 @@ class MediaSelectionAndShareTest {
         val validator = Validator().apply { rejected = setOf(b.key) }
         val model = MediaShareViewModel(validator, Exporter(), ConfirmStore())
         try {
-            model.review(listOf(a, b)); model.confirm()
+            model.review(listOf(a, b)); model.confirm(MediaShareMode.ORIGINAL)
             val partial = model.state.value as MediaShareState.Partial
             assertEquals(listOf(a), partial.result.readable)
             assertEquals(listOf(b), partial.result.rejected.map { it.item })
@@ -92,7 +92,7 @@ class MediaSelectionAndShareTest {
             override suspend fun validate(items: List<MediaTile>) = pending.await()
         }, Exporter(), ConfirmStore())
         try {
-            model.review(listOf(a)); model.confirm()
+            model.review(listOf(a)); model.confirm(MediaShareMode.ORIGINAL)
             model.dismiss()
             pending.complete(MediaShareValidation(listOf(a), emptyList()))
             assertEquals(MediaShareState.Idle, model.state.value)
@@ -103,7 +103,7 @@ class MediaSelectionAndShareTest {
         val validator = Validator()
         val model = MediaShareViewModel(validator, Exporter(), ConfirmStore())
         try {
-            model.review(listOf(a, b)); model.confirm()
+            model.review(listOf(a, b)); model.confirm(MediaShareMode.ORIGINAL)
             val ready = model.state.value as MediaShareState.Ready
             validator.rejected = setOf(b.key)
 
@@ -125,7 +125,7 @@ class MediaSelectionAndShareTest {
         val validator = Validator()
         val model = MediaShareViewModel(validator, Exporter(), ConfirmStore())
         try {
-            model.review(listOf(a)); model.confirm()
+            model.review(listOf(a)); model.confirm(MediaShareMode.ORIGINAL)
             val ready = model.state.value as MediaShareState.Ready
             validator.rejected = setOf(a.key)
             assertNull(model.claim(ready.id))
@@ -142,7 +142,7 @@ class MediaSelectionAndShareTest {
         val validator = Validator()
         val model = MediaShareViewModel(validator, Exporter(), ConfirmStore())
         try {
-            model.review(listOf(a)); model.confirm()
+            model.review(listOf(a)); model.confirm(MediaShareMode.ORIGINAL)
             val ready = model.state.value as MediaShareState.Ready
             val pending = CompletableDeferred<MediaShareValidation>()
             validator.pending = pending
@@ -160,7 +160,7 @@ class MediaSelectionAndShareTest {
         val validator = Validator()
         val model = MediaShareViewModel(validator, Exporter(), ConfirmStore())
         try {
-            model.review(listOf(a)); model.confirm()
+            model.review(listOf(a)); model.confirm(MediaShareMode.ORIGINAL)
             val ready = model.state.value as MediaShareState.Ready
             assertNull(model.claim(ready.id + 1))
             assertEquals(1, validator.requests.size)

@@ -31,6 +31,7 @@ class CaptureDatePassInstalledTest {
         val resolver = context.contentResolver
         val uris = ArrayList<Uri>()
         val pickups = ArrayList<Long>()
+        val duringPass = ArrayList<Long>()
         val launched = SystemClock.elapsedRealtime()
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
@@ -48,17 +49,23 @@ class CaptureDatePassInstalledTest {
                         checked = SystemClock.elapsedRealtime()
                         if (passDone(context)) break
                     }
-                    if (ready != 0L && pickups.size < 10 && SystemClock.elapsedRealtime() - ready > 5_000L * (pickups.size + 1)) {
-                        pickups += publishAndWait(application, uris)
+                    if (ready != 0L && pickups.size < 20 && SystemClock.elapsedRealtime() - ready > 1_000L * (pickups.size + 1)) {
+                        val running = !passDone(context)
+                        val pickup = publishAndWait(application, uris)
+                        pickups += pickup
+                        if (running) duringPass += pickup
                     }
                     SystemClock.sleep(50)
                 }
                 val done = SystemClock.elapsedRealtime()
+                check(ready != 0L) { "the library never became ready" }
                 assumeTrue("no seeded corpus", items >= 1_000)
                 Log.i(TAG, "exifPass items=$items indexedAfterLaunch=${ready - launched}ms passWithSettle=${done - ready}ms " +
-                    "pending=${application.captureDates.pending.value} pickupDuringPass=${pickups.sorted()} " +
-                    "median=${pickups.sorted().getOrNull(pickups.size / 2)}")
+                    "pending=${application.captureDates.pending.value} pickupDuringPass=${duringPass.sorted()} " +
+                    "median=${duringPass.sorted().getOrNull(duringPass.size / 2)}")
                 check(passDone(context)) { "the pass did not finish" }
+                check(pickups.none { it < 0L }) { "a published photo was not picked up within 10 s: $pickups" }
+                check(duringPass.size >= 3) { "only ${duringPass.size} pickups were measured while the pass ran" }
             }
         } finally {
             uris.forEach { resolver.delete(it, null, null) }

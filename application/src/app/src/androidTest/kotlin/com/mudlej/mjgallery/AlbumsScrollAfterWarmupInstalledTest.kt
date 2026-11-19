@@ -64,6 +64,8 @@ class AlbumsScrollAfterWarmupInstalledTest {
         }
         fun library() = (context.applicationContext as MjGalleryApplication).libraryCoordinator.state.value
         try {
+            (context.applicationContext as MjGalleryApplication).libraryCoordinator
+                .requestRefresh(com.mudlej.mjgallery.library.RefreshTrigger.PERMISSION_RESULT)
             val initial = SystemClock.uptimeMillis() + 30_000
             while (SystemClock.uptimeMillis() < initial && library() !is LibraryState.Ready) SystemClock.sleep(50)
             val before = (library() as LibraryState.Ready).itemCount

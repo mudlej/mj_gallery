@@ -1,6 +1,10 @@
 package com.mudlej.mjgallery
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
 
 internal class InstalledShellScenarioFixture private constructor(
     val ui: InstalledUiFixture,
@@ -8,6 +12,17 @@ internal class InstalledShellScenarioFixture private constructor(
     val activity: InstalledActivityFixture,
     val shell: InstalledShellFixture,
 ) : AutoCloseable {
+    fun assumeNoInheritedMediaAccess() {
+        val context = ui.instrumentation.targetContext
+        val granted = buildList {
+            add(Manifest.permission.READ_EXTERNAL_STORAGE)
+            if (Build.VERSION.SDK_INT >= 33) addAll(listOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO))
+            if (Build.VERSION.SDK_INT >= 34) add(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+        }.filter { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+        assumeTrue("Needs the first-run no-media-access state, but an earlier test in this instrumentation process " +
+            "granted $granted and revoking would kill it; run this class alone", granted.isEmpty())
+    }
+
     override fun close() {
         closeInstalledFixtures(
             "app-owned preferences and Activity" to activity,

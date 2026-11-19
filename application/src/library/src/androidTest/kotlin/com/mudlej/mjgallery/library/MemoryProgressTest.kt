@@ -88,7 +88,7 @@ class MemoryProgressTest {
         } finally { library.close() }
     }
 
-    @Test fun stateBelongsToOneLocalDayAndZone(): Unit = runBlocking {
+    @Test fun stateBelongsToOneLocalDayWhateverTheZone(): Unit = runBlocking {
         val library = MemoriesTestLibrary()
         try {
             library.publish(library.rows())
@@ -108,22 +108,30 @@ class MemoryProgressTest {
             fun stored() = library.rowCount("memory_progress") to library.rowCount("memory_seen_item")
 
             complete()
-            for (card in listOf(library.cards(tomorrow).single(), library.cards(today, dubai).single())) {
+            library.cards(tomorrow).single().let { card ->
                 assertEquals(6, card.count)
                 assertFalse(card.seen)
                 assertNull(card.resume)
             }
-            assertEquals(Unit.right(), library.progress.purgeObsolete(today, library.zone))
+            library.cards(today, dubai).single().let { card ->
+                assertTrue(card.seen)
+                assertResume(image(2), 1, 5, card.resume)
+            }
+            assertEquals(Unit.right(), library.progress.purgeObsolete(today))
             assertEquals(1 to 6, stored())
             assertTrue(library.cards(today).single().seen)
 
-            library.progress.purgeObsolete(tomorrow, library.zone)
+            val inDubai = library.cohort(MONTHS, 3, today, dubai)
+            library.progress.saveResume(inDubai, today, image(3), 9)
+            assertEquals(1 to 6, stored())
+            library.cards(today, dubai).single().let { card ->
+                assertTrue(card.seen)
+                assertResume(image(3), 2, 9, card.resume)
+            }
+
+            library.progress.purgeObsolete(tomorrow)
             assertEquals(0 to 0, stored())
             assertFalse(library.cards(today).single().seen)
-
-            complete()
-            library.progress.purgeObsolete(today, dubai)
-            assertEquals(0 to 0, stored())
 
             complete()
             library.progress.saveResume(library.cohort(MONTHS, 3, tomorrow), tomorrow, image(3), 9)

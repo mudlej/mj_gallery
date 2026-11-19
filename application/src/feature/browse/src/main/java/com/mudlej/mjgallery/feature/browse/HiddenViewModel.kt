@@ -15,8 +15,11 @@ import com.mudlej.mjgallery.library.HiddenMedia
 import com.mudlej.mjgallery.library.HiddenMediaItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,13 +27,16 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal sealed interface HiddenState {
     data object Loading : HiddenState
@@ -52,7 +58,12 @@ internal sealed interface HiddenAlbumState {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
-class HiddenViewModel @Inject constructor(private val hidden: HiddenMedia) : ViewModel() {
+class HiddenViewModel internal constructor(
+    private val hidden: HiddenMedia,
+    private val background: CoroutineDispatcher,
+) : ViewModel() {
+    @Inject constructor(hidden: HiddenMedia) : this(hidden, Dispatchers.Default)
+
     private val mutableState = MutableStateFlow<HiddenState>(HiddenState.Loading)
     internal val state: StateFlow<HiddenState> = mutableState.asStateFlow()
     private val mutableReceipt = MutableStateFlow<ViewerReturnReceipt?>(null)
@@ -68,7 +79,7 @@ class HiddenViewModel @Inject constructor(private val hidden: HiddenMedia) : Vie
                     is Either.Left -> HiddenAlbumState.Failed
                     is Either.Right -> HiddenAlbumState.Ready(result.value.items, result.value.unhideCount)
                 }
-            }.onStart { emit(HiddenAlbumState.Loading) }
+            }.distinctUntilChanged().flowOn(background).onStart { emit(HiddenAlbumState.Loading) }
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, HiddenAlbumState.Loading)
 
@@ -103,14 +114,15 @@ class HiddenViewModel @Inject constructor(private val hidden: HiddenMedia) : Vie
         observing?.cancel()
         observing = viewModelScope.launch {
             try { hidden.prune() } catch (_: SQLiteException) {}
-            hidden.observe().collect { result ->
-                mutableState.value = when (result) {
+            hidden.observe().map { result ->
+                when (result) {
                     is Either.Left -> HiddenState.Failed
-                    is Either.Right -> result.value.ready().also { ready ->
-                        val open = openAlbum.value
-                        if (open != null && ready.albums.none { it.album == open }) openAlbum.value = null
-                    }
+                    is Either.Right -> result.value.ready()
                 }
+            }.distinctUntilChanged().flowOn(background).collect { state ->
+                val open = openAlbum.value
+                if (state is HiddenState.Ready && open != null && state.albums.none { it.album == open }) openAlbum.value = null
+                mutableState.value = state
             }
         }
     }
@@ -121,7 +133,7 @@ class HiddenViewModel @Inject constructor(private val hidden: HiddenMedia) : Vie
     fun unhide(items: List<MediaTile>, done: () -> Unit) {
         viewModelScope.launch {
             try {
-                hidden.unhide(items.map { it.key })
+                withContext(NonCancellable) { hidden.unhide(items.map { it.key }) }
             } catch (_: SQLiteException) {
                 failures.trySend(Unit)
                 return@launch
@@ -134,7 +146,7 @@ class HiddenViewModel @Inject constructor(private val hidden: HiddenMedia) : Vie
         viewModelScope.launch {
             mutableWorking.value = true
             try {
-                hidden.unhideAlbum(album)
+                withContext(NonCancellable) { hidden.unhideAlbum(album) }
             } catch (_: SQLiteException) {
                 failures.trySend(Unit)
                 return@launch

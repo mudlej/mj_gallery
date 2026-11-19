@@ -10,6 +10,7 @@ import com.mudlej.mjgallery.domain.memories.MemoryMilestoneUnit
 import com.mudlej.mjgallery.domain.memories.memoryCohorts
 import com.mudlej.mjgallery.library.db.MediaItemEntity
 import com.mudlej.mjgallery.library.db.ReconcileStagingEntity
+import com.mudlej.mjgallery.library.db.descendingTimelineComponent
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.flow.first
@@ -43,26 +44,32 @@ internal class MemoriesTestLibrary(val zone: ZoneId = ZoneId.of("Asia/Kolkata"))
     suspend fun remove(id: Long, kind: MediaKind = MediaKind.IMAGE) = assertTrue(
         fixture.publication.commitExact(epoch, FULL_ACCESS, fixture.volume(PRIMARY, epoch), null, kind, id))
 
+    fun redate(id: Long, instant: Long) = database.openHelper.writableDatabase.execSQL(
+        "UPDATE media_item SET timelineInstant = ?, timelineSortInstant = ? WHERE volumeName = ? AND mediaStoreId = ?",
+        arrayOf<Any>(instant, descendingTimelineComponent(instant), PRIMARY, id),
+    )
+
     fun cohort(unit: MemoryMilestoneUnit, amount: Int, today: LocalDate, zone: ZoneId = this.zone): MemoryCohort =
         memoryCohorts(today, 1970, zone.id).single { it.milestone == MemoryMilestone(unit, amount) }
 
     suspend fun cards(today: LocalDate, zone: ZoneId = this.zone): List<MemoryCard> =
         requireNotNull(reader.observeCards(today, zone).first().getOrNull())
 
-    suspend fun story(cohort: MemoryCohort, anchor: TimelinePosition?): MemoryStoryWindow =
-        requireNotNull(reader.observeStory(cohort, anchor).first().getOrNull())
+    suspend fun story(cohort: MemoryCohort, anchor: TimelinePosition?, members: MemoryStoryMembers? = null): MemoryStoryWindow =
+        requireNotNull(reader.observeStory(cohort, anchor, members).first().getOrNull())
 
     suspend fun choices(): List<MemoryAlbumChoice> = requireNotNull(sources.observeChoices().first().getOrNull())
 
     suspend fun play(cohort: MemoryCohort): List<MediaTile> {
         val played = ArrayList<MediaTile>()
         var window = story(cohort, null)
+        val members = window.members
         while (true) {
             val current = window.current ?: return played
             assertEquals(played.size, window.ordinal)
             assertEquals(played.takeLast(12), window.before)
             played += current
-            window = story(cohort, position(window.after.firstOrNull() ?: return played))
+            window = story(cohort, position(window.after.firstOrNull() ?: return played), members)
         }
     }
 

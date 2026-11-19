@@ -265,7 +265,6 @@ fun MemoryStoryScreen(
                 alpha = chrome * (1f - gestures.fraction * CHROME_DRAG_FADE).coerceIn(0f, 1f)
             }.then(chromeModifier),
         ) {
-            MemoryStoryScrims()
             if (state.item != null && (chromeShown || chrome > 0f)) {
                 MemoryStoryHeader(
                     state = state,
@@ -280,8 +279,8 @@ fun MemoryStoryScreen(
                     onPrevious = actions.previous,
                     onNext = actions.next,
                     onTogglePlay = actions.togglePlay,
-                    onShare = { state.item?.let(actions.share) },
-                    onOpenInViewer = { state.item?.let(actions.openInViewer) },
+                    onShare = { state.item?.takeIf { !state.unavailable }?.let(actions.share) },
+                    onOpenInViewer = { state.item?.takeIf { !state.unavailable }?.let(actions.openInViewer) },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }

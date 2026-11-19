@@ -2,6 +2,7 @@ package com.mudlej.mjgallery
 
 import android.Manifest
 import android.content.ContentValues
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
 import android.provider.MediaStore
@@ -19,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -33,13 +35,12 @@ class LibraryForegroundRefreshTest {
         val application = context.applicationContext as MjGalleryApplication
         val resolver = context.contentResolver
         val device = UiDevice.getInstance(instrumentation)
+        assumeTrue("Needs selected-only access, but an earlier test in this instrumentation process granted full " +
+            "image access and revoking it would kill the process; run this class alone", Build.VERSION.SDK_INT < 34 ||
+            context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED)
         val idleTimeout = Configurator.getInstance().waitForIdleTimeout
         Configurator.getInstance().waitForIdleTimeout = 0
         if (Build.VERSION.SDK_INT >= 34) {
-            instrumentation.uiAutomation.revokeRuntimePermission(
-                context.packageName,
-                Manifest.permission.READ_MEDIA_IMAGES,
-            )
             instrumentation.uiAutomation.grantRuntimePermission(
                 context.packageName,
                 Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,

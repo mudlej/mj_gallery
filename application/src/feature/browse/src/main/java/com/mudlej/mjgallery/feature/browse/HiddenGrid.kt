@@ -178,8 +178,9 @@ private fun HiddenMediaTile(media: MediaTile, index: Int, count: Int, preview: T
 @Composable
 private fun HiddenAlbumTile(album: HiddenAlbum, name: String, renderer: PreviewRenderer, tilePx: Int, onOpen: () -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
-    val count = pluralStringResource(R.plurals.browse_album_item_count, album.itemCount,
-        NumberFormat.getIntegerInstance(locale).format(album.itemCount))
+    val count = if (album.itemCount == 0) stringResource(R.string.browse_hidden_album_moved)
+        else pluralStringResource(R.plurals.browse_album_item_count, album.itemCount,
+            NumberFormat.getIntegerInstance(locale).format(album.itemCount))
     val description = stringResource(R.string.browse_album_description, name, count, album.album.displayContext())
     val failure = stringResource(R.string.browse_timeline_preview_unavailable)
     Column(Modifier.fillMaxWidth().clip(HiddenAlbumShape)

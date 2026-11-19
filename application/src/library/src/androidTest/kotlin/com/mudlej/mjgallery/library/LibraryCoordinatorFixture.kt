@@ -105,6 +105,7 @@ internal class FakeMediaStore : MediaStoreGateway {
     var fenceFailure: MediaStoreFailure? = null
     var canonicalRowsRead = 0
     var idSweepCalls = 0
+    val sweepAfterGenerations = mutableListOf<Long?>()
     val canonicalFailureVolumes = mutableSetOf<String>()
     val cancelCanonicalVolumes = mutableSetOf<String>()
 
@@ -122,7 +123,7 @@ internal class FakeMediaStore : MediaStoreGateway {
         snapshotRows.chunked(STAGE_BATCH).forEach { runSink.stage(it) }
         if (cancelAfterStage) throw CancellationException("controlled")
         snapshotRows.groupBy { it.volumeName to it.kind }.forEach { (identity, values) ->
-            values.filterNot { it.isPending || it.isTrashed }.map { it.mediaStoreId }.chunked(STAGE_BATCH).forEach {
+            values.filterNot { it.isPending }.map { it.mediaStoreId }.chunked(STAGE_BATCH).forEach {
                 runSink.markAccessible(identity.first, identity.second, it)
             }
             runSink.discardInaccessible(identity.first, identity.second)
@@ -176,10 +177,11 @@ internal class FakeMediaStore : MediaStoreGateway {
             }
         }.forEach { kind ->
             idSweepCalls++
+            sweepAfterGenerations += runSink.idSweepAfterGeneration
             runSink.markAccessible(
                 volumeName,
                 kind,
-                volumeRows.filter { it.kind == kind && !it.isPending && !it.isTrashed }
+                volumeRows.filter { it.kind == kind && !it.isPending && it.generationModified > (runSink.idSweepAfterGeneration ?: -1L) }
                     .map(StagedMedia::mediaStoreId),
             )
             runSink.discardInaccessible(volumeName, kind)

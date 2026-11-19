@@ -11,7 +11,7 @@
     <string name="browse_details_name">الاسم</string>
     <string name="browse_details_folder">المجلد</string>
     <string name="browse_details_storage">وحدة التخزين</string>
-    <string name="browse_details_storage_internal">الذاكرة الداخلية</string>
+    <string name="browse_details_storage_internal">داخلي</string>
     <string name="browse_details_type">النوع</string>
     <string name="browse_details_size">الحجم</string>
     <string name="browse_details_size_value">%1$s (%2$s)</string>

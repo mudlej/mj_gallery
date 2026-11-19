@@ -14,11 +14,14 @@ import com.mudlej.mjgallery.library.MemoriesTestLibrary.Companion.HOUR
 import com.mudlej.mjgallery.library.MemoriesTestLibrary.Companion.PRIMARY
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -157,7 +160,7 @@ class MemoriesReaderTest {
         } finally { library.close() }
     }
 
-    @Test fun theStoryWindowFollowsItsAnchorByKey(): Unit = runBlocking {
+    @Test fun theStoryWindowFollowsItsAnchorByKeyOverTheMembersItOpenedWith(): Unit = runBlocking {
         val library = MemoriesTestLibrary()
         try {
             val day = today.minusYears(1)
@@ -170,45 +173,120 @@ class MemoriesReaderTest {
             assertEquals(Triple(emptyList<Long>(), 1L, (2L..13L).toList()), start.ids())
             assertEquals(0 to 40, start.ordinal to start.count)
             assertEquals(library.fixture.timeline.presentationSnapshot()!!.presentationRevision, start.revision)
+            val members = requireNotNull(start.members)
+            assertEquals((1L..40L).map { key(PRIMARY, MediaKind.IMAGE, it) }, members.keys)
 
             val first = CompletableDeferred<MemoryStoryWindow>()
             val updated = async(Dispatchers.Default) {
-                library.reader.observeStory(cohort, anchor(20)).onEach { it.getOrNull()?.let(first::complete) }
-                    .first { it.getOrNull()?.count == 41 }.getOrNull()!!
+                library.reader.observeStory(cohort, anchor(20), members).onEach { it.getOrNull()?.let(first::complete) }
+                    .first { it.getOrNull()?.count == 39 }.getOrNull()!!
             }
             val middle = withTimeout(10_000) { first.await() }
             assertEquals(Triple((8L..19L).toList(), 20L, (21L..32L).toList()), middle.ids())
             assertEquals(19 to 40, middle.ordinal to middle.count)
+            assertEquals(members, middle.members)
 
             library.add(100, library.at(day, HOUR + 5_500L))
-            val shifted = withTimeout(10_000) { updated.await() }
-            assertEquals(middle.ids(), shifted.ids())
-            assertEquals(20, shifted.ordinal)
+            val kept = library.story(cohort, anchor(20), members)
+            assertEquals(Triple(middle.ids(), 19, 40), Triple(kept.ids(), kept.ordinal, kept.count))
+            assertEquals(20 to 41, library.story(cohort, anchor(20)).let { it.ordinal to it.count })
 
             library.remove(20)
-            val removed = library.story(cohort, anchor(20))
+            val removed = withTimeout(10_000) { updated.await() }
             assertEquals(Triple((8L..19L).toList(), null, (21L..32L).toList()), removed.ids())
-            assertEquals(20 to 40, removed.ordinal to removed.count)
+            assertEquals(19 to 39, removed.ordinal to removed.count)
 
             library.hidden.hide(listOf(key(PRIMARY, MediaKind.IMAGE, 21)))
-            val hidden = library.story(cohort, anchor(21))
+            val hidden = library.story(cohort, anchor(21), members)
             assertEquals(Triple((8L..19L).toList(), null, (22L..33L).toList()), hidden.ids())
-            assertEquals(20 to 39, hidden.ordinal to hidden.count)
+            assertEquals(19 to 38, hidden.ordinal to hidden.count)
 
-            val moved = library.story(cohort, TimelinePosition(library.at(day, 20 * HOUR), 0, key(PRIMARY, MediaKind.IMAGE, 30)))
+            val moved = library.story(cohort, TimelinePosition(library.at(day, 20 * HOUR), 0, key(PRIMARY, MediaKind.IMAGE, 30)), members)
             assertEquals(30L, moved.current?.key?.mediaStoreId)
-            assertEquals(28, moved.ordinal)
+            assertEquals(27, moved.ordinal)
 
-            val later = library.story(cohort, TimelinePosition(library.at(day.plusDays(1)), 0, key(PRIMARY, MediaKind.IMAGE, 999)))
-            assertEquals(Triple((29L..40L).toList(), null, emptyList<Long>()), later.ids())
-            assertEquals(39, later.ordinal)
-            val earlier = library.story(cohort, TimelinePosition(library.at(day) - 1, 0, key(PRIMARY, MediaKind.IMAGE, 999)))
-            assertEquals(Triple(emptyList<Long>(), null, listOf(1L, 2L, 3L, 4L, 5L, 100L, 6L, 7L, 8L, 9L, 10L, 11L)), earlier.ids())
-            assertEquals(0, earlier.ordinal)
+            val stranger = library.story(cohort, TimelinePosition(library.at(day.plusDays(1)), 0, key(PRIMARY, MediaKind.IMAGE, 999)), members)
+            assertEquals(Triple(emptyList<Long>(), null, (1L..12L).toList()), stranger.ids())
+            assertEquals(0 to 38, stranger.ordinal to stranger.count)
 
             val empty = library.story(library.cohort(MONTHS, 3, today), null)
             assertEquals(Triple(emptyList<Long>(), null, emptyList<Long>()), empty.ids())
             assertEquals(0 to 0, empty.ordinal to empty.count)
+        } finally { library.close() }
+    }
+
+    @Test fun aDateCorrectionNeitherAddsNorRemovesItemsOfAnOpenStory(): Unit = runBlocking {
+        val library = MemoriesTestLibrary()
+        try {
+            val day = today.minusYears(1)
+            library.publish((1L..5L).map { library.row(it, library.at(day, HOUR + it * 1_000L)) } +
+                library.row(6, library.at(day.plusDays(1), HOUR)))
+            val cohort = library.cohort(YEARS, 1, today)
+            fun MemoryStoryWindow.ids() = Triple(before.map { it.key.mediaStoreId }, current?.key?.mediaStoreId, after.map { it.key.mediaStoreId })
+            val opened = library.story(cohort, null)
+            val members = requireNotNull(opened.members)
+            val third = MemoriesTestLibrary.position(library.story(cohort, null, members).after[1])
+
+            library.redate(3, library.at(day.minusDays(1), 2 * HOUR))
+            library.redate(6, library.at(day, HOUR + 3_500L))
+            val corrected = library.story(cohort, third, members)
+            assertEquals(Triple(listOf(1L, 2L), 3L, listOf(4L, 5L)), corrected.ids())
+            assertEquals(2 to 5, corrected.ordinal to corrected.count)
+            assertEquals(library.at(day.minusDays(1), 2 * HOUR), corrected.current?.timelineInstant)
+            assertEquals(listOf(1L, 2L, 6L, 4L, 5L), library.play(cohort).map { it.key.mediaStoreId })
+
+            library.hidden.hide(listOf(key(PRIMARY, MediaKind.IMAGE, 4)))
+            val hidden = library.story(cohort, third, members)
+            assertEquals(Triple(listOf(1L, 2L), 3L, listOf(5L)), hidden.ids())
+            assertEquals(2 to 4, hidden.ordinal to hidden.count)
+            library.hidden.hide(listOf(key(PRIMARY, MediaKind.IMAGE, 3)))
+            assertEquals(Triple(listOf(1L, 2L), null, listOf(5L)), library.story(cohort, third, members).ids())
+        } finally { library.close() }
+    }
+
+    @Test fun aStoryOpenedAtAStartKeepsItsMembersThroughACorrectionAndANewItem(): Unit = runBlocking {
+        val library = MemoriesTestLibrary()
+        try {
+            val day = today.minusYears(1)
+            library.publish((1L..5L).map { library.row(it, library.at(day, HOUR + it * 1_000L)) })
+            val cohort = library.cohort(YEARS, 1, today)
+            fun MemoryStoryWindow.ids() = Triple(before.map { it.key.mediaStoreId }, current?.key?.mediaStoreId, after.map { it.key.mediaStoreId })
+            val resume = TimelinePosition(library.at(day, HOUR + 3_000L), 3, key(PRIMARY, MediaKind.IMAGE, 3))
+            val moved = library.at(day.minusDays(1), 2 * HOUR)
+            val first = CompletableDeferred<MemoryStoryWindow>()
+            val corrected = async(Dispatchers.Default) {
+                library.reader.observeStory(cohort, resume).onEach { it.getOrNull()?.let(first::complete) }
+                    .first { it.getOrNull()?.current?.timelineInstant == moved }.getOrNull()!!
+            }
+            val opened = withTimeout(10_000) { first.await() }
+            assertEquals(Triple(listOf(1L, 2L), 3L, listOf(4L, 5L)), opened.ids())
+
+            library.redate(3, moved)
+            library.add(6, library.at(day, HOUR + 3_500L))
+            val after = withTimeout(10_000) { corrected.await() }
+            assertEquals(Triple(listOf(1L, 2L), 3L, listOf(4L, 5L)), after.ids())
+            assertEquals(2 to 5, after.ordinal to after.count)
+            assertEquals(opened.members, after.members)
+        } finally { library.close() }
+    }
+
+    @Test fun aStoryDoesNotReadAgainForItsOwnProgressWrites(): Unit = runBlocking {
+        val library = MemoriesTestLibrary()
+        try {
+            val day = today.minusYears(1)
+            library.publish((1L..3L).map { library.row(it, library.at(day, HOUR + it * 1_000L)) })
+            val cohort = library.cohort(YEARS, 1, today)
+            val reads = AtomicInteger()
+            val watching = launch(Dispatchers.Default) { library.reader.storyChanges().collect { reads.incrementAndGet() } }
+            withTimeout(10_000) { while (reads.get() < 1) delay(10) }
+            library.progress.markSeen(cohort, today, listOf(key(PRIMARY, MediaKind.IMAGE, 1)))
+            library.progress.saveResume(cohort, today, key(PRIMARY, MediaKind.IMAGE, 1), 2_000)
+            library.progress.markCompleted(cohort, today)
+            delay(1_000)
+            assertEquals(1, reads.get())
+            library.add(4, library.at(day, HOUR + 4_000L))
+            withTimeout(10_000) { while (reads.get() < 2) delay(10) }
+            watching.cancel()
         } finally { library.close() }
     }
 }

@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Upsert
 import androidx.room.withTransaction
 import com.mudlej.mjgallery.domain.media.EmbeddedCaptureDate
+import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKind
 
 @Entity(tableName = "capture_date", primaryKeys = ["volumeName", "kind", "mediaStoreId"])
@@ -37,11 +38,20 @@ data class PendingDateEntity(
 )
 
 @Entity(tableName = "date_rule_state")
-data class DateRuleStateEntity(@PrimaryKey val volumeName: String, val ruleVersion: Int)
+data class DateRuleStateEntity(
+    @PrimaryKey val volumeName: String,
+    val ruleVersion: Int,
+    val passGeneration: Long? = null,
+    val passEpoch: Long? = null,
+    val passVersion: String? = null,
+    val passImages: MediaGrant? = null,
+)
 
 data class IndexedDate(val mediaStoreId: Long, val timelineInstant: Long, val generationModified: Long)
 
 data class PendingDateMove(val previous: Long, val next: Long)
+
+internal const val SAME_SECOND_MILLIS = 1_000L
 
 private const val PENDING_FOR_ITEM = """
     FROM pending_date AS p
@@ -54,7 +64,7 @@ internal const val EFFECTIVE = """
     CROSS JOIN media_item AS m
       ON m.volumeName = p.volumeName AND m.kind = p.kind AND m.mediaStoreId = p.mediaStoreId
     WHERE m.accessEpoch = :epoch AND m.generationModified = p.generationModified
-      AND m.timelineInstant != p.timelineInstant AND p.timelineInstant >= 0
+      AND abs(m.timelineInstant - p.timelineInstant) >= $SAME_SECOND_MILLIS AND p.timelineInstant >= 0
 """
 
 private const val VISIBLE_PENDING = """
@@ -83,7 +93,7 @@ internal const val MOVE_PENDING = """
       AND +accessEpoch = :epoch AND EXISTS (
         SELECT 1 $PENDING_FOR_ITEM
           AND p.generationModified = media_item.generationModified
-          AND p.timelineInstant != media_item.timelineInstant AND p.timelineInstant >= 0
+          AND abs(p.timelineInstant - media_item.timelineInstant) >= $SAME_SECOND_MILLIS AND p.timelineInstant >= 0
     )
 """
 
@@ -106,13 +116,29 @@ internal const val CARRY_APPLIED_INTO_STAGING = """
 private const val INDEXED_FOR_STAGED = """
     FROM media_item AS m
     WHERE m.volumeName = reconcile_staging.volumeName AND m.kind = reconcile_staging.kind
-      AND m.mediaStoreId = reconcile_staging.mediaStoreId AND m.generationModified = reconcile_staging.generationModified
+      AND m.mediaStoreId = reconcile_staging.mediaStoreId AND m.dateAdded = reconcile_staging.dateAdded
+      AND (m.generationModified = reconcile_staging.generationModified OR m.dateTakenMillis IS reconcile_staging.dateTakenMillis)
+"""
+
+private const val TRASHED_FOR_STAGED = """
+    FROM trash_item AS m
+    WHERE m.volumeName = reconcile_staging.volumeName AND m.kind = reconcile_staging.kind
+      AND m.mediaStoreId = reconcile_staging.mediaStoreId AND m.dateAdded = reconcile_staging.dateAdded
+      AND (m.generationModified = reconcile_staging.generationModified OR m.dateTakenMillis IS reconcile_staging.dateTakenMillis)
+"""
+
+private const val CARRIED_ROWS = """
+    WHERE runId = :runId AND volumeName = :volume AND kind = :kind AND mediaStoreId IN (:ids) AND fileDated = 0
 """
 
 internal const val CARRY_INDEXED_INTO_STAGING = """
     UPDATE reconcile_staging SET timelineInstant = (SELECT m.timelineInstant $INDEXED_FOR_STAGED)
-    WHERE runId = :runId AND volumeName = :volume AND kind = :kind AND mediaStoreId IN (:ids)
-      AND EXISTS (SELECT 1 $INDEXED_FOR_STAGED AND m.timelineInstant != reconcile_staging.timelineInstant)
+    $CARRIED_ROWS AND EXISTS (SELECT 1 $INDEXED_FOR_STAGED AND m.timelineInstant != reconcile_staging.timelineInstant)
+"""
+
+internal const val CARRY_TRASHED_INTO_STAGING = """
+    UPDATE reconcile_staging SET timelineInstant = (SELECT m.timelineInstant $TRASHED_FOR_STAGED)
+    $CARRIED_ROWS AND EXISTS (SELECT 1 $TRASHED_FOR_STAGED AND m.timelineInstant != reconcile_staging.timelineInstant)
 """
 
 @Dao
@@ -159,10 +185,10 @@ abstract class CaptureDateDao {
 
     @Query(CARRY_APPLIED_INTO_STAGING) internal abstract suspend fun carryAppliedIntoStaging(): Int
 
-    @Query("DELETE FROM pending_date") abstract suspend fun clearPending()
+    @Query("SELECT * FROM date_rule_state WHERE volumeName = :volume")
+    abstract suspend fun ruleState(volume: String): DateRuleStateEntity?
 
-    @Query("SELECT ruleVersion FROM date_rule_state WHERE volumeName = :volume")
-    abstract suspend fun ruleVersion(volume: String): Int?
+    @Query("DELETE FROM pending_date") abstract suspend fun clearPending()
 
     @Upsert abstract suspend fun markRule(state: DateRuleStateEntity)
 }

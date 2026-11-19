@@ -25,8 +25,8 @@
     <string name="browse_confirm_unhide_album_message_none">سيظهر مجددًا في الألبومات، مع كل ما يُضاف إليه لاحقًا.</string>
     <string name="browse_hidden_album_back">الرجوع إلى المخفية</string>
     <string name="browse_hidden_album_loading">جارٍ تحميل الألبوم…</string>
-    <string name="browse_hidden_album_empty_title">هذا الألبوم فارغ</string>
-    <string name="browse_hidden_album_empty_message">تظهر هنا الصور والفيديوهات التي تُحفظ فيه لاحقًا.</string>
+    <string name="browse_hidden_album_moved">نُقل أو أُعيدت تسميته</string>
+    <string name="browse_hidden_album_moved_message">لا يحتوي مجلده على صور أو فيديوهات الآن. إذا نقله تطبيق آخر أو أعاد تسميته، فستظهر عناصره مجددًا خارج «المخفية». أخفِ الألبوم مجددًا باسمه الجديد.</string>
     <string name="browse_hiding_album">جارٍ إخفاء الألبوم…</string>
     <string name="browse_unhiding_album">جارٍ إظهار الألبوم…</string>
 </resources>

@@ -19,6 +19,7 @@ import com.mudlej.mjgallery.domain.memories.MemoryMilestoneUnit
 import com.mudlej.mjgallery.library.MemoriesReader
 import com.mudlej.mjgallery.library.MemoryCard
 import com.mudlej.mjgallery.library.MemoryProgressStore
+import com.mudlej.mjgallery.library.MemoryStoryMembers
 import com.mudlej.mjgallery.library.MemoryStoryWindow
 import com.mudlej.mjgallery.library.TimelineReaderFailure
 import com.mudlej.mjgallery.media.AnimatedMediaEngine
@@ -336,6 +337,7 @@ class MemoryStoryViewModelTest {
         assertTrue(model.state.value.unavailable)
         assertNull(model.state.value.frame)
         assertEquals(0f, model.progress())
+        assertFalse(model.state.value.removed)
         scheduler.advanceTimeBy(60_000)
         scheduler.runCurrent()
         assertEquals(photos[1], model.state.value.item)
@@ -347,7 +349,7 @@ class MemoryStoryViewModelTest {
     }
 
     @Test
-    fun `the library changing keeps the item and updates the counter`() {
+    fun `the story keeps the members it opened with and the counter follows removals`() {
         val model = open(photos)
         scheduler.advanceTimeBy(5_000)
         show(model)
@@ -355,12 +357,17 @@ class MemoryStoryViewModelTest {
         reader.items.value = listOf(storyTile(0)) + photos
         scheduler.runCurrent()
         assertEquals(photos[1], model.state.value.item)
-        assertEquals(2 to 4, model.state.value.ordinal to model.state.value.count)
+        assertEquals(1 to 3, model.state.value.ordinal to model.state.value.count)
         assertEquals(0.2f, model.progress(), 0.0001f)
+        val opened = MemoryStoryMembers(photos.map { it.key })
+        assertNull(reader.requested.first())
+        assertEquals(listOf(opened), reader.requested.drop(1).distinct())
         reader.items.value = listOf(photos[0], photos[2])
         scheduler.runCurrent()
         assertEquals(photos[1], model.state.value.item)
         assertTrue(model.state.value.unavailable)
+        assertTrue(model.state.value.removed)
+        assertNull(model.state.value.frame)
         assertEquals(1 to 3, model.state.value.ordinal to model.state.value.count)
         reader.failure.value = TimelineReaderFailure.NOT_READY
         scheduler.runCurrent()
@@ -419,18 +426,29 @@ class MemoryStoryViewModelTest {
     private class FakeReader : MemoriesReader {
         val items = MutableStateFlow<List<MediaTile>>(emptyList())
         val failure = MutableStateFlow<TimelineReaderFailure?>(null)
+        val requested = mutableListOf<MemoryStoryMembers?>()
 
         override fun observeCards(today: LocalDate, zone: ZoneId): Flow<Either<TimelineReaderFailure, List<MemoryCard>>> = emptyFlow()
 
-        override fun observeStory(cohort: MemoryCohort, anchor: TimelinePosition?): Flow<Either<TimelineReaderFailure, MemoryStoryWindow>> =
-            kotlinx.coroutines.flow.combine(items, failure) { list, failed -> failed?.left() ?: window(list, anchor).right() }
+        override fun observeStory(
+            cohort: MemoryCohort,
+            anchor: TimelinePosition?,
+            members: MemoryStoryMembers?,
+        ): Flow<Either<TimelineReaderFailure, MemoryStoryWindow>> {
+            requested += members
+            return kotlinx.coroutines.flow.combine(items, failure) { list, failed ->
+                failed?.left() ?: window(list, anchor, members ?: MemoryStoryMembers(list.map { it.key })).right()
+            }
+        }
 
-        private fun window(list: List<MediaTile>, anchor: TimelinePosition?): MemoryStoryWindow {
+        private fun window(active: List<MediaTile>, anchor: TimelinePosition?, members: MemoryStoryMembers): MemoryStoryWindow {
+            val tiles = active.associateBy { it.key }
+            val list = members.keys.mapNotNull(tiles::get)
             val index = if (anchor == null) 0 else list.indexOfFirst { it.key == anchor.key }
-            if (list.isEmpty()) return MemoryStoryWindow(emptyList(), null, emptyList(), 0, 0, 1)
-            if (index >= 0) return storyWindow(list, index)
+            if (list.isEmpty()) return MemoryStoryWindow(emptyList(), null, emptyList(), 0, 0, 1, members)
+            if (index >= 0) return storyWindow(list, index).copy(members = members)
             val before = list.filter { it.timelineInstant < anchor!!.timelineInstant }
-            return MemoryStoryWindow(before, null, list - before.toSet(), before.size, list.size, 1)
+            return MemoryStoryWindow(before, null, list - before.toSet(), before.size, list.size, 1, members)
         }
     }
 
@@ -453,7 +471,7 @@ class MemoryStoryViewModelTest {
             return Unit.right()
         }
         override suspend fun clearResume(cohort: MemoryCohort) = Unit.right()
-        override suspend fun purgeObsolete(today: LocalDate, zone: ZoneId) = Unit.right()
+        override suspend fun purgeObsolete(today: LocalDate) = Unit.right()
     }
 
     private class FakeFrame(override val source: MediaTile, val width: Int, val height: Int) : ViewerFrame {

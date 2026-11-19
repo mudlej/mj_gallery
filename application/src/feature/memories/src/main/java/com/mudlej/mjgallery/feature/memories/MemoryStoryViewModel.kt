@@ -11,6 +11,7 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.memories.MemoryCohort
 import com.mudlej.mjgallery.library.MemoriesReader
 import com.mudlej.mjgallery.library.MemoryProgressStore
+import com.mudlej.mjgallery.library.MemoryStoryMembers
 import com.mudlej.mjgallery.library.TimelineReaderFailure
 import com.mudlej.mjgallery.media.AnimatedMediaEngine
 import com.mudlej.mjgallery.media.AnimatedMediaEngineFactory
@@ -44,6 +45,7 @@ data class MemoryStoryState(
     val frame: ViewerFrame? = null,
     val loading: Boolean = false,
     val unavailable: Boolean = false,
+    val removed: Boolean = false,
     val playing: Boolean = true,
     val advancing: Boolean = false,
     val muted: Boolean = true,
@@ -90,6 +92,7 @@ class MemoryStoryViewModel internal constructor(
     private var viewport: Pair<Int, Int>? = null
     private var observation: Job? = null
     private var observed: MediaKey? = null
+    private var members: MemoryStoryMembers? = null
     private var observing = false
     private var frame: ViewerFrame? = null
     private var frameWork: Job? = null
@@ -268,9 +271,12 @@ class MemoryStoryViewModel internal constructor(
         observing = true
         observed = anchor?.key
         observation = viewModelScope.launch {
-            reader.observeStory(story, anchor).collect { result ->
+            reader.observeStory(story, anchor, members).collect { result ->
                 when (result) {
-                    is Either.Right -> apply(machine.window(anchor?.key, result.value))
+                    is Either.Right -> {
+                        if (members == null) members = result.value.members
+                        apply(machine.window(anchor?.key, result.value))
+                    }
                     is Either.Left -> if (!result.value.isTransient()) {
                         machine.state.item?.key?.let(machine::failed)
                         reconcile()
@@ -437,6 +443,7 @@ class MemoryStoryViewModel internal constructor(
             frame = shown,
             loading = snapshot.item != null && snapshot.available && shown == null && !snapshot.displayed,
             unavailable = snapshot.item != null && !snapshot.available,
+            removed = snapshot.removed,
             playing = snapshot.playing,
             advancing = snapshot.advancing,
             muted = snapshot.muted,

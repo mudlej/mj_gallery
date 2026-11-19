@@ -30,6 +30,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -81,7 +82,7 @@ class MemoriesScreenTest {
             Localized("en-US", LayoutDirection.Ltr) { Screen(MemoriesScreenState.Ready(DAY, CARDS), onOpenMemory = { card, today -> opened += card.cohort to today }) }
         }
 
-        compose.onNodeWithText("On this day · Monday, November 16").assertIsDisplayed()
+        compose.onNodeWithText("On this day · Monday, November 16").assertIsDisplayed().assert(isHeading())
         val unfinished = compose.onNodeWithContentDescription("3 months ago, Sunday, August 16, 2026, 9 items, Continue, item 4 of 9")
         val seen = compose.onNodeWithContentDescription("1 year ago, Sunday, November 16, 2025, 1 item, Seen")
         val fresh = compose.onNodeWithContentDescription("2 years ago, Saturday, November 16, 2024, 2 items")
@@ -101,7 +102,11 @@ class MemoriesScreenTest {
         unfinished.performClick()
         compose.runOnIdle { assertEquals(listOf(CARDS[0].cohort to TODAY), opened) }
 
-        unfinished.performSemanticsAction(SemanticsActions.RequestFocus)
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        compose.waitUntil(5_000) {
+            unfinished.performSemanticsAction(SemanticsActions.RequestFocus)
+            unfinished.fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false }
+        }
         unfinished.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
         unfinished.performKeyInput { pressKey(Key.Spacebar) }
         compose.runOnIdle { assertEquals(List(3) { CARDS[0].cohort to TODAY }, opened) }

@@ -124,6 +124,78 @@ class MediaSelectionShareInstalledTest {
         }
     }
 
+    @Test fun rememberedWithoutMetadataSharesCopiesAndAsksForAFormatItCannotClean() {
+        InstalledShellScenarioFixture.launch().use { fixture ->
+            val ui = fixture.ui
+            val resolver = ui.instrumentation.targetContext.contentResolver
+            val sources = seed(fixture, video = false, exif = true) + bitmapFile(fixture)
+            try {
+                ui.clickSelectableText("Timeline")
+                item(fixture, sources[0], false).longClick()
+                ui.waitForText("1 selected")
+                shareButton(fixture).click()
+                ui.waitForText("Remember my choice").click()
+                ui.waitForText("Without metadata").click()
+                assertPrivate(receive(fixture), 1)
+                ui.device.pressBack()
+                ui.waitForText("1 selected")
+                shareButton(fixture).click()
+                assertPrivate(receive(fixture), 1)
+                ui.device.pressBack()
+                ui.waitForText("1 selected")
+                ui.device.pressBack()
+                ui.waitForRootNavigation()
+
+                item(fixture, sources[2], false).longClick()
+                ui.waitForText("1 selected")
+                shareButton(fixture).click()
+                ui.waitForText("Metadata can’t be removed from 1 item because of its file format. " +
+                    "Original files can include location, the date taken, and camera details.")
+                assertFalse(requireNotNull(ui.waitForText("Without metadata").parent).isEnabled)
+                assertFalse(ui.device.hasObject(By.text("Remember my choice")))
+                ui.waitForText("Original").click()
+                val report = receive(fixture)
+                assertTrue(report.first(), report.first().matches(Regex("Received 1 image/(x-ms-)?bmp read-only")))
+                assertTrue(report.filter { it.startsWith("content://") }.map(Uri::parse).single().authority == MediaStore.AUTHORITY)
+                ui.device.pressBack()
+                ui.waitForText("1 selected")
+            } finally { sources.forEach { resolver.delete(it, null, null) } }
+        }
+    }
+
+    private fun shareButton(fixture: InstalledShellScenarioFixture) =
+        requireNotNull(fixture.ui.device.wait(Until.findObject(By.desc("Share").enabled(true)), 5000))
+
+    private fun assertPrivate(report: List<String>, count: Int) {
+        val streams = report.filter { it.startsWith("content://") }.map(Uri::parse)
+        assertEquals(count, streams.size)
+        assertTrue("Copies must come from the private provider: $streams", streams.all { it.authority?.endsWith(".privateshare") == true })
+    }
+
+    private fun bitmapFile(fixture: InstalledShellScenarioFixture): Uri {
+        val resolver = fixture.ui.instrumentation.targetContext.contentResolver
+        val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.getContentUri("external_primary"), ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "Bmp${System.nanoTime()}.bmp")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Bmp${System.nanoTime()}/")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/bmp")
+            put(MediaStore.MediaColumns.DATE_TAKEN, System.currentTimeMillis() + 2 * 86_400_000)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }))
+        try {
+            val side = 16
+            val row = side * 3
+            val pixels = row * side
+            val bytes = java.nio.ByteBuffer.allocate(54 + pixels).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .put('B'.code.toByte()).put('M'.code.toByte()).putInt(54 + pixels).putInt(0).putInt(54)
+                .putInt(40).putInt(side).putInt(side).putShort(1).putShort(24).putInt(0).putInt(pixels)
+                .putInt(2835).putInt(2835).putInt(0).putInt(0)
+            repeat(side * side) { bytes.put(0xcc.toByte()).put(0x79).put(0x29) }
+            resolver.openOutputStream(uri).use { requireNotNull(it).write(bytes.array()) }
+            check(resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1)
+            return uri
+        } catch (failure: Throwable) { resolver.delete(uri, null, null); throw failure }
+    }
+
     private fun receive(fixture: InstalledShellScenarioFixture): List<String> {
         val ui = fixture.ui
         var receiver = ui.device.wait(Until.findObject(By.text("Share test")), 15000)

@@ -32,8 +32,8 @@ class CaptureDateResolverTest {
     private val fileTime = added * 1_000L
     private val embedded = 1_500_000_000_000L
     private val state = MutableStateFlow<LibraryState>(LibraryState.Bootstrapping)
-    private val source = Source()
-    private val store = Store()
+    private val source = FakeDateSource()
+    private val store = FakeDateStore(volume, fileTime)
     private var scope = full
     private var mounted = setOf(volume)
     private var republished = 0
@@ -188,38 +188,30 @@ class CaptureDateResolverTest {
     }
 
     @Test
-    fun `a changed date rule compares every image and video once and survives an interrupted pass`() = runTest {
-        store.ruleCurrent.clear()
+    fun `a changed date rule compares every image once, queues only file dates and survives an interrupted pass`() = runTest {
+        store.passes.clear()
         source.images[volume] = listOf(row(1), row(2, taken = 1_600_000_000_000L), row(3, name = "IMG_20240315_143022.jpg"))
         source.videos[volume] = listOf(row(4, kind = MediaKind.VIDEO, name = "VID_20240315_143022.mp4"))
-        source.dates[1] = null
+        source.dates[1] = EmbeddedCaptureDate(embedded, weak = false)
         source.dates[3] = null
         store.index[2] = IndexedDate(2, fileTime, 7)
         store.index[3] = IndexedDate(3, 1_710_513_022_000L, 7)
         source.onProbe = { state.value = (state.value as LibraryState.Ready).copy(refreshing = true) }
         start()
         ready()
-        assertFalse(volume in store.ruleCurrent)
+        assertFalse(store.ruleCurrent(volume))
         assertEquals(0, resolver.pending.value)
 
         source.onProbe = {}
         ready(revision = 2)
-        assertEquals(
-            listOf(Query(MediaKind.IMAGE, null), Query(MediaKind.VIDEO, null)),
-            source.queries.takeLast(2),
-        )
-        assertEquals(
-            mapOf(
-                2L to PendingDateEntity(volume, MediaKind.IMAGE, 2, 7, 1_600_000_000_000L),
-                4L to PendingDateEntity(volume, MediaKind.VIDEO, 4, 7, 1_710_513_022_000L),
-            ),
-            store.pending,
-        )
-        assertTrue(volume in store.ruleCurrent)
-        assertEquals(2, resolver.pending.value)
+        assertEquals(listOf(Query(MediaKind.IMAGE, null), Query(MediaKind.IMAGE, null)), source.queries)
+        assertEquals(mapOf(1L to PendingDateEntity(volume, MediaKind.IMAGE, 1, 7, embedded)), store.pending)
+        assertTrue(store.ruleCurrent(volume))
+        assertEquals(1, resolver.pending.value)
 
         ready(revision = 3)
-        assertEquals(Query(MediaKind.IMAGE, 7L), source.queries.last())
+        assertEquals(Query(MediaKind.IMAGE, 6L), source.queries.last())
+        assertEquals(listOf(1L, 2L, 3L), source.probed)
     }
 
     @Test
@@ -239,7 +231,7 @@ class CaptureDateResolverTest {
     }
 
     @Test
-    fun `applying moves the list into the index in one step republishes once and rechecks from the cache`() = runTest {
+    fun `applying moves the list into the index in one step republishes once and the next pass reads only newer rows`() = runTest {
         source.images[volume] = listOf(row(1), row(2))
         source.dates[1] = EmbeddedCaptureDate(embedded, weak = false)
         source.dates[2] = null
@@ -254,7 +246,7 @@ class CaptureDateResolverTest {
         assertEquals(1, republished)
         assertEquals(0, resolver.pending.value)
         assertTrue(store.pending.isEmpty())
-        assertEquals(Query(MediaKind.IMAGE, null), source.queries.last())
+        assertEquals(Query(MediaKind.IMAGE, 7L), source.queries.last())
         assertEquals(2, source.queries.size)
         assertEquals(listOf(1L, 2L), source.probed)
 
@@ -417,84 +409,4 @@ class CaptureDateResolverTest {
 
     private fun entity(id: Long, instant: Long?, weak: Boolean) =
         CaptureDateEntity(volume, MediaKind.IMAGE, id, added + 500, 10, instant, weak)
-
-    private data class Query(val kind: MediaKind, val generationAfter: Long?)
-
-    private inner class Source : CaptureDateSource {
-        val images = HashMap<String, List<DateRow>>()
-        val videos = HashMap<String, List<DateRow>>()
-        val dates = HashMap<Long, EmbeddedCaptureDate?>()
-        val queries = ArrayList<Query>()
-        val probed = ArrayList<Long>()
-        var onProbe: () -> Unit = {}
-
-        override fun rows(volumeName: String, kind: MediaKind, generationAfter: Long?): List<DateRow>? {
-            queries += Query(kind, generationAfter)
-            return (if (kind == MediaKind.IMAGE) images else videos)[volumeName].orEmpty().filter {
-                generationAfter == null || it.generationModified > generationAfter
-            }
-        }
-
-        override fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long): CaptureProbe {
-            probed += mediaStoreId
-            onProbe()
-            return if (mediaStoreId in dates) CaptureProbe.Read(dates[mediaStoreId]) else CaptureProbe.Failed
-        }
-    }
-
-    private inner class Store : CaptureDateStore {
-        val cache = HashMap<String, MutableMap<Long, CaptureDateEntity>>()
-        val pending = HashMap<Long, PendingDateEntity>()
-        val index = HashMap<Long, IndexedDate>().apply { (1L..1_000L).forEach { put(it, IndexedDate(it, fileTime, 7)) } }
-        val ruleCurrent = hashSetOf(volume)
-        val savedPendingSizes = ArrayList<Int>()
-        var applies = 0
-        var counts = 0
-        var failSave = false
-        var epoch = 1L
-        var phaseReady = true
-
-        override suspend fun cached(volumeName: String, mediaStoreIds: List<Long>?): Map<Long, CaptureDateEntity> =
-            cache[volumeName].orEmpty().filterKeys { mediaStoreIds == null || it in mediaStoreIds }
-
-        override suspend fun prune(volumeName: String, mediaStoreIds: List<Long>) {
-            cache[volumeName]?.keys?.removeAll(mediaStoreIds.toSet())
-        }
-
-        override suspend fun indexed(volumeName: String, kind: MediaKind, epoch: Long, mediaStoreIds: List<Long>) =
-            index.filterKeys { it in mediaStoreIds }
-
-        override suspend fun save(cache: List<CaptureDateEntity>, pending: List<PendingDateEntity>) {
-            check(!failSave) { "defect" }
-            cache.forEach { this.cache.getOrPut(it.volumeName, ::HashMap)[it.mediaStoreId] = it }
-            if (pending.isNotEmpty()) savedPendingSizes += pending.size
-            pending.forEach { this.pending[it.mediaStoreId] = it }
-        }
-
-        override suspend fun ruleCurrent(volumeName: String) = volumeName in ruleCurrent
-
-        override suspend fun markRuleCurrent(volumeName: String) {
-            ruleCurrent += volumeName
-        }
-
-        override suspend fun hasPending() = pending.isNotEmpty()
-
-        override suspend fun visiblePendingCount(epoch: Long): Int {
-            counts++
-            return if (epoch == this.epoch && phaseReady) pending.values.count(::effective) else 0
-        }
-
-        override suspend fun applyPending(epoch: Long): Boolean {
-            applies++
-            if (epoch != this.epoch || !phaseReady) return false
-            val moved = pending.values.filter(::effective)
-            moved.forEach { index[it.mediaStoreId] = IndexedDate(it.mediaStoreId, it.timelineInstant, it.generationModified) }
-            pending.clear()
-            return moved.isNotEmpty()
-        }
-
-        private fun effective(row: PendingDateEntity) = index[row.mediaStoreId]?.let {
-            it.generationModified == row.generationModified && it.timelineInstant != row.timelineInstant
-        } == true
-    }
 }

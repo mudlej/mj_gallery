@@ -182,7 +182,7 @@ class MemorySourcesViewModelTest {
         val SCREENSHOTS = AlbumId("external_primary", "Pictures/Screenshots/")
         val TRAVEL = AlbumId("external_primary", "Pictures/Travel/")
         val CAMERA_CHOICE = MemoryAlbumChoice(CAMERA, 10, null, included = true, suggested = true)
-        val SCREENSHOTS_CHOICE = MemoryAlbumChoice(SCREENSHOTS, 4, null, included = true, suggested = true)
+        val SCREENSHOTS_CHOICE = MemoryAlbumChoice(SCREENSHOTS, 4, null, included = false, suggested = false)
         val TRAVEL_CHOICE = MemoryAlbumChoice(TRAVEL, 7, null, included = false, suggested = false)
         val DEFAULTS = listOf(CAMERA_CHOICE, SCREENSHOTS_CHOICE, TRAVEL_CHOICE)
     }

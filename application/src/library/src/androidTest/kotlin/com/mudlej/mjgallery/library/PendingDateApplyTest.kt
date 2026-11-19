@@ -1,10 +1,13 @@
 package com.mudlej.mjgallery.library
 
+import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.TIMELINE_DATE_RULE_VERSION
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelineQuery
 import androidx.sqlite.db.SimpleSQLiteQuery
 import com.mudlej.mjgallery.library.db.CaptureDateEntity
+import com.mudlej.mjgallery.library.db.DateRuleStateEntity
 import com.mudlej.mjgallery.library.db.EFFECTIVE
 import com.mudlej.mjgallery.library.db.INDEXED_DATES
 import com.mudlej.mjgallery.library.db.MOVE_PENDING
@@ -91,9 +94,10 @@ class PendingDateApplyTest {
             store.save(listOf(cache(2, moved)), emptyList())
             store.prune(volume, listOf(2L))
             assertTrue(store.cached(volume, null).isEmpty())
-            assertFalse(store.ruleCurrent(volume))
-            store.markRuleCurrent(volume)
-            assertTrue(store.ruleCurrent(volume))
+            assertEquals(null, store.passState(volume))
+            val pass = DateRuleStateEntity(volume, TIMELINE_DATE_RULE_VERSION, 7, epoch, "v1", MediaGrant.FULL)
+            store.savePass(pass)
+            assertEquals(pass, store.passState(volume))
         } finally { fixture.close() }
     }
 

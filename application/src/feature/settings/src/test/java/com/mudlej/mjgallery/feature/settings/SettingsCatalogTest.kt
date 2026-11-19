@@ -39,12 +39,13 @@ class SettingsCatalogTest {
 
     @Test
     fun `search projections derive unique destinations from canonical sections`() {
+        val entries = SettingsCatalog.searchItems.map { it.destination to it.titleResource }
+        assertEquals(entries.size, entries.distinct().size)
         val destinations = SettingsCatalog.searchItems.map(SettingsSearchItem::destination)
-        assertEquals(destinations.size, destinations.distinct().size)
         assertEquals(
             SettingsCatalog.appearanceItems.map {
                 SettingsHubDestination.Appearance(it.target)
-            } + listOf(
+            } + SettingsHubDestination.Appearance(AppearanceTarget.CONFIRM_TRASH) + listOf(
                 SettingsHubDestination.Diagnostics,
                 SettingsHubDestination.About,
             ),
@@ -52,7 +53,7 @@ class SettingsCatalogTest {
         )
         SettingsCatalog.appearanceItems.forEach { appearance ->
             val search = SettingsCatalog.searchItems.single {
-                it.destination == SettingsHubDestination.Appearance(appearance.target)
+                it.destination == SettingsHubDestination.Appearance(appearance.target) && it.titleResource == appearance.titleResource
             }
             assertEquals(appearance.titleResource, search.titleResource)
             assertEquals(appearance.summaryResource, search.summaryResource)
@@ -97,6 +98,21 @@ class SettingsCatalogTest {
     }
 
     @Test
+    fun `share and metadata searches find the share question`() {
+        val items = listOf(
+            resolvedEntry(R.string.settings_confirm_trash, "Ask before moving to Trash", "trash bin delete remove confirm ask"),
+            resolvedEntry(R.string.settings_ask_share, "Ask how to share", "share sharing metadata location privacy original copy"),
+        )
+        listOf("share", "metadata", "location").forEach { query ->
+            assertEquals(R.string.settings_ask_share, filterSettingsCatalog(query, items).single().item.titleResource)
+        }
+        assertEquals(
+            SettingsHubDestination.Appearance(AppearanceTarget.CONFIRM_TRASH),
+            filterSettingsCatalog("metadata", items).single().item.destination,
+        )
+    }
+
+    @Test
     fun `eleven named palettes expose distinct seed circles while Dynamic has no seed circle`() {
         assertNull(palettePreviewArgb(AppPalette.DYNAMIC))
         val namedSwatches = AppPalette.entries
@@ -123,11 +139,15 @@ class SettingsCatalogTest {
         category: String,
         keywords: String,
     ): ResolvedSettingsSearchItem {
-        val catalogItem = SettingsCatalog.searchItems.single {
+        val catalogItem = SettingsCatalog.searchItems.first {
             (it.destination as? SettingsHubDestination.Appearance)?.target == target
         }
         return ResolvedSettingsSearchItem(catalogItem, title, summary, category, keywords)
     }
+
+    private fun resolvedEntry(titleResource: Int, title: String, keywords: String) = ResolvedSettingsSearchItem(
+        SettingsCatalog.searchItems.single { it.titleResource == titleResource }, title, "", "Appearance", keywords,
+    )
 
     private fun target(item: ResolvedSettingsSearchItem): AppearanceTarget =
         (item.item.destination as SettingsHubDestination.Appearance).target!!

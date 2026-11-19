@@ -105,13 +105,15 @@ class TimelineUiOwnershipTest {
         await("Pending request") { first.content().navigationRequest?.status == TimelineNavigationStatus.PENDING }
         val request = requireNotNull(first.content().navigationRequest)
         assertNotNull(request.handleFraction)
-        val before = awaitThumb(bounds(node("timeline-scroll-handle"))).top
+        val pendingHandle = bounds(node("timeline-scroll-handle"))
+        val before = awaitThumb(pendingHandle).top - pendingHandle.top
         scenario.recreate()
         val retained = attach(scenario, reader)
         assertSame(first, retained)
         await("Remounted handle") { find("timeline-scroll-handle") != null }
         await("Raw thumb position survives remount") {
-            thumbOrNull(bounds(node("timeline-scroll-handle")))?.let { kotlin.math.abs(it.top - before) <= 1 } == true
+            val remounted = bounds(node("timeline-scroll-handle"))
+            thumbOrNull(remounted)?.let { kotlin.math.abs(it.top - remounted.top - before) <= 1 } == true
         }
         assertEquals(request, retained.content().navigationRequest)
         assertEquals(2, reader.targets.size)
@@ -303,7 +305,7 @@ class TimelineUiOwnershipTest {
         val bitmap = requireNotNull(automation.takeScreenshot())
         try {
             val colors = (handle.top until handle.bottom).groupBy { bitmap.getPixel(handle.right - 4, it) }
-            val rows = colors.values.singleOrNull { it.size in 42..44 && it.last() - it.first() + 1 == it.size } ?: return null
+            val rows = colors.values.singleOrNull { it.size in 41..44 && it.last() - it.first() + 1 == it.size } ?: return null
             return Rect(handle.right - 32, rows.first(), handle.right, rows.last() + 1)
         } finally { bitmap.recycle() }
     }

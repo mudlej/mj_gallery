@@ -23,6 +23,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Spacer
@@ -46,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import com.mudlej.mjgallery.library.MediaShareFailure
 import com.mudlej.mjgallery.library.MediaShareLaunchFailure
 import com.mudlej.mjgallery.library.launchMediaShare
 
@@ -66,13 +70,15 @@ fun MediaShareDialogs(model: MediaShareViewModel) {
     }
     if (state == MediaShareState.Idle) return
     (state as? MediaShareState.Review)?.let { review ->
+        val unsupported = if (review.unsupported == 0) null else pluralStringResource(R.plurals.browse_share_unsupported,
+            review.unsupported, numbers.format(review.unsupported)) + " " + stringResource(R.string.browse_share_original_notice)
         ShareChoiceDialog(review, pluralStringResource(R.plurals.browse_share_choice_count, review.items.size,
-            numbers.format(review.items.size)), model)
+            numbers.format(review.items.size)), unsupported, model)
         return
     }
     AlertDialog(
         onDismissRequest = model::dismiss,
-        title = { Text(title) },
+        title = { Text(title, Modifier.semantics { heading() }) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 when (val current = state) {
@@ -86,10 +92,12 @@ fun MediaShareDialogs(model: MediaShareViewModel) {
                         LinearProgressIndicator(progress = { current.done.toFloat() / current.total.coerceAtLeast(1) },
                             modifier = Modifier.fillMaxWidth())
                     }
-                    is MediaShareState.Partial -> if (current.mode == MediaShareMode.PRIVATE && current.copies.isNotEmpty()) {
-                        Text(stringResource(R.string.browse_share_private_partial,
-                            pluralStringResource(R.plurals.browse_share_cleaned_count, current.result.readable.size, numbers.format(current.result.readable.size)),
-                            pluralStringResource(R.plurals.browse_share_not_cleaned_count, current.result.rejected.size, numbers.format(current.result.rejected.size))))
+                    is MediaShareState.Partial -> if (current.result.rejected.any { it.reason == MediaShareFailure.METADATA_NOT_REMOVED }) {
+                        val notCleaned = pluralStringResource(R.plurals.browse_share_not_cleaned_count, current.result.rejected.size,
+                            numbers.format(current.result.rejected.size))
+                        Text(if (current.result.readable.isEmpty()) stringResource(R.string.browse_share_private_none, notCleaned)
+                            else stringResource(R.string.browse_share_private_partial, pluralStringResource(R.plurals.browse_share_cleaned_count,
+                                current.result.readable.size, numbers.format(current.result.readable.size)), notCleaned))
                     } else Text(stringResource(R.string.browse_share_partial,
                         pluralStringResource(R.plurals.browse_share_available_count, current.result.readable.size, numbers.format(current.result.readable.size)),
                         pluralStringResource(R.plurals.browse_share_unavailable_count, current.result.rejected.size, numbers.format(current.result.rejected.size))))
@@ -131,20 +139,23 @@ private fun RememberShareChoice(checked: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun ShareChoiceDialog(review: MediaShareState.Review, title: String, model: MediaShareViewModel) {
+private fun ShareChoiceDialog(review: MediaShareState.Review, title: String, unsupported: String?, model: MediaShareViewModel) {
     Dialog(onDismissRequest = model::dismiss) {
-        Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Surface(Modifier.semantics { paneTitle = title }, shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 12.dp)) {
-                Text(title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
+                Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(16.dp))
-                Text(stringResource(R.string.browse_share_choice_notice), style = MaterialTheme.typography.bodyMedium,
+                Text(unsupported ?: stringResource(R.string.browse_share_choice_notice), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(20.dp))
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ShareModeButton(stringResource(R.string.browse_share_original), Modifier.weight(1f)) {
                         model.confirm(MediaShareMode.ORIGINAL)
                     }
-                    ShareModeButton(stringResource(R.string.browse_share_without_metadata), Modifier.weight(1f)) {
+                    ShareModeButton(stringResource(R.string.browse_share_without_metadata), Modifier.weight(1f),
+                        enabled = review.unsupported == 0 || review.stripped != null) {
                         model.confirm(MediaShareMode.PRIVATE)
                     }
                 }
@@ -161,8 +172,8 @@ private fun ShareChoiceDialog(review: MediaShareState.Review, title: String, mod
 }
 
 @Composable
-private fun ShareModeButton(label: String, modifier: Modifier, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = modifier.fillMaxHeight().heightIn(min = 48.dp),
+private fun ShareModeButton(label: String, modifier: Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = modifier.fillMaxHeight().heightIn(min = 48.dp), enabled = enabled,
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
         Text(label, textAlign = TextAlign.Center)
     }

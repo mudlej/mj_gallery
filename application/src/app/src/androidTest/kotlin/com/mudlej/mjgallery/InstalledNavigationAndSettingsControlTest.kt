@@ -38,6 +38,7 @@ class InstalledNavigationAndSettingsControlTest {
 
     @Test
     fun rootsRenderTheirInstalledFeatureTitleAndFinalStateAndSecondaryRoutesPop() {
+        fixture.assumeNoInheritedMediaAccess()
         ROOTS.forEach { root ->
             ui.clickSelectableText(root)
             ui.waitUntilSelected(root)
@@ -65,6 +66,7 @@ class InstalledNavigationAndSettingsControlTest {
         ui.clickText("Review export")
         ui.waitForText("Review diagnostic export")
         ui.device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
+        waitForExportReviewToClose()
         ui.waitForText("Recorder health")
         ui.clickText("Review export")
         ui.waitForText("Review diagnostic export")
@@ -73,6 +75,7 @@ class InstalledNavigationAndSettingsControlTest {
         ui.waitForText("Export is ready for the Android Sharesheet.", EXPORT_TIMEOUT_MILLIS)
         ui.assertTextsReachableInCurrentScroll(listOf("Share", "Cancel"))
         ui.clickText("Cancel")
+        waitForExportReviewToClose()
         ui.waitForText("Recorder health")
         ui.device.pressBack()
         ui.waitForText("MJ Gallery (Debug)")
@@ -235,4 +238,7 @@ class InstalledNavigationAndSettingsControlTest {
         ui.device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
         ui.waitForRootNavigation("الوجهات الرئيسية")
     }
+
+    private fun waitForExportReviewToClose() = assertTrue("Diagnostic export review did not close",
+        ui.automation.awaitFreshTree(CONTROL_TIMEOUT_MILLIS) { !ui.device.hasObject(By.text("Review diagnostic export")) })
 }

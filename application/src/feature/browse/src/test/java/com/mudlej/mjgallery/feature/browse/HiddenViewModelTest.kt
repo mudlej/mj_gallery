@@ -15,12 +15,19 @@ import com.mudlej.mjgallery.library.HiddenContent
 import com.mudlej.mjgallery.library.HiddenMedia
 import com.mudlej.mjgallery.library.HiddenMediaItem
 import com.mudlej.mjgallery.library.TimelineReaderFailure
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -38,10 +45,41 @@ class HiddenViewModelTest {
     private val tile = MediaTile(requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull()), "a.jpg",
         "image/jpeg", 1, 1, 0, 0, 0, 1, 1)
 
+    private fun hiddenModel(media: HiddenMedia) = HiddenViewModel(media, Dispatchers.Main)
+
+    @Test
+    fun `an unhide still finishes when Hidden closes mid-write`() {
+        val gate = CompletableDeferred<Unit>()
+        val media = FakeHidden(listOf(emptyList<HiddenMediaItem>().right()), gate = gate)
+        val model = hiddenModel(media)
+        model.unhide(listOf(tile)) {}
+        model.unhideAlbum(album)
+        model.viewModelScope.cancel()
+        gate.complete(Unit)
+        assertEquals(listOf(listOf(tile.key)), media.unhidden)
+        assertEquals(listOf(album), media.unhiddenAlbums)
+    }
+
+    @Test
+    fun `an open album is read and mapped off the main thread`() {
+        val background = object : CoroutineDispatcher() {
+            override fun isDispatchNeeded(context: CoroutineContext) = false
+            override fun dispatch(context: CoroutineContext, block: Runnable) = block.run()
+        }
+        val media = FakeHidden(listOf(emptyList<HiddenMediaItem>().right()), albums = listOf(HiddenAlbum(album, 1, tile)))
+        val model = HiddenViewModel(media, background)
+        model.openAlbum(album)
+        assertEquals(HiddenAlbumState.Ready(listOf(tile), 1), model.albumState.value)
+        assertEquals(listOf<ContinuationInterceptor?>(background), media.albumReadOn)
+        assertTrue(media.listReadOn.isNotEmpty())
+        assertTrue(media.listReadOn.all { it === background })
+        model.viewModelScope.cancel()
+    }
+
     @Test
     fun `retry after a failed read observes the hidden items again`() {
         val media = FakeHidden(listOf(TimelineReaderFailure.DATABASE_BUSY.left(), emptyList<HiddenMediaItem>().right()))
-        val model = HiddenViewModel(media)
+        val model = hiddenModel(media)
         assertEquals(HiddenState.Failed, model.state.value)
 
         model.retry()
@@ -53,7 +91,7 @@ class HiddenViewModelTest {
 
     @Test
     fun `a failed unhide reports a failure and keeps the selection`() {
-        val model = HiddenViewModel(FakeHidden(listOf(emptyList<HiddenMediaItem>().right()), fail = true))
+        val model = hiddenModel(FakeHidden(listOf(emptyList<HiddenMediaItem>().right()), fail = true))
         var done = false
         val failures = mutableListOf<Unit>()
         val collector = CoroutineScope(Dispatchers.Main).launch { failures += model.unhideFailed.first() }
@@ -90,7 +128,7 @@ class HiddenViewModelTest {
     @Test
     fun `an opened hidden album shows its content and Back returns to the list once`() {
         val media = FakeHidden(listOf(emptyList<HiddenMediaItem>().right()), albums = listOf(HiddenAlbum(album, 1, tile)))
-        val model = HiddenViewModel(media)
+        val model = hiddenModel(media)
         assertEquals(listOf(HiddenAlbum(album, 1, tile)), (model.state.value as HiddenState.Ready).albums)
 
         model.openAlbum(album)
@@ -107,13 +145,13 @@ class HiddenViewModelTest {
     @Test
     fun `unhiding the open album returns to the list, and a failure keeps it open and reports`() {
         val media = FakeHidden(listOf(emptyList<HiddenMediaItem>().right()), albums = listOf(HiddenAlbum(album, 1, tile)))
-        val model = HiddenViewModel(media)
+        val model = hiddenModel(media)
         model.openAlbum(album)
         model.unhideAlbum(album)
         assertEquals(listOf(album), media.unhiddenAlbums)
         assertEquals(null, model.album.value)
 
-        val failing = HiddenViewModel(FakeHidden(listOf(emptyList<HiddenMediaItem>().right()),
+        val failing = hiddenModel(FakeHidden(listOf(emptyList<HiddenMediaItem>().right()),
             albums = listOf(HiddenAlbum(album, 1, tile)), fail = true))
         val failures = mutableListOf<Unit>()
         val collector = CoroutineScope(Dispatchers.Main).launch { failures += failing.unhideFailed.first() }
@@ -130,7 +168,7 @@ class HiddenViewModelTest {
     fun `an open album that leaves the hidden list closes`() {
         val reads = MutableStateFlow<Either<TimelineReaderFailure, HiddenContent>>(
             HiddenContent(listOf(HiddenAlbum(album, 1, tile), HiddenAlbum(other, 0, null)), emptyList()).right())
-        val model = HiddenViewModel(FakeHidden(emptyList(), live = reads))
+        val model = hiddenModel(FakeHidden(emptyList(), live = reads))
         model.openAlbum(other)
         assertEquals(HiddenAlbumState.Ready(listOf(tile), 1), model.albumState.value)
 
@@ -144,12 +182,12 @@ class HiddenViewModelTest {
     @Test
     fun `unhiding an album counts only the items that show again`() {
         val second = tile.copy(key = requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, 2).getOrNull()))
-        val some = HiddenViewModel(FakeHidden(listOf(emptyList<HiddenMediaItem>().right()),
+        val some = hiddenModel(FakeHidden(listOf(emptyList<HiddenMediaItem>().right()),
             albums = listOf(HiddenAlbum(album, 2, tile)), albumContent = HiddenAlbumContent(listOf(tile, second), 1)))
         some.openAlbum(album)
         assertEquals(HiddenAlbumState.Ready(listOf(tile, second), 1), some.albumState.value)
 
-        val none = HiddenViewModel(FakeHidden(listOf(emptyList<HiddenMediaItem>().right()),
+        val none = hiddenModel(FakeHidden(listOf(emptyList<HiddenMediaItem>().right()),
             albums = listOf(HiddenAlbum(album, 1, tile)), albumContent = HiddenAlbumContent(listOf(tile), 1)))
         none.openAlbum(album)
         assertEquals(HiddenAlbumState.Ready(listOf(tile), 0), none.albumState.value)
@@ -166,7 +204,7 @@ class HiddenViewModelTest {
         val reads = MutableStateFlow<Either<TimelineReaderFailure, HiddenContent>>(HiddenContent(
             listOf(HiddenAlbum(hiddenDay, 0, null)), listOf(HiddenMediaItem(tile, itemDay)),
             catalogAlbums = listOf(shownDay, shownElsewhere, itemDay)).right())
-        val model = HiddenViewModel(FakeHidden(emptyList(), live = reads))
+        val model = hiddenModel(FakeHidden(emptyList(), live = reads))
 
         assertEquals(setOf(hiddenDay, shownDay, itemDay), (model.state.value as HiddenState.Ready).nameCollisions.toSet())
 
@@ -196,25 +234,39 @@ class HiddenViewModelTest {
         private val albums: List<HiddenAlbum> = emptyList(),
         private val live: Flow<Either<TimelineReaderFailure, HiddenContent>>? = null,
         private val albumContent: HiddenAlbumContent = HiddenAlbumContent(listOf(tile)),
+        private val gate: CompletableDeferred<Unit>? = null,
     ) : HiddenMedia {
         var observed = 0
         val observedAlbums = mutableListOf<AlbumId>()
         val unhiddenAlbums = mutableListOf<AlbumId>()
+        val unhidden = mutableListOf<List<MediaKey>>()
+        val albumReadOn = mutableListOf<ContinuationInterceptor?>()
+        val listReadOn = mutableListOf<ContinuationInterceptor?>()
 
         override suspend fun hide(keys: Collection<MediaKey>): Int = if (fail) throw SQLiteException("busy") else keys.size
-        override suspend fun unhide(keys: Collection<MediaKey>): Int = if (fail) throw SQLiteException("busy") else keys.size
+        override suspend fun unhide(keys: Collection<MediaKey>): Int {
+            if (fail) throw SQLiteException("busy")
+            gate?.await()
+            unhidden += keys.toList()
+            return keys.size
+        }
         override suspend fun hideAlbum(album: AlbumId): Int = 0
         override suspend fun unhideAlbum(album: AlbumId): Int {
             if (fail) throw SQLiteException("busy")
+            gate?.await()
             unhiddenAlbums += album
             return 1
         }
         override suspend fun prune(): Int = 0
-        override fun observe(): Flow<Either<TimelineReaderFailure, HiddenContent>> = live
-            ?: flowOf(reads[observed++.coerceAtMost(reads.lastIndex)].map { HiddenContent(albums, it) })
+        override fun observe(): Flow<Either<TimelineReaderFailure, HiddenContent>> = (live
+            ?: flowOf(reads[observed++.coerceAtMost(reads.lastIndex)].map { HiddenContent(albums, it) }))
+            .onEach { listReadOn += currentCoroutineContext()[ContinuationInterceptor] }
         override fun observeAlbum(album: AlbumId): Flow<Either<TimelineReaderFailure, HiddenAlbumContent>> {
             observedAlbums += album
-            return flowOf(albumContent.right())
+            return flow {
+                albumReadOn += currentCoroutineContext()[ContinuationInterceptor]
+                emit(albumContent.right())
+            }
         }
     }
 }

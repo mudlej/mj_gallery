@@ -17,8 +17,8 @@
     <string name="browse_confirm_unhide_album_message_none">It shows again in Albums, with anything added to it later.</string>
     <string name="browse_hidden_album_back">Back to Hidden</string>
     <string name="browse_hidden_album_loading">Loading album…</string>
-    <string name="browse_hidden_album_empty_title">This album is empty</string>
-    <string name="browse_hidden_album_empty_message">Photos and videos saved to it later appear here.</string>
+    <string name="browse_hidden_album_moved">Moved or renamed</string>
+    <string name="browse_hidden_album_moved_message">Its folder has no photos or videos now. If another app moved or renamed it, its items show again outside Hidden. Hide the album again under its new name.</string>
     <string name="browse_hiding_album">Hiding album…</string>
     <string name="browse_unhiding_album">Unhiding album…</string>
 </resources>

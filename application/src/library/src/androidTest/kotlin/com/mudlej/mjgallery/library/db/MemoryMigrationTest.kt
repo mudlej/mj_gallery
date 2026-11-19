@@ -41,7 +41,7 @@ class MemoryMigrationTest {
             runBlocking {
                 assertEquals(MemoryProgressEntity("Y1:20000", 20365, "UTC"), database.memoryDao().progressOf("Y1:20000"))
                 database.memoryDao().write(MemoryProgressEntity("Y1:20000", 20365, "UTC", "external_primary", MediaKind.VIDEO, 9, 1_500, true))
-                assertEquals(MediaKind.VIDEO, database.memoryDao().progress(20365, "UTC").single().resumeKind)
+                assertEquals(MediaKind.VIDEO, database.memoryDao().progress(20365).single().resumeKind)
             }
         } finally {
             database.close()

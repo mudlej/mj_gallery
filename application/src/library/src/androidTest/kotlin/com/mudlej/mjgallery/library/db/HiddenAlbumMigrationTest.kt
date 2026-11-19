@@ -41,7 +41,7 @@ class HiddenAlbumMigrationTest {
         helper.runMigrationsAndValidate(name, 16, true, MIGRATION_15_16).close()
     }
 
-    @Test fun aVersionFifteenLibraryWithAHiddenAlbumKeepsWhatItShowsAndLosesTheAlbumItemRows(): Unit = runBlocking {
+    @Test fun aVersionFifteenLibraryWithAHiddenAlbumKeepsItsHiddenStateAndLosesTheAlbumItemRows(): Unit = runBlocking {
         val name = "library-a-to-b.db"
         context.deleteDatabase(name)
         var before = emptyList<List<String>>()
@@ -57,7 +57,7 @@ class HiddenAlbumMigrationTest {
         }
         buildLibraryDatabase(context, name).let { database ->
             try {
-                assertEquals(19, database.openHelper.readableDatabase.version)
+                assertEquals(20, database.openHelper.readableDatabase.version)
                 assertEquals(listOf<String>(), rows(database, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%hidden_album%'"))
                 assertEquals(listOf("2"), rows(database, "SELECT mediaStoreId FROM hidden_item"))
                 assertEquals(listOf(PRIVATE), rows(database, "SELECT relativePath FROM hidden_album"))
@@ -89,12 +89,6 @@ class HiddenAlbumMigrationTest {
     private companion object {
         const val VOLUME = "external_primary"
         const val PRIVATE = "Pictures/Private/"
-        val PROJECTION = listOf(
-            "SELECT * FROM album_aggregate ORDER BY volumeName, relativePath",
-            "SELECT * FROM folder_node ORDER BY volumeName, relativePath",
-            "SELECT * FROM folder_membership ORDER BY folderVolumeName, folderRelativePath, kind, mediaStoreId",
-            "SELECT volumeName, relativePath, parentPath FROM folder_sort_key ORDER BY volumeName, relativePath",
-        )
         val VISIBLE = listOf(
             "SELECT timelineItemCount, presentationRevision FROM access_state",
             "SELECT * FROM timeline_day_aggregate WHERE itemCount > 0 ORDER BY epochDay",

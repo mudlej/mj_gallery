@@ -151,7 +151,7 @@ class AndroidMediaStoreGateway @Inject constructor(
                             ?.takeIf { captureDates.pendingIn(key.volumeName, MediaKind.IMAGE, listOf(row.mediaStoreId)).isEmpty() }
                             ?.let { image.sources.copy(embedded = it) }
                     }
-                    (embedded?.let { row.copy(timelineInstant = timelineInstant(it, nowMillis, zone)) } ?: row).right()
+                    (embedded?.let { row.datedBy(it, nowMillis, zone) } ?: row).right()
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -290,9 +290,7 @@ class AndroidMediaStoreGateway @Inject constructor(
                         val row = rows[image.index]
                         val embedded = cached[row.mediaStoreId]
                             ?.embeddedFor(image.sources.dateModifiedSeconds, row.size) ?: continue
-                        val dated = row.copy(
-                            timelineInstant = timelineInstant(image.sources.copy(embedded = embedded), nowMillis, zone),
-                        )
+                        val dated = row.datedBy(image.sources.copy(embedded = embedded), nowMillis, zone)
                         if (row.mediaStoreId in waiting) held += dated else rows[image.index] = dated
                     }
                     images.clear()
@@ -325,9 +323,10 @@ class AndroidMediaStoreGateway @Inject constructor(
         volume = volume,
         kind = kind,
         projection = ID_PROJECTION,
-        selection = "${MediaStore.MediaColumns.IS_PENDING} = 0",
+        selection = "${MediaStore.MediaColumns.IS_PENDING} = 0" +
+            (runSink.idSweepAfterGeneration?.let { " AND ${MediaStore.MediaColumns.GENERATION_MODIFIED} > ?" } ?: ""),
         includeInactive = true,
-        selectionArgs = null,
+        selectionArgs = runSink.idSweepAfterGeneration?.let { arrayOf(it.toString()) },
     ) { cursor ->
         val ids = ArrayList<Long>(BATCH_SIZE)
         val idColumn = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
@@ -388,6 +387,11 @@ class AndroidMediaStoreGateway @Inject constructor(
     }
 
     private class StagedImage(val index: Int, val sources: TimelineDateSources)
+
+    private fun StagedMedia.datedBy(sources: TimelineDateSources, nowMillis: Long, zone: ZoneId): StagedMedia {
+        val instant = timelineInstant(sources, nowMillis, zone)
+        return copy(timelineInstant = instant, fileDated = instant == sources.embedded?.localMillis)
+    }
 
     private fun Cursor.toStagedMedia(
         volume: String,

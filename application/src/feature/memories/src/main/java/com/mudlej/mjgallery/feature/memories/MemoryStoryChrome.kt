@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
@@ -42,6 +41,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -62,20 +64,19 @@ import com.mudlej.mjgallery.design.MjTooltip
 
 const val MEMORY_STORY_COUNTER_TEST_TAG = "memory-story-counter"
 
-private val Secondary = Color.White.copy(alpha = 0.8f)
 private val Disabled = Color.White.copy(alpha = 0.38f)
 private val PlayGlyph = Color(0xFF1C1B1F)
-private val TopScrim = Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent))
-private val BottomScrim = Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.6f)))
-private val TopScrimHeight = 148.dp
-private val BottomScrimHeight = 168.dp
+private val TopScrim = Color.Black.copy(alpha = 0.55f)
+private val BottomScrim = Color.Black.copy(alpha = 0.6f)
+private val ScrimFade = 48.dp
 private val ControlsWidth = 560.dp
 private val NoProgress: () -> Float = { 0f }
 
-@Composable
-internal fun BoxScope.MemoryStoryScrims() {
-    Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(TopScrimHeight).background(TopScrim))
-    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(BottomScrimHeight).background(BottomScrim))
+private fun Modifier.storyScrim(color: Color, top: Boolean): Modifier = drawBehind {
+    val fade = ScrimFade.toPx()
+    drawRect(color)
+    val (from, to, edge) = if (top) Triple(color, Color.Transparent, size.height) else Triple(Color.Transparent, color, -fade)
+    drawRect(Brush.verticalGradient(listOf(from, to), startY = edge, endY = edge + fade), Offset(0f, edge), Size(size.width, fade))
 }
 
 @Composable
@@ -90,7 +91,7 @@ internal fun MemoryStoryHeader(
 ) {
     val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
         .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-    Column(modifier.fillMaxWidth().windowInsetsPadding(insets).padding(top = 8.dp)) {
+    Column(modifier.fillMaxWidth().storyScrim(TopScrim, top = true).windowInsetsPadding(insets).padding(top = 8.dp)) {
         MemoryStoryProgress(
             ordinal = state.ordinal,
             count = state.count,
@@ -113,7 +114,7 @@ internal fun MemoryStoryHeader(
                 Text(
                     text = labels.dateTime,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Secondary,
+                    color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -121,7 +122,7 @@ internal fun MemoryStoryHeader(
             Text(
                 text = labels.counter,
                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                color = Secondary,
+                color = Color.White,
                 maxLines = 1,
                 modifier = Modifier.padding(start = 12.dp, end = 4.dp).testTag(MEMORY_STORY_COUNTER_TEST_TAG),
             )
@@ -153,7 +154,10 @@ internal fun MemoryStoryControls(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val present = state.item != null
     val actionable = present && !state.unavailable
-    Box(modifier.fillMaxWidth().windowInsetsPadding(insets).padding(bottom = 12.dp), contentAlignment = Alignment.Center) {
+    Box(
+        modifier.fillMaxWidth().storyScrim(BottomScrim, top = false).windowInsetsPadding(insets).padding(bottom = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         Box(Modifier.widthIn(max = ControlsWidth).fillMaxWidth().padding(horizontal = 4.dp)) {
             StoryIconButton(
                 Icons.Rounded.Share, stringRes(R.string.memories_story_share), onClick = onShare,

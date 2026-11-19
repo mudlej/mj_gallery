@@ -10,6 +10,7 @@ import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.TimelineDateSources
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelineQuery
+import com.mudlej.mjgallery.domain.media.localCaptureMillis
 import com.mudlej.mjgallery.domain.media.timelineInstant
 import com.mudlej.mjgallery.library.db.PendingDateEntity
 import com.mudlej.mjgallery.library.db.TimelineSeekStatus
@@ -48,12 +49,80 @@ class LocalCaptureTimeTest {
         val source = AndroidCaptureDateSource(context)
         for (offset in listOf("-04:00", null)) {
             val id = publishJpeg("mj-local-${offset != null}-${System.nanoTime()}.jpg", offset)
-            val read = source.probe(MediaStore.VOLUME_EXTERNAL_PRIMARY, id, now) as CaptureProbe.Read
+            val read = source.probe(MediaStore.VOLUME_EXTERNAL_PRIMARY, id) as CaptureProbe.Read
             assertEquals(wall, read.date?.localMillis)
             assertEquals(offset?.let { -4 * 3_600 }, read.date?.offsetSeconds)
             assertEquals(false, read.date?.weak)
         }
     }
+
+    @Test fun aFileDateAheadOfTheClockIsStoredAsWrittenAndJudgedOnlyWhenUsed() {
+        val id = publishJpeg("mj-local-future-${System.nanoTime()}.jpg", null, "2099:07:04 01:00:00")
+        val read = AndroidCaptureDateSource(context).probe(MediaStore.VOLUME_EXTERNAL_PRIMARY, id) as CaptureProbe.Read
+        val future = LocalDateTime.of(2099, 7, 4, 1, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        assertEquals(future, read.date?.localMillis)
+        val sources = TimelineDateSources(taken, taken / 1_000L, taken / 1_000L, "IMG.jpg", read.date)
+        assertEquals(localCaptureMillis(taken, newYork), timelineInstant(sources, now, newYork))
+    }
+
+    @Test fun aVideoKeepsItsLocalTimeThroughAnEditTrashAndRestoreWhileDateTakenAndDateAddedStay() = runBlocking {
+        val video = row("external_primary", MediaKind.VIDEO, 2)
+            .copy(relativePath = "DCIM/Camera/", timelineInstant = local(taken, "VID.mp4", losAngeles), dateTakenMillis = taken)
+        val kept = video.timelineInstant
+        fun inNewYork(generation: Long, dateTaken: Long = taken) =
+            video.copy(generationModified = generation, dateTakenMillis = dateTaken, timelineInstant = local(dateTaken, "VID.mp4", newYork))
+        sync(listOf(video), 1)
+
+        sync(listOf(inNewYork(2)), 2)
+        assertEquals(kept, instant(MediaKind.VIDEO, 2))
+        sync(listOf(inNewYork(3).copy(isTrashed = true, expiresAtSeconds = 2_000_000_000L)), 3)
+        assertEquals(kept, scalar("SELECT timelineInstant FROM trash_item WHERE mediaStoreId = 2"))
+        assertEquals(0L, scalar("SELECT COUNT(*) FROM media_item"))
+        sync(listOf(inNewYork(4)), 4)
+        assertEquals(kept, instant(MediaKind.VIDEO, 2))
+
+        val database = fixture.database
+        val epoch = requireNotNull(database.libraryDao().accessState()).accessEpoch
+        val checkpoint = requireNotNull(database.libraryDao().checkpoint("external_primary"))
+        assertTrue(database.libraryDao().commitExact(epoch, FULL, checkpoint, inNewYork(5).toMediaItem(epoch), MediaKind.VIDEO, 2))
+        assertEquals(kept, instant(MediaKind.VIDEO, 2))
+
+        val day = 86_400_000L
+        sync(listOf(inNewYork(6, taken + day)), 6)
+        assertEquals(local(taken + day, "VID.mp4", newYork), instant(MediaKind.VIDEO, 2))
+    }
+
+    @Test fun anotherFileReusingAnIdAndGenerationAfterAMediaStoreRebuildDoesNotInheritItsTime() = runBlocking {
+        val first = row("external_primary", MediaKind.VIDEO, 2)
+            .copy(relativePath = "DCIM/Camera/", timelineInstant = local(taken, "VID.mp4", losAngeles), dateTakenMillis = taken)
+        sync(listOf(first), 1)
+        val other = first.copy(dateAdded = first.dateAdded + 60, timelineInstant = local(taken, "VID.mp4", newYork))
+        fixture.mediaStore.rows = listOf(other)
+        fixture.mediaStore.fence = fixture.mediaStore.fence.withFence("external_primary", "v2", 1)
+        fixture.coordinator.refreshForTest()
+        assertEquals(other.timelineInstant, instant(MediaKind.VIDEO, 2))
+    }
+
+    @Test fun aRowDatedByItsOwnExifIsNotHeldAtAnEarlierGuess() = runBlocking {
+        val photo = row("external_primary", MediaKind.IMAGE, 1)
+            .copy(relativePath = "DCIM/Camera/", timelineInstant = local(taken, "IMG.jpg", losAngeles), dateTakenMillis = taken)
+        sync(listOf(photo), 1)
+        val database = fixture.database
+        val epoch = requireNotNull(database.libraryDao().accessState()).accessEpoch
+        val checkpoint = requireNotNull(database.libraryDao().checkpoint("external_primary"))
+        val dated = photo.copy(timelineInstant = wall, fileDated = true)
+        assertTrue(database.libraryDao().commitExact(epoch, FULL, checkpoint, dated.toMediaItem(epoch), MediaKind.IMAGE, 1, fileDated = true))
+        assertEquals(wall, instant(MediaKind.IMAGE, 1))
+    }
+
+    private suspend fun sync(rows: List<StagedMedia>, generation: Long) {
+        fixture.mediaStore.rows = rows
+        fixture.mediaStore.fence = fixture.mediaStore.fence.withFence("external_primary", "v1", generation)
+        fixture.coordinator.refreshForTest()
+    }
+
+    private fun scalar(sql: String): Long = fixture.database.openHelper.readableDatabase.query(sql)
+        .use { assertTrue(it.moveToFirst()); it.getLong(0) }
 
     @Test fun thePhotoShowsOn4JulyInLosAngelesAndAVideoKeepsItsDayAcrossAZoneChange() = runBlocking {
         val photo = row("external_primary", MediaKind.IMAGE, 1)
@@ -98,13 +167,13 @@ class LocalCaptureTimeTest {
     private fun local(absolute: Long, name: String, zone: ZoneId) =
         timelineInstant(TimelineDateSources(absolute, absolute / 1_000L, absolute / 1_000L, name), now, zone)
 
-    private fun publishJpeg(name: String, offset: String?): Long {
+    private fun publishJpeg(name: String, offset: String?, original: String = "2026:07:04 01:00:00"): Long {
         val file = File(context.cacheDir, name)
         val bitmap = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         bitmap.recycle()
         ExifInterface(file.absolutePath).apply {
-            setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, "2026:07:04 01:00:00")
+            setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, original)
             offset?.let { setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, it) }
             saveAttributes()
         }

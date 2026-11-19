@@ -18,7 +18,6 @@ import com.mudlej.mjgallery.library.db.DateRuleStateEntity
 import com.mudlej.mjgallery.library.db.IndexedDate
 import com.mudlej.mjgallery.library.db.PendingDateEntity
 import androidx.room.withTransaction
-import com.mudlej.mjgallery.domain.media.TIMELINE_DATE_RULE_VERSION
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.IOException
 import javax.inject.Inject
@@ -67,7 +66,7 @@ internal class AndroidCaptureDateSource @Inject constructor(
         null
     }
 
-    override fun probe(volumeName: String, mediaStoreId: Long, nowMillis: Long): CaptureProbe = try {
+    override fun probe(volumeName: String, mediaStoreId: Long): CaptureProbe = try {
         val uri = ContentUris.withAppendedId(MediaStore.Images.Media.getContentUri(volumeName), mediaStoreId)
         context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
             val exif = ExifInterface(descriptor.fileDescriptor)
@@ -81,7 +80,7 @@ internal class AndroidCaptureDateSource @Inject constructor(
                         modified = exif.getAttribute(ExifInterface.TAG_DATETIME),
                         modifiedOffset = exif.getAttribute(ExifInterface.TAG_OFFSET_TIME),
                     ),
-                    nowMillis,
+                    Long.MAX_VALUE,
                 ),
             )
         } ?: CaptureProbe.Failed
@@ -129,10 +128,9 @@ internal class RoomCaptureDateStore @Inject constructor(
         if (pending.isNotEmpty()) dao.upsertPending(pending)
     }
 
-    override suspend fun ruleCurrent(volumeName: String) = dao.ruleVersion(volumeName) == TIMELINE_DATE_RULE_VERSION
+    override suspend fun passState(volumeName: String) = dao.ruleState(volumeName)
 
-    override suspend fun markRuleCurrent(volumeName: String) =
-        dao.markRule(DateRuleStateEntity(volumeName, TIMELINE_DATE_RULE_VERSION))
+    override suspend fun savePass(state: DateRuleStateEntity) = dao.markRule(state)
 
     override suspend fun hasPending() = dao.hasPending()
 

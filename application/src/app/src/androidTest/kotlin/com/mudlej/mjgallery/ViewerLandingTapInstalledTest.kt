@@ -47,14 +47,14 @@ class ViewerLandingTapInstalledTest {
             val confirmedAtTap = viewer.state.value.confirmed
             val tapAt = SystemClock.uptimeMillis() - switchedAt
             device.click(device.displayWidth / 2, device.displayHeight / 2)
-            val shown = device.wait(Until.hasObject(By.text(next)), 1500)
+            val shown = barsShow(next, 1500)
             val selected = viewer.state.value.request?.item?.displayName
             println("K2 landing tap: page $index delay=$delay confirmedAtTap=$confirmedAtTap tapAt=$tapAt shown=$shown selected=$selected")
             if (!shown) dropped += "page $index (delay $delay ms, confirmed at tap $confirmedAtTap)"
             assertEquals("The tap must act on the page that landed", next, selected)
             if (!shown) {
                 device.click(device.displayWidth / 2, device.displayHeight / 2)
-                assertTrue("A tap after settling must show the bars for $next", device.wait(Until.hasObject(By.text(next)), 3000))
+                assertTrue("A tap after settling must show the bars for $next", barsShow(next, 3000))
             }
             assertTrue(awaitResumedComposeSettled())
         }
@@ -80,14 +80,17 @@ class ViewerLandingTapInstalledTest {
             val next = order[index]
             swipeAndAwait(viewer, next)
             doubleTapCentre()
-            assertTrue("The double tap must show the bars for $next", device.wait(Until.hasObject(By.text(next)), 1500))
+            assertTrue("The double tap must show the bars for $next", barsShow(next, 1500))
             SystemClock.sleep(800)
-            assertTrue("The second tap must not hide the bars again on $next", device.hasObject(By.text(next)))
+            assertTrue("The second tap must not hide the bars again on $next", barsShow(next, 0))
             assertEquals("A double tap begun before the image is shown must not zoom $next", fit, zoomDescription(next))
             println("K2 landing double tap: page $index bars=once zoom=${zoomDescription(next)}")
             assertTrue(awaitResumedComposeSettled())
         }
     }
+
+    private fun barsShow(name: String, timeoutMillis: Long) =
+        instrumentation.uiAutomation.awaitFreshTree(timeoutMillis) { device.hasObject(By.text(name)) }
 
     private fun swipeAndAwait(viewer: ViewerViewModel, next: String) {
         device.swipe(device.displayWidth * 17 / 20, device.displayHeight / 2, device.displayWidth * 3 / 20, device.displayHeight / 2, 12)
@@ -114,7 +117,7 @@ class ViewerLandingTapInstalledTest {
     private fun zoomDescription(name: String): String? {
         val deadline = SystemClock.uptimeMillis() + 2000
         while (SystemClock.uptimeMillis() < deadline) {
-            instrumentation.uiAutomation.clearCache()
+            instrumentation.uiAutomation.dropCachedTree()
             fun find(node: AccessibilityNodeInfo?): String? {
                 if (node == null) return null
                 if (node.contentDescription?.contains(name) == true && node.stateDescription != null) return node.stateDescription.toString()
@@ -167,7 +170,7 @@ class ViewerLandingTapInstalledTest {
                         .filterIsInstance<ViewerActivity>().single()
                     viewer = ViewModelProvider(activity)[ViewerViewModel::class.java]
                 }
-                assertTrue("The opened page must show its name", device.wait(Until.hasObject(By.text(order.first())), 5000))
+                assertTrue("The opened page must show its name", barsShow(order.first(), 5000))
                 assertTrue(awaitResumedComposeSettled())
                 body(viewer, order)
             }

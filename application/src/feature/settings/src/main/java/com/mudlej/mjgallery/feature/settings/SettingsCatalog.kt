@@ -10,6 +10,7 @@ internal data class SettingsCatalogSection(
     @param:StringRes val summaryResource: Int,
     @param:StringRes val keywordsResource: Int?,
     val appearanceItems: List<AppearanceCatalogItem> = emptyList(),
+    val appearanceSearchOnly: List<AppearanceCatalogItem> = emptyList(),
 )
 
 internal data class AppearanceCatalogItem(
@@ -99,6 +100,13 @@ internal object SettingsCatalog {
         ),
     )
 
+    private val askHowToShare = AppearanceCatalogItem(
+        target = AppearanceTarget.CONFIRM_TRASH,
+        titleResource = R.string.settings_ask_share,
+        summaryResource = R.string.settings_ask_share_summary,
+        keywordsResource = R.string.settings_keywords_ask_share,
+    )
+
     val sections = listOf(
         SettingsCatalogSection(
             destination = SettingsHubDestination.Appearance(),
@@ -106,6 +114,7 @@ internal object SettingsCatalog {
             summaryResource = R.string.settings_appearance_summary,
             keywordsResource = null,
             appearanceItems = appearanceItems,
+            appearanceSearchOnly = listOf(askHowToShare),
         ),
         SettingsCatalogSection(
             destination = SettingsHubDestination.Diagnostics,
@@ -131,7 +140,7 @@ internal object SettingsCatalog {
 
     val searchItems = sections.flatMap { section ->
         if (section.appearanceItems.isNotEmpty()) {
-            section.appearanceItems.map { item ->
+            (section.appearanceItems + section.appearanceSearchOnly).map { item ->
                 SettingsSearchItem(
                     destination = SettingsHubDestination.Appearance(item.target),
                     titleResource = item.titleResource,

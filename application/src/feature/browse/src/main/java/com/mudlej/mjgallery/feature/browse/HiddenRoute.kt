@@ -128,8 +128,8 @@ fun HiddenRoute(
                         MjErrorState(stringResource(R.string.browse_hidden_unavailable), model::retryAlbum, bodyModifier)
                     is HiddenAlbumState.Ready -> if (current.items.isEmpty()) {
                         LaunchedEffect(viewerReturn) { viewerReturn?.let { model.placed(it, false) } }
-                        MjEmptyState(stringResource(R.string.browse_hidden_album_empty_title),
-                            stringResource(R.string.browse_hidden_album_empty_message), bodyModifier)
+                        MjEmptyState(stringResource(R.string.browse_hidden_album_moved),
+                            stringResource(R.string.browse_hidden_album_moved_message), bodyModifier)
                     } else HiddenAlbumGrid(current.items, preview, albumColumns, viewerReturn, model::placed, bodyModifier)
                 } else when (val current = state) {
                     HiddenState.Loading -> MjLoadingState(stringResource(R.string.browse_hidden_loading), bodyModifier)

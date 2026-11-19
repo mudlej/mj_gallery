@@ -105,7 +105,10 @@ internal class InstalledAdaptiveFixture(
     }
 
     fun injectSeparatingHinge(bounds: Rect, orientation: FoldingFeature.Orientation) {
-        val layouts = MutableStateFlow(WindowLayoutInfo(listOf(TestSeparatingFoldingFeature(Rect(bounds), orientation))))
+        val origin = IntArray(2)
+        activity.onActivity { it.window.decorView.getLocationOnScreen(origin) }
+        val windowBounds = Rect(bounds).apply { offset(-origin[0], -origin[1]) }
+        val layouts = MutableStateFlow(WindowLayoutInfo(listOf(TestSeparatingFoldingFeature(windowBounds, orientation))))
         WindowInfoTracker.overrideDecorator(object : WindowInfoTrackerDecorator {
             override fun decorate(tracker: WindowInfoTracker): WindowInfoTracker = object : WindowInfoTracker {
                 override fun windowLayoutInfo(activity: Activity): Flow<WindowLayoutInfo> = layouts

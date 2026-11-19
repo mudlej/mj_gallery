@@ -23,7 +23,7 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         WHERE singletonId = 1
         """,
     )
-    protected abstract suspend fun projectionSnapshot(): TimelinePresentationSnapshot?
+    abstract suspend fun projectionSnapshot(): TimelinePresentationSnapshot?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     internal abstract suspend fun writeAccessState(state: AccessStateEntity)
@@ -139,6 +139,8 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
     abstract suspend fun insertStaging(items: List<ReconcileStagingEntity>)
     @Query(CARRY_INDEXED_INTO_STAGING)
     abstract suspend fun carryIndexedDates(runId: String, volume: String, kind: MediaKind, ids: List<Long>)
+    @Query(CARRY_TRASHED_INTO_STAGING)
+    abstract suspend fun carryTrashedDates(runId: String, volume: String, kind: MediaKind, ids: List<Long>)
     @Query("SELECT n.volumeName, n.relativePath, n.parentPath, n.displayName FROM folder_node AS n LEFT JOIN folder_sort_key AS s ON s.volumeName = n.volumeName AND s.relativePath = n.relativePath WHERE (s.volumeName IS NULL OR s.keysReady = 0 OR s.keyVersion != :keyVersion) AND (n.volumeName, n.relativePath) > (:afterVolume, :afterPath) ORDER BY n.volumeName, n.relativePath LIMIT :limit")
     abstract suspend fun missingFolderSortKeys(keyVersion: String, afterVolume: String, afterPath: String, limit: Int): List<FolderSortKeyInput>
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -167,13 +169,13 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         INSERT INTO media_item (
             volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, accessEpoch,
-            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue, nameSortKey
+            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue, nameSortKey, dateTakenMillis
         )
         SELECT volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, candidateAccessEpoch,
             9223372036854775807 - timelineInstant,
             9223372036854775807 - dateAdded,
-            9223372036854775807 - mediaStoreId, nameSortKey
+            9223372036854775807 - mediaStoreId, nameSortKey, dateTakenMillis
         FROM reconcile_staging
         WHERE runId = :runId AND isPending = 0 AND isTrashed = 0
         """,
@@ -362,6 +364,7 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         keyKind: MediaKind,
         keyId: Long,
         trashItem: TrashItemEntity? = null,
+        fileDated: Boolean = false,
     ): Boolean {
         val access = accessState()
         val checkpoint = checkpoint(expectedFence.volumeName)
@@ -378,21 +381,18 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         }
         require(item == null || trashItem == null)
         val previousTrash = this.trashItem(expectedFence.volumeName, keyKind, keyId)
+        val existing = mediaItem(expectedFence.volumeName, keyKind, keyId)
         val nextTrash = trashItem?.let { candidate ->
             require(candidate.volumeName == expectedFence.volumeName && candidate.kind == keyKind &&
                 candidate.mediaStoreId == keyId && candidate.accessEpoch == expectedEpoch)
             candidate.copy(trashedAtMillis = candidate.trashedAtMillis ?: previousTrash?.takeIf {
                 it.generationModified == candidate.generationModified && it.generationAdded == candidate.generationAdded && it.expiresAtSeconds == candidate.expiresAtSeconds
-            }?.trashedAtMillis)
+            }?.trashedAtMillis).carriedFrom(existing, previousTrash, fileDated)
         }
         if (nextTrash == null) deleteTrashItem(expectedFence.volumeName, keyKind, keyId)
         else if (nextTrash != previousTrash) upsertTrashItem(nextTrash.copy(dateUnknown = if (nextTrash.trashedAtMillis == null) 1 else 0))
         if (nextTrash != previousTrash) advanceTrashRevision()
-        val existing = mediaItem(expectedFence.volumeName, keyKind, keyId)
-        val next = item?.let { candidate ->
-            existing?.takeIf { it.generationModified == candidate.generationModified && it.timelineInstant != candidate.timelineInstant }
-                ?.let { candidate.copy(timelineInstant = it.timelineInstant, timelineSortInstant = it.timelineSortInstant) } ?: candidate
-        }
+        val next = item?.carriedFrom(existing, previousTrash, fileDated)
         val previous = existing?.takeIf { it.accessEpoch == expectedEpoch && !it.hidden() }?.timelineInstant
         val presentationChanged = if (next == null) {
             existing?.accessEpoch == expectedEpoch
@@ -461,7 +461,7 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
         val stagedTimelineChanges = canonicalTimelineChanges(runId, volumeFence.volumeName, expectedEpoch)
         val removedTimelineInstants = ArrayList(stagedRemovedInstants(runId, volumeFence.volumeName, expectedEpoch))
         if (removedTimelineInstants.isNotEmpty() && currentReady) rowsChanged = true
-        volumeMediaIdentities(volumeFence.volumeName, expectedEpoch).forEach { identity ->
+        (if (activeIds.isEmpty()) emptyList() else volumeMediaIdentities(volumeFence.volumeName, expectedEpoch)).forEach { identity ->
             val activeKindIds = activeIds[identity.kind] ?: return@forEach
             if (identity.mediaStoreId !in activeKindIds && !mediaItemNewerThan(volumeFence.volumeName, identity.kind,
                     identity.mediaStoreId, volumeFence.durableGeneration)) {
@@ -473,7 +473,7 @@ abstract class LibraryProjectionDao : TrashProjectionDao() {
                 }
             }
         }
-        trashIdentities(volumeFence.volumeName, expectedEpoch).forEach { identity ->
+        (if (activeIds.isEmpty()) emptyList() else trashIdentities(volumeFence.volumeName, expectedEpoch)).forEach { identity ->
             val ids = activeIds[identity.kind] ?: return@forEach
             if (identity.mediaStoreId !in ids && !trashItemNewerThan(volumeFence.volumeName, identity.kind,
                     identity.mediaStoreId, volumeFence.durableGeneration)) {

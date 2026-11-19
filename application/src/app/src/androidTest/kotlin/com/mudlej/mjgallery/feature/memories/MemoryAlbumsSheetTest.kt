@@ -59,13 +59,13 @@ class MemoryAlbumsSheetTest {
         compose.onNodeWithText("Albums in Memories").assertIsDisplayed()
         compose.onNodeWithText("Memories use these albums.").assertIsDisplayed()
         val camera = compose.onNode(hasText("Camera") and hasClickAction())
-        camera.assert(hasText("⁦DCIM/Camera⁩")).assert(hasText("10 items"))
+        camera.assert(hasText("⁦⁨DCIM⁩/⁨Camera⁩⁩")).assert(hasText("10 items"))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
             .assertHeightIsAtLeast(56.dp)
         val travel = compose.onNode(hasText("Travel") and hasClickAction())
         travel.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off)).assert(hasText("1 item"))
-        val reset = compose.onNodeWithText("Reset to Camera and Screenshots")
+        val reset = compose.onNodeWithText("Reset to Camera")
         reset.assertIsNotEnabled()
 
         travel.performClick()
@@ -85,7 +85,7 @@ class MemoryAlbumsSheetTest {
 
         compose.onNodeWithText("الألبومات في الذكريات").assertIsDisplayed()
         compose.onNode(hasText("Travel", substring = true) and hasClickAction()).assert(hasText("عنصر واحد"))
-        compose.onNodeWithText("إعادة التعيين إلى الكاميرا ولقطات الشاشة").assertIsNotEnabled()
+        compose.onNodeWithText("إعادة التعيين إلى الكاميرا").assertIsNotEnabled()
     }
 
     @Test
