@@ -14,6 +14,7 @@ import com.mudlej.mjgallery.domain.navigation.LicenseDetailsRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.OpenSourceLicensesRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
+import com.mudlej.mjgallery.domain.navigation.SearchRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.SettingsRouteDescriptor
 import kotlinx.serialization.Serializable
@@ -56,6 +57,9 @@ data object DiagnosticExportReviewKey : AppNavKey
 @Serializable
 data object HiddenKey : AppNavKey
 
+@Serializable
+data object SearchKey : AppNavKey
+
 internal fun AppNavKey.toSecondaryRouteDescriptor(): SecondaryRouteDescriptor? = when (this) {
     is RootKey -> null
     is AlbumKey -> AlbumRouteDescriptor(album)
@@ -68,6 +72,7 @@ internal fun AppNavKey.toSecondaryRouteDescriptor(): SecondaryRouteDescriptor? =
     DiagnosticsKey -> DiagnosticsRouteDescriptor
     DiagnosticExportReviewKey -> DiagnosticExportReviewRouteDescriptor
     HiddenKey -> HiddenRouteDescriptor
+    SearchKey -> SearchRouteDescriptor
 }
 
 internal fun SecondaryRouteDescriptor.toAppNavKey(): AppNavKey = when (this) {
@@ -81,4 +86,5 @@ internal fun SecondaryRouteDescriptor.toAppNavKey(): AppNavKey = when (this) {
     DiagnosticsRouteDescriptor -> DiagnosticsKey
     DiagnosticExportReviewRouteDescriptor -> DiagnosticExportReviewKey
     HiddenRouteDescriptor -> HiddenKey
+    SearchRouteDescriptor -> SearchKey
 }

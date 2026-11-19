@@ -43,6 +43,7 @@ import com.mudlej.mjgallery.navigation.AlbumKey
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.FolderKey
 import com.mudlej.mjgallery.navigation.RootKey
+import com.mudlej.mjgallery.navigation.SearchKey
 
 @Composable
 internal fun rememberBrowseRetentionStrategy(
@@ -128,7 +129,7 @@ internal data class RetainedBrowseSelection(
     }
 }
 
-private fun AppNavKey.isBrowse() = this is AlbumKey || this is FolderKey ||
+private fun AppNavKey.isBrowse() = this is AlbumKey || this is FolderKey || this == SearchKey ||
     this is RootKey && destination in setOf(RootDestination.TIMELINE, RootDestination.ALBUMS, RootDestination.FOLDERS)
 
 private data class BrowseRetentionScene(

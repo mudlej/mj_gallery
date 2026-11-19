@@ -3,11 +3,15 @@ package com.mudlej.mjgallery.integration
 import androidx.navigation3.runtime.NavKey
 import com.mudlej.mjgallery.domain.navigation.HiddenRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.RootDestination
+import com.mudlej.mjgallery.domain.navigation.SearchRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
 import com.mudlej.mjgallery.domain.navigation.isValidForRoot
+import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.navigation.AppNavKey
+import com.mudlej.mjgallery.navigation.FolderKey
 import com.mudlej.mjgallery.navigation.RootKey
+import com.mudlej.mjgallery.navigation.SearchKey
 import com.mudlej.mjgallery.navigation.toAppNavKey
 import com.mudlej.mjgallery.navigation.toSecondaryRouteDescriptor
 import com.mudlej.mjgallery.preferences.AppPreferences
@@ -32,14 +36,24 @@ internal data class NavigationRequest(val stack: List<AppNavKey>) {
         get() = (stack.first() as RootKey).destination
 
     val savedRoutes: List<SecondaryRouteDescriptor>
-        get() = secondaryRoutes.withoutHidden()
+        get() = secondaryRoutes.withoutHiddenOrSearch()
 }
 
-internal fun List<SecondaryRouteDescriptor>.withoutHidden(): List<SecondaryRouteDescriptor> =
-    takeUnless { HiddenRouteDescriptor in it }.orEmpty()
+internal fun List<SecondaryRouteDescriptor>.withoutHiddenOrSearch(): List<SecondaryRouteDescriptor> =
+    takeUnless { HiddenRouteDescriptor in it || SearchRouteDescriptor in it }.orEmpty()
+
+internal fun List<AppNavKey>.folderResolutionIndex(folder: FolderId?): Int {
+    val ancestor = folder?.let { indexOf(FolderKey(it)) } ?: -1
+    return when {
+        ancestor >= 0 -> ancestor
+        SearchKey in this -> lastIndexOf(SearchKey)
+        folder == null -> 0
+        else -> -1
+    }
+}
 
 internal fun AppPreferences.restoredNavigationKeys(): List<NavKey> =
-    listOf(RootKey(selectedRoot)) + secondaryRoutes.withoutHidden().map { it.toAppNavKey() }
+    listOf(RootKey(selectedRoot)) + secondaryRoutes.withoutHiddenOrSearch().map { it.toAppNavKey() }
 
 internal data class NavigationPersistenceResult(
     val acceptedRequest: NavigationRequest?,

@@ -66,4 +66,55 @@ class RoutesTest {
         assertFalse(listOf(HiddenRouteDescriptor).isValidForRoot(RootDestination.TIMELINE))
         assertFalse(listOf(HiddenRouteDescriptor, SettingsRouteDescriptor).isValidForRoot(RootDestination.TRASH))
     }
+
+    @Test
+    fun `search opens alone, then one album or a folder chain, beneath the browse roots only`() {
+        val album = AlbumRouteDescriptor(AlbumId("external_primary", "DCIM/Camera/"))
+        val deep = FolderRouteDescriptor(FolderId("external_primary", "Pictures/Trips/"))
+        val deeper = FolderRouteDescriptor(FolderId("external_primary", "Pictures/Trips/Rome/"))
+        val top = FolderRouteDescriptor(FolderId("external_primary", "Pictures/"))
+        val allowed = listOf(
+            listOf(SearchRouteDescriptor),
+            listOf(SearchRouteDescriptor, album),
+            listOf(SearchRouteDescriptor, top),
+            listOf(SearchRouteDescriptor, deep),
+            listOf(SearchRouteDescriptor, deep, deeper),
+            listOf(SearchRouteDescriptor, top, deep, deeper),
+        )
+        for (root in listOf(RootDestination.TIMELINE, RootDestination.ALBUMS, RootDestination.FOLDERS)) {
+            allowed.forEach { assertTrue(it.isValidForRoot(root), "$root $it") }
+        }
+        for (root in listOf(RootDestination.MEMORIES, RootDestination.TRASH)) {
+            allowed.forEach { assertFalse(it.isValidForRoot(root), "$root $it") }
+        }
+        val refused = listOf(
+            listOf(SearchRouteDescriptor, album, album),
+            listOf(SearchRouteDescriptor, album, deep),
+            listOf(SearchRouteDescriptor, deep, album),
+            listOf(SearchRouteDescriptor, deeper, deep),
+            listOf(SearchRouteDescriptor, top, deeper),
+            listOf(SearchRouteDescriptor, FolderRouteDescriptor(FolderId("external_primary", ""))),
+            listOf(SearchRouteDescriptor, deep, FolderRouteDescriptor(FolderId("other", "Pictures/Trips/Rome/"))),
+            listOf(SearchRouteDescriptor, SearchRouteDescriptor),
+            listOf(SearchRouteDescriptor, SettingsRouteDescriptor),
+            listOf(SearchRouteDescriptor, HiddenRouteDescriptor),
+            listOf(album, SearchRouteDescriptor),
+            listOf(top, SearchRouteDescriptor),
+            listOf(top, deep, SearchRouteDescriptor),
+            listOf(SettingsRouteDescriptor, SearchRouteDescriptor),
+            listOf(HiddenRouteDescriptor, SearchRouteDescriptor),
+        )
+        for (root in RootDestination.entries) refused.forEach { assertFalse(it.isValidForRoot(root), "$root $it") }
+        assertFalse(listOf(SearchRouteDescriptor).isValidSecondaryRouteStack())
+    }
+
+    @Test
+    fun `existing folder and album rules are unchanged by search`() {
+        val deep = FolderRouteDescriptor(FolderId("external_primary", "Pictures/Trips/"))
+        val top = FolderRouteDescriptor(FolderId("external_primary", "Pictures/"))
+        assertFalse(listOf(deep).isValidForRoot(RootDestination.FOLDERS))
+        assertTrue(listOf(top, deep).isValidForRoot(RootDestination.FOLDERS))
+        assertFalse(listOf(top).isValidForRoot(RootDestination.TIMELINE))
+        assertFalse(listOf(AlbumRouteDescriptor(AlbumId("external_primary", "DCIM/"))).isValidForRoot(RootDestination.FOLDERS))
+    }
 }

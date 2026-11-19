@@ -64,9 +64,11 @@ class ViewerReturnViewModelTest {
                 MediaCollectionSurface.ALBUM -> AlbumKey(ALBUM)
                 MediaCollectionSurface.FOLDER -> FolderKey(FolderId(ALBUM.volumeName, ALBUM.relativePath))
                 MediaCollectionSurface.HIDDEN -> com.mudlej.mjgallery.navigation.HiddenKey
-                MediaCollectionSurface.SEARCH -> null
+                MediaCollectionSurface.SEARCH -> com.mudlej.mjgallery.navigation.SearchKey
             }
-            if (route == null) assertFalse(request.matches(RootKey(RootDestination.TIMELINE))) else assertTrue(request.matches(route))
+            assertTrue(request.matches(route))
+            if (surface == MediaCollectionSurface.SEARCH) assertFalse(request.matches(RootKey(RootDestination.TIMELINE)))
+            else assertFalse(request.matches(com.mudlej.mjgallery.navigation.SearchKey))
             assertFalse(request.matches(SettingsKey))
             assertFalse(request.matches(FolderKey(FolderId("other", "Pictures/Test/"))))
         }

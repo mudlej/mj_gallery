@@ -102,6 +102,7 @@ fun TimelineScreen(
                     { MjTopAppBarIconButton(MjIconGlyph.BACK, chrome.backDescription.orEmpty(), back) }
                 },
                 actions = {
+                    chrome.onSearch?.let { SearchOpenButton(it) }
                     if (partialScope != null) {
                         MjTopAppBarIconButton(
                             glyph = MjIconGlyph.MANAGE_ACCESS,
@@ -415,4 +416,5 @@ data class TimelineChrome(
     val backDescription: String? = null,
     val overflow: List<MjOverflowItem> = emptyList(),
     val sort: MediaSortControl? = null,
+    val onSearch: (() -> Unit)? = null,
 )

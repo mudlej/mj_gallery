@@ -31,6 +31,7 @@ class AppRuntimeIntegrationTest {
             LicenseDetailsKey("license") to ProcessRouteCategory.LICENSES,
             DiagnosticsKey to ProcessRouteCategory.DIAGNOSTICS,
             DiagnosticExportReviewKey to ProcessRouteCategory.DIAGNOSTICS,
+            com.mudlej.mjgallery.navigation.SearchKey to ProcessRouteCategory.TIMELINE,
         )
 
         routes.forEach { (route, expectedCategory) ->

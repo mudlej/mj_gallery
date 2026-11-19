@@ -73,6 +73,7 @@ fun FoldersRoute(
     onHide: MediaHideAction? = null,
     additionalActions: @Composable () -> Unit = {},
     retainEmpty: Boolean = false,
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     val model: FoldersViewModel = viewModel(factory = hiltViewModelFactory)
     val covers: CollectionCoverViewModel = viewModel(factory = hiltViewModelFactory)
@@ -169,6 +170,7 @@ fun FoldersRoute(
                 (presentation.state as? FoldersState.Content)?.identity?.sequence,
             returnedKey = returnedKey,
             sort = sort,
+            onOpenSearch = onOpenSearch,
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }

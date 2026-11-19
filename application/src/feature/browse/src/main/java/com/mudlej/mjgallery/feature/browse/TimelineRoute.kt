@@ -91,6 +91,7 @@ fun TimelineRoute(
     album: AlbumId? = null,
     onBack: (() -> Unit)? = null,
     onHideAlbum: AlbumHideAction? = null,
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     val legacyState: LegacyTimelineSavedState? = legacyViewModelStoreOwner?.let { owner ->
         viewModel(viewModelStoreOwner = owner, key = LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY) {
@@ -283,7 +284,7 @@ fun TimelineRoute(
                             }
                         },
                     ), sort)
-            } ?: TimelineChrome(sort = sort),
+            } ?: TimelineChrome(sort = sort, onSearch = onOpenSearch),
         )
         Box(Modifier.fillMaxSize()) {
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
