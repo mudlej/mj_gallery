@@ -19,17 +19,10 @@
     <string name="editor_aspect">نسبة العرض إلى الارتفاع</string>
     <string name="editor_aspect_free">حرّ</string>
     <string name="editor_aspect_original">الأصلية</string>
-    <string name="editor_horizontal">أفقي</string>
-    <string name="editor_vertical">عمودي</string>
-    <string name="editor_left">اليسار</string>
-    <string name="editor_right">اليمين</string>
-    <string name="editor_top">الأعلى</string>
-    <string name="editor_bottom">الأسفل</string>
     <string name="editor_edge_left">الحافة اليسرى</string>
     <string name="editor_edge_right">الحافة اليمنى</string>
     <string name="editor_edge_top">الحافة العلوية</string>
     <string name="editor_edge_bottom">الحافة السفلية</string>
-    <string name="editor_crop_readout">%1$s – %2$s · %3$s بكسل</string>
     <string name="editor_crop_size">%1$s × %2$s</string>
     <plurals name="editor_pixels">
         <item quantity="zero">%1$s بكسل</item>
@@ -131,9 +124,6 @@
     <string name="editor_trim_start">البداية</string>
     <string name="editor_trim_end">النهاية</string>
     <string name="editor_trim_length">المدة %1$s</string>
-    <string name="editor_frame_back">إطار للخلف</string>
-    <string name="editor_frame_forward">إطار للأمام</string>
-    <string name="editor_use_position">استخدام الموضع الحالي</string>
     <string name="editor_start_back_frame">إرجاع البداية إطارًا واحدًا</string>
     <string name="editor_start_forward_frame">تقديم البداية إطارًا واحدًا</string>
     <string name="editor_end_back_frame">إرجاع النهاية إطارًا واحدًا</string>

@@ -23,6 +23,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
@@ -94,50 +95,103 @@ class EditorScreenTest {
         listOf("Saturation", "Vibrance", "Warmth", "Tint").forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
     }
 
-    @Test fun theHorizontalSliderAndItsNudgesMoveTheReadoutByExactPixels() {
-        show()
-        assertEquals("0 – 400 · 400 px", text("editor-horizontal-readout"))
-        assertEquals("0 – 300 · 300 px", text("editor-vertical-readout"))
-        thumb("Left edge").performSemanticsAction(SemanticsActions.SetProgress) { it(120f) }
+    private fun tapHorizontalRuler(value: Int, leftName: String, rightName: String) {
+        val crop = model.state.value.displayCrop!!
+        fun centre(name: String) = thumb(name).fetchSemanticsNode().let { it.positionInRoot.x + it.size.width / 2f }
+        val left = centre(leftName)
+        val scale = (centre(rightName) - left) / (crop.right - crop.left)
+        val ruler = compose.onNodeWithTag("editor-horizontal")
+        val origin = ruler.fetchSemanticsNode().positionInRoot.x
+        ruler.performTouchInput { click(androidx.compose.ui.geometry.Offset(left + (value - crop.left) * scale - origin, height / 2f)) }
         compose.waitForIdle()
-        assertEquals("120 – 400 · 280 px", text("editor-horizontal-readout"))
-        compose.onNode(hasContentDescription("Left edge plus 1 pixel")).performClick()
-        compose.waitForIdle()
-        assertEquals("121 – 400 · 279 px", text("editor-horizontal-readout"))
-        compose.onNode(hasContentDescription("Right edge minus 1 pixel")).performClick()
-        compose.onNode(hasContentDescription("Right edge minus 1 pixel")).performClick()
-        compose.waitForIdle()
-        assertEquals("121 – 398 · 277 px", text("editor-horizontal-readout"))
-        assertEquals("277 × 300", text("editor-crop-size"))
-        compose.onNode(hasContentDescription("Bottom edge minus 1 pixel")).performScrollTo().performClick()
-        compose.waitForIdle()
-        assertEquals("0 – 299 · 299 px", text("editor-vertical-readout"))
-        thumb("Left edge").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "121 pixels"))
-        compose.runOnIdle { assertEquals(com.mudlej.mjgallery.media.edit.EditCrop(121, 0, 398, 299), model.state.value.recipe?.crop) }
-        compose.onNodeWithTag("editor-horizontal-slider").performTouchInput { click(centerLeft.copy(x = width * 0.9f)) }
-        compose.waitForIdle()
-        val right = model.state.value.displayCrop!!.right
-        assertTrue("right edge $right", right in 330..390)
     }
 
-    @Test fun inArabicTheCropBlocksStayLeftToRightWhileAdjustmentSlidersMirror() {
-        show(arabic = true)
-        compose.onNodeWithText("أفقي").assertIsDisplayed()
-        val left = thumb("الحافة اليسرى").fetchSemanticsNode().boundsInRoot.left
-        val right = thumb("الحافة اليمنى").fetchSemanticsNode().boundsInRoot.left
-        assertTrue("left thumb $left is left of right thumb $right", left < right)
-        val start = compose.onNodeWithTag("editor-horizontal-start", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
-        val end = compose.onNodeWithTag("editor-horizontal-end", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
-        assertTrue("Left nudges $start before Right nudges $end", start < end)
-        compose.onNodeWithTag("editor-horizontal-slider").performTouchInput { click(centerLeft.copy(x = width * 0.2f)) }
+    private fun crop() = model.state.value.displayCrop!!
+
+    @Test fun theRulersAndTheStepButtonsMoveTheCropByExactPixels() {
+        show()
+        assertEquals("400 × 300", text("editor-crop-size"))
+        thumb("Left edge").performSemanticsAction(SemanticsActions.SetProgress) { it(120f) }
         compose.waitForIdle()
-        val cropLeft = model.state.value.displayCrop!!.left
-        assertTrue("left edge $cropLeft", cropLeft in 40..120)
+        assertEquals("280 × 300", text("editor-crop-size"))
+        compose.onNodeWithTag("editor-edge-LEFT").assertIsSelected()
+        compose.onNode(hasContentDescription("Left edge plus 1 pixel")).performClick()
+        compose.waitForIdle()
+        assertEquals(121, crop().left)
+        compose.onNodeWithTag("editor-edge-RIGHT").performClick()
+        compose.onNode(hasContentDescription("Right edge minus 1 pixel")).performClick()
+        compose.onNode(hasContentDescription("Right edge minus 1 pixel")).performClick()
+        compose.waitForIdle()
+        assertEquals("277 × 300", text("editor-crop-size"))
+        compose.onNodeWithTag("editor-edge-BOTTOM").performClick()
+        compose.onNode(hasContentDescription("Bottom edge minus 1 pixel")).performClick()
+        compose.waitForIdle()
+        thumb("Left edge").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "121 pixels"))
+        thumb("Bottom edge").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "299 pixels"))
+        compose.onNodeWithTag("editor-edge-BOTTOM").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "299 pixels"))
+        compose.runOnIdle { assertEquals(com.mudlej.mjgallery.media.edit.EditCrop(121, 0, 398, 299), model.state.value.recipe?.crop) }
+        tapHorizontalRuler(360, "Left edge", "Right edge")
+        assertTrue("right edge ${crop().right}", crop().right in 356..364)
+        compose.onNodeWithTag("editor-edge-RIGHT").assertIsSelected()
+        thumb("Top edge").performSemanticsAction(SemanticsActions.SetProgress) { it(40f) }
+        compose.waitForIdle()
+        assertEquals(40, crop().top)
+        compose.onNodeWithTag("editor-edge-TOP").assertIsSelected()
+    }
+
+    @Test fun theRulerThumbsSitInLineWithTheCropEdges() {
+        show()
+        thumb("Left edge").performSemanticsAction(SemanticsActions.SetProgress) { it(100f) }
+        thumb("Top edge").performSemanticsAction(SemanticsActions.SetProgress) { it(60f) }
+        compose.waitForIdle()
+        fun node(name: String) = thumb(name).fetchSemanticsNode()
+        val left = node("Left edge").let { it.positionInRoot.x + it.size.width / 2f }
+        val right = node("Right edge").let { it.positionInRoot.x + it.size.width / 2f }
+        val top = node("Top edge").let { it.positionInRoot.y + it.size.height / 2f }
+        val bottom = node("Bottom edge").let { it.positionInRoot.y + it.size.height / 2f }
+        assertEquals("one scale on both axes", (right - left) / 300f, (bottom - top) / 240f, 0.02f)
+        assertTrue("the vertical ruler stands beside the image", node("Top edge").positionInRoot.x >= right - 1)
+        assertTrue("the horizontal ruler lies under the image", node("Left edge").positionInRoot.y >= bottom - 1)
+        assertTrue("the vertical thumbs are stacked", node("Top edge").positionInRoot.x == node("Bottom edge").positionInRoot.x)
+    }
+
+    @Test fun inArabicTheCropControlsStayLeftToRightWhileAdjustmentSlidersMirror() {
+        show(arabic = true)
+        fun left(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().positionInRoot.x
+        val leftThumb = thumb("الحافة اليسرى").fetchSemanticsNode().positionInRoot.x
+        val rightThumb = thumb("الحافة اليمنى").fetchSemanticsNode().positionInRoot.x
+        assertTrue("left thumb $leftThumb is left of right thumb $rightThumb", leftThumb < rightThumb)
+        assertTrue("Left segment before Right segment", left("editor-edge-LEFT") < left("editor-edge-RIGHT"))
+        assertTrue("minus before plus", left("editor-edge-minus") < left("editor-edge-plus"))
+        tapHorizontalRuler(80, "الحافة اليسرى", "الحافة اليمنى")
+        assertTrue("left edge ${crop().left}", crop().left in 76..84)
         compose.onNode(hasText("الإضاءة") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
         compose.onNodeWithTag("editor-tone-EXPOSURE-slider").performTouchInput { click(centerLeft.copy(x = width * 0.2f)) }
         compose.waitForIdle()
         val exposure = model.state.value.recipe!!.tone.exposure
         assertTrue("mirrored exposure $exposure", exposure in 40..80)
+    }
+
+    @Test fun oneSliderServesTheChosenAdjustment() {
+        show()
+        compose.onNode(hasText("Light") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        compose.onNodeWithTag("editor-tone-EXPOSURE-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(30f) }
+        compose.onNodeWithTag("editor-tone-CONTRAST").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onAllNodes(hasTestTag("editor-tone-EXPOSURE-slider")).assertCountEquals(0)
+        compose.onNodeWithTag("editor-tone-CONTRAST-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(-12f) }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            val tone = model.state.value.recipe!!.tone
+            assertEquals(30, tone.exposure)
+            assertEquals(-12, tone.contrast)
+        }
+        assertEquals("−12", text("editor-tone-value"))
+        compose.onNodeWithTag("editor-tone-EXPOSURE").assert(hasText("+30", substring = true))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton))
+        compose.onNodeWithTag("editor-tone-reset").performClick()
+        compose.runOnIdle { assertEquals(0, model.state.value.recipe!!.tone.contrast) }
+        compose.onAllNodes(hasTestTag("editor-tone-reset")).assertCountEquals(0)
     }
 
     @Test fun saveOpensTheSheetWithThreeActionsAndNoneSelected() {
@@ -246,7 +300,7 @@ class EditorScreenTest {
     private fun assertTargets(context: String) {
         compose.waitForIdle()
         val minimum = with(compose.density) { 48.0f * density }
-        val sliderHeight = with(compose.density) { 44.0f * density }
+        val sliderAcross = with(compose.density) { 44.0f * density }
         val interactive = compose.onAllNodes(SemanticsMatcher("interactive") { node ->
             node.config.getOrNull(SemanticsActions.OnClick) != null || node.config.getOrNull(SemanticsActions.SetProgress) != null
         }).fetchSemanticsNodes().filterNot { it.boundsInRoot.isEmpty }
@@ -255,9 +309,9 @@ class EditorScreenTest {
             val bounds = node.touchBoundsInRoot
             val label = node.label()
             assertTrue("$context: unlabelled control ${node.config}", label.isNotBlank())
-            val height = if (node.config.getOrNull(SemanticsActions.SetProgress) != null) sliderHeight else minimum
+            val shorter = if (node.config.getOrNull(SemanticsActions.SetProgress) != null) sliderAcross else minimum
             assertTrue("$context: '$label' is ${bounds.width}×${bounds.height}px",
-                bounds.width >= minimum - 1 && bounds.height >= height - 1)
+                maxOf(bounds.width, bounds.height) >= minimum - 1 && minOf(bounds.width, bounds.height) >= shorter - 1)
         }
     }
 

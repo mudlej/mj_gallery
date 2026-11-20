@@ -1,31 +1,23 @@
 package com.mudlej.mjgallery.feature.editor
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.BoxWithConstraintsScope
-import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.unit.Dp
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
@@ -36,30 +28,27 @@ import androidx.compose.material.icons.outlined.Rotate90DegreesCcw
 import androidx.compose.material.icons.outlined.Rotate90DegreesCw
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -67,15 +56,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mudlej.mjgallery.design.MjTooltip
 import com.mudlej.mjgallery.design.ltrIsolated
 import com.mudlej.mjgallery.media.edit.CropEdge
@@ -83,8 +73,8 @@ import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.PixelSize
 import java.text.NumberFormat
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
+
+internal class CropStage(val active: CropEdge, val onActive: (CropEdge) -> Unit, val actions: CropActions, val step: Int = 1)
 
 @Composable
 internal fun integerFormat(): NumberFormat = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
@@ -98,59 +88,95 @@ internal fun cropSizeText(width: Int, height: Int): String {
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-internal fun EditorCropPanel(aspect: EditorAspect, display: PixelSize, crop: EditCrop, actions: CropActions, step: Int = 1,
-    modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            CropAction(Icons.Outlined.Rotate90DegreesCcw, stringResource(R.string.editor_rotate_left), actions::rotateLeft)
-            CropAction(Icons.Outlined.Rotate90DegreesCw, stringResource(R.string.editor_rotate_right), actions::rotateRight)
-            CropAction(Icons.Outlined.Flip, stringResource(R.string.editor_flip_horizontal), actions::flipHorizontal)
-            CropAction(Icons.Outlined.Flip, stringResource(R.string.editor_flip_vertical), actions::flipVertical, turned = true)
-            AspectAction(aspect, actions::setAspect)
+internal fun EditorCropPanel(aspect: EditorAspect, crop: EditCrop, stage: CropStage, modifier: Modifier = Modifier) {
+    val actions = stage.actions
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            Row {
+                CropAction(Icons.Outlined.Rotate90DegreesCcw, stringResource(R.string.editor_rotate_left), actions::rotateLeft)
+                CropAction(Icons.Outlined.Rotate90DegreesCw, stringResource(R.string.editor_rotate_right), actions::rotateRight)
+                CropAction(Icons.Outlined.Flip, stringResource(R.string.editor_flip_horizontal), actions::flipHorizontal)
+                CropAction(Icons.Outlined.Flip, stringResource(R.string.editor_flip_vertical), actions::flipVertical, turned = true)
+                AspectAction(aspect, actions::setAspect)
+            }
+            Text(cropSizeText(crop.width, crop.height), Modifier.padding(horizontal = 8.dp).testTag("editor-crop-size"),
+                style = numberStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                EdgeBlock(
-                    title = stringResource(R.string.editor_horizontal),
-                    start = crop.left, end = crop.right, bound = display.width,
-                    startEdge = CropEdge.LEFT, endEdge = CropEdge.RIGHT,
-                    startLabel = stringResource(R.string.editor_left), endLabel = stringResource(R.string.editor_right),
-                    startName = stringResource(R.string.editor_edge_left), endName = stringResource(R.string.editor_edge_right),
-                    tag = "editor-horizontal", step = step, actions = actions,
-                )
-                EdgeBlock(
-                    title = stringResource(R.string.editor_vertical),
-                    start = crop.top, end = crop.bottom, bound = display.height,
-                    startEdge = CropEdge.TOP, endEdge = CropEdge.BOTTOM,
-                    startLabel = stringResource(R.string.editor_top), endLabel = stringResource(R.string.editor_bottom),
-                    startName = stringResource(R.string.editor_edge_top), endName = stringResource(R.string.editor_edge_bottom),
-                    tag = "editor-vertical", step = step, actions = actions,
-                )
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                EdgeSegments(crop, stage, Modifier.weight(1f))
+                Spacer(Modifier.width(4.dp))
+                val name = stage.active.label()
+                val two = stage.step != 1
+                StepButton(Icons.Default.Remove, stringResource(if (two) R.string.editor_nudge_decrease_two
+                    else R.string.editor_nudge_decrease, name), "editor-edge-minus",
+                    { actions.nudgeEdge(stage.active, -stage.step) }, actions::commitCrop)
+                StepButton(Icons.Default.Add, stringResource(if (two) R.string.editor_nudge_increase_two
+                    else R.string.editor_nudge_increase, name), "editor-edge-plus",
+                    { actions.nudgeEdge(stage.active, stage.step) }, actions::commitCrop)
             }
         }
-        Text(cropSizeText(crop.width, crop.height), Modifier.fillMaxWidth().testTag("editor-crop-size"),
-            style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr), textAlign = TextAlign.Center)
     }
+}
+
+@Composable
+internal fun numberStyle() = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr)
+
+@Composable
+private fun EdgeSegments(crop: EditCrop, stage: CropStage, modifier: Modifier) {
+    val numbers = integerFormat()
+    val segments = EDGE_ORDER.map { edge ->
+        val value = edge.of(crop)
+        val text = ltrIsolated(numbers.format(value))
+        Segment(edge.label(), pluralStringResource(R.plurals.editor_pixels, value, numbers.format(value)), "editor-edge-${edge.name}") {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                EdgeGlyph(edge)
+                val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr)
+                Text(text, style = style, maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = style.fontSize))
+            }
+        }
+    }
+    SegmentRow(segments, EDGE_ORDER.indexOf(stage.active), { stage.onActive(EDGE_ORDER[it]) }, modifier)
+}
+
+@Composable
+internal fun CropEdge.label(): String = stringResource(when (this) {
+    CropEdge.LEFT -> R.string.editor_edge_left
+    CropEdge.RIGHT -> R.string.editor_edge_right
+    CropEdge.TOP -> R.string.editor_edge_top
+    CropEdge.BOTTOM -> R.string.editor_edge_bottom
+})
+
+@Composable
+private fun EdgeGlyph(edge: CropEdge) {
+    val color = LocalContentColor.current
+    Canvas(Modifier.size(16.dp)) {
+        val inset = 1.5.dp.toPx()
+        val box = Size(size.width - 2 * inset, size.height - 2 * inset)
+        drawRoundRect(color.copy(alpha = 0.45f), Offset(inset, inset), box, CornerRadius(2.dp.toPx()), Stroke(1.dp.toPx()))
+        val (from, to) = when (edge) {
+            CropEdge.LEFT -> Offset(inset, inset) to Offset(inset, size.height - inset)
+            CropEdge.RIGHT -> Offset(size.width - inset, inset) to Offset(size.width - inset, size.height - inset)
+            CropEdge.TOP -> Offset(inset, inset) to Offset(size.width - inset, inset)
+            CropEdge.BOTTOM -> Offset(inset, size.height - inset) to Offset(size.width - inset, size.height - inset)
+        }
+        drawLine(color, from, to, 3.dp.toPx(), StrokeCap.Round)
+    }
+}
+
+private fun CropEdge.of(crop: EditCrop): Int = when (this) {
+    CropEdge.LEFT -> crop.left
+    CropEdge.RIGHT -> crop.right
+    CropEdge.TOP -> crop.top
+    CropEdge.BOTTOM -> crop.bottom
 }
 
 @Composable
 private fun CropAction(icon: ImageVector, label: String, onClick: () -> Unit, turned: Boolean = false) {
-    Box(contentAlignment = Alignment.Center) {
-        MjTooltip(label) {
-            ActionCell(icon, label, onClick, turned = turned)
-        }
-    }
-}
-
-@Composable
-private fun ActionCell(icon: ImageVector, label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
-    turned: Boolean = false) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onClick)
-        .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, if (turned) Modifier.rotate(90f) else Modifier)
-        Text(label, Modifier.widthIn(max = LABEL_WIDTH * LocalDensity.current.fontScale.coerceAtLeast(1f)),
-            style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center)
+    MjTooltip(label) {
+        IconButton(onClick = onClick) { Icon(icon, label, if (turned) Modifier.rotate(90f) else Modifier) }
     }
 }
 
@@ -159,10 +185,14 @@ private fun AspectAction(aspect: EditorAspect, onAspect: (EditorAspect) -> Unit)
     var expanded by remember { mutableStateOf(false) }
     val title = stringResource(R.string.editor_aspect)
     val current = aspect.label()
-    Box(contentAlignment = Alignment.Center) {
+    val locked = aspect != EditorAspect.FREE
+    Box {
         MjTooltip(title) {
-            ActionCell(Icons.Outlined.AspectRatio, current, { expanded = true },
-                modifier = Modifier.semantics { contentDescription = title; stateDescription = current })
+            IconButton(onClick = { expanded = true }, modifier = Modifier.testTag("editor-aspect").semantics { stateDescription = current },
+                colors = if (locked) IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+                    else IconButtonDefaults.iconButtonColors()) {
+                Icon(Icons.Outlined.AspectRatio, title)
+            }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             EditorAspect.entries.forEach { choice ->
@@ -184,138 +214,41 @@ internal fun EditorAspect.label(): String = when (this) {
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-private fun EdgeBlock(
-    title: String, start: Int, end: Int, bound: Int, startEdge: CropEdge, endEdge: CropEdge,
-    startLabel: String, endLabel: String, startName: String, endName: String, tag: String, step: Int, actions: CropActions,
-) {
-    val numbers = integerFormat()
-    val readout = ltrIsolated(stringResource(R.string.editor_crop_readout,
-        ltrIsolated(numbers.format(start)), ltrIsolated(numbers.format(end)), ltrIsolated(numbers.format(end - start))))
-    val startState = pluralStringResource(R.plurals.editor_pixels, start, numbers.format(start))
-    val endState = pluralStringResource(R.plurals.editor_pixels, end, numbers.format(end))
-    val startInteraction = remember { MutableInteractionSource() }
-    val endInteraction = remember { MutableInteractionSource() }
-    val startFocused by startInteraction.collectIsFocusedAsState()
-    val endFocused by endInteraction.collectIsFocusedAsState()
-    val currentStart by rememberUpdatedState(start)
-    val currentEnd by rememberUpdatedState(end)
-    Column(Modifier.fillMaxWidth().testTag(tag)) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleSmall)
-            Text(readout, Modifier.testTag("$tag-readout"), style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr))
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            RangeSlider(
-                value = start.toFloat()..end.toFloat(),
-                onValueChange = { range ->
-                    val low = range.start.roundToInt()
-                    val high = range.endInclusive.roundToInt()
-                    if (low != currentStart) actions.cropEdge(startEdge, low)
-                    else if (high != currentEnd) actions.cropEdge(endEdge, high)
-                },
-                onValueChangeFinished = actions::commitCrop,
-                valueRange = 0f..bound.toFloat(),
-                startInteractionSource = startInteraction,
-                endInteractionSource = endInteraction,
-                modifier = Modifier.fillMaxWidth().testTag("$tag-slider").clearAndSetSemantics {}.onPreviewKeyEvent { event ->
-                    val edge = when {
-                        startFocused -> startEdge
-                        endFocused -> endEdge
-                        else -> return@onPreviewKeyEvent false
-                    }
-                    val delta = when (event.key) {
-                        Key.DirectionRight -> step
-                        Key.DirectionLeft -> -step
-                        else -> return@onPreviewKeyEvent false
-                    }
-                    when (event.type) {
-                        KeyEventType.KeyDown -> actions.nudgeEdge(edge, delta)
-                        KeyEventType.KeyUp -> actions.commitCrop()
-                    }
-                    true
-                },
-            )
-            val track = maxWidth - THUMB_WIDTH
-            ThumbSemantics(startName, startState, start, bound, THUMB_WIDTH / 2 + track * (start.toFloat() / bound)) {
-                actions.cropEdge(startEdge, it); actions.commitCrop()
-            }
-            ThumbSemantics(endName, endState, end, bound, THUMB_WIDTH / 2 + track * (end.toFloat() / bound)) {
-                actions.cropEdge(endEdge, it); actions.commitCrop()
-            }
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            NudgePair(startLabel, startName, startEdge, step, actions, Modifier.testTag("$tag-start"))
-            Spacer(Modifier.weight(1f))
-            NudgePair(endLabel, endName, endEdge, step, actions, Modifier.testTag("$tag-end"))
+internal fun CropRulers(display: PixelSize, crop: EditCrop, stage: CropStage) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val density = LocalDensity.current
+            val fit = with(density) { cropStageFit(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), display) }
+            val image = fit.screen(EditCrop(0, 0, display.width, display.height))
+            val reach = with(density) { (RULER_BAND / 2).toPx() }
+            val active = stage.active
+            RangeRuler(vertical = false, range = display.width.toFloat(), start = crop.left.toFloat(), end = crop.right.toFloat(),
+                trackStart = image.left, trackLength = image.width,
+                startThumb = edgeThumb(CropEdge.LEFT, crop.left), endThumb = edgeThumb(CropEdge.RIGHT, crop.right),
+                selectedEnd = when (active) { CropEdge.LEFT -> false; CropEdge.RIGHT -> true; else -> null },
+                actions = rulerActions(stage, CropEdge.LEFT, CropEdge.RIGHT),
+                modifier = Modifier.offset { IntOffset(0, image.bottom.roundToInt()) }
+                    .width(with(density) { (image.right + reach).toDp() }).height(RULER_BAND).testTag("editor-horizontal"))
+            RangeRuler(vertical = true, range = display.height.toFloat(), start = crop.top.toFloat(), end = crop.bottom.toFloat(),
+                trackStart = image.top, trackLength = image.height,
+                startThumb = edgeThumb(CropEdge.TOP, crop.top), endThumb = edgeThumb(CropEdge.BOTTOM, crop.bottom),
+                selectedEnd = when (active) { CropEdge.TOP -> false; CropEdge.BOTTOM -> true; else -> null },
+                actions = rulerActions(stage, CropEdge.TOP, CropEdge.BOTTOM),
+                modifier = Modifier.offset { IntOffset(image.right.roundToInt(), 0) }
+                    .width(RULER_BAND).height(with(density) { image.bottom.toDp() }).testTag("editor-vertical"))
         }
     }
 }
 
 @Composable
-private fun BoxWithConstraintsScope.ThumbSemantics(name: String, state: String, value: Int, bound: Int, centre: Dp,
-    onSet: (Int) -> Unit) {
-    Box(Modifier.align(Alignment.CenterStart).offset(x = centre - 24.dp).size(48.dp).semantics {
-        contentDescription = name
-        stateDescription = state
-        progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), 0f..bound.toFloat())
-        setProgress { target -> onSet(target.roundToInt()); true }
-    })
-}
+private fun edgeThumb(edge: CropEdge, value: Int) = RulerThumb(edge.label(),
+    pluralStringResource(R.plurals.editor_pixels, value, integerFormat().format(value)), "editor-ruler-${edge.name}")
 
-@Composable
-private fun NudgePair(label: String, name: String, edge: CropEdge, step: Int, actions: CropActions, modifier: Modifier) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
-        Spacer(Modifier.width(4.dp))
-        NudgeButton(Icons.Default.Remove, stringResource(if (step == 1) R.string.editor_nudge_decrease
-            else R.string.editor_nudge_decrease_two, name), { actions.nudgeEdge(edge, -step) }, actions::commitCrop)
-        NudgeButton(Icons.Default.Add, stringResource(if (step == 1) R.string.editor_nudge_increase
-            else R.string.editor_nudge_increase_two, name), { actions.nudgeEdge(edge, step) }, actions::commitCrop)
-    }
-}
+private fun rulerActions(stage: CropStage, start: CropEdge, end: CropEdge) = RulerActions(
+    onMove = { isEnd, value -> stage.actions.cropEdge(if (isEnd) end else start, value.roundToInt()) },
+    onStep = { isEnd, direction -> stage.actions.nudgeEdge(if (isEnd) end else start, direction * stage.step) },
+    onDone = stage.actions::commitCrop,
+    onSelect = { isEnd -> stage.onActive(if (isEnd) end else start) },
+)
 
-@Composable
-private fun NudgeButton(icon: ImageVector, label: String, onStep: () -> Unit, onDone: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val click = rememberRepeatingStep(interaction, onStep, onDone)
-    MjTooltip(label) {
-        IconButton(onClick = click, interactionSource = interaction) {
-            Icon(icon, label)
-        }
-    }
-}
-
-@Composable
-internal fun rememberRepeatingStep(interaction: MutableInteractionSource, onStep: () -> Unit, onDone: () -> Unit): () -> Unit {
-    val repeats = remember { intArrayOf(0) }
-    val step by rememberUpdatedState(onStep)
-    val done by rememberUpdatedState(onDone)
-    LaunchedEffect(interaction) {
-        interaction.interactions.collectLatest { event ->
-            when (event) {
-                is PressInteraction.Press -> {
-                    repeats[0] = 0
-                    delay(REPEAT_DELAY_MS)
-                    while (true) {
-                        repeats[0]++
-                        step()
-                        delay(REPEAT_INTERVAL_MS)
-                    }
-                }
-                is PressInteraction.Release, is PressInteraction.Cancel -> if (repeats[0] > 0) done()
-            }
-        }
-    }
-    return {
-        if (repeats[0] == 0) step()
-        repeats[0] = 0
-        done()
-    }
-}
-
-private val THUMB_WIDTH = 24.dp
-private val LABEL_WIDTH = 88.dp
-private const val REPEAT_DELAY_MS = 400L
-private const val REPEAT_INTERVAL_MS = 50L
+private val EDGE_ORDER = listOf(CropEdge.LEFT, CropEdge.RIGHT, CropEdge.TOP, CropEdge.BOTTOM)

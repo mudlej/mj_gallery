@@ -6,7 +6,6 @@ import android.graphics.RectF
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,25 +15,31 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import com.mudlej.mjgallery.design.MjTooltip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,11 +48,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -59,7 +59,6 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -72,106 +71,75 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun VideoTrimPanel(source: VideoSource, trim: VideoEdit, playback: VideoPlayback, thumbnails: List<Bitmap>?,
-    model: VideoEditorViewModel) {
+    endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: VideoEditorViewModel) {
     val times = rememberTrimTimeFormat()
     val duration = source.durationMs
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val label = stringResource(if (playback.playing) R.string.editor_pause else R.string.editor_play)
-                IconButton(onClick = model::togglePlay, modifier = Modifier.testTag("editor-trim-play")) {
-                    Icon(if (playback.playing) Icons.Default.Pause else Icons.Default.PlayArrow, label)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val label = stringResource(if (playback.playing) R.string.editor_pause else R.string.editor_play)
+                    IconButton(onClick = model::togglePlay, modifier = Modifier.testTag("editor-trim-play")) {
+                        Icon(if (playback.playing) Icons.Default.Pause else Icons.Default.PlayArrow, label)
+                    }
+                    Text(ltrIsolated(stringResource(R.string.editor_position_value, ltrIsolated(times.format(playback.positionMs)),
+                        ltrIsolated(times.format(duration)))), Modifier.testTag("editor-trim-position"), style = numberStyle(),
+                        maxLines = 1, softWrap = false)
                 }
-                Text(ltrIsolated(stringResource(R.string.editor_position_value, ltrIsolated(times.format(playback.positionMs)),
-                    ltrIsolated(times.format(duration)))), Modifier.testTag("editor-trim-position"), style = timeStyle())
+                Text(ltrIsolated(stringResource(R.string.editor_trim_length, ltrIsolated(times.format(trim.lengthMs)))),
+                    Modifier.padding(horizontal = 8.dp).testTag("editor-trim-length"), style = numberStyle(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
             }
-            TrimBlock(
-                title = stringResource(R.string.editor_trim_start), value = trim.trimStartMs, duration = duration, times = times,
-                tag = "editor-trim-start", onChange = model::setStart, onStep = model::stepStart, onDone = model::commitTrim,
-                onPlayhead = model::startAtPlayhead, backLabel = stringResource(R.string.editor_start_back_frame),
-                forwardLabel = stringResource(R.string.editor_start_forward_frame),
-                playheadLabel = stringResource(R.string.editor_start_at_position),
-            )
-            TrimBlock(
-                title = stringResource(R.string.editor_trim_end), value = trim.trimEndMs, duration = duration, times = times,
-                tag = "editor-trim-end", onChange = model::setEnd, onStep = model::stepEnd, onDone = model::commitTrim,
-                onPlayhead = model::endAtPlayhead, backLabel = stringResource(R.string.editor_end_back_frame),
-                forwardLabel = stringResource(R.string.editor_end_forward_frame),
-                playheadLabel = stringResource(R.string.editor_end_at_position),
-            )
-            Text(ltrIsolated(stringResource(R.string.editor_trim_length, ltrIsolated(times.format(trim.lengthMs)))),
-                Modifier.testTag("editor-trim-length"), style = timeStyle())
-            TrimTimeline(source, trim, playback.positionMs, thumbnails, times, model)
+            TrimTimeline(source, trim, playback.positionMs, thumbnails, times, endSelected, onSelectEnd, model)
+            TrimSteps(trim, times, endSelected, onSelectEnd, model)
         }
     }
 }
 
 @Composable
-private fun timeStyle() = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr)
-
-@Composable
-@OptIn(ExperimentalLayoutApi::class)
-private fun TrimBlock(
-    title: String, value: Long, duration: Long, times: TrimTimeFormat, tag: String,
-    onChange: (Long) -> Unit, onStep: (Int) -> Unit, onDone: () -> Unit, onPlayhead: () -> Unit,
-    backLabel: String, forwardLabel: String, playheadLabel: String,
-) {
-    val time = ltrIsolated(times.format(value))
-    Column(Modifier.fillMaxWidth().testTag(tag)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Text(time, Modifier.testTag("$tag-value"), style = timeStyle())
-        }
-        Slider(
-            value = value.toFloat(),
-            onValueChange = { onChange(it.roundToLong()) },
-            onValueChangeFinished = onDone,
-            valueRange = 0f..duration.toFloat(),
-            modifier = Modifier.fillMaxWidth().testTag("$tag-slider")
-                .semantics { contentDescription = title; stateDescription = time }
-                .onPreviewKeyEvent { event ->
-                    val frames = when (event.key) {
-                        Key.DirectionRight -> 1
-                        Key.DirectionLeft -> -1
-                        else -> return@onPreviewKeyEvent false
-                    }
-                    when (event.type) {
-                        KeyEventType.KeyDown -> onStep(frames)
-                        KeyEventType.KeyUp -> onDone()
-                    }
-                    true
-                },
-        )
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically) {
-            StepButton(stringResource(R.string.editor_frame_back), backLabel, "$tag-back", { onStep(-1) }, onDone)
-            StepButton(stringResource(R.string.editor_frame_forward), forwardLabel, "$tag-forward", { onStep(1) }, onDone)
-            TextButton(onClick = onPlayhead, modifier = Modifier.testTag("$tag-playhead").semantics { contentDescription = playheadLabel }) {
-                Text(stringResource(R.string.editor_use_position))
+private fun TrimSteps(trim: VideoEdit, times: TrimTimeFormat, endSelected: Boolean, onSelectEnd: (Boolean) -> Unit,
+    model: VideoEditorViewModel) {
+    val segments = listOf(false to trim.trimStartMs, true to trim.trimEndMs).map { (end, value) ->
+        val title = stringResource(if (end) R.string.editor_trim_end else R.string.editor_trim_start)
+        val time = ltrIsolated(times.format(value))
+        Segment(title, time, if (end) "editor-trim-end" else "editor-trim-start") {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(title, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                Text(time, style = numberStyle(), maxLines = 1, softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = numberStyle().fontSize))
             }
         }
     }
-}
-
-@Composable
-private fun StepButton(text: String, label: String, tag: String, onStep: () -> Unit, onDone: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val click = rememberRepeatingStep(interaction, onStep, onDone)
-    OutlinedButton(onClick = click, interactionSource = interaction, modifier = Modifier.testTag(tag).semantics { contentDescription = label }) {
-        Text(text, style = timeStyle())
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        SegmentRow(segments, if (endSelected) 1 else 0, { onSelectEnd(it == 1) }, Modifier.weight(1f))
+        Spacer(Modifier.width(4.dp))
+        val step: (Int) -> Unit = { frames -> if (endSelected) model.stepEnd(frames) else model.stepStart(frames) }
+        StepButton(Icons.Default.Remove, stringResource(if (endSelected) R.string.editor_end_back_frame
+            else R.string.editor_start_back_frame), "editor-trim-back", { step(-1) }, model::commitTrim)
+        StepButton(Icons.Default.Add, stringResource(if (endSelected) R.string.editor_end_forward_frame
+            else R.string.editor_start_forward_frame), "editor-trim-forward", { step(1) }, model::commitTrim)
+        val here = stringResource(if (endSelected) R.string.editor_end_at_position else R.string.editor_start_at_position)
+        MjTooltip(here) {
+            IconButton(onClick = { if (endSelected) model.endAtPlayhead() else model.startAtPlayhead() },
+                modifier = Modifier.testTag("editor-trim-playhead")) {
+                Icon(Icons.Outlined.ContentCut, here)
+            }
+        }
     }
 }
 
 @Composable
 private fun TrimTimeline(source: VideoSource, trim: VideoEdit, positionMs: Long, thumbnails: List<Bitmap>?, times: TrimTimeFormat,
-    model: VideoEditorViewModel) {
+    endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: VideoEditorViewModel) {
     val duration = source.durationMs
     val placeholder = MaterialTheme.colorScheme.surfaceVariant
     val accent = MaterialTheme.colorScheme.primary
     val timelineLabel = stringResource(R.string.editor_timeline)
     val positionText = ltrIsolated(times.format(positionMs))
-    BoxWithConstraints(Modifier.fillMaxWidth().height(TIMELINE_HEIGHT).testTag("editor-timeline")) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(TIMELINE_HEIGHT + RULER_BAND).testTag("editor-timeline")) {
         val density = LocalDensity.current
         val reachPx = with(density) { HANDLE_OUTER.toPx() }
         val stripPx = (constraints.maxWidth - 2 * reachPx).coerceAtLeast(1f)
@@ -183,36 +151,52 @@ private fun TrimTimeline(source: VideoSource, trim: VideoEdit, positionMs: Long,
             model.loadThumbnails(ceil(stripPx / frameWidth).toInt().coerceIn(1, MAX_THUMBNAILS), stripHeightPx)
         }
         fun msAt(x: Float) = (x / currentStrip * currentDuration).roundToLong().coerceIn(0, currentDuration)
-        Canvas(Modifier.padding(horizontal = HANDLE_OUTER).fillMaxWidth().height(STRIP_HEIGHT).align(Alignment.Center)
-            .testTag("editor-timeline-strip")
-            .semantics {
-                contentDescription = timelineLabel
-                stateDescription = positionText
-                progressBarRangeInfo = ProgressBarRangeInfo(positionMs.toFloat(), 0f..duration.toFloat())
-                setProgress { target -> model.scrub(target.roundToLong()); true }
+        Box(Modifier.fillMaxWidth().height(TIMELINE_HEIGHT)) {
+            Canvas(Modifier.padding(horizontal = HANDLE_OUTER).fillMaxWidth().height(STRIP_HEIGHT).align(Alignment.Center)
+                .clip(RoundedCornerShape(6.dp)).testTag("editor-timeline-strip")
+                .semantics {
+                    contentDescription = timelineLabel
+                    stateDescription = positionText
+                    progressBarRangeInfo = ProgressBarRangeInfo(positionMs.toFloat(), 0f..duration.toFloat())
+                    setProgress { target -> model.scrub(target.roundToLong()); true }
+                }
+                .pointerInput(Unit) { detectTapGestures(onTap = { model.scrub(msAt(it.x)) }) }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures { change, _ -> change.consume(); model.scrub(msAt(change.position.x)) }
+                }) {
+                drawThumbnails(thumbnails, placeholder)
+                val xs = size.width * trim.trimStartMs / duration
+                val xe = size.width * trim.trimEndMs / duration
+                val dim = Color.Black.copy(alpha = 0.62f)
+                drawRect(dim, Offset.Zero, Size(xs, size.height))
+                drawRect(dim, Offset(xe, 0f), Size(size.width - xe, size.height))
+                val edge = 2.dp.toPx()
+                drawRect(accent, Offset(xs, 0f), Size(xe - xs, edge))
+                drawRect(accent, Offset(xs, size.height - edge), Size(xe - xs, edge))
+                val xp = size.width * positionMs.coerceIn(0, duration) / duration
+                drawLine(Color.White, Offset(xp, 0f), Offset(xp, size.height), 2.dp.toPx())
             }
-            .pointerInput(Unit) { detectTapGestures(onTap = { model.scrub(msAt(it.x)) }) }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, _ -> change.consume(); model.scrub(msAt(change.position.x)) }
-            }) {
-            drawThumbnails(thumbnails, placeholder)
-            val xs = size.width * trim.trimStartMs / duration
-            val xe = size.width * trim.trimEndMs / duration
-            val dim = Color.Black.copy(alpha = 0.62f)
-            drawRect(dim, Offset.Zero, Size(xs, size.height))
-            drawRect(dim, Offset(xe, 0f), Size(size.width - xe, size.height))
-            val edge = 2.dp.toPx()
-            drawRect(accent, Offset(xs, 0f), Size(xe - xs, edge))
-            drawRect(accent, Offset(xs, size.height - edge), Size(xe - xs, edge))
-            val xp = size.width * positionMs.coerceIn(0, duration) / duration
-            drawLine(Color.White, Offset(xp, -4.dp.toPx()), Offset(xp, size.height + 4.dp.toPx()), 2.dp.toPx())
+            val startX = with(density) { (reachPx + stripPx * trim.trimStartMs / duration).toDp() }
+            val endX = with(density) { (reachPx + stripPx * trim.trimEndMs / duration).toDp() }
+            TrimHandle(stringResource(R.string.editor_start_handle), trim.trimStartMs, duration, times, startX - HANDLE_OUTER,
+                HANDLE_OUTER, stripPx, "editor-timeline-start", accent, { onSelectEnd(false); model.setStart(it) }, model::commitTrim)
+            TrimHandle(stringResource(R.string.editor_end_handle), trim.trimEndMs, duration, times, endX - HANDLE_INNER,
+                HANDLE_INNER, stripPx, "editor-timeline-end", accent, { onSelectEnd(true); model.setEnd(it) }, model::commitTrim)
         }
-        val startX = with(density) { (reachPx + stripPx * trim.trimStartMs / duration).toDp() }
-        val endX = with(density) { (reachPx + stripPx * trim.trimEndMs / duration).toDp() }
-        TrimHandle(stringResource(R.string.editor_start_handle), trim.trimStartMs, duration, times, startX - HANDLE_OUTER,
-            HANDLE_OUTER, stripPx, "editor-timeline-start", accent, model::setStart, model::commitTrim)
-        TrimHandle(stringResource(R.string.editor_end_handle), trim.trimEndMs, duration, times, endX - HANDLE_INNER,
-            HANDLE_INNER, stripPx, "editor-timeline-end", accent, model::setEnd, model::commitTrim)
+        RangeRuler(vertical = false, range = duration.toFloat(), start = trim.trimStartMs.toFloat(), end = trim.trimEndMs.toFloat(),
+            trackStart = reachPx, trackLength = stripPx,
+            startThumb = RulerThumb(stringResource(R.string.editor_trim_start), ltrIsolated(times.format(trim.trimStartMs)),
+                "editor-trim-start-slider"),
+            endThumb = RulerThumb(stringResource(R.string.editor_trim_end), ltrIsolated(times.format(trim.trimEndMs)),
+                "editor-trim-end-slider"),
+            selectedEnd = endSelected,
+            actions = RulerActions(
+                onMove = { end, value -> if (end) model.setEnd(value.roundToLong()) else model.setStart(value.roundToLong()) },
+                onStep = { end, direction -> if (end) model.stepEnd(direction) else model.stepStart(direction) },
+                onDone = model::commitTrim,
+                onSelect = onSelectEnd,
+            ),
+            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().height(RULER_BAND).testTag("editor-trim-ruler"))
     }
 }
 
@@ -280,7 +264,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawThumbnails(thum
     }
 }
 
-private val TIMELINE_HEIGHT = 64.dp
+private val TIMELINE_HEIGHT = 56.dp
 private val STRIP_HEIGHT = 48.dp
 private val HANDLE_WIDTH = 48.dp
 private val HANDLE_OUTER = 32.dp

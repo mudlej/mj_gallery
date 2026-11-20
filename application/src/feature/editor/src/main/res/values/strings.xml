@@ -19,17 +19,10 @@
     <string name="editor_aspect">Aspect ratio</string>
     <string name="editor_aspect_free">Free</string>
     <string name="editor_aspect_original">Original</string>
-    <string name="editor_horizontal">Horizontal</string>
-    <string name="editor_vertical">Vertical</string>
-    <string name="editor_left">Left</string>
-    <string name="editor_right">Right</string>
-    <string name="editor_top">Top</string>
-    <string name="editor_bottom">Bottom</string>
     <string name="editor_edge_left">Left edge</string>
     <string name="editor_edge_right">Right edge</string>
     <string name="editor_edge_top">Top edge</string>
     <string name="editor_edge_bottom">Bottom edge</string>
-    <string name="editor_crop_readout">%1$s – %2$s · %3$s px</string>
     <string name="editor_crop_size">%1$s × %2$s</string>
     <plurals name="editor_pixels">
         <item quantity="one">%1$s pixel</item>
@@ -127,9 +120,6 @@
     <string name="editor_trim_start">Start</string>
     <string name="editor_trim_end">End</string>
     <string name="editor_trim_length">Length %1$s</string>
-    <string name="editor_frame_back">−1 frame</string>
-    <string name="editor_frame_forward">+1 frame</string>
-    <string name="editor_use_position">Use current position</string>
     <string name="editor_start_back_frame">Move start back one frame</string>
     <string name="editor_start_forward_frame">Move start forward one frame</string>
     <string name="editor_end_back_frame">Move end back one frame</string>

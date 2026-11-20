@@ -14,10 +14,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Pause
@@ -29,15 +28,14 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.VideoEditSession
 import com.mudlej.mjgallery.media.edit.VideoPlayback
@@ -97,6 +96,9 @@ fun VideoEditorRoute(model: VideoEditorViewModel, onClose: (EditorResult?) -> Un
 private fun VideoWorkspace(state: VideoEditorState, model: VideoEditorViewModel, controls: HistoryControls) {
     val playback by model.playback.collectAsStateWithLifecycle()
     val session by model.frameSession.collectAsStateWithLifecycle()
+    var activeEdge by rememberSaveable { mutableStateOf(CropEdge.LEFT) }
+    var trimEnd by rememberSaveable { mutableStateOf(false) }
+    val stage = CropStage(activeEdge, { activeEdge = it }, model, step = 2)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > maxHeight
         val panelHeight = maxHeight * VIDEO_PANEL_SHARE
@@ -104,17 +106,20 @@ private fun VideoWorkspace(state: VideoEditorState, model: VideoEditorViewModel,
         Column(Modifier.fillMaxSize()) {
             EditorTopBar(controls, state.canSave, model::requestClose, model::requestSave)
             val preview: @Composable (Modifier) -> Unit = { modifier ->
-                VideoPreviewPane(state, session, playback, model::togglePlay, model::cropDrag, model::commitCrop, modifier)
+                VideoPreviewPane(state, session, playback, model::togglePlay, stage, modifier)
+            }
+            val panel: @Composable (Modifier) -> Unit = { modifier ->
+                VideoPanel(state, playback, model, stage, trimEnd, { trimEnd = it }, modifier)
             }
             if (wide) Row(Modifier.weight(1f)) {
                 preview(Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.width(sideWidth).fillMaxHeight()) {
-                    VideoPanel(state, playback, model, Modifier.weight(1f))
+                    panel(Modifier.weight(1f))
                     VideoTabs(state.tool, model::selectTool)
                 }
             } else {
                 preview(Modifier.weight(1f).fillMaxWidth())
-                VideoPanel(state, playback, model, Modifier.heightIn(max = panelHeight))
+                panel(Modifier.heightIn(max = panelHeight))
                 VideoTabs(state.tool, model::selectTool)
             }
         }
@@ -122,21 +127,17 @@ private fun VideoWorkspace(state: VideoEditorState, model: VideoEditorViewModel,
 }
 
 @Composable
-private fun VideoPanel(state: VideoEditorState, playback: VideoPlayback, model: VideoEditorViewModel, modifier: Modifier) {
+private fun VideoPanel(state: VideoEditorState, playback: VideoPlayback, model: VideoEditorViewModel, stage: CropStage,
+    trimEnd: Boolean, onTrimEnd: (Boolean) -> Unit, modifier: Modifier) {
     val source = state.source ?: return
     val trim = state.trim ?: return
-    Column(modifier.fillMaxWidth().verticalScroll(key(state.tool) { rememberScrollState() }).padding(vertical = 8.dp)
-        .testTag("editor-panel")) {
+    EditorPanel(state.tool, modifier) {
         when (state.tool) {
             VideoEditorTool.TRIM -> {
                 val thumbnails by model.thumbnails.collectAsStateWithLifecycle()
-                VideoTrimPanel(source, trim, playback, thumbnails, model)
+                VideoTrimPanel(source, trim, playback, thumbnails, trimEnd, onTrimEnd, model)
             }
-            VideoEditorTool.CROP -> {
-                val display = state.displaySize
-                val crop = state.displayCrop
-                if (display != null && crop != null) EditorCropPanel(state.aspect, display, crop, model, step = 2)
-            }
+            VideoEditorTool.CROP -> state.displayCrop?.let { EditorCropPanel(state.aspect, it, stage) }
             VideoEditorTool.AUDIO -> VideoAudioPanel(source.hasAudio, trim.muted, trim.volume, model)
         }
     }
@@ -144,9 +145,10 @@ private fun VideoPanel(state: VideoEditorState, playback: VideoPlayback, model: 
 
 @Composable
 private fun VideoAudioPanel(hasAudio: Boolean, muted: Boolean, volume: Int, model: VideoEditorViewModel) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (!hasAudio) {
-            Text(stringResource(R.string.editor_no_audio), Modifier.testTag("editor-no-audio"), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.editor_no_audio), Modifier.padding(vertical = 12.dp).testTag("editor-no-audio"),
+                style = MaterialTheme.typography.bodyLarge)
             return@Column
         }
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = muted, role = Role.Switch, onValueChange = model::setMuted)
@@ -160,42 +162,35 @@ private fun VideoAudioPanel(hasAudio: Boolean, muted: Boolean, volume: Int, mode
         }
         val label = stringResource(R.string.editor_volume)
         val readout = percentText(volume)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
-            Text(readout, Modifier.testTag("editor-volume-value"), style = MaterialTheme.typography.bodyMedium)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = MaterialTheme.typography.titleSmall)
+            EditorSlider(value = volume.toFloat(), range = 0f..100f, onChange = { model.setVolume(it.roundToInt()) },
+                onDone = model::commitVolume, enabled = !muted,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp).testTag("editor-volume-slider")
+                    .semantics { contentDescription = label; stateDescription = readout })
+            Text(readout, Modifier.widthIn(min = 44.dp).testTag("editor-volume-value"), style = numberStyle(), textAlign = TextAlign.End)
         }
-        Slider(value = volume.toFloat(), onValueChange = { model.setVolume(it.roundToInt()) },
-            onValueChangeFinished = model::commitVolume, valueRange = 0f..100f, enabled = !muted,
-            modifier = Modifier.fillMaxWidth().testTag("editor-volume-slider")
-                .semantics { contentDescription = label; stateDescription = readout })
     }
 }
 
 @Composable
 private fun VideoTabs(tool: VideoEditorTool, onSelect: (VideoEditorTool) -> Unit) {
-    PrimaryTabRow(selectedTabIndex = tool.ordinal, containerColor = Color.Black, modifier = Modifier.testTag("editor-tools")) {
-        VideoEditorTool.entries.forEach { entry ->
-            val label = stringResource(when (entry) {
-                VideoEditorTool.TRIM -> R.string.editor_tool_trim
-                VideoEditorTool.CROP -> R.string.editor_tool_crop
-                VideoEditorTool.AUDIO -> R.string.editor_tool_audio
-            })
-            Tab(selected = entry == tool, onClick = { onSelect(entry) },
-                selectedContentColor = MaterialTheme.colorScheme.primary,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                text = { Text(label, textAlign = TextAlign.Center) },
-                icon = { Icon(when (entry) {
-                    VideoEditorTool.TRIM -> Icons.Outlined.ContentCut
-                    VideoEditorTool.CROP -> Icons.Outlined.Crop
-                    VideoEditorTool.AUDIO -> Icons.AutoMirrored.Outlined.VolumeUp
-                }, null) })
-        }
-    }
+    EditorToolTabs(VideoEditorTool.entries.map { entry ->
+        ToolTab(stringResource(when (entry) {
+            VideoEditorTool.TRIM -> R.string.editor_tool_trim
+            VideoEditorTool.CROP -> R.string.editor_tool_crop
+            VideoEditorTool.AUDIO -> R.string.editor_tool_audio
+        }), when (entry) {
+            VideoEditorTool.TRIM -> Icons.Outlined.ContentCut
+            VideoEditorTool.CROP -> Icons.Outlined.Crop
+            VideoEditorTool.AUDIO -> Icons.AutoMirrored.Outlined.VolumeUp
+        })
+    }, tool.ordinal) { onSelect(VideoEditorTool.entries[it]) }
 }
 
 @Composable
 private fun VideoPreviewPane(state: VideoEditorState, session: VideoEditSession?, playback: VideoPlayback, onToggle: () -> Unit,
-    onCropDrag: (CropHandle, Float, Float) -> Unit, onCropEnd: () -> Unit, modifier: Modifier) {
+    stage: CropStage, modifier: Modifier) {
     val source = state.source ?: return
     val recipe = state.recipe ?: return
     val display = state.displaySize ?: return
@@ -208,8 +203,9 @@ private fun VideoPreviewPane(state: VideoEditorState, session: VideoEditSession?
             .semantics { contentDescription = description }
             .pointerInput(cropTool) { if (!cropTool) detectTapGestures(onTap = { toggle() }) }) {
             val box = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
-            val inset = with(LocalDensity.current) { PREVIEW_INSET.toPx() }
-            val fit = if (cropTool) cropFit(box.width, box.height, display, inset) else previewFit(box, display, crop, inset)
+            val density = LocalDensity.current
+            val fit = if (cropTool) density.cropStageFit(box.width, box.height, display)
+                else previewFit(box, display, crop, with(density) { PREVIEW_INSET.toPx() })
             val shown = fit.screen(if (cropTool) EditCrop(0, 0, display.width, display.height) else crop)
             val whole = fit.screen(EditCrop(0, 0, display.width, display.height))
             val orientation = recipe.orientation
@@ -225,8 +221,10 @@ private fun VideoPreviewPane(state: VideoEditorState, session: VideoEditSession?
                     }
                 }
             }
-            if (cropTool) CropOverlay(display, crop, onCropDrag, onCropEnd)
-            else PlayButton(playback.playing, onToggle, Modifier.align(Alignment.Center))
+            if (cropTool) {
+                CropOverlay(display, crop, stage)
+                CropRulers(display, crop, stage)
+            } else PlayButton(playback.playing, onToggle, Modifier.align(Alignment.Center))
             if (!playback.ready) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
     }
@@ -254,4 +252,4 @@ private fun PlaceAt(x: Float, y: Float, width: Float, height: Float, modifier: M
     }
 }
 
-private const val VIDEO_PANEL_SHARE = 0.5f
+private const val VIDEO_PANEL_SHARE = 0.46f

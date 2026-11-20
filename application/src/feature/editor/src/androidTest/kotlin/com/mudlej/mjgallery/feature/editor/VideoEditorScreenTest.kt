@@ -20,6 +20,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
@@ -76,6 +77,9 @@ class VideoEditorScreenTest {
     private fun text(tag: String) = withoutBidiControls(compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
         .config[SemanticsProperties.Text].joinToString(""))
 
+    private fun state(tag: String) = withoutBidiControls(compose.onNodeWithTag(tag).fetchSemanticsNode()
+        .config[SemanticsProperties.StateDescription])
+
     private fun tab(label: String) = compose.onNode(hasText(label) and hasAnyAncestor(hasTestTag("editor-tools")))
 
     private fun bounds(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -101,12 +105,12 @@ class VideoEditorScreenTest {
 
     @Test fun theStartSliderSetsTheExactMillisecondAndSeeksThere() {
         show()
-        assertEquals("0:00.000", text("editor-trim-start-value"))
-        assertEquals("0:10.000", text("editor-trim-end-value"))
+        assertEquals("0:00.000", state("editor-trim-start"))
+        assertEquals("0:10.000", state("editor-trim-end"))
         assertEquals("Length 0:10.000", text("editor-trim-length"))
         compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(1_250f) }
         compose.waitForIdle()
-        assertEquals("0:01.250", text("editor-trim-start-value"))
+        assertEquals("0:01.250", state("editor-trim-start"))
         assertEquals("Length 0:08.750", text("editor-trim-length"))
         assertEquals(1_250L, engine.session.seeks.last())
         assertEquals("0:01.250 / 0:10.000", text("editor-trim-position"))
@@ -119,11 +123,12 @@ class VideoEditorScreenTest {
         compose.onNode(hasContentDescription("Move start forward one frame")).performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(2_033L, trim().trimStartMs)
-        assertEquals("0:02.033", text("editor-trim-start-value"))
+        assertEquals("0:02.033", state("editor-trim-start"))
         compose.onNode(hasContentDescription("Move start back one frame")).performClick()
         compose.onNode(hasContentDescription("Move start back one frame")).performClick()
         compose.waitForIdle()
         assertEquals(1_966L, trim().trimStartMs)
+        compose.onNodeWithTag("editor-trim-end").performClick()
         compose.onNode(hasContentDescription("Move end back one frame")).performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(9_966L, trim().trimEndMs)
@@ -137,7 +142,7 @@ class VideoEditorScreenTest {
             .performSemanticsAction(SemanticsActions.SetProgress) { it(1_000f) }
         compose.waitForIdle()
         assertEquals(5_100L, trim().trimEndMs)
-        assertEquals("0:05.100", text("editor-trim-end-value"))
+        assertEquals("0:05.100", state("editor-trim-end"))
         compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(9_000f) }
         compose.waitForIdle()
         assertEquals(5_000L, trim().trimStartMs)
@@ -146,21 +151,39 @@ class VideoEditorScreenTest {
     @Test fun inArabicTheTrimControlsStayLeftToRight() {
         show(arabic = true)
         tab("قصّ المدة").assertIsDisplayed()
-        assertTrue("back before forward", left("editor-trim-start-back") < left("editor-trim-start-forward"))
-        val forward = bounds("editor-trim-start-forward")
-        val playhead = bounds("editor-trim-start-playhead")
-        assertTrue("position after forward, or wrapped below it", forward.left < playhead.left || playhead.top >= forward.bottom)
-        compose.onNodeWithTag("editor-trim-start-slider").performTouchInput { click(centerLeft.copy(x = width * 0.2f)) }
+        assertTrue("start before end", left("editor-trim-start") < left("editor-trim-end"))
+        assertTrue("back before forward", left("editor-trim-back") < left("editor-trim-forward"))
+        assertTrue("position after forward", left("editor-trim-forward") < left("editor-trim-playhead"))
+        compose.onNodeWithTag("editor-trim-ruler").performTouchInput { click(centerLeft.copy(x = width * 0.25f)) }
         compose.waitForIdle()
         val start = trim().trimStartMs
         assertTrue("start $start follows the touch from the left", start in 1_200L..2_800L)
         compose.onNodeWithTag("editor-timeline").performScrollTo()
         assertTrue("start handle left of end handle", left("editor-timeline-start") < left("editor-timeline-end"))
+        val handle = compose.onNodeWithTag("editor-timeline-start").fetchSemanticsNode()
+        val thumb = compose.onNodeWithTag("editor-trim-start-slider").fetchSemanticsNode()
+        assertTrue("the ruler thumb sits under the strip's start", thumb.positionInRoot.y >= handle.positionInRoot.y + handle.size.height - 1)
         tab("اقتصاص").performClick()
-        compose.onNodeWithTag("editor-horizontal-slider").performTouchInput { click(centerLeft.copy(x = width * 0.2f)) }
+        compose.onNodeWithTag("editor-horizontal").performTouchInput { click(centerLeft.copy(x = width * 0.3f)) }
         compose.waitForIdle()
         val cropLeft = model.state.value.displayCrop!!.left
-        assertTrue("crop left $cropLeft", cropLeft in 200..600 && cropLeft % 2 == 0)
+        assertTrue("crop left $cropLeft", cropLeft in 300..700 && cropLeft % 2 == 0)
+    }
+
+    @Test fun theStepButtonsFollowTheChosenEndAndTheScissorsCutAtThePosition() {
+        show()
+        compose.onNodeWithTag("editor-trim-start").assertIsSelected()
+        compose.onNodeWithTag("editor-trim-end-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(8_000f) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-trim-end").assertIsSelected()
+        compose.onNode(hasContentDescription("Move end forward one frame")).performClick()
+        compose.waitForIdle()
+        assertEquals(8_033L, trim().trimEndMs)
+        compose.onNodeWithTag("editor-trim-start").performClick()
+        compose.runOnIdle { model.scrub(3_000) }
+        compose.onNode(hasContentDescription("Set start to the current position")).performClick()
+        compose.waitForIdle()
+        assertEquals(3_000L, trim().trimStartMs)
     }
 
     @Test fun theTimelineHandlesAreLabelledWith48DpTargets() {

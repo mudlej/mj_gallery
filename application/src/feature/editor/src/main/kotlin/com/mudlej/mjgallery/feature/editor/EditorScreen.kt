@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.LeadingIconTab
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -79,6 +80,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.design.MjOverflowItem
 import com.mudlej.mjgallery.design.MjOverflowMenu
 import com.mudlej.mjgallery.design.MjTooltip
+import com.mudlej.mjgallery.media.edit.CropEdge
 import kotlinx.coroutines.launch
 
 @Composable
@@ -175,6 +177,10 @@ internal fun EditorMessageScreen(onClose: () -> Unit, content: @Composable Colum
 @Composable
 private fun EditorWorkspace(state: EditorState, preview: EditorPreview?, model: EditorViewModel, controls: HistoryControls) {
     var showOriginal by rememberSaveable { mutableStateOf(false) }
+    var activeEdge by rememberSaveable { mutableStateOf(CropEdge.LEFT) }
+    var lightField by rememberSaveable { mutableStateOf(ToneField.EXPOSURE) }
+    var colourField by rememberSaveable { mutableStateOf(ToneField.SATURATION) }
+    val stage = CropStage(activeEdge, { activeEdge = it }, model)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > maxHeight
         val panelHeight = maxHeight * PANEL_SHARE
@@ -183,17 +189,26 @@ private fun EditorWorkspace(state: EditorState, preview: EditorPreview?, model: 
             EditorTopBar(controls, state.changed && state.commit == EditorCommitStage.None, model::requestClose,
                 model::requestSave, showOriginal) { showOriginal = it }
             val previewPane: @Composable (Modifier) -> Unit = { modifier ->
-                EditorPreviewPane(state, preview, showOriginal, model::cropDrag, model::commitCrop, modifier)
+                EditorPreviewPane(state, preview, showOriginal, stage, modifier)
+            }
+            val panel: @Composable (Modifier) -> Unit = { modifier ->
+                EditorPanel(state.tool, modifier) {
+                    when (state.tool) {
+                        EditorTool.CROP -> state.displayCrop?.let { EditorCropPanel(state.aspect, it, stage) }
+                        EditorTool.LIGHT -> EditorAdjustPanel(state, light = true, lightField, { lightField = it }, model)
+                        EditorTool.COLOUR -> EditorAdjustPanel(state, light = false, colourField, { colourField = it }, model)
+                    }
+                }
             }
             if (wide) Row(Modifier.weight(1f)) {
                 previewPane(Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.width(sideWidth).fillMaxHeight()) {
-                    EditorPanel(state, model, Modifier.weight(1f))
+                    panel(Modifier.weight(1f))
                     EditorTabs(state.tool, model::selectTool)
                 }
             } else {
                 previewPane(Modifier.weight(1f).fillMaxWidth())
-                EditorPanel(state, model, Modifier.heightIn(max = panelHeight))
+                panel(Modifier.heightIn(max = panelHeight))
                 EditorTabs(state.tool, model::selectTool)
             }
         }
@@ -201,18 +216,9 @@ private fun EditorWorkspace(state: EditorState, preview: EditorPreview?, model: 
 }
 
 @Composable
-private fun EditorPanel(state: EditorState, model: EditorViewModel, modifier: Modifier) {
-    Column(modifier.fillMaxWidth().verticalScroll(key(state.tool) { rememberScrollState() }).padding(vertical = 8.dp).testTag("editor-panel")) {
-        when (state.tool) {
-            EditorTool.CROP -> {
-                val display = state.displaySize
-                val crop = state.displayCrop
-                if (display != null && crop != null) EditorCropPanel(state.aspect, display, crop, model)
-            }
-            EditorTool.LIGHT -> EditorAdjustPanel(state, light = true, model)
-            EditorTool.COLOUR -> EditorAdjustPanel(state, light = false, model)
-        }
-    }
+internal fun EditorPanel(tool: Any, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().verticalScroll(key(tool) { rememberScrollState() }).padding(vertical = 4.dp).testTag("editor-panel"),
+        content = content)
 }
 
 @Composable
@@ -259,27 +265,40 @@ private fun BarAction(icon: ImageVector, label: String, enabled: Boolean, onClic
 
 @Composable
 private fun EditorTabs(tool: EditorTool, onSelect: (EditorTool) -> Unit) {
-    PrimaryTabRow(selectedTabIndex = tool.ordinal, containerColor = Color.Black, modifier = Modifier.testTag("editor-tools")) {
-        EditorTool.entries.forEach { entry ->
-            val label = stringResource(when (entry) {
-                EditorTool.CROP -> R.string.editor_tool_crop
-                EditorTool.LIGHT -> R.string.editor_tool_light
-                EditorTool.COLOUR -> R.string.editor_tool_colour
-            })
-            Tab(selected = entry == tool, onClick = { onSelect(entry) },
-                selectedContentColor = MaterialTheme.colorScheme.primary,
-                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                text = { Text(label, textAlign = TextAlign.Center) },
-                icon = { Icon(when (entry) {
-                    EditorTool.CROP -> Icons.Outlined.Crop
-                    EditorTool.LIGHT -> Icons.Outlined.LightMode
-                    EditorTool.COLOUR -> Icons.Outlined.Palette
-                }, null) })
+    EditorToolTabs(EditorTool.entries.map { entry ->
+        ToolTab(stringResource(when (entry) {
+            EditorTool.CROP -> R.string.editor_tool_crop
+            EditorTool.LIGHT -> R.string.editor_tool_light
+            EditorTool.COLOUR -> R.string.editor_tool_colour
+        }), when (entry) {
+            EditorTool.CROP -> Icons.Outlined.Crop
+            EditorTool.LIGHT -> Icons.Outlined.LightMode
+            EditorTool.COLOUR -> Icons.Outlined.Palette
+        })
+    }, tool.ordinal) { onSelect(EditorTool.entries[it]) }
+}
+
+internal class ToolTab(val label: String, val icon: ImageVector)
+
+@Composable
+internal fun EditorToolTabs(tabs: List<ToolTab>, selected: Int, onSelect: (Int) -> Unit) {
+    PrimaryTabRow(selectedTabIndex = selected, containerColor = Color.Black, divider = {}, modifier = Modifier.testTag("editor-tools")) {
+        val stacked = LocalDensity.current.fontScale > STACKED_TABS_FONT
+        tabs.forEachIndexed { index, tab ->
+            val text: @Composable () -> Unit = { Text(tab.label, textAlign = TextAlign.Center, maxLines = 1, softWrap = false) }
+            val icon: @Composable () -> Unit = { Icon(tab.icon, null) }
+            val active = MaterialTheme.colorScheme.primary
+            val idle = MaterialTheme.colorScheme.onSurfaceVariant
+            if (stacked) Tab(selected = index == selected, onClick = { onSelect(index) }, selectedContentColor = active,
+                unselectedContentColor = idle, text = text, icon = icon)
+            else LeadingIconTab(selected = index == selected, onClick = { onSelect(index) }, selectedContentColor = active,
+                unselectedContentColor = idle, text = text, icon = icon)
         }
     }
 }
 
-private const val PANEL_SHARE = 0.46f
+private const val PANEL_SHARE = 0.4f
 private const val LARGE_FONT = 1.5f
+private const val STACKED_TABS_FONT = 1.3f
 
 private const val ANNOUNCEMENT_TOGGLE = "\u200B"
