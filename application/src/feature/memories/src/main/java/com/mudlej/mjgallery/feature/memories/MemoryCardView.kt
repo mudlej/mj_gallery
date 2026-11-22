@@ -201,7 +201,7 @@ private fun MemoryCardCaption(labels: MemoryCardLabels, modifier: Modifier) {
             text = labels.milestone,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
             color = MjMediaOverlay.content,
-            maxLines = lines,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         Text(

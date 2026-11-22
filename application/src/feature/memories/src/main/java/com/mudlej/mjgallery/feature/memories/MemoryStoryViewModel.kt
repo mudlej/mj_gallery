@@ -51,6 +51,10 @@ data class MemoryStoryState(
     val muted: Boolean = true,
     val visit: Long = 0,
     val closed: Boolean = false,
+    val plainDay: Boolean = false,
+    val ended: Boolean = false,
+    val earlierDay: LocalDate? = null,
+    val laterDay: LocalDate? = null,
 )
 
 @Immutable
@@ -79,10 +83,18 @@ class MemoryStoryViewModel internal constructor(
         saved.get<String>(STORY_ZONE)?.let { zone -> MemoryCohort.parse(id, zone) }
     }
     private val today: LocalDate = LocalDate.ofEpochDay(saved.get<Long>(STORY_TODAY) ?: 0L)
+    private val plain = saved.get<Boolean>(STORY_PLAIN_DAY) == true
     private val restored = saved.storyStart(SAVED)
-    private val machine = MemoryStoryMachine(clock, restored ?: saved.storyStart(RESUME), startPaused = restored != null)
-    private val mutableState = MutableStateFlow(MemoryStoryState(cohort, closed = cohort == null))
+    private val machine = MemoryStoryMachine(
+        clock, restored ?: saved.storyStart(RESUME), startPaused = restored != null, ended = saved.get<Boolean>(ENDED) == true,
+    )
+    private val mutableState = MutableStateFlow(MemoryStoryState(cohort, closed = cohort == null, plainDay = plain))
     val state = mutableState.asStateFlow()
+    private val days = MemoryStoryDays(viewModelScope, reader) { reconcile() }
+    private val mutableDayLaunch = MutableStateFlow<MemoryStoryLaunch?>(null)
+
+    val dayLaunch = mutableDayLaunch.asStateFlow()
+    private var switching = false
 
     private val mutableEngines = MutableStateFlow(StoryEngines())
     val engines = mutableEngines.asStateFlow()
@@ -178,6 +190,18 @@ class MemoryStoryViewModel internal constructor(
         apply(machine.close())
     }
 
+    fun previousDay() = openDay(later = false)
+    fun nextDay() = openDay(later = true)
+    fun dayLaunched() { mutableDayLaunch.value = null }
+
+    private fun openDay(later: Boolean) {
+        val story = cohort ?: return
+        if (closed || switching || !mutableState.value.ended) return
+        val launch = days.launch(story, today, later) ?: return
+        switching = true
+        mutableDayLaunch.value = launch
+    }
+
     fun progress(): Float {
         val snapshot = machine.state
         val key = snapshot.item?.key
@@ -214,9 +238,13 @@ class MemoryStoryViewModel internal constructor(
             when (effect) {
                 is StoryEffect.SaveResume -> {
                     saved.setStoryStart(SAVED, effect.item, effect.positionMillis)
-                    persist { progressStore.saveResume(story, today, effect.item.key, effect.positionMillis) }
+                    if (!plain) persist { progressStore.saveResume(story, today, effect.item.key, effect.positionMillis) }
                 }
-                StoryEffect.MarkCompleted -> persist { progressStore.markCompleted(story, today) }
+                StoryEffect.MarkCompleted -> if (!plain) persist { progressStore.markCompleted(story, today) }
+                is StoryEffect.Ended -> {
+                    saved.setStoryStart(SAVED, effect.item, 0L)
+                    saved[ENDED] = true
+                }
                 StoryEffect.Close -> closed = true
             }
         }
@@ -244,6 +272,7 @@ class MemoryStoryViewModel internal constructor(
                 engines(snapshot)
                 schedule()
                 recordSeen(machine.state)
+                if (machine.state.ended) cohort?.let(days::lookUp)
                 publish(machine.state)
             } while (dirty)
         } finally {
@@ -252,7 +281,7 @@ class MemoryStoryViewModel internal constructor(
     }
 
     private fun recordSeen(snapshot: StorySnapshot) {
-        val story = cohort ?: return
+        val story = cohort?.takeUnless { plain } ?: return
         val key = snapshot.item?.key ?: return
         if (key == seenKey || (snapshot.available && !snapshot.displayed)) return
         seenKey = key
@@ -449,6 +478,10 @@ class MemoryStoryViewModel internal constructor(
             muted = snapshot.muted,
             visit = snapshot.visit,
             closed = closed,
+            plainDay = plain,
+            ended = snapshot.ended && days.days != null,
+            earlierDay = days.days?.earlier,
+            laterDay = days.days?.later,
         )
     }
 
@@ -464,6 +497,7 @@ class MemoryStoryViewModel internal constructor(
     private companion object {
         const val SAVED = "memories.story.saved"
         const val RESUME = "memories.story.resume"
+        const val ENDED = "memories.story.ended"
         const val PREPARE_LIMIT_MILLIS = 10_000L
     }
 }

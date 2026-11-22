@@ -3,4 +3,7 @@
     <string name="settings_ask_share">Ask how to share</string>
     <string name="settings_ask_share_summary">Ask whether to share the original or a copy without metadata. To stop asking, tick “Remember my choice” when sharing.</string>
     <string name="settings_keywords_ask_share">share sharing metadata location privacy original copy remember choice</string>
+    <string name="settings_clean_videos">Remove metadata from videos</string>
+    <string name="settings_clean_videos_summary">When sharing without metadata, clean videos too. Long videos can take a while. When off, videos are shared as originals.</string>
+    <string name="settings_keywords_clean_videos">video videos metadata location share sharing privacy clean remove original</string>
 </resources>

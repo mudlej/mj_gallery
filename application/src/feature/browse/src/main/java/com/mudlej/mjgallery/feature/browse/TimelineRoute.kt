@@ -175,6 +175,7 @@ fun TimelineRoute(
     val preferenceUpdateFailed = stringResource(R.string.browse_preference_update_failed)
 
     TimelineTimeZoneEffect(context, lifecycle, model::updateTimeZone)
+    val visibleMedia = remember { TimelineVisibleMedia() }
     val accessLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { model.permissionResult() }
@@ -233,6 +234,7 @@ fun TimelineRoute(
             attachment?.attachmentId?.let { model.demandMedia(it, ordinal, identity, revision) }
         },
         onScrollStarted = { attachment?.attachmentId?.let(model::beginDirectScroll) },
+        visibleMedia = visibleMedia.takeIf { album != null },
     )
     val albumDetails: AlbumDetailsViewModel? = album?.let { viewModel(key = "mj.album.details", factory = hiltViewModelFactory) }
     var hideRequest by rememberAlbumChangeRequest()
@@ -291,6 +293,14 @@ fun TimelineRoute(
         }
     }
     albumDetails?.let { AlbumDetailsSheet(it) }
+    album?.let { opened ->
+        AlbumJumpBackPrompt(viewModel(key = "mj.album.jump-back", factory = hiltViewModelFactory), opened, visibleMedia,
+            snackbar, viewerReturn) { position ->
+            (model.presentation.value.state as? TimelineScreenState.Content)?.generationIdentity?.query?.let {
+                model.returnFromViewer(albumJumpBackRequest(opened, it, position))
+            }
+        }
+    }
     val hiding = hideRequest
     if (hiding != null && onHideAlbum != null) HideAlbumConfirmation(hiding, onDismiss = { hideRequest = null }) {
         hideRequest = null

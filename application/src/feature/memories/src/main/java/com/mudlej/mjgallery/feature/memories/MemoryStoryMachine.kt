@@ -16,6 +16,7 @@ internal data class StoryStart(val position: TimelinePosition, val positionMilli
 internal sealed interface StoryEffect {
     data class SaveResume(val item: MediaTile, val positionMillis: Long) : StoryEffect
     data object MarkCompleted : StoryEffect
+    data class Ended(val item: MediaTile) : StoryEffect
     data object Close : StoryEffect
 }
 
@@ -35,6 +36,7 @@ internal data class StorySnapshot(
     val startMillis: Long,
     val visit: Long,
     val closing: Boolean,
+    val ended: Boolean = false,
 )
 
 internal fun MediaTile.storyKind(): StoryMediaKind = when {
@@ -49,7 +51,9 @@ internal class MemoryStoryMachine(
     private val clock: () -> Long,
     start: StoryStart? = null,
     startPaused: Boolean = false,
+    ended: Boolean = false,
 ) {
+    private var ended = ended
     private var pendingStart = start
     private var item: MediaTile? = null
     private var kind = StoryMediaKind.STILL
@@ -80,7 +84,7 @@ internal class MemoryStoryMachine(
     private val available get() = item != null && present && !failed
 
     private val advancing
-        get() = available && displayed && playRequested && !held && !dragging && hostActive && !closing
+        get() = available && displayed && playRequested && !held && !dragging && hostActive && !closing && !ended
 
     val state: StorySnapshot
         get() = StorySnapshot(
@@ -99,6 +103,7 @@ internal class MemoryStoryMachine(
             startMillis = startMillis,
             visit = visit,
             closing = closing,
+            ended = ended,
         )
 
     fun positionMillis(): Long = when (kind) {
@@ -149,7 +154,7 @@ internal class MemoryStoryMachine(
 
     fun next(): List<StoryEffect> {
         val current = item ?: return emptyList()
-        if (closing) return emptyList()
+        if (closing || ended) return emptyList()
         val target = after.firstOrNull()
         if (target == null) return if (atEnd()) complete() else emptyList()
         before = (if (present) before + current else before).takeLast(NEIGHBOUR_LIMIT)
@@ -161,7 +166,7 @@ internal class MemoryStoryMachine(
 
     fun previous() {
         val current = item ?: return
-        if (closing) return
+        if (closing || ended) return
         val target = before.lastOrNull()
         if (target == null) {
             if (ordinal <= 0 && present) restart()
@@ -174,7 +179,7 @@ internal class MemoryStoryMachine(
     }
 
     fun togglePlay() {
-        if (closing || !available) return
+        if (closing || ended || !available) return
         playRequested = !playRequested
         pausedByUnavailable = false
         sync()
@@ -217,7 +222,7 @@ internal class MemoryStoryMachine(
     }
 
     fun mediaEnded(key: MediaKey): List<StoryEffect> =
-        if (closing || key != item?.key || kind == StoryMediaKind.STILL || !available) emptyList() else ended()
+        if (closing || ended || key != item?.key || kind == StoryMediaKind.STILL || !available) emptyList() else ended()
 
     fun tick(): List<StoryEffect> =
         if (advancing && kind == StoryMediaKind.STILL && positionMillis() >= STORY_STILL_MILLIS) ended() else emptyList()
@@ -240,12 +245,12 @@ internal class MemoryStoryMachine(
         playRequested = false
         pausedByUnavailable = false
         sync()
-        return save()
+        return if (ended) emptyList() else save()
     }
 
     fun close(): List<StoryEffect> {
         if (closing) return emptyList()
-        val effects = save() + StoryEffect.Close
+        val effects = (if (ended) emptyList() else save()) + StoryEffect.Close
         closing = true
         sync()
         return effects
@@ -269,9 +274,10 @@ internal class MemoryStoryMachine(
     }
 
     private fun complete(): List<StoryEffect> {
-        closing = true
+        val last = item ?: return emptyList()
+        ended = true
         sync()
-        return listOf(StoryEffect.MarkCompleted, StoryEffect.Close)
+        return listOf(StoryEffect.MarkCompleted, StoryEffect.Ended(last))
     }
 
     private fun enter(tile: MediaTile, startAt: Long) {

@@ -167,6 +167,9 @@ def mutate_kgp_verification_metadata(path: Path, *, remove_hashes: bool) -> None
 PROVIDER = '<provider android:name="com.mudlej.mjgallery.diagnostics.DiagnosticFileProvider" android:authorities="com.mudlej.mjgallery.diagnostics" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/mj_diagnostic_file_paths"/></provider>'
 
 
+EDIT_ENTRY = '<activity android:name="com.mudlej.mjgallery.EditIntentActivity" android:exported="true" android:taskAffinity=""><intent-filter><action android:name="android.intent.action.EDIT"/><category android:name="android.intent.category.DEFAULT"/><data android:scheme="content"/><data android:mimeType="image/*"/></intent-filter></activity>'
+
+
 def valid_manifest() -> str:
     return f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.mudlej.mjgallery"><application android:allowBackup="false" android:fullBackupContent="@xml/mj_backup_rules" android:dataExtractionRules="@xml/mj_data_extraction_rules"><activity android:name="com.mudlej.mjgallery.MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>{PROVIDER}</application></manifest>'''
 
@@ -645,6 +648,29 @@ def main() -> None:
         ]
         for label, mutation in manifest_mutations:
             merged.write_text(mutation(valid_manifest()), encoding="utf-8")
+            must_fail(label, lambda: manifest.check_manifest(merged), manifest.ManifestPolicyError)
+
+        with_edit = valid_manifest().replace("</application>", EDIT_ENTRY + "</application>")
+        merged.write_text(with_edit, encoding="utf-8")
+        manifest.check_manifest(merged)
+        edit_mutations = [
+            ("duplicate edit entry", lambda text: text.replace("</application>", EDIT_ENTRY + "</application>")),
+            ("edit entry other class", lambda text: text.replace("com.mudlej.mjgallery.EditIntentActivity", "com.mudlej.mjgallery.EditorActivity")),
+            ("edit entry alias", lambda text: text.replace('<activity android:name="com.mudlej.mjgallery.EditIntentActivity"', '<activity-alias android:name="com.mudlej.mjgallery.EditIntentActivity" android:targetActivity="com.mudlej.mjgallery.EditorActivity"').replace("</intent-filter></activity></application>", "</intent-filter></activity-alias></application>")),
+            ("edit entry task affinity", lambda text: text.replace('android:taskAffinity=""', "")),
+            ("edit entry video", lambda text: text.replace("image/*", "video/*")),
+            ("edit entry any type", lambda text: text.replace("image/*", "*/*")),
+            ("edit entry file scheme", lambda text: text.replace('android:scheme="content"', 'android:scheme="file"')),
+            ("edit entry extra scheme", lambda text: text.replace('<data android:scheme="content"/>', '<data android:scheme="content"/><data android:scheme="file"/>')),
+            ("edit entry no scheme", lambda text: text.replace('<data android:scheme="content"/>', "")),
+            ("edit entry extra action", lambda text: text.replace('<action android:name="android.intent.action.EDIT"/>', '<action android:name="android.intent.action.EDIT"/><action android:name="android.intent.action.SEND"/>')),
+            ("edit entry other action", lambda text: text.replace("android.intent.action.EDIT", "android.intent.action.VIEW")),
+            ("edit entry browsable", lambda text: text.replace('<category android:name="android.intent.category.DEFAULT"/>', '<category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/>')),
+            ("edit entry host", lambda text: text.replace('<data android:scheme="content"/>', '<data android:scheme="content" android:host="media"/>')),
+            ("edit entry second filter", lambda text: text.replace("</intent-filter></activity></application>", '</intent-filter><intent-filter><action android:name="android.intent.action.SEND"/></intent-filter></activity></application>')),
+        ]
+        for label, mutation in edit_mutations:
+            merged.write_text(mutation(with_edit), encoding="utf-8")
             must_fail(label, lambda: manifest.check_manifest(merged), manifest.ManifestPolicyError)
 
         compiled = valid_manifest().replace("@xml/mj_backup_rules", "@ref/0x7f100001").replace("@xml/mj_data_extraction_rules", "@ref/0x7f100002").replace("@xml/mj_diagnostic_file_paths", "@ref/0x7f100003")

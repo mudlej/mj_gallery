@@ -208,6 +208,13 @@ fun AppearanceScreen(
                                 enabled = !state.updateInProgress && !state.askHowToShare,
                                 onCheckedChange = callbacks.onSetAskHowToShare,
                             )
+                            SwitchSection(
+                                title = stringResource(R.string.settings_clean_videos),
+                                summary = stringResource(R.string.settings_clean_videos_summary),
+                                checked = state.cleanSharedVideos,
+                                enabled = !state.updateInProgress,
+                                onCheckedChange = callbacks.onSetCleanSharedVideos,
+                            )
                         }
                         AppearanceTarget.COMPACT_GRID -> {
                             GridChoiceSection(

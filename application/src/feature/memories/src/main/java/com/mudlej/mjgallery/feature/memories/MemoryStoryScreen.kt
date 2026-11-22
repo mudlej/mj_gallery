@@ -99,6 +99,8 @@ class MemoryStoryActions(
     val entered: () -> Unit = {},
     val frameNeeded: (MediaKey) -> Unit = {},
     val videoSurface: (MediaKey, Boolean) -> Unit = { _, _ -> },
+    val previousDay: () -> Unit = {},
+    val nextDay: () -> Unit = {},
 )
 
 @Composable
@@ -130,6 +132,8 @@ fun MemoryStoryRoute(
             entered = model::windowEntered,
             frameNeeded = model::videoFrameNeeded,
             videoSurface = model::videoSurface,
+            previousDay = model::previousDay,
+            nextDay = model::nextDay,
         )
     }
     val engines by model.engines.collectAsStateWithLifecycle()
@@ -151,7 +155,7 @@ fun MemoryStoryScreen(
     val gestures = remember { StoryGestureState() }
     val scope = rememberCoroutineScope()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    var entered by rememberSaveable { mutableStateOf(false) }
+    var entered by rememberSaveable { mutableStateOf(state.plainDay) }
     val window = remember { Animatable(if (entered) 1f else 0f) }
     val currentState by rememberUpdatedState(state)
     val exited by rememberUpdatedState(onExited)
@@ -206,6 +210,7 @@ fun MemoryStoryScreen(
             .graphicsLayer { alpha = window.value }
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyUp) return@onKeyEvent false
+                if (currentState.ended) return@onKeyEvent if (event.key == Key.Escape) { actions.close(); true } else false
                 when (event.key) {
                     Key.DirectionRight -> { if (rtl) actions.previous() else actions.next(); true }
                     Key.DirectionLeft -> { if (rtl) actions.next() else actions.previous(); true }
@@ -232,11 +237,11 @@ fun MemoryStoryScreen(
             Modifier.fillMaxSize().testTag(MEMORY_STORY_MEDIA_TEST_TAG)
                 .focusRequester(focus).focusable()
                 .storyGestures(gestures, rtl, scope) { gestureActions }
-                .semantics {
+                .then(if (state.ended) Modifier.clearAndSetSemantics { } else Modifier.semantics {
                     contentDescription = labels.media
                     role = Role.Image
                     liveRegion = LiveRegionMode.Polite
-                },
+                }),
         ) {
             Box(Modifier.fillMaxSize().graphicsLayer { dragged(gestures) }) {
                 StoryCrossfade(layer, fadesOut = { it.kind != StoryMediaKind.VIDEO }, Modifier.fillMaxSize()) { shown, current, _ ->
@@ -265,7 +270,7 @@ fun MemoryStoryScreen(
                 alpha = chrome * (1f - gestures.fraction * CHROME_DRAG_FADE).coerceIn(0f, 1f)
             }.then(chromeModifier),
         ) {
-            if (state.item != null && (chromeShown || chrome > 0f)) {
+            if (state.item != null && !state.ended && (chromeShown || chrome > 0f)) {
                 MemoryStoryHeader(
                     state = state,
                     labels = labels,
@@ -284,6 +289,9 @@ fun MemoryStoryScreen(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
+        }
+        if (state.ended) {
+            MemoryStoryEnd(state, cardFormats, actions.previousDay, actions.nextDay, actions.close)
         }
     }
 }

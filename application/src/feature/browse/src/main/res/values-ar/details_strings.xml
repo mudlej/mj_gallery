@@ -62,7 +62,7 @@
     <string name="browse_details_coordinates">الإحداثيات</string>
     <string name="browse_details_location_allow">اسمح بالوصول لعرض الموقع</string>
     <string name="browse_details_location_title">عرض الموقع المحفوظ</string>
-    <string name="browse_details_location_message">يُخفي Android الموقع المحفوظ في الصور والفيديوهات إلى أن تسمح بالوصول إليه. يقرأ معرض إم جي الموقع المخزَّن في الملف فقط، ولا يصل ذلك إلى موقعك الحالي.</string>
+    <string name="browse_details_location_message">يُخفي Android الموقع المحفوظ في الصور والفيديوهات إلى أن تسمح بالوصول إليه. لا يُستخدم موقعك الحالي.</string>
     <string name="browse_album_details_section_album">الألبوم</string>
     <string name="browse_album_details_section_contents">المحتوى</string>
     <string name="browse_album_details_items">العناصر</string>

@@ -97,7 +97,8 @@ internal class PrivacyVerifier(private val context: Context) {
         (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.recycle()
     }
 
-    fun video(source: Uri, output: File, tracks: VideoTracks, written: List<Pair<String, Int>>) {
+    fun video(source: Uri, output: File, tracks: VideoTracks, written: List<Pair<String, Int>>, checkActive: () -> Unit) {
+        checkActive()
         RandomAccessFile(output, "r").use { file ->
             try {
                 if (tracks.container == VideoContainer.WEBM) WebmInspect.inspect(file.channel) else Mp4Inspect.inspect(file.channel)
@@ -106,7 +107,9 @@ internal class PrivacyVerifier(private val context: Context) {
             }
         }
         val expected = describe { it.setDataSource(context, source) }
+        checkActive()
         val actual = describe { it.setDataSource(output.path) }
+        checkActive()
         if (actual.location != null) throw PrivacyRejected("Location remains")
         if (actual.width != expected.width || actual.height != expected.height || actual.rotation != expected.rotation) {
             throw PrivacyRejected("Geometry changed")
@@ -125,7 +128,9 @@ internal class PrivacyVerifier(private val context: Context) {
             }
             val counts = IntArray(extractor.trackCount)
             (0 until extractor.trackCount).forEach(extractor::selectTrack)
+            var read = 0
             while (extractor.sampleTrackIndex >= 0) {
+                if (++read % 64 == 0) checkActive()
                 counts[extractor.sampleTrackIndex]++
                 extractor.advance()
             }

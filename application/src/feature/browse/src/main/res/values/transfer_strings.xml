@@ -25,7 +25,7 @@
     <string name="browse_transfer_continue">Continue</string>
     <string name="browse_transfer_original_title">Preserve original files</string>
     <string name="browse_transfer_original_needed">Original-file access is needed for this transfer.</string>
-    <string name="browse_transfer_original_message">Allow access to original photo metadata so copies retain the complete file, including any saved location. Android also uses this permission for moves without repeated confirmations. This does not access your current location.</string>
+    <string name="browse_transfer_original_message">Allow access so copies keep the complete file, including any saved location. Your current location is not used.</string>
     <string name="browse_transfer_busy">Finish or cancel the current operation before starting another transfer.</string>
     <string name="browse_transfer_destination_unavailable">This folder cannot receive these items. Choose another folder or check the storage.</string>
     <string name="browse_transfer_io">The file could not be copied. Check available storage and access, then retry.</string>

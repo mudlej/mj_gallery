@@ -172,8 +172,9 @@ class MutationConfirmationTest {
     }
 }
 
-internal class ConfirmStore(confirmTrash: Boolean = true) : PreferenceStore {
-    override val state = MutableStateFlow<PreferenceLoadState>(PreferenceLoadState.Ready(AppPreferences(confirmTrash = confirmTrash)))
+internal class ConfirmStore(confirmTrash: Boolean = true, cleanSharedVideos: Boolean = false) : PreferenceStore {
+    override val state = MutableStateFlow<PreferenceLoadState>(PreferenceLoadState.Ready(
+        AppPreferences(confirmTrash = confirmTrash, cleanSharedVideos = cleanSharedVideos)))
     val confirmWrites = mutableListOf<Boolean>()
     override suspend fun updateConfirmTrash(enabled: Boolean): Either<PreferenceUpdateFailure, Unit> {
         confirmWrites += enabled
@@ -181,6 +182,10 @@ internal class ConfirmStore(confirmTrash: Boolean = true) : PreferenceStore {
     }
     override suspend fun updateShareChoice(choice: com.mudlej.mjgallery.preferences.ShareChoice?): Either<PreferenceUpdateFailure, Unit> {
         state.value = PreferenceLoadState.Ready((state.value as PreferenceLoadState.Ready).preferences.copy(shareChoice = choice))
+        return Unit.right()
+    }
+    override suspend fun updateCleanSharedVideos(enabled: Boolean): Either<PreferenceUpdateFailure, Unit> {
+        state.value = PreferenceLoadState.Ready((state.value as PreferenceLoadState.Ready).preferences.copy(cleanSharedVideos = enabled))
         return Unit.right()
     }
     override suspend fun updateNavigation(selectedRoot: RootDestination, secondaryRoutes: List<SecondaryRouteDescriptor>) = Unit.right()

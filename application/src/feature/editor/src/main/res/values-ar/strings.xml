@@ -71,7 +71,7 @@
     <string name="editor_warning_location">تتعذّر قراءة الموقع المحفوظ في هذه الصورة، لذا لن يُحتفظ به.</string>
     <string name="editor_allow">سماح</string>
     <string name="editor_location_title">الحفاظ على الموقع المحفوظ</string>
-    <string name="editor_location_message">اسمح بالوصول إلى بيانات الصور الأصلية لتحتفظ الصورة المعدّلة بالموقع المحفوظ إن وُجد. لا يتيح ذلك الوصول إلى موقعك الحالي.</string>
+    <string name="editor_location_message">اسمح بالوصول لتحتفظ الصورة المعدّلة بالموقع المحفوظ إن وُجد. لا يُستخدم موقعك الحالي.</string>
     <string name="editor_continue">متابعة</string>
     <string name="editor_exporting">جارٍ تجهيز الصورة المعدّلة…</string>
     <string name="editor_committing">جارٍ حفظ الصورة المعدّلة…</string>
@@ -145,7 +145,7 @@
     <string name="editor_video_warning_format">يُحفظ هذا الفيديو بصيغة MP4 لأنه لا يمكن الاحتفاظ بصيغته.</string>
     <string name="editor_video_warning_hdr">يُحوَّل فيديو HDR هذا إلى النطاق القياسي، لذا لا يُحتفظ بسطوعه الإضافي.</string>
     <string name="editor_video_warning_location">تتعذّر قراءة الموقع المحفوظ في هذا الفيديو، لذا لن يُحتفظ به.</string>
-    <string name="editor_video_location_message">اسمح بالوصول إلى بيانات الوسائط الأصلية ليحتفظ الفيديو المعدّل بالموقع المحفوظ إن وُجد. لا يتيح ذلك الوصول إلى موقعك الحالي.</string>
+    <string name="editor_video_location_message">اسمح بالوصول ليحتفظ الفيديو المعدّل بالموقع المحفوظ إن وُجد. لا يُستخدم موقعك الحالي.</string>
     <string name="editor_video_failure_source_changed">تغيّر هذا الفيديو أثناء التعديل. أغلق المحرر وافتحه مجددًا.</string>
     <string name="editor_video_failure_source_unavailable">لم يعد هذا الفيديو متاحًا.</string>
     <string name="editor_video_failure_unsupported">لا يمكن الحفظ بصيغة هذا الفيديو.</string>
@@ -156,7 +156,7 @@
     <string name="editor_video_failure_lost">فقد معرض إم جي تتبّع عملية الحفظ هذه. تحقّق من الفيديو في المعرض قبل أن تعدّله مجددًا.</string>
     <string name="editor_export_cancelled">أُلغي الحفظ. لم يتغيّر شيء.</string>
     <string name="editor_hide_original">إخفاء الأصل</string>
-    <string name="editor_replace_location_needed">يطلب استبدال الأصل أولًا الوصول إلى الموقع المحفوظ في وسائطك، كي يحتفظ معرض إم جي بنسخة احتياطية كاملة.</string>
+    <string name="editor_replace_location_needed">يحتاج استبدال الأصل أولًا إلى الوصول إلى الموقع المحفوظ، للاحتفاظ بنسخة احتياطية كاملة.</string>
     <string name="editor_replace_location_denied">يحتاج استبدال الأصل إلى الوصول إلى الموقع كي يحتفظ معرض إم جي بنسخة احتياطية كاملة. لا يزال بإمكانك حفظ نسخة.</string>
     <string name="editor_recovery_gone">لم يعد هذا العنصر موجودًا. لا يزال معرض إم جي يحتفظ بأصله.</string>
     <string name="editor_save_original_as_new">حفظ الأصل كعنصر جديد</string>

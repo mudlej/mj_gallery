@@ -125,7 +125,7 @@ internal class AndroidPrivateShareExporter @Inject constructor(
     private fun video(source: Uri, part: File, checkActive: () -> Unit): Pair<String, String> {
         val tracks = VideoStrip.plan(context, source)
         val written = VideoStrip.strip(context, source, part, tracks, checkActive)
-        verifier.video(source, part, tracks, written)
+        verifier.video(source, part, tracks, written, checkActive)
         return tracks.container.extension to tracks.container.mimeType
     }
 

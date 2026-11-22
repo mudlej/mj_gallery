@@ -56,6 +56,8 @@ data class MemoryStoryWindow(
 
 data class MemoryStoryMembers(val keys: List<MediaKey>)
 
+data class MemoryNeighbourDays(val earlier: LocalDate?, val later: LocalDate?)
+
 interface MemoriesReader {
     fun observeCards(today: LocalDate, zone: ZoneId): Flow<Either<TimelineReaderFailure, List<MemoryCard>>>
 
@@ -64,6 +66,8 @@ interface MemoriesReader {
         anchor: TimelinePosition?,
         members: MemoryStoryMembers? = null,
     ): Flow<Either<TimelineReaderFailure, MemoryStoryWindow>>
+
+    suspend fun neighbourDays(cohort: MemoryCohort): Either<TimelineReaderFailure, MemoryNeighbourDays>
 }
 
 private const val STORY_SIDE_LIMIT = 12
@@ -96,6 +100,14 @@ class RoomMemoriesReader @Inject constructor(private val database: LibraryDataba
         var fixed = members
         emitAll(storyChanges().mapLatest { fenced { revision, _ -> story(cohort, anchor, fixed, revision) }.also { read -> read.getOrNull()?.let { fixed = it.members } } })
     }.distinctUntilChanged()
+
+    override suspend fun neighbourDays(cohort: MemoryCohort) = fenced { revision, itemCount ->
+        val span = cohort.sortSpan()?.takeIf { itemCount > 0 }
+        MemoryNeighbourDays(
+            earlier = span?.let { dao.earlierInstant(revision, it.throughSort) }?.let(::captureDay),
+            later = span?.let { dao.laterInstant(revision, it.afterSort) }?.let(::captureDay),
+        )
+    }
 
     internal fun storyChanges() = database.invalidationTracker.createFlow(*STORY_TABLES)
 
@@ -181,6 +193,8 @@ class RoomMemoriesReader @Inject constructor(private val database: LibraryDataba
         descendingTimelineComponent(position.key.mediaStoreId),
     )
 }
+
+private fun captureDay(timelineInstant: Long): LocalDate = Instant.ofEpochMilli(timelineInstant).atZone(LOCAL_CAPTURE_ZONE).toLocalDate()
 
 private val STORY_TABLES = arrayOf("media_item", "hidden_item", "hidden_album", "access_state", "volume_checkpoint", *MEMORY_SOURCE_TABLES)
 

@@ -116,6 +116,7 @@ internal sealed interface AppearanceAction {
     data class NavigationAnimations(val enabled: Boolean) : AppearanceAction
     data class ConfirmTrash(val enabled: Boolean) : AppearanceAction
     data object AskHowToShare : AppearanceAction
+    data class CleanSharedVideos(val enabled: Boolean) : AppearanceAction
 }
 
 internal data class AppearanceWorkflowState(
@@ -184,6 +185,8 @@ internal class AppearanceViewModel @Inject constructor(
 
     fun setConfirmTrash(enabled: Boolean) = admit(AppearanceAction.ConfirmTrash(enabled))
 
+    fun setCleanSharedVideos(enabled: Boolean) = admit(AppearanceAction.CleanSharedVideos(enabled))
+
     fun setAskHowToShare(enabled: Boolean) {
         if (enabled && mutableState.value.preferences?.shareChoice != null) admit(AppearanceAction.AskHowToShare)
     }
@@ -215,6 +218,7 @@ internal class AppearanceViewModel @Inject constructor(
                 is AppearanceAction.NavigationAnimations -> store.updateNavigationAnimations(action.enabled)
                 is AppearanceAction.ConfirmTrash -> store.updateConfirmTrash(action.enabled)
                 AppearanceAction.AskHowToShare -> store.updateShareChoice(null)
+                is AppearanceAction.CleanSharedVideos -> store.updateCleanSharedVideos(action.enabled)
             }
             mutableState.update {
                 it.copy(
@@ -280,6 +284,7 @@ fun AppearanceRoute(
             navigationAnimations = preferences.navigationAnimations,
             confirmTrash = preferences.confirmTrash,
             askHowToShare = preferences.shareChoice == null,
+            cleanSharedVideos = preferences.cleanSharedVideos,
             loading = workflow.loading,
             updateInProgress = workflow.updating,
             failureMessage = failureId?.let {
@@ -299,6 +304,7 @@ fun AppearanceRoute(
             onSetNavigationAnimations = model::setNavigationAnimations,
             onSetConfirmTrash = model::setConfirmTrash,
             onSetAskHowToShare = model::setAskHowToShare,
+            onSetCleanSharedVideos = model::setCleanSharedVideos,
             onRetry = model::retry,
         ),
     )

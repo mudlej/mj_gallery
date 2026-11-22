@@ -12,9 +12,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -309,6 +315,41 @@ class SettingsScreenTest {
                 }.getOrDefault(false)
             }
         }
+    }
+
+    @Test
+    fun videoMetadataSwitchRendersBesideTheShareQuestionAndTogglesInEnglishAndArabic() {
+        var language by mutableStateOf("en")
+        var checked by mutableStateOf(false)
+        val toggles = CopyOnWriteArrayList<Boolean>()
+        compose.setContent {
+            val context = localizedContext(language)
+            CompositionLocalProvider(
+                LocalContext provides context,
+                LocalConfiguration provides context.resources.configuration,
+                LocalLayoutDirection provides if (language == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr,
+            ) {
+                MjGalleryTheme {
+                    AppearanceScreen(
+                        state = appearanceState(AppearanceTarget.CONFIRM_TRASH).copy(cleanSharedVideos = checked),
+                        callbacks = appearanceCallbacks().copy(onSetCleanSharedVideos = { toggles += it; checked = it }),
+                    )
+                }
+            }
+        }
+        for (languageTag in listOf("en", "ar")) {
+            compose.runOnIdle { language = languageTag }
+            val context = localizedContext(languageTag)
+            val switch = hasText(context.getString(R.string.settings_clean_videos))
+                .and(hasText(context.getString(R.string.settings_clean_videos_summary)))
+                .and(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(switch)
+            compose.onNode(switch).assertIsDisplayed().assertIsOff().performClick()
+            compose.onNode(switch).assertIsOn().performClick()
+            compose.onNode(switch).assertIsOff()
+            compose.onNode(hasText(context.getString(R.string.settings_ask_share))).assertExists()
+        }
+        assertEquals(listOf(true, false, true, false), toggles)
     }
 
     @Test

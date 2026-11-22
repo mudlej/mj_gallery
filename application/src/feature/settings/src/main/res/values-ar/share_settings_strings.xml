@@ -3,4 +3,7 @@
     <string name="settings_ask_share">السؤال عن طريقة المشاركة</string>
     <string name="settings_ask_share_summary">السؤال عمّا إذا كنت تريد مشاركة الملف الأصلي أو نسخة دون بيانات وصفية. لإيقاف السؤال، حدّد «تذكّر اختياري» عند المشاركة.</string>
     <string name="settings_keywords_ask_share">مشاركة بيانات وصفية موقع خصوصية أصلي نسخة تذكر اختيار</string>
+    <string name="settings_clean_videos">إزالة البيانات الوصفية من الفيديوهات</string>
+    <string name="settings_clean_videos_summary">عند المشاركة بدون بيانات وصفية، تُنظَّف الفيديوهات أيضًا. قد يستغرق تنظيف الفيديوهات الطويلة بعض الوقت. عند إيقاف هذا الخيار، تُشارك الفيديوهات بملفاتها الأصلية.</string>
+    <string name="settings_keywords_clean_videos">فيديو فيديوهات مقطع بيانات وصفية موقع مشاركة خصوصية تنظيف إزالة أصلي</string>
 </resources>

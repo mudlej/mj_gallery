@@ -5,6 +5,9 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewTreeObserver
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
@@ -18,6 +21,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjPalette
 import com.mudlej.mjgallery.design.MjThemeMode
@@ -33,6 +39,8 @@ import com.mudlej.mjgallery.feature.memories.MemoryStoryViewModel
 import com.mudlej.mjgallery.media.PreviewLoader
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MemoryStoryActivity : AppCompatActivity() {
@@ -44,8 +52,9 @@ class MemoryStoryActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 34) window.colorMode = ActivityInfo.COLOR_MODE_HDR
         if (Build.VERSION.SDK_INT >= 35) window.setDesiredHdrHeadroom(0f)
+        val switchedDay = savedInstanceState == null && model.state.value.plainDay
         @Suppress("DEPRECATION")
-        overridePendingTransition(0, 0)
+        if (switchedDay) overridePendingTransition(R.anim.mj_story_day_enter, R.anim.mj_story_day_hold) else overridePendingTransition(0, 0)
         enableEdgeToEdge()
         window.isNavigationBarContrastEnforced = false
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -59,6 +68,15 @@ class MemoryStoryActivity : AppCompatActivity() {
             model.startPaused()
         }
         onBackPressedDispatcher.addCallback(this) { model.close() }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                model.dayLaunch.filterNotNull().collect { launch ->
+                    model.dayLaunched()
+                    switchDay(launch)
+                }
+            }
+        }
+        if (switchedDay) holdFirstDrawUntilShown()
         setContent {
             MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = MjPalette.VIOLET) {
                 MaterialTheme(colorScheme = darkColorScheme(), typography = MaterialTheme.typography) {
@@ -98,7 +116,31 @@ class MemoryStoryActivity : AppCompatActivity() {
         overridePendingTransition(0, 0)
     }
 
+    private fun switchDay(launch: MemoryStoryLaunch) {
+        startActivity(intent(this, launch).addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT))
+        finish()
+        @Suppress("DEPRECATION")
+        overridePendingTransition(R.anim.mj_story_day_enter, R.anim.mj_story_day_hold)
+    }
+
+    private fun holdFirstDrawUntilShown() {
+        val content = findViewById<View>(android.R.id.content)
+        val since = SystemClock.uptimeMillis()
+        var readyFrames = 0
+        content.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                val shown = model.state.value.let { it.frame != null || it.unavailable || it.closed }
+                if (shown) readyFrames++
+                val ready = readyFrames > 1 || SystemClock.uptimeMillis() - since > FIRST_DRAW_LIMIT_MILLIS
+                if (ready) content.viewTreeObserver.removeOnPreDrawListener(this)
+                return ready
+            }
+        })
+    }
+
     companion object {
+        private const val FIRST_DRAW_LIMIT_MILLIS = 300L
+
         fun intent(context: Context, launch: MemoryStoryLaunch): Intent =
             Intent(context, MemoryStoryActivity::class.java).putExtras(launch.toExtras())
     }

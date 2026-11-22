@@ -39,6 +39,7 @@ internal class Tips(initial: AppPreferences = AppPreferences()) : PreferenceStor
     }
 
     override suspend fun updateShareChoice(choice: com.mudlej.mjgallery.preferences.ShareChoice?) = Unit.right()
+    override suspend fun updateCleanSharedVideos(enabled: Boolean) = Unit.right()
     override suspend fun updateConfirmTrash(enabled: Boolean) = Unit.right()
     override suspend fun updateNavigation(selectedRoot: RootDestination, secondaryRoutes: List<SecondaryRouteDescriptor>) =
         Unit.right()

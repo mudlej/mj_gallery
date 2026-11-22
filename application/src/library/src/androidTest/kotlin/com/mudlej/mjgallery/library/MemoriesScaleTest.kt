@@ -94,6 +94,12 @@ class MemoriesScaleTest {
                 assertEquals(CARDS, reader.observeCards(today, zone).first().getOrNull()!!.size)
             }
             Log.i(TAG, "sparseCardsWithA1970Item=${sparseCardsMillis}ms")
+            val neighbourMillis = median {
+                val days = reader.neighbourDays(cohort).getOrNull()!!
+                assertEquals(bigDay.minusDays(1) to bigDay.plusDays(1), days.earlier to days.later)
+            }
+            Log.i(TAG, "neighbourDays=${neighbourMillis}ms")
+            assertTrue("neighbour days $neighbourMillis", neighbourMillis < STORY_LIMIT_MILLIS)
             Log.i(TAG, "items=$COUNT cohort=$members hidden=$HIDDEN cards=${cardsMillis}ms cardsWithSeenCheck=${seenCardsMillis}ms " +
                 "storyWindowAtOrdinal$DEEP=${storyMillis}ms markSeenAll=${seenAllMillis}ms markSeenOne=${seenOneMillis}ms " +
                 "markCompleted=${completeMillis}ms markCompletedAgain=${repeatMillis}ms")
@@ -137,6 +143,8 @@ class MemoriesScaleTest {
             "dayKeys" to SimpleSQLiteQuery(MemorySql.DAY_KEYS, day),
             "countBefore" to SimpleSQLiteQuery(MemorySql.COUNT_BEFORE, arrayOf(revision, span.throughSort, *anchor)),
             "hasUnseen" to SimpleSQLiteQuery(MemorySql.HAS_UNSEEN, arrayOf(*day, cohortId)),
+            "earlier" to SimpleSQLiteQuery(MemorySql.EARLIER, arrayOf(revision, span.throughSort)),
+            "later" to SimpleSQLiteQuery(MemorySql.LATER, arrayOf(revision, span.afterSort)),
         ).mapValues { (_, query) -> database.plan(query) }
     }
 
@@ -166,7 +174,7 @@ class MemoriesScaleTest {
         val dao = database.libraryDao()
         val epoch = dao.beginScopeReplacement(FULL_ACCESS)
         val bigStart = bigDay.atStartOfDay(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
-        val spreadStart = LocalDate.of(2019, 1, 1).atStartOfDay(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
+        val spreadStart = LocalDate.of(2016, 11, 1).atStartOfDay(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
         database.openHelper.writableDatabase.execSQL("""
             WITH RECURSIVE n(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM n WHERE value < $COUNT)
             INSERT INTO reconcile_staging (runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
@@ -189,11 +197,11 @@ class MemoriesScaleTest {
         const val ROW_VALUE_SEEK = "(timelineSortInstant,dateAddedSortValue,volumeName,kind,mediaStoreIdSortValue)"
         const val COVERING_SEARCH = "SEARCH m USING COVERING INDEX index_media_item_search"
         const val COUNT = 50_000
-        const val CARDS = 16
+        const val CARDS = 30
         const val BIG = 5_000
         const val DEEP = 3_000
         const val HIDDEN = 300
-        const val SPREAD_STEP_MILLIS = 5_400_000L
+        const val SPREAD_STEP_MILLIS = 7_000_000L
         const val EPOCH_ITEM_MILLIS = 100_000_000L
         val BY_KEY = setOf("member")
         const val RUNS = 9

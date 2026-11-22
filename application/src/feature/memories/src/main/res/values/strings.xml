@@ -14,6 +14,10 @@
         <item quantity="one">%1$s year ago</item>
         <item quantity="other">%1$s years ago</item>
     </plurals>
+    <plurals name="memories_half_years_ago">
+        <item quantity="one">1.5 years ago</item>
+        <item quantity="other">%1$s.5 years ago</item>
+    </plurals>
     <plurals name="memories_item_count">
         <item quantity="one">%1$s item</item>
         <item quantity="other">%1$s items</item>
@@ -41,6 +45,11 @@
     <string name="memories_story_photo">Photo, %1$s</string>
     <string name="memories_story_video">Video, %1$s</string>
     <string name="memories_story_animation">GIF, %1$s</string>
+    <string name="memories_story_end_title">End of this memory</string>
+    <string name="memories_story_end_day_title">End of this day</string>
+    <string name="memories_story_previous_day">Previous day</string>
+    <string name="memories_story_next_day">Next day</string>
+    <string name="memories_story_day_description">%1$s, %2$s</string>
     <string name="memories_choose_albums">Choose albums</string>
     <string name="memories_albums_title">Albums in Memories</string>
     <string name="memories_albums_message">Memories use these albums.</string>

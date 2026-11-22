@@ -163,6 +163,13 @@ internal fun TimelineGrid(
         val currentColumns by rememberUpdatedState(columns)
         val currentMaximum by rememberUpdatedState(maximumColumns)
         val currentConfiguration by rememberUpdatedState(gridConfiguration)
+        val visibleMedia = callbacks.visibleMedia
+        DisposableEffect(visibleMedia, gridState) {
+            val visible = { if (currentContent.settledPlacement != null) null
+                else gridState.visibleMediaKeys(currentNavigation, currentLayout) }
+            visibleMedia?.attach(visible)
+            onDispose { visibleMedia?.detach(visible) }
+        }
         val placement = content.settledPlacement
         val pendingRequest = content.navigationRequest?.takeIf { placement == null &&
             it.status == TimelineNavigationStatus.PENDING && it.presentationRevision == content.presentationRevision }

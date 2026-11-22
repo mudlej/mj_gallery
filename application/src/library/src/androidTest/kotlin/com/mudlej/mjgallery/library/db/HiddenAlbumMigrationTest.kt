@@ -57,7 +57,7 @@ class HiddenAlbumMigrationTest {
         }
         buildLibraryDatabase(context, name).let { database ->
             try {
-                assertEquals(23, database.openHelper.readableDatabase.version)
+                assertEquals(24, database.openHelper.readableDatabase.version)
                 assertEquals(listOf<String>(), rows(database, "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%hidden_album%'"))
                 assertEquals(listOf("2"), rows(database, "SELECT mediaStoreId FROM hidden_item"))
                 assertEquals(listOf(PRIVATE), rows(database, "SELECT relativePath FROM hidden_album"))

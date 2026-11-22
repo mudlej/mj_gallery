@@ -7,6 +7,9 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -182,6 +185,47 @@ class MemoriesScreenTest {
     }
 
     @Test
+    fun halfYearCardsSitBetweenTheYearsAndSayHowLongAgoInBothLanguages() {
+        val cards = listOf(
+            card(MemoryMilestoneUnit.YEARS, 1, TODAY.minusYears(1), count = 1),
+            card(MemoryMilestoneUnit.HALF_YEARS, 1, TODAY.minusMonths(18), count = 1),
+            card(MemoryMilestoneUnit.YEARS, 2, TODAY.minusYears(2), count = 1),
+            card(MemoryMilestoneUnit.HALF_YEARS, 2, TODAY.minusMonths(30), count = 1),
+            card(MemoryMilestoneUnit.HALF_YEARS, 3, TODAY.minusMonths(42), count = 1),
+            card(MemoryMilestoneUnit.HALF_YEARS, 11, TODAY.minusMonths(138), count = 1),
+        )
+        var english by mutableStateOf(true)
+        compose.setContent {
+            if (english) Localized("en-US", LayoutDirection.Ltr) { Screen(MemoriesScreenState.Ready(DAY, cards)) }
+            else Localized("ar", LayoutDirection.Rtl) { Screen(MemoriesScreenState.Ready(DAY, cards)) }
+        }
+
+        val grid = compose.onNodeWithTag(MEMORIES_GRID_TEST_TAG)
+        val year = compose.onNodeWithContentDescription("1 year ago, ", substring = true).getUnclippedBoundsInRoot()
+        val half = compose.onNodeWithContentDescription("1.5 years ago, Friday, May 16, 2025", substring = true)
+            .getUnclippedBoundsInRoot()
+        assertEquals(year.top, half.top)
+        assertTrue(half.left > year.right)
+        listOf(
+            "2.5 years ago, Thursday, May 16, 2024",
+            "3.5 years ago, Tuesday, May 16, 2023",
+            "11.5 years ago, Saturday, May 16, 2015",
+        ).forEach { grid.performScrollToNode(hasContentDescription(it, substring = true)) }
+
+        english = false
+        val numbers = NumberFormat.getIntegerInstance(Locale.forLanguageTag("ar"))
+        listOf(
+            "قبل سنة ونصف، ",
+            "قبل سنتين ونصف، ",
+            "قبل ${numbers.format(3)} سنوات ونصف، ",
+            "قبل ${numbers.format(11)} سنة ونصف، ",
+        ).forEach {
+            grid.performScrollToNode(hasContentDescription(it, substring = true))
+            compose.onNodeWithContentDescription(it, substring = true).assertExists()
+        }
+    }
+
+    @Test
     fun verticalHingeFlowsCardsThroughBothSafeRegions() {
         compose.setContent {
             Localized("en-US", LayoutDirection.Ltr) {
@@ -260,7 +304,7 @@ class MemoriesScreenTest {
             seen: Boolean = false,
             resumeOrdinal: Int? = null,
         ): MemoryCard {
-            val tiles = List(minOf(count, 2)) { tile(amount * 100L + it + if (unit == MemoryMilestoneUnit.YEARS) 10_000L else 0L) }
+            val tiles = List(minOf(count, 2)) { tile(amount * 100L + it + unit.ordinal * 10_000L) }
             return MemoryCard(
                 cohort = MemoryCohort(MemoryMilestone(unit, amount), date.toEpochDay(), ZONE.id),
                 count = count,

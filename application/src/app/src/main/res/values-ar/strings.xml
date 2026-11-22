@@ -5,4 +5,12 @@
     <string name="mj_preference_update_failed">تعذّر حفظ تغيير التفضيل. تم الاحتفاظ بالإعدادات الحالية.</string>
     <string name="mj_media_operation_unavailable">يتطلب هذا الإجراء مكتبة وسائط يمكن الوصول إليها. لم تبدأ أي عملية على الوسائط.</string>
     <string name="mj_unlock_title">أكّد هويتك</string>
+    <string name="mj_edit_entry_unsupported">لا يمكن لمعرض إم جي فتح هذه الصورة لتعديلها.</string>
+    <string name="mj_edit_entry_not_in_library">هذه الصورة ليست في مكتبة الصور على جهازك، لذا لا يمكن لمعرض إم جي تعديلها.</string>
+    <string name="mj_edit_entry_video">يعدّل معرض إم جي الصور فقط عند إرسالها من تطبيقات أخرى. لتعديل فيديو، افتحه في معرض إم جي.</string>
+    <string name="mj_edit_entry_unreadable">تعذّر فتح هذه الصورة. ربما نُقلت أو حُذفت.</string>
+    <string name="mj_edit_entry_format">لا يمكن لمعرض إم جي تعديل هذا النوع من الصور.</string>
+    <string name="mj_edit_entry_needs_access">يحتاج معرض إم جي إلى الوصول إلى صورك قبل أن يتمكن من تعديلها. افتح معرض إم جي للسماح بالوصول.</string>
+    <string name="mj_edit_entry_not_allowed">يرى معرض إم جي الصور التي سمحت بها فقط، وهذه الصورة ليست منها. افتح معرض إم جي للسماح بها.</string>
+    <string name="mj_edit_entry_open_app">فتح معرض إم جي</string>
 </resources>

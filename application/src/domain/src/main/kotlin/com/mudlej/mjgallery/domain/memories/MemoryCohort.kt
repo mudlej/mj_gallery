@@ -4,14 +4,14 @@ import com.mudlej.mjgallery.domain.media.LOCAL_CAPTURE_ZONE
 import java.time.LocalDate
 import java.time.ZoneId
 
-enum class MemoryMilestoneUnit { MONTHS, YEARS }
+enum class MemoryMilestoneUnit(internal val tag: Char) { MONTHS('M'), YEARS('Y'), HALF_YEARS('H') }
 
 data class MemoryMilestone(val unit: MemoryMilestoneUnit, val amount: Int) {
     init {
         require(
             when (unit) {
                 MemoryMilestoneUnit.MONTHS -> amount in MONTH_MILESTONES
-                MemoryMilestoneUnit.YEARS -> amount >= 1
+                MemoryMilestoneUnit.YEARS, MemoryMilestoneUnit.HALF_YEARS -> amount >= 1
             },
         )
     }
@@ -25,7 +25,7 @@ data class MemoryCohort(val milestone: MemoryMilestone, val targetEpochDay: Long
     }
 
     val id: String
-        get() = "${if (milestone.unit == MemoryMilestoneUnit.MONTHS) 'M' else 'Y'}${milestone.amount}:$targetEpochDay"
+        get() = "${milestone.unit.tag}${milestone.amount}:$targetEpochDay"
 
     val targetDate: LocalDate get() = LocalDate.ofEpochDay(targetEpochDay)
 
@@ -37,7 +37,7 @@ data class MemoryCohort(val milestone: MemoryMilestone, val targetEpochDay: Long
     companion object {
         fun parse(id: String, timeZoneId: String): MemoryCohort? {
             val match = ID.matchEntire(id) ?: return null
-            val unit = if (match.groupValues[1] == "M") MemoryMilestoneUnit.MONTHS else MemoryMilestoneUnit.YEARS
+            val unit = MemoryMilestoneUnit.entries.first { it.tag == match.groupValues[1].single() }
             val amount = match.groupValues[2].toIntOrNull() ?: return null
             val day = match.groupValues[3].toLongOrNull() ?: return null
             return try {
@@ -50,7 +50,7 @@ data class MemoryCohort(val milestone: MemoryMilestone, val targetEpochDay: Long
             }
         }
 
-        private val ID = Regex("([MY])([1-9][0-9]*):(0|-?[1-9][0-9]*)")
+        private val ID = Regex("([MYH])([1-9][0-9]*):(0|-?[1-9][0-9]*)")
     }
 }
 
@@ -60,6 +60,8 @@ fun memoryCohorts(today: LocalDate, earliestYear: Int, timeZoneId: String): List
     }
     for (years in 1..today.year - earliestYear) {
         add(MemoryCohort(MemoryMilestone(MemoryMilestoneUnit.YEARS, years), today.minusYears(years.toLong()).toEpochDay(), timeZoneId))
+        val half = today.minusMonths(12L * years + 6)
+        if (half.year >= earliestYear) add(MemoryCohort(MemoryMilestone(MemoryMilestoneUnit.HALF_YEARS, years), half.toEpochDay(), timeZoneId))
     }
 }
 

@@ -302,6 +302,7 @@ data class TimelineCallbacks(
     val onViewportDemand: (Int, TimelineGenerationIdentity, Long) -> Unit = { _, _, _ -> },
     val onScrollStarted: () -> Unit = {},
     val onViewerReturnViewportPlaced: (TimelineViewportAnchor) -> Unit = {},
+    val visibleMedia: TimelineVisibleMedia? = null,
 )
 
 

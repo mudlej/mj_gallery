@@ -134,19 +134,65 @@ class MemoryStoryMachineTest {
     }
 
     @Test
-    fun `the last item completing or next on it completes the story`() {
+    fun `the last item completing or next on it completes the story and holds on its end`() {
         val natural = machine()
         natural.show(photos, 3)
         now = 5_000
-        assertEquals(listOf(StoryEffect.MarkCompleted, StoryEffect.Close), natural.tick())
+        assertEquals(listOf(StoryEffect.MarkCompleted, StoryEffect.Ended(photos[3])), natural.tick())
+        assertTrue(natural.state.ended)
+        assertFalse(natural.state.closing)
+        assertFalse(natural.state.advancing)
+        assertNull(natural.stillRemainingMillis())
+        now = 60_000
+        assertEquals(emptyList<StoryEffect>(), natural.tick())
+        assertEquals(emptyList<StoryEffect>(), natural.hostStopped(false))
+        natural.hostStarted()
+        assertEquals(emptyList<StoryEffect>(), natural.interrupted())
+        assertEquals(listOf(StoryEffect.Close), natural.close())
         assertTrue(natural.state.closing)
         assertEquals(emptyList<StoryEffect>(), natural.close())
-        assertEquals(emptyList<StoryEffect>(), natural.hostStopped(false))
 
         val manual = machine()
         manual.show(photos, 3)
-        assertEquals(listOf(StoryEffect.MarkCompleted, StoryEffect.Close), manual.next())
+        assertEquals(listOf(StoryEffect.MarkCompleted, StoryEffect.Ended(photos[3])), manual.next())
         assertEquals(emptyList<StoryEffect>(), manual.next())
+        manual.previous()
+        manual.togglePlay()
+        assertEquals(photos[3], manual.state.item)
+        assertTrue(manual.state.ended)
+        assertFalse(manual.state.advancing)
+    }
+
+    @Test
+    fun `a video or animation ending last holds on the end and a restored end stays there`() {
+        val story = machine()
+        story.show(listOf(photos[0], video), 1)
+        story.mediaPosition(video.key, 6_000)
+        assertEquals(listOf(StoryEffect.MarkCompleted, StoryEffect.Ended(video)), story.mediaEnded(video.key))
+        assertEquals(emptyList<StoryEffect>(), story.mediaEnded(video.key))
+
+        val restored = MemoryStoryMachine({ now }, StoryStart(gif.storyPosition(), 0), startPaused = true, ended = true)
+        restored.hostStarted()
+        restored.show(listOf(photos[0], gif), 1)
+        assertEquals(gif, restored.state.item)
+        assertTrue(restored.state.ended)
+        assertEquals(emptyList<StoryEffect>(), restored.mediaEnded(gif.key))
+        assertEquals(emptyList<StoryEffect>(), restored.next())
+        assertEquals(listOf(StoryEffect.Close), restored.close())
+    }
+
+    @Test
+    fun `previous on the first item still restarts it`() {
+        val story = machine()
+        story.show(photos, 0)
+        now = 3_000
+        assertEquals(3_000, story.positionMillis())
+        val visit = story.state.visit
+        story.previous()
+        assertEquals(photos[0], story.state.item)
+        assertEquals(visit + 1, story.state.visit)
+        assertEquals(0, story.positionMillis())
+        assertFalse(story.state.ended)
     }
 
     @Test

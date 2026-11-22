@@ -67,7 +67,7 @@
     <string name="editor_warning_location">The saved location in this photo cannot be read, so it will not be kept.</string>
     <string name="editor_allow">Allow</string>
     <string name="editor_location_title">Keep the saved location</string>
-    <string name="editor_location_message">Allow access to original photo metadata so the edited image keeps any saved location. This does not access your current location.</string>
+    <string name="editor_location_message">Allow access so the edited image keeps any saved location. Your current location is not used.</string>
     <string name="editor_continue">Continue</string>
     <string name="editor_exporting">Preparing the edited image…</string>
     <string name="editor_committing">Saving the edited image…</string>
@@ -141,7 +141,7 @@
     <string name="editor_video_warning_format">This video is saved as MP4 because its format cannot be kept.</string>
     <string name="editor_video_warning_hdr">This HDR video is converted to standard range, so its extra brightness is not kept.</string>
     <string name="editor_video_warning_location">The saved location in this video cannot be read, so it will not be kept.</string>
-    <string name="editor_video_location_message">Allow access to original media metadata so the edited video keeps any saved location. This does not access your current location.</string>
+    <string name="editor_video_location_message">Allow access so the edited video keeps any saved location. Your current location is not used.</string>
     <string name="editor_video_failure_source_changed">This video changed while you were editing. Close the editor and open it again.</string>
     <string name="editor_video_failure_source_unavailable">This video is no longer available.</string>
     <string name="editor_video_failure_unsupported">This video format cannot be saved.</string>
@@ -152,7 +152,7 @@
     <string name="editor_video_failure_lost">MJ Gallery lost track of this save. Check the video in the gallery before you edit it again.</string>
     <string name="editor_export_cancelled">Saving was cancelled. Nothing was changed.</string>
     <string name="editor_hide_original">Hide original</string>
-    <string name="editor_replace_location_needed">Replace original first asks for access to the location saved in your media, so MJ Gallery can keep a complete backup.</string>
+    <string name="editor_replace_location_needed">Replace original first needs access to saved locations, to keep a complete backup.</string>
     <string name="editor_replace_location_denied">Replace original needs location access so MJ Gallery can keep a complete backup. You can still save a copy.</string>
     <string name="editor_recovery_gone">This item no longer exists. MJ Gallery still keeps its original.</string>
     <string name="editor_save_original_as_new">Save the original as a new item</string>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="browse_share_choice_notice">قد تتضمن الملفات الأصلية الموقع وتاريخ الالتقاط وتفاصيل الكاميرا. يشارك خيار «بدون بيانات وصفية» نسخًا أُزيلت منها هذه التفاصيل.</string>
+    <string name="browse_share_choice_notice">قد تتضمن الملفات الأصلية الموقع والتاريخ وتفاصيل الكاميرا.</string>
     <string name="browse_share_without_metadata">بدون بيانات وصفية</string>
     <string name="browse_share_stripping">جارٍ إزالة البيانات الوصفية… %1$s من %2$s</string>
     <string name="browse_share_private_partial">%1$s، و%2$s. هل تريد مشاركة العناصر المنظّفة فقط؟</string>

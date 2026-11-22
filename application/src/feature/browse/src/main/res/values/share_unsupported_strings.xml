@@ -4,6 +4,6 @@
         <item quantity="one">Metadata can’t be removed from %1$s item because of its file format.</item>
         <item quantity="other">Metadata can’t be removed from %1$s items because of their file format.</item>
     </plurals>
-    <string name="browse_share_original_notice">Original files can include location, the date taken, and camera details.</string>
+    <string name="browse_share_original_notice">Original files can include location, date and camera details.</string>
     <string name="browse_share_private_none">%1$s.</string>
 </resources>

@@ -94,6 +94,14 @@ data class MediaSharePayload(val uris: List<Uri>, val mimeTypes: List<String>) {
 
     companion object {
         fun original(items: List<MediaTile>) = MediaSharePayload(items.map { it.key.shareUri() }, items.map { it.mimeType })
+
+        fun mixed(items: List<MediaTile>, copies: Map<MediaKey, Pair<Uri, String>>, originals: Set<MediaKey>): MediaSharePayload {
+            val entries = items.map { item ->
+                copies[item.key] ?: (item.key.shareUri() to item.mimeType).takeIf { item.key in originals }
+                    ?: throw IllegalArgumentException("No share source for ${item.key}")
+            }
+            return MediaSharePayload(entries.map { it.first }, entries.map { it.second })
+        }
     }
 }
 

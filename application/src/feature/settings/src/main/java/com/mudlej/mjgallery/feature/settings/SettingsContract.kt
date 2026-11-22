@@ -48,6 +48,7 @@ data class AppearanceState(
     val navigationAnimations: Boolean = true,
     val confirmTrash: Boolean = true,
     val askHowToShare: Boolean = true,
+    val cleanSharedVideos: Boolean = false,
     val loading: Boolean = false,
     val updateInProgress: Boolean = false,
     val failureMessage: String? = null,
@@ -65,6 +66,7 @@ data class AppearanceCallbacks(
     val onSetNavigationAnimations: (Boolean) -> Unit = {},
     val onSetConfirmTrash: (Boolean) -> Unit = {},
     val onSetAskHowToShare: (Boolean) -> Unit = {},
+    val onSetCleanSharedVideos: (Boolean) -> Unit = {},
     val onRetry: () -> Unit = {},
 )
 @Immutable
