@@ -48,6 +48,7 @@ internal class EditCommitFlow(
     private val export: suspend (metadata: EditMetadataPolicy, onProgress: (Int?) -> Unit) -> Either<EditError, StagedEdit>,
     private val discard: suspend (StagedEdit) -> Unit,
     private val afterExport: () -> Unit = {},
+    private val jpegOffer: (EditFailure) -> Boolean = { false },
 ) {
     private var latest: Job? = null
     private var cancellable: Job? = null
@@ -64,6 +65,12 @@ internal class EditCommitFlow(
 
     fun restore() {
         if (trash.restore()) return
+        val offered = EditFailure.entries.firstOrNull { it.name == saved.get<String>(JPEG_OFFER) }
+        val offeredMode = EditCommitMode.entries.firstOrNull { it.name == saved.get<String>(JPEG_OFFER_MODE) }
+        if (offered != null && offeredMode != null) {
+            stage(EditorCommitStage.Failed(offeredMode, EditorFailure.Export(offered, jpeg = true)))
+            return
+        }
         val mode = EditCommitMode.entries.firstOrNull { it.name == saved.get<String>(COMMIT_MODE) }
         val metadata = EditMetadataPolicy.entries.firstOrNull { it.name == saved.get<String>(METADATA) } ?: EditMetadataPolicy.KEEP
         if (saved.get<Boolean>(CONSENT) == true) {
@@ -179,7 +186,7 @@ internal class EditCommitFlow(
                     return@launch
                 }
                 val exported = outcome.fold({ error ->
-                    fail(mode, EditorFailure.Export(error.failure, error.requiredBytes, error.availableBytes))
+                    fail(mode, EditorFailure.Export(error.failure, error.requiredBytes, error.availableBytes, jpegOffer(error.failure)))
                     return@launch
                 }, { it })
                 staged = exported
@@ -252,7 +259,24 @@ internal class EditCommitFlow(
     }
 
     private fun fail(mode: EditCommitMode, failure: EditorFailure, originalKept: Boolean = true) {
+        if (failure is EditorFailure.Export && failure.jpeg) {
+            saved[JPEG_OFFER] = failure.failure.name
+            saved[JPEG_OFFER_MODE] = mode.name
+        }
         stage(EditorCommitStage.Failed(mode, failure, originalKept))
+    }
+
+    fun takeJpegOffer(): Boolean {
+        val current = stage as? EditorCommitStage.Failed ?: return false
+        if ((current.failure as? EditorFailure.Export)?.jpeg != true) return false
+        clearJpegOffer()
+        stage(EditorCommitStage.None)
+        return true
+    }
+
+    private fun clearJpegOffer() {
+        saved.remove<String>(JPEG_OFFER)
+        saved.remove<String>(JPEG_OFFER_MODE)
     }
 
     fun failBeforeChoice(failure: EditorFailure) {
@@ -270,8 +294,9 @@ internal class EditCommitFlow(
     fun dismiss() {
         when (val current = stage) {
             EditorCommitStage.Choosing -> update { it.copy(stage = EditorCommitStage.None, location = ReplaceLocation.NONE) }
-            is EditorCommitStage.Failed -> update {
-                if (current.originalKept) it.copy(stage = EditorCommitStage.None) else it.copy(exit = EditorExit(null))
+            is EditorCommitStage.Failed -> {
+                clearJpegOffer()
+                update { if (current.originalKept) it.copy(stage = EditorCommitStage.None) else it.copy(exit = EditorExit(null)) }
             }
             is EditorCommitStage.Kept -> trash.dismiss()
             else -> Unit
@@ -309,5 +334,7 @@ internal class EditCommitFlow(
         const val COMMIT_MODE = "editor.commit.mode"
         const val CONSENT = "editor.commit.consent"
         const val METADATA = "editor.commit.metadata"
+        const val JPEG_OFFER = "editor.commit.jpegOffer"
+        const val JPEG_OFFER_MODE = "editor.commit.jpegOfferMode"
     }
 }

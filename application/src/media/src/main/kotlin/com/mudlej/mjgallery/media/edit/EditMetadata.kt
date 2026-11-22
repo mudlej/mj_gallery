@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.media.edit
 
 import android.content.ContentResolver
+import android.graphics.Bitmap
 import android.net.Uri
 import com.mudlej.mjgallery.media.privacy.EXIF_PREFIX
 import com.mudlej.mjgallery.media.privacy.JpegStrip
@@ -10,8 +11,10 @@ import com.mudlej.mjgallery.media.privacy.startsWith
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.util.UUID
 import androidx.exifinterface.media.ExifInterface as X
 
 internal class SourceMetadata(val exif: X?, val located: Boolean, val xmp: String?) {
@@ -48,6 +51,7 @@ internal object EditMetadata {
     )
 
     private const val HEAD_SCAN_BYTES = 1 shl 20
+    private const val CARRIER_SIZE = 8
     private val loadDefaults = copiedTags + listOf(X.TAG_IMAGE_WIDTH, X.TAG_IMAGE_LENGTH)
 
     fun present(exif: X, tag: String): Boolean = try {
@@ -113,6 +117,25 @@ internal object EditMetadata {
             RandomAccessFile(target, "rw").use { it.fd.sync() }
         } finally {
             primary.delete()
+        }
+    }
+
+    fun block(directory: File, metadata: SourceMetadata, width: Int, height: Int, offset: String?): ByteArray {
+        val carrier = File(directory, "exif-${UUID.randomUUID()}.jpg")
+        try {
+            val bitmap = Bitmap.createBitmap(CARRIER_SIZE, CARRIER_SIZE, Bitmap.Config.ARGB_8888)
+            try {
+                FileOutputStream(carrier).use { if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 50, it)) throw IOException("No carrier") }
+            } finally {
+                bitmap.recycle()
+            }
+            write(carrier, metadata, width, height, offset)
+            return RandomAccessFile(carrier, "r").use { file ->
+                JpegStrip.segments(file.channel).asSequence().filter { it.marker == 0xE1 }.map { JpegStrip.payload(file.channel, it) }
+                    .firstOrNull { it.startsWith(EXIF_PREFIX) }
+            } ?: throw IOException("No EXIF written")
+        } finally {
+            carrier.delete()
         }
     }
 

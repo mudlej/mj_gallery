@@ -83,6 +83,8 @@ enum class EditWarning {
     AUDIO_REENCODED,
     DATE_NOT_KEPT,
     LOCATION_NOT_KEPT,
+    TRANSPARENCY_AS_PNG,
+    TRANSPARENCY_NOT_KEPT,
 }
 
 data class StillSource(
@@ -92,9 +94,30 @@ data class StillSource(
     val outputMimeType: String,
     val outputExtension: String,
     val warnings: Set<EditWarning>,
+    val jpegOnFailure: Boolean = false,
+    val oddSizes: Boolean = true,
+    val maxSide: Int = Int.MAX_VALUE,
 ) {
     val sameFormat: Boolean get() = sourceMimeType == outputMimeType
+
+    fun plan(recipe: EditRecipe, choice: StillOutputChoice = StillOutputChoice.PLANNED): StillOutputPlan {
+        val size = EditGeometry.displaySize(recipe.crop.width, recipe.crop.height, recipe.orientation)
+        if (!jpegOnFailure || !jpegInstead(size.width, size.height, choice, oddSizes, maxSide)) {
+            return StillOutputPlan(outputMimeType, outputExtension, warnings)
+        }
+        return StillOutputPlan(JPEG_MIME_TYPE, JPEG_EXTENSION, warnings + EditWarning.FORMAT_CONVERSION)
+    }
 }
+
+enum class StillOutputChoice { PLANNED, JPEG }
+
+data class StillOutputPlan(val mimeType: String, val extension: String, val warnings: Set<EditWarning>)
+
+internal fun jpegInstead(width: Int, height: Int, choice: StillOutputChoice, oddSizes: Boolean, maxSide: Int): Boolean =
+    choice == StillOutputChoice.JPEG || (!oddSizes && (width % 2 == 1 || height % 2 == 1)) || maxOf(width, height) > maxSide
+
+private const val JPEG_MIME_TYPE = "image/jpeg"
+private const val JPEG_EXTENSION = "jpg"
 
 data class StagedEdit(
     val file: File,
@@ -120,7 +143,7 @@ interface StillEditEngine {
     suspend fun open(item: MediaTile, maxPreviewWidth: Int, maxPreviewHeight: Int): Either<EditError, StillEditSession>
 
     suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
-        onProgress: (Int?) -> Unit = {}): Either<EditError, StagedEdit>
+        output: StillOutputChoice = StillOutputChoice.PLANNED, onProgress: (Int?) -> Unit = {}): Either<EditError, StagedEdit>
 
     suspend fun discard(staged: StagedEdit)
 }

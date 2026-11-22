@@ -12,6 +12,8 @@ import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditGeometry
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.PixelSize
+import com.mudlej.mjgallery.media.edit.StillOutputChoice
+import com.mudlej.mjgallery.media.edit.StillOutputPlan
 import com.mudlej.mjgallery.media.edit.StillSource
 import com.mudlej.mjgallery.media.edit.ToneColor
 
@@ -68,7 +70,8 @@ sealed interface EditorLoad {
 }
 
 sealed interface EditorFailure {
-    data class Export(val failure: EditFailure, val requiredBytes: Long = 0, val availableBytes: Long = 0) : EditorFailure
+    data class Export(val failure: EditFailure, val requiredBytes: Long = 0, val availableBytes: Long = 0, val jpeg: Boolean = false) :
+        EditorFailure
     data class Commit(val failure: EditCommitFailure) : EditorFailure
     data object Lost : EditorFailure
 }
@@ -117,7 +120,10 @@ data class EditorState(
     val replaceLocation: ReplaceLocation = ReplaceLocation.NONE,
     val metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP,
     val replace: ReplaceOffer = ReplaceOffer.Checking,
+    val output: StillOutputChoice = StillOutputChoice.PLANNED,
 ) {
+    val plan: StillOutputPlan? get() = source?.let { source -> recipe?.let { source.plan(it, output) } }
+
     val changed: Boolean get() {
         val source = source ?: return false
         return recipe?.isIdentity(source.width, source.height) == false

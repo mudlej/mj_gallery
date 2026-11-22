@@ -77,6 +77,7 @@ interface CommitActions {
     fun trashResult(approved: Boolean)
     fun trashLaunchFailed()
     fun trashOriginal()
+    fun saveAsJpeg() = Unit
 }
 
 internal class SaveFacts(
@@ -101,7 +102,7 @@ internal fun EditorCommitUi(stage: EditorCommitStage, facts: SaveFacts?, confirm
             else R.string.editor_exporting), stage.percent, actions::cancelExport)
         is EditorCommitStage.Saving, is EditorCommitStage.Committing -> EditorProgress(stringResource(if (video) R.string.editor_video_committing
             else R.string.editor_committing), null, null)
-        is EditorCommitStage.Failed -> EditorFailureDialog(stage, video, actions::dismissCommit)
+        is EditorCommitStage.Failed -> EditorFailureDialog(stage, video, actions::dismissCommit, actions::saveAsJpeg)
         EditorCommitStage.Removing, is EditorCommitStage.AwaitingTrash -> EditorProgress(stringResource(R.string.editor_removing_original), null, null)
         is EditorCommitStage.Kept -> EditorKeptDialog(stage, actions)
         else -> Unit
@@ -270,7 +271,7 @@ private fun EditorProgress(text: String, percent: Int?, onCancel: (() -> Unit)?)
 }
 
 @Composable
-private fun EditorFailureDialog(stage: EditorCommitStage.Failed, video: Boolean, onDismiss: () -> Unit) {
+private fun EditorFailureDialog(stage: EditorCommitStage.Failed, video: Boolean, onDismiss: () -> Unit, onJpeg: () -> Unit) {
     val context = LocalContext.current
     fun size(bytes: Long) = BidiFormatter.getInstance().unicodeWrap(Formatter.formatShortFileSize(context, bytes))
     val reason = when (val failure = stage.failure) {
@@ -289,10 +290,18 @@ private fun EditorFailureDialog(stage: EditorCommitStage.Failed, video: Boolean,
         stage.originalKept -> stringResource(R.string.editor_original_kept)
         else -> stringResource(R.string.editor_original_backup)
     }
+    val jpeg = (stage.failure as? EditorFailure.Export)?.jpeg == true
+    val offer = if (jpeg) stringResource(R.string.editor_failure_jpeg_offer) else null
     AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.testTag("editor-failure"),
         title = { Text(stringResource(R.string.editor_failure_title)) },
-        text = { Text(listOfNotNull(reason, kept).joinToString(" ")) },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.editor_ok)) } })
+        text = { Text(listOfNotNull(reason, kept, offer).joinToString(" ")) },
+        confirmButton = {
+            if (jpeg) TextButton(onClick = onJpeg, Modifier.testTag("editor-save-jpeg")) { Text(stringResource(R.string.editor_save_as_jpeg)) }
+            else TextButton(onClick = onDismiss) { Text(stringResource(R.string.editor_ok)) }
+        },
+        dismissButton = {
+            if (jpeg) TextButton(onClick = onDismiss, Modifier.testTag("editor-failure-close")) { Text(stringResource(R.string.editor_cancel)) }
+        })
 }
 
 private fun SaveFacts.named(warning: EditWarning): String {
@@ -320,6 +329,8 @@ internal fun EditWarning.text(video: Boolean = false): Int = when (this) {
     EditWarning.AUDIO_REENCODED -> R.string.editor_video_warning_audio_codec
     EditWarning.DATE_NOT_KEPT -> R.string.editor_video_warning_date_lost
     EditWarning.LOCATION_NOT_KEPT -> R.string.editor_video_warning_location_lost
+    EditWarning.TRANSPARENCY_AS_PNG -> R.string.editor_warning_transparency_png
+    EditWarning.TRANSPARENCY_NOT_KEPT -> R.string.editor_warning_transparency_lost
 }
 
 private fun EditFailure.text(video: Boolean): Int = when (this) {

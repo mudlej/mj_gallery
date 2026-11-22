@@ -207,7 +207,7 @@ class StillEditExportTest {
         assertPixels(expected, kept, "alpha")
     }
 
-    @Test fun avifConvertsToJpegWithWarning() = runBlocking {
+    @Test fun avifStaysAvifWhereTheDeviceWritesItAndIsOtherwiseNamedAsJpeg() = runBlocking {
         val avif = fixtures.file("still.avif")
         InstrumentationRegistry.getInstrumentation().context.assets.open("privacy-still.avif").use { input ->
             avif.outputStream().use { input.copyTo(it) }
@@ -219,18 +219,20 @@ class StillEditExportTest {
             return@runBlocking
         }
         val source = opened.value().use { it.source }
+        val writes = StillWriters.support(StillOutput.AVIF, fixtures.file("probe").apply { mkdirs() }) != null
+        val expected = if (writes) StillOutput.AVIF else StillOutput.JPEG
         assertEquals("image/avif", source.sourceMimeType)
-        assertEquals("image/jpeg" to "jpg", source.outputMimeType to source.outputExtension)
-        assertFalse(source.sameFormat)
-        assertTrue(source.warnings.toString(), EditWarning.FORMAT_CONVERSION in source.warnings)
+        assertEquals(expected.mimeType to expected.extension, source.outputMimeType to source.outputExtension)
+        assertEquals(writes, source.sameFormat)
+        assertEquals(source.warnings.toString(), !writes, EditWarning.FORMAT_CONVERSION in source.warnings)
         val upright = ImageDecoder.decodeBitmap(ImageDecoder.createSource(avif)) { decoder, _, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }.let { bitmap -> (bitmap.width to bitmap.height).also { bitmap.recycle() } }
         assertEquals(upright, source.width to source.height)
         val staged = export(avif, EditRecipe(EditCrop(0, 0, source.width, source.height), tone = ToneColor(contrast = 10)))
-        assertEquals("image/jpeg" to "jpg", staged.mimeType to staged.extension)
-        assertTrue(staged.file.name.endsWith(".jpg"))
-        assertEquals(StillOutput.JPEG, FileInputStream(staged.file).channel.use { checkNotNull(StillFormat.probe(it)) }.output)
+        assertEquals(expected.mimeType to expected.extension, staged.mimeType to staged.extension)
+        assertTrue(staged.file.name.endsWith(".${expected.extension}"))
+        assertEquals(expected, FileInputStream(staged.file).channel.use { checkNotNull(StillFormat.probe(it)) }.output)
         assertEquals(upright, fixtures.read(staged.file).let { it.width to it.height })
         assertEquals(ExifInterface.ORIENTATION_NORMAL, ExifInterface(staged.file).getAttributeInt(ExifInterface.TAG_ORIENTATION, 0))
     }

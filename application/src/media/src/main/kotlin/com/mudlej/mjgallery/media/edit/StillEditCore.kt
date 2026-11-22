@@ -10,7 +10,9 @@ import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
+import com.mudlej.mjgallery.media.privacy.HeifAlpha
 import com.mudlej.mjgallery.media.privacy.ImageContainer
+import com.mudlej.mjgallery.media.privacy.StripRejected
 import com.mudlej.mjgallery.media.privacy.verifyCleanImage
 import com.mudlej.mjgallery.media.privacy.verifyCleanUltraHdr
 import java.io.BufferedOutputStream
@@ -45,41 +47,52 @@ internal class StillEditCore(private val context: Context) {
     suspend fun open(uri: Uri, original: Uri?, maxWidth: Int, maxHeight: Int): Either<EditError, StillEditSession> =
         withContext(Dispatchers.IO) {
             guarded(EditFailure.UNREADABLE) {
-                val (format, output) = format(uri)
+                val (format, plan) = format(uri)
                 val metadata = EditMetadata.read(resolver, uri, original)
                 currentCoroutineContext().ensureActive()
-                val keep = carries(format, output, uri) && Build.VERSION.SDK_INT >= 34 &&
+                val keep = carries(format, plan.output, uri) && Build.VERSION.SDK_INT >= 34 &&
                     StillHeaders.read(ImageDecoder.createSource(resolver, uri)).let { UltraHdrMaps.prepare(resolver, uri, it.width, it.height) } != null
                 val decoded = StillDecoder.decode(resolver, uri, max(1, maxWidth), max(1, maxHeight), keepGainmap = keep)
-                session(decoded, inspect(format, output, metadata, decoded, uri, keep && decoded.gainMap))
+                session(decoded, inspect(format, plan, metadata, decoded, uri, keep && decoded.gainMap))
             }
         }
 
     suspend fun export(uri: Uri, original: Uri?, recipe: EditRecipe, dateTaken: Long? = null,
-        policy: EditMetadataPolicy = EditMetadataPolicy.KEEP, onProgress: (Int?) -> Unit = {},
-        recheck: suspend () -> EditError? = { null }): Either<EditError, StagedEdit> =
+        policy: EditMetadataPolicy = EditMetadataPolicy.KEEP, choice: StillOutputChoice = StillOutputChoice.PLANNED,
+        onProgress: (Int?) -> Unit = {}, recheck: suspend () -> EditError? = { null }): Either<EditError, StagedEdit> =
         withContext(exports) {
             recheck()?.let { return@withContext it.left() }
             var target: File? = null
             var kept = false
             try {
                 guarded(EditFailure.UNREADABLE) {
-                    val (format, output) = format(uri)
+                    val (format, plan) = format(uri)
+                    val planned = EditGeometry.displaySize(recipe.crop.width, recipe.crop.height, recipe.orientation)
+                    val output = if (plan.jpegOnFailure && jpegInstead(planned.width, planned.height, choice, plan.oddSizes, plan.maxSide)) {
+                        StillOutput.JPEG
+                    } else plan.output
                     val metadata = EditMetadata.read(resolver, uri, original)
+                    val offset = EditMetadata.inferredOffset(metadata, dateTaken)
+                    val exif = if (policy == EditMetadataPolicy.KEEP && output.heifFamily) {
+                        phase(EditFailure.ENCODE_FAILED) { EditMetadata.block(staging, metadata, planned.width, planned.height, offset) }
+                    } else null
                     val file = File(staging, "edit-${UUID.randomUUID()}.${output.extension}").also { target = it }
                     val progress = StillProgress(output, onProgress)
                     val carry = carries(format, output, uri)
+                    val writer = StillWriters.of(output)
                     val rendered = renderer.render(uri, format, recipe, output, availableMemory(), ::admit, progress, carry) { bitmap ->
-                        phase(EditFailure.ENCODE_FAILED) { encode(bitmap, output, file) }
+                        val space = bitmap.colorSpace ?: StillDecoder.srgb()
+                        if (output.heifFamily && bitmap.hasAlpha()) throw Refusal(EditFailure.ENCODE_FAILED)
+                        phase(EditFailure.ENCODE_FAILED) { writer.write(bitmap, space, file, exif) }
+                        if (output.heifFamily) phase(EditFailure.VERIFY_FAILED) { StillLossyCheck.verify(resolver, file, bitmap, space) }
                     }
                     val size = rendered.size
                     val map = rendered.map
                     currentCoroutineContext().ensureActive()
                     if (policy == EditMetadataPolicy.KEEP) {
-                        val offset = EditMetadata.inferredOffset(metadata, dateTaken)
                         phase(EditFailure.ENCODE_FAILED) {
                             if (map != null) EditMetadata.writeKeepingGainMap(file, metadata, size.width, size.height, offset)
-                            else EditMetadata.write(file, metadata, size.width, size.height, offset)
+                            else if (!output.heifFamily) EditMetadata.write(file, metadata, size.width, size.height, offset)
                         }
                         phase(EditFailure.VERIFY_FAILED) { verify(file, output, size, metadata, offset?.let { dateTaken }) }
                     } else phase(EditFailure.VERIFY_FAILED) { verifyClean(file, output, size, map != null) }
@@ -99,22 +112,36 @@ internal class StillEditCore(private val context: Context) {
         if (file.parentFile == staging) file.delete()
     }
 
-    private fun format(uri: Uri): Pair<StillFormat, StillOutput> {
+    private fun format(uri: Uri): Pair<StillFormat, StillPlan> {
         val format = StillFormat.probe(resolver, uri) ?: throw Refusal(EditFailure.UNSUPPORTED)
         if (format.animated) throw Refusal(EditFailure.UNSUPPORTED)
-        return format to (format.output ?: throw Refusal(EditFailure.UNSUPPORTED))
+        val natural = (format.output ?: throw Refusal(EditFailure.UNSUPPORTED)).listedAs(resolver.getType(uri))
+        if (!natural.heifFamily) return format to StillPlan(natural)
+        if (alphaDeclared(uri)) return format to StillPlan(StillOutput.PNG, setOf(EditWarning.TRANSPARENCY_AS_PNG), alpha = true)
+        val support = StillWriters.support(natural, staging)
+            ?: return format to StillPlan(StillOutput.JPEG, setOf(EditWarning.FORMAT_CONVERSION))
+        return format to StillPlan(natural, jpegOnFailure = true, oddSizes = support.oddSizes, maxSide = support.maxSide)
+    }
+
+    private fun alphaDeclared(uri: Uri): Boolean = try {
+        resolver.openFileDescriptor(uri, "r")?.use { FileInputStream(it.fileDescriptor).channel.use(HeifAlpha::declared) } == true
+    } catch (_: StripRejected) {
+        false
     }
 
     private fun carries(format: StillFormat, output: StillOutput, uri: Uri): Boolean =
         UltraHdrMaps.carries(format.container, output) && UltraHdrMaps.locate(resolver, uri) != null
 
-    private fun inspect(format: StillFormat, output: StillOutput, metadata: SourceMetadata, decoded: DecodedStill, uri: Uri,
+    private fun inspect(format: StillFormat, plan: StillPlan, metadata: SourceMetadata, decoded: DecodedStill, uri: Uri,
         hdrKept: Boolean): StillSource {
         val warnings = EditMetadata.warnings(resolver, uri, metadata, hdrKept).toMutableSet()
-        if (format.converted) warnings += EditWarning.FORMAT_CONVERSION
+        warnings += plan.warnings
+        if (plan.alpha && !decoded.bitmap.hasAlpha()) warnings += EditWarning.TRANSPARENCY_NOT_KEPT
         if ((decoded.gainMap && !hdrKept) || decoded.hdrTransfer) warnings += EditWarning.HDR_NOT_KEPT
         if (decoded.depthReduced) warnings += EditWarning.DEPTH_REDUCED
-        return StillSource(decoded.uprightWidth, decoded.uprightHeight, format.container.mimeType, output.mimeType, output.extension, warnings)
+        val output = plan.output
+        return StillSource(decoded.uprightWidth, decoded.uprightHeight, format.container.mimeType, output.mimeType, output.extension,
+            warnings, plan.jpegOnFailure, plan.oddSizes, plan.maxSide)
     }
 
     private fun session(decoded: DecodedStill, source: StillSource): StillEditSession {
@@ -154,15 +181,6 @@ internal class StillEditCore(private val context: Context) {
         if (space > usable) throw Refusal(EditError(EditFailure.NO_SPACE, space, usable))
     }
 
-    private fun encode(bitmap: Bitmap, output: StillOutput, file: File) {
-        FileOutputStream(file).use { stream ->
-            val buffered = BufferedOutputStream(stream, 1 shl 20)
-            if (!bitmap.compress(output.format, output.quality, buffered)) throw Refusal(EditFailure.ENCODE_FAILED)
-            buffered.flush()
-            stream.fd.sync()
-        }
-    }
-
     private fun verify(file: File, output: StillOutput, size: PixelSize, metadata: SourceMetadata, pinnedDateTaken: Long?) {
         fun fail(): Nothing = throw Refusal(EditFailure.VERIFY_FAILED)
         decodes(file, output, size)
@@ -180,7 +198,7 @@ internal class StillEditCore(private val context: Context) {
 
     private fun verifyClean(file: File, output: StillOutput, size: PixelSize, gainMap: Boolean) {
         decodes(file, output, size)
-        val container = ImageContainer.entries.first { it.mimeType == output.mimeType }
+        val container = FileInputStream(file).channel.use(ImageContainer::sniff) ?: throw Refusal(EditFailure.VERIFY_FAILED)
         val exif = if (gainMap) verifyCleanUltraHdr(file) else verifyCleanImage(file, container)
         val orientation = exif.getAttributeInt(X.TAG_ORIENTATION, X.ORIENTATION_UNDEFINED)
         if (orientation != X.ORIENTATION_UNDEFINED && orientation != X.ORIENTATION_NORMAL) throw Refusal(EditFailure.VERIFY_FAILED)
@@ -199,13 +217,14 @@ internal class StillEditCore(private val context: Context) {
     private fun decodes(file: File, output: StillOutput, size: PixelSize) {
         fun fail(): Nothing = throw Refusal(EditFailure.VERIFY_FAILED)
         val format = FileInputStream(file).channel.use(StillFormat::probe) ?: fail()
-        if (format.output != output || format.animated) fail()
+        if (format.container !in output.containers || format.animated || (!output.heifFamily && format.output != output)) fail()
         val header = try {
             StillHeaders.read(ImageDecoder.createSource(file))
         } catch (_: Refusal) {
             fail()
         }
-        if (header.mimeType != output.mimeType || header.width != size.width || header.height != size.height) fail()
+        val mimeTypes = if (output == StillOutput.HEIC || output == StillOutput.HEIF) HEVC_MIME_TYPES else setOf(output.mimeType)
+        if (header.mimeType !in mimeTypes || header.width != size.width || header.height != size.height) fail()
         StillHeaders.sampled(ImageDecoder.createSource(file), header, StillHeaders.sample(size.width, size.height, VERIFY_PIXELS)).recycle()
     }
 
@@ -252,3 +271,7 @@ internal class StillEditCore(private val context: Context) {
 }
 
 private const val VERIFY_PIXELS = 4L shl 20
+private val HEVC_MIME_TYPES = setOf("image/heif", "image/heic")
+
+private class StillPlan(val output: StillOutput, val warnings: Set<EditWarning> = emptySet(), val jpegOnFailure: Boolean = false,
+    val oddSizes: Boolean = true, val maxSide: Int = Int.MAX_VALUE, val alpha: Boolean = false)

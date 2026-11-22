@@ -16,6 +16,7 @@ internal class StillProgress(private val output: StillOutput, private val report
     private val renderShare: Int get() = when (output) {
         StillOutput.JPEG -> 60
         StillOutput.PNG, StillOutput.WEBP_LOSSY, StillOutput.WEBP_LOSSLESS -> 20
+        StillOutput.HEIC, StillOutput.HEIF, StillOutput.AVIF -> 30
     }
 
     fun tiles(done: Int, total: Int) = emit(renderShare * done / total)

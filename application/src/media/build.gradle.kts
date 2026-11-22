@@ -52,6 +52,7 @@ dependencies {
     implementation(libs.media3.transformer)
     implementation(libs.media3.effect)
     implementation(libs.androidx.exifinterface)
+    implementation(libs.androidx.heifwriter)
     implementation(libs.gif)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.hilt.android)

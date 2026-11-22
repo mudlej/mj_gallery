@@ -261,7 +261,7 @@ class StillExportMeasurement {
                     y += rows
                 }
             }
-            for (output in StillOutput.entries) {
+            for (output in StillOutput.entries.filter { it.format != null }) {
                 val count = pixels.width.toLong() * pixels.height
                 val predicted = perPixel[output]?.let { (it * count).toLong() }
                 if (predicted != null && predicted > available() * 9 / 10) {
@@ -270,7 +270,7 @@ class StillExportMeasurement {
                 }
                 val target = fixtures.file("encoded.${output.extension}")
                 val (ok, peak) = measured {
-                    runCatching { target.outputStream().buffered(1 shl 20).use { bitmap.compress(output.format, output.quality, it) } }
+                    runCatching { target.outputStream().buffered(1 shl 20).use { bitmap.compress(checkNotNull(output.format), output.quality, it) } }
                 }
                 val above = (peak.nativePeak + peak.javaPeak - peak.base).toDouble() / count
                 perPixel[output] = maxOf(perPixel[output] ?: 0.0, above)

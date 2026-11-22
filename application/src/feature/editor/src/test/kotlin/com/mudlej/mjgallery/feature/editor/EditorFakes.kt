@@ -27,6 +27,7 @@ import com.mudlej.mjgallery.media.edit.EditWarning
 import com.mudlej.mjgallery.media.edit.StagedEdit
 import com.mudlej.mjgallery.media.edit.StillEditEngine
 import com.mudlej.mjgallery.media.edit.StillEditSession
+import com.mudlej.mjgallery.media.edit.StillOutputChoice
 import com.mudlej.mjgallery.media.edit.StillSource
 import com.mudlej.mjgallery.media.edit.ToneColor
 import java.io.File
@@ -74,6 +75,7 @@ internal class FakeEngine : StillEditEngine {
     val sessions = mutableListOf<FakeSession>()
     val opened = mutableListOf<Pair<Int, Int>>()
     var exportResult: Either<EditError, StagedEdit> = staged().right()
+    val outputs = mutableListOf<StillOutputChoice>()
     var exportGate: CompletableDeferred<Unit>? = null
     var exportIgnoresCancel = false
     var exportCancelledOutside = false
@@ -90,10 +92,11 @@ internal class FakeEngine : StillEditEngine {
         return FakeSession(source).also { sessions += it }.right()
     }
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
+    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy, output: StillOutputChoice,
         onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
         exports += recipe
         policies += metadata
+        outputs += output
         progressBeforeGate.forEach(onProgress)
         exportGate?.let { gate ->
             if (exportIgnoresCancel) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() }

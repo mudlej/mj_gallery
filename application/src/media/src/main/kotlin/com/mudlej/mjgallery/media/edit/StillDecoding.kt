@@ -20,22 +20,44 @@ internal class Refusal(val error: EditError) : RuntimeException(error.failure.na
     constructor(failure: EditFailure) : this(EditError(failure))
 }
 
-internal enum class StillOutput(val mimeType: String, val extension: String, val format: Bitmap.CompressFormat, val quality: Int) {
+internal enum class StillOutput(val mimeType: String, val extension: String, val format: Bitmap.CompressFormat?, val quality: Int) {
     JPEG("image/jpeg", "jpg", Bitmap.CompressFormat.JPEG, 95),
     PNG("image/png", "png", Bitmap.CompressFormat.PNG, 100),
     WEBP_LOSSLESS("image/webp", "webp", Bitmap.CompressFormat.WEBP_LOSSLESS, 75),
     WEBP_LOSSY("image/webp", "webp", Bitmap.CompressFormat.WEBP_LOSSY, 95),
+    HEIC("image/heic", "heic", null, 80),
+    HEIF("image/heif", "heif", null, 80),
+    AVIF("image/avif", "avif", null, 90),
+    ;
+
+    val heifFamily: Boolean get() = format == null
+
+    val containers: Set<ImageContainer> get() = when (this) {
+        JPEG -> setOf(ImageContainer.JPEG)
+        PNG -> setOf(ImageContainer.PNG)
+        WEBP_LOSSLESS, WEBP_LOSSY -> setOf(ImageContainer.WEBP)
+        HEIC, HEIF -> setOf(ImageContainer.HEIC, ImageContainer.HEIF)
+        AVIF -> setOf(ImageContainer.AVIF)
+    }
+}
+
+internal fun StillOutput.listedAs(mimeType: String?): StillOutput = when {
+    this != StillOutput.HEIC && this != StillOutput.HEIF -> this
+    mimeType.equals(StillOutput.HEIC.mimeType, ignoreCase = true) -> StillOutput.HEIC
+    mimeType.equals(StillOutput.HEIF.mimeType, ignoreCase = true) -> StillOutput.HEIF
+    else -> this
 }
 
 internal class StillFormat(val container: ImageContainer, val lossless: Boolean, val animated: Boolean) {
     val output: StillOutput? get() = when (container) {
-        ImageContainer.JPEG, ImageContainer.HEIC, ImageContainer.HEIF, ImageContainer.AVIF -> StillOutput.JPEG
+        ImageContainer.JPEG -> StillOutput.JPEG
+        ImageContainer.HEIC -> StillOutput.HEIC
+        ImageContainer.HEIF -> StillOutput.HEIF
+        ImageContainer.AVIF -> StillOutput.AVIF
         ImageContainer.PNG -> StillOutput.PNG
         ImageContainer.WEBP -> if (lossless) StillOutput.WEBP_LOSSLESS else StillOutput.WEBP_LOSSY
         ImageContainer.GIF -> null
     }
-
-    val converted: Boolean get() = container == ImageContainer.HEIC || container == ImageContainer.HEIF || container == ImageContainer.AVIF
 
     companion object {
         fun probe(resolver: ContentResolver, uri: Uri): StillFormat? {

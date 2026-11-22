@@ -18,6 +18,7 @@ telephoto = "0.19.0"
 media3 = "1.11.0"
 gif = "1.2.32"
 exifinterface = "1.4.2"
+heifwriter = "1.2.0"
 appcompat = "1.7.1"
 core = "1.18.0"
 benchmark = "1.4.1"
@@ -66,6 +67,7 @@ media3-transformer = { module = "androidx.media3:media3-transformer", version.re
 media3-effect = { module = "androidx.media3:media3-effect", version.ref = "media3" }
 media3-common = { module = "androidx.media3:media3-common", version.ref = "media3" }
 androidx-exifinterface = { module = "androidx.exifinterface:exifinterface", version.ref = "exifinterface" }
+androidx-heifwriter = { module = "androidx.heifwriter:heifwriter", version.ref = "heifwriter" }
 gif = { module = "pl.droidsonroids.gif:android-gif-drawable", version.ref = "gif" }
 arrow-core = { module = "io.arrow-kt:arrow-core", version.ref = "arrow" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }

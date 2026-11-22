@@ -29,6 +29,7 @@ import com.mudlej.mjgallery.media.edit.EditWarning
 import com.mudlej.mjgallery.media.edit.StagedEdit
 import com.mudlej.mjgallery.media.edit.StillEditEngine
 import com.mudlej.mjgallery.media.edit.StillEditSession
+import com.mudlej.mjgallery.media.edit.StillOutputChoice
 import com.mudlej.mjgallery.media.edit.StillSource
 import com.mudlej.mjgallery.media.edit.ToneColor
 import kotlinx.coroutines.CoroutineScope
@@ -41,7 +42,8 @@ import kotlinx.coroutines.flow.flowOf
 internal fun deviceTile() = MediaTile(MediaKey.create("external_primary", MediaKind.IMAGE, 7).getOrNull()!!,
     "IMG_7.jpg", "image/jpeg", 400, 300, 0, 10, 10, 3, 2048)
 
-internal class DeviceEngine(private val source: StillSource) : StillEditEngine {
+internal class DeviceEngine(private val source: StillSource, private val exportResult: Either<EditError, StagedEdit>? = null) :
+    StillEditEngine {
     private fun bitmap(color: Int) = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888).apply {
         eraseColor(color)
     }
@@ -57,8 +59,9 @@ internal class DeviceEngine(private val source: StillSource) : StillEditEngine {
             override fun close() = Unit
         }.right()
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
+    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy, output: StillOutputChoice,
         onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
+        exportResult?.let { return it }
         onProgress(42)
         awaitCancellation()
     }

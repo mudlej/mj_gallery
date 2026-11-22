@@ -170,7 +170,7 @@
     <string name="editor_metadata_removed">Metadata will be removed</string>
     <string name="editor_metadata_kept">Metadata will be kept</string>
     <string name="editor_replace_checking">Checking whether the original can be replaced…</string>
-    <string name="editor_replace_convert_detail">Saves the edit as JPEG next to the original, then moves the original to Trash.</string>
+    <string name="editor_replace_convert_detail">Saves the edit in its new format next to the original, then moves the original to Trash.</string>
     <string name="editor_video_replace_convert_detail">Saves the edited video as %1$s next to the original, then moves the original to Trash.</string>
     <string name="editor_replace_convert_location_needed">Replace original first needs access to saved locations, so the new item keeps the original\'s location.</string>
     <string name="editor_replace_convert_location_denied">Replace original needs location access so the new item keeps the original\'s location. You can still save a copy.</string>
@@ -183,4 +183,8 @@
     <string name="editor_kept_changed">The edit was saved as a new item next to the original. The original changed or is no longer available, so it was kept.</string>
     <string name="editor_trash_original">Move original to Trash</string>
     <string name="editor_converted_kept">Saved as a copy. The original was kept.</string>
+    <string name="editor_warning_transparency_png">This image has transparency, which HEIC and AVIF cannot keep here, so it is saved as PNG.</string>
+    <string name="editor_warning_transparency_lost">The transparency of this image cannot be read, so it is not kept.</string>
+    <string name="editor_failure_jpeg_offer">You can save it as JPEG instead.</string>
+    <string name="editor_save_as_jpeg">Save as JPEG</string>
 </resources>

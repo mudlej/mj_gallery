@@ -18,6 +18,7 @@ import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.StillEditEngine
 import com.mudlej.mjgallery.media.edit.StillEditSession
+import com.mudlej.mjgallery.media.edit.StillOutputChoice
 import com.mudlej.mjgallery.media.edit.ToneColor
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -44,6 +45,7 @@ class EditorViewModel @Inject constructor(
         item = editorItem { saved["$ITEM.$it"] },
         tool = EditorTool.entries.firstOrNull { it.name == saved.get<String>(TOOL) } ?: EditorTool.CROP,
         aspect = EditorAspect.entries.firstOrNull { it.name == saved.get<String>(ASPECT) } ?: EditorAspect.FREE,
+        output = StillOutputChoice.entries.firstOrNull { it.name == saved.get<String>(OUTPUT) } ?: StillOutputChoice.PLANNED,
     ))
     val state = mutableState.asStateFlow()
     private val mutablePreview = MutableStateFlow<EditorPreview?>(null)
@@ -61,7 +63,7 @@ class EditorViewModel @Inject constructor(
     private val crop = CropControl(1, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
         { state.value.aspect }, ::setAspectChoice, ::live, ::commit)
     private val commits = EditCommitFlow(viewModelScope, saved, coordinator, mutations, { state.value.item },
-        outputMimeType = { state.value.source?.outputMimeType },
+        outputMimeType = { state.value.plan?.mimeType },
         read = { state.value.let { CommitSlice(it.commit, it.message, it.exit, it.replaceLocation, it.metadata, it.replace) } },
         write = { slice -> mutableState.update {
             it.copy(commit = slice.stage, message = slice.message, exit = slice.exit, replaceLocation = slice.location,
@@ -70,9 +72,12 @@ class EditorViewModel @Inject constructor(
         export = { metadata, onProgress ->
             val item = state.value.item
             val recipe = history?.committed?.recipe
-            if (item == null || recipe == null) EditError(EditFailure.UNREADABLE).left() else engine.export(item, recipe, metadata, onProgress)
+            if (item == null || recipe == null) EditError(EditFailure.UNREADABLE).left()
+            else engine.export(item, recipe, metadata, state.value.output, onProgress)
         },
         discard = engine::discard,
+        jpegOffer = { failure -> failure in JPEG_OFFERED && state.value.plan?.mimeType == state.value.source?.outputMimeType &&
+            state.value.source?.jpegOnFailure == true },
     )
 
     init {
@@ -264,6 +269,13 @@ class EditorViewModel @Inject constructor(
 
     override fun cancelExport() = commits.cancelExport()
 
+    override fun saveAsJpeg() {
+        if (!commits.takeJpegOffer()) return
+        saved[OUTPUT] = StillOutputChoice.JPEG.name
+        mutableState.update { it.copy(output = StillOutputChoice.JPEG) }
+        commits.choose()
+    }
+
     override fun dismissCommit() = commits.dismiss()
 
     fun messageShown() = commits.messageShown()
@@ -304,10 +316,13 @@ class EditorViewModel @Inject constructor(
         const val RECIPE = "editor.recipe"
         const val UNDO = "editor.undo"
         const val REDO = "editor.redo"
+        const val OUTPUT = "editor.output"
         const val MAX_PREVIEW = 2048
         const val RETIRE_DELAY_MS = 1_000L
     }
 }
+
+private val JPEG_OFFERED = setOf(EditFailure.ENCODE_FAILED, EditFailure.VERIFY_FAILED, EditFailure.NO_MEMORY)
 
 private fun EditFailure.toLoad() = when (this) {
     EditFailure.UNSUPPORTED -> EditorLoadFailure.UNSUPPORTED

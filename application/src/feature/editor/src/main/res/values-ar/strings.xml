@@ -174,7 +174,7 @@
     <string name="editor_metadata_removed">ستُزال البيانات الوصفية</string>
     <string name="editor_metadata_kept">ستبقى البيانات الوصفية</string>
     <string name="editor_replace_checking">جارٍ التحقق من إمكانية استبدال الأصل…</string>
-    <string name="editor_replace_convert_detail">يحفظ التعديل بصيغة JPEG بجانب الأصل، ثم ينقل الأصل إلى المهملات.</string>
+    <string name="editor_replace_convert_detail">يحفظ التعديل بصيغته الجديدة بجانب الأصل، ثم ينقل الأصل إلى المهملات.</string>
     <string name="editor_video_replace_convert_detail">يحفظ الفيديو المعدّل بصيغة %1$s بجانب الأصل، ثم ينقل الأصل إلى المهملات.</string>
     <string name="editor_replace_convert_location_needed">يحتاج استبدال الأصل أولًا إلى الوصول إلى الموقع المحفوظ، كي يحتفظ العنصر الجديد بموقع الأصل.</string>
     <string name="editor_replace_convert_location_denied">يحتاج استبدال الأصل إلى الوصول إلى الموقع كي يحتفظ العنصر الجديد بموقع الأصل. لا يزال بإمكانك حفظ نسخة.</string>
@@ -187,4 +187,8 @@
     <string name="editor_kept_changed">حُفظ التعديل كعنصر جديد بجانب الأصل. تغيّر الأصل أو لم يعد متاحًا، لذلك بقي كما هو.</string>
     <string name="editor_trash_original">نقل الأصل إلى المهملات</string>
     <string name="editor_converted_kept">تم الحفظ كنسخة، وبقي الأصل.</string>
+    <string name="editor_warning_transparency_png">لهذه الصورة شفافية لا يمكن الاحتفاظ بها بصيغة HEIC أو AVIF هنا، لذلك تُحفظ بصيغة PNG.</string>
+    <string name="editor_warning_transparency_lost">لا يمكن قراءة شفافية هذه الصورة، لذلك لا يُحتفظ بها.</string>
+    <string name="editor_failure_jpeg_offer">يمكنك حفظها بصيغة JPEG بدلًا من ذلك.</string>
+    <string name="editor_save_as_jpeg">الحفظ بصيغة JPEG</string>
 </resources>

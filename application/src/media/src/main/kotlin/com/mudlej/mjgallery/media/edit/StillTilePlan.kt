@@ -68,7 +68,10 @@ internal fun stillEncoderMemory(output: StillOutput, pixels: Long): Long = when 
     StillOutput.PNG -> 32L shl 20
     StillOutput.WEBP_LOSSY -> pixels * 19 / 2
     StillOutput.WEBP_LOSSLESS -> pixels * 25
+    StillOutput.HEIC, StillOutput.HEIF, StillOutput.AVIF -> max(4 * pixels + HEIF_WRITER_FIXED, StillLossyCheck.memory(output, pixels))
 }
+
+private const val HEIF_WRITER_FIXED = 48L shl 20
 
 internal fun stillExportMemory(outputPixels: Long, output: StillOutput, read: StillSourceRead): Long {
     val inPlace = read is StillSourceRead.Whole && read.inPlace

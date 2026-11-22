@@ -34,11 +34,11 @@ class EditMetadataProofTest {
 
     @Test fun bitmapCompressWithoutAnExifPassWritesOnlyAllowlistedStructures() {
         val spaces = listOf(ColorSpace.Named.SRGB, ColorSpace.Named.DISPLAY_P3)
-        for (space in spaces) for (output in StillOutput.entries) for (alpha in listOf(false, true)) {
+        for (space in spaces) for (output in StillOutput.entries.filter { it.format != null }) for (alpha in listOf(false, true)) {
             val bitmap = Bitmap.createBitmap(96, 64, Bitmap.Config.ARGB_8888, alpha, ColorSpace.get(space))
             bitmap.setPixels(stills.noise(96, 64, 3, alpha), 0, 96, 0, 0, 96, 64)
             val file = stills.file("proof-${output.name}-${space.name}-$alpha.${output.extension}")
-            FileOutputStream(file).use { assertTrue(bitmap.compress(output.format, output.quality, it)) }
+            FileOutputStream(file).use { assertTrue(bitmap.compress(checkNotNull(output.format), output.quality, it)) }
             bitmap.recycle()
             val container = ImageContainer.entries.first { it.mimeType == output.mimeType }
             try {

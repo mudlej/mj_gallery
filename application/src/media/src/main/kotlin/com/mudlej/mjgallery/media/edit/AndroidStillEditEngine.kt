@@ -39,7 +39,7 @@ internal class AndroidStillEditEngine @Inject constructor(
         return core.open(uri, original(uri), maxPreviewWidth, maxPreviewHeight)
     }
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
+    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy, output: StillOutputChoice,
         onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
         if (item.key.kind != MediaKind.IMAGE) return EditError(EditFailure.UNSUPPORTED).left()
         val uri = item.key.contentUri()
@@ -48,7 +48,7 @@ internal class AndroidStillEditEngine @Inject constructor(
         val progress = MutableStateFlow<Int?>(null)
         return coroutineScope {
             val work = async {
-                core.export(uri, original(uri), recipe, row?.dateTaken, metadata, { progress.value = it; onProgress(it) }) {
+                core.export(uri, original(uri), recipe, row?.dateTaken, metadata, output, { progress.value = it; onProgress(it) }) {
                     check(row(uri), item)
                 }
             }
