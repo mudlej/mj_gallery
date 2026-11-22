@@ -216,11 +216,13 @@ class VideoEditExportTest {
         val source = fixtures.clip("dated.mp4", location = 37.4220f to -122.0841f, createdUtcSeconds = created)
         assertEquals("20210304T050607.000Z", VideoFixtures.metadata(source, MediaMetadataRetriever.METADATA_KEY_DATE))
         val end = full(source)
+        val written = checkNotNull(parseIso6709(VideoFixtures.metadata(source, MediaMetadataRetriever.METADATA_KEY_LOCATION)))
+        assertTrue("$written", VideoFixtures.near(37.4220, written.latitude, 2e-4) && VideoFixtures.near(-122.0841, written.longitude, 2e-4))
         for (recipe in listOf(recipe(end = 3000), recipe(start = 400, end = end), recipe(muted = true, orientation = EditOrientation(2), end = end))) {
             val staged = export(source, recipe)
             assertEquals("$recipe", created * 1000, VideoContainers.date(VideoFixtures.metadata(staged.file, MediaMetadataRetriever.METADATA_KEY_DATE)))
             val location = checkNotNull(parseIso6709(VideoFixtures.metadata(staged.file, MediaMetadataRetriever.METADATA_KEY_LOCATION)))
-            assertTrue("$location", VideoFixtures.near(37.4220, location.latitude, 1e-4) && VideoFixtures.near(-122.0841, location.longitude, 1e-4))
+            assertTrue("$location", VideoFixtures.near(written.latitude, location.latitude, 1e-5) && VideoFixtures.near(written.longitude, location.longitude, 1e-5))
             core.discard(staged.file)
         }
         val unlocated = core.export(fixtures.uri(source), null, recipe(end = 3000)).value()

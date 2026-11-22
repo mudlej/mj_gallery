@@ -63,19 +63,18 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.ltrIsolated
-import com.mudlej.mjgallery.media.edit.VideoEdit
-import com.mudlej.mjgallery.media.edit.VideoPlayback
-import com.mudlej.mjgallery.media.edit.VideoSource
+import com.mudlej.mjgallery.media.edit.PixelSize
+import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-internal fun VideoTrimPanel(source: VideoSource, trim: VideoEdit, playback: VideoPlayback, thumbnails: List<Bitmap>?,
-    endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: VideoEditorViewModel) {
+internal fun TrimPanel(durationMs: Long, frameSize: PixelSize, trim: TrimSpan, playback: PreviewPlayback, thumbnails: List<Bitmap>?,
+    endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: TrimActions) {
     val times = rememberTrimTimeFormat()
-    val duration = source.durationMs
+    val duration = durationMs
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -93,16 +92,16 @@ internal fun VideoTrimPanel(source: VideoSource, trim: VideoEdit, playback: Vide
                     Modifier.padding(horizontal = 8.dp).testTag("editor-trim-length"), style = numberStyle(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
             }
-            TrimTimeline(source, trim, playback.positionMs, thumbnails, times, endSelected, onSelectEnd, model)
+            TrimTimeline(durationMs, frameSize, trim, playback.positionMs, thumbnails, times, endSelected, onSelectEnd, model)
             TrimSteps(trim, times, endSelected, onSelectEnd, model)
         }
     }
 }
 
 @Composable
-private fun TrimSteps(trim: VideoEdit, times: TrimTimeFormat, endSelected: Boolean, onSelectEnd: (Boolean) -> Unit,
-    model: VideoEditorViewModel) {
-    val segments = listOf(false to trim.trimStartMs, true to trim.trimEndMs).map { (end, value) ->
+private fun TrimSteps(trim: TrimSpan, times: TrimTimeFormat, endSelected: Boolean, onSelectEnd: (Boolean) -> Unit,
+    model: TrimActions) {
+    val segments = listOf(false to trim.startMs, true to trim.endMs).map { (end, value) ->
         val title = stringResource(if (end) R.string.editor_trim_end else R.string.editor_trim_start)
         val time = ltrIsolated(times.format(value))
         Segment(title, time, if (end) "editor-trim-end" else "editor-trim-start") {
@@ -132,9 +131,9 @@ private fun TrimSteps(trim: VideoEdit, times: TrimTimeFormat, endSelected: Boole
 }
 
 @Composable
-private fun TrimTimeline(source: VideoSource, trim: VideoEdit, positionMs: Long, thumbnails: List<Bitmap>?, times: TrimTimeFormat,
-    endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: VideoEditorViewModel) {
-    val duration = source.durationMs
+private fun TrimTimeline(durationMs: Long, frameSize: PixelSize, trim: TrimSpan, positionMs: Long, thumbnails: List<Bitmap>?,
+    times: TrimTimeFormat, endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: TrimActions) {
+    val duration = durationMs
     val placeholder = MaterialTheme.colorScheme.surfaceVariant
     val accent = MaterialTheme.colorScheme.primary
     val timelineLabel = stringResource(R.string.editor_timeline)
@@ -147,7 +146,7 @@ private fun TrimTimeline(source: VideoSource, trim: VideoEdit, positionMs: Long,
         val currentStrip by rememberUpdatedState(stripPx)
         val currentDuration by rememberUpdatedState(duration)
         LaunchedEffect(Unit) {
-            val frameWidth = stripHeightPx * source.width.toFloat() / source.height
+            val frameWidth = stripHeightPx * frameSize.width.toFloat() / frameSize.height
             model.loadThumbnails(ceil(stripPx / frameWidth).toInt().coerceIn(1, MAX_THUMBNAILS), stripHeightPx)
         }
         fun msAt(x: Float) = (x / currentStrip * currentDuration).roundToLong().coerceIn(0, currentDuration)
@@ -165,8 +164,8 @@ private fun TrimTimeline(source: VideoSource, trim: VideoEdit, positionMs: Long,
                     detectHorizontalDragGestures { change, _ -> change.consume(); model.scrub(msAt(change.position.x)) }
                 }) {
                 drawThumbnails(thumbnails, placeholder)
-                val xs = size.width * trim.trimStartMs / duration
-                val xe = size.width * trim.trimEndMs / duration
+                val xs = size.width * trim.startMs / duration
+                val xe = size.width * trim.endMs / duration
                 val dim = Color.Black.copy(alpha = 0.62f)
                 drawRect(dim, Offset.Zero, Size(xs, size.height))
                 drawRect(dim, Offset(xe, 0f), Size(size.width - xe, size.height))
@@ -176,18 +175,18 @@ private fun TrimTimeline(source: VideoSource, trim: VideoEdit, positionMs: Long,
                 val xp = size.width * positionMs.coerceIn(0, duration) / duration
                 drawLine(Color.White, Offset(xp, 0f), Offset(xp, size.height), 2.dp.toPx())
             }
-            val startX = with(density) { (reachPx + stripPx * trim.trimStartMs / duration).toDp() }
-            val endX = with(density) { (reachPx + stripPx * trim.trimEndMs / duration).toDp() }
-            TrimHandle(stringResource(R.string.editor_start_handle), trim.trimStartMs, duration, times, startX - HANDLE_OUTER,
+            val startX = with(density) { (reachPx + stripPx * trim.startMs / duration).toDp() }
+            val endX = with(density) { (reachPx + stripPx * trim.endMs / duration).toDp() }
+            TrimHandle(stringResource(R.string.editor_start_handle), trim.startMs, duration, times, startX - HANDLE_OUTER,
                 HANDLE_OUTER, stripPx, "editor-timeline-start", accent, { onSelectEnd(false); model.setStart(it) }, model::commitTrim)
-            TrimHandle(stringResource(R.string.editor_end_handle), trim.trimEndMs, duration, times, endX - HANDLE_INNER,
+            TrimHandle(stringResource(R.string.editor_end_handle), trim.endMs, duration, times, endX - HANDLE_INNER,
                 HANDLE_INNER, stripPx, "editor-timeline-end", accent, { onSelectEnd(true); model.setEnd(it) }, model::commitTrim)
         }
-        RangeRuler(vertical = false, range = duration.toFloat(), start = trim.trimStartMs.toFloat(), end = trim.trimEndMs.toFloat(),
+        RangeRuler(vertical = false, range = duration.toFloat(), start = trim.startMs.toFloat(), end = trim.endMs.toFloat(),
             trackStart = reachPx, trackLength = stripPx,
-            startThumb = RulerThumb(stringResource(R.string.editor_trim_start), ltrIsolated(times.format(trim.trimStartMs)),
+            startThumb = RulerThumb(stringResource(R.string.editor_trim_start), ltrIsolated(times.format(trim.startMs)),
                 "editor-trim-start-slider"),
-            endThumb = RulerThumb(stringResource(R.string.editor_trim_end), ltrIsolated(times.format(trim.trimEndMs)),
+            endThumb = RulerThumb(stringResource(R.string.editor_trim_end), ltrIsolated(times.format(trim.endMs)),
                 "editor-trim-end-slider"),
             selectedEnd = endSelected,
             actions = RulerActions(

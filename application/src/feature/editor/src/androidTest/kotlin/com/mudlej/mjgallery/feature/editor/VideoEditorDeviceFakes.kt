@@ -18,7 +18,7 @@ import com.mudlej.mjgallery.media.edit.EditWarning
 import com.mudlej.mjgallery.media.edit.StagedEdit
 import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import com.mudlej.mjgallery.media.edit.VideoEditSession
-import com.mudlej.mjgallery.media.edit.VideoPlayback
+import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import com.mudlej.mjgallery.media.edit.VideoSource
 import java.util.Collections
 import kotlinx.coroutines.awaitCancellation
@@ -31,7 +31,7 @@ internal fun deviceVideoSource(mime: String = "video/mp4", hasAudio: Boolean = t
     VideoSource(1920, 1080, 10_000, 1000.0 / 30, hasAudio, mime, warnings)
 
 internal class DeviceVideoSession(override val source: VideoSource) : VideoEditSession {
-    override val playback = MutableStateFlow(VideoPlayback(ready = true))
+    override val playback = MutableStateFlow(PreviewPlayback(ready = true))
     val seeks: MutableList<Long> = Collections.synchronizedList(mutableListOf())
 
     override fun setRange(startMs: Long, endMs: Long) = Unit
@@ -51,7 +51,7 @@ internal class DeviceVideoSession(override val source: VideoSource) : VideoEditS
 
     override fun resumeAfterExport() = Unit
 
-    override suspend fun thumbnails(count: Int, heightPx: Int): List<Bitmap> = List(count) { index ->
+    override suspend fun thumbnails(timesUs: List<Long>, heightPx: Int): List<Bitmap> = List(timesUs.size) { index ->
         Bitmap.createBitmap(heightPx * 16 / 9, heightPx, Bitmap.Config.ARGB_8888).apply {
             eraseColor(if (index % 2 == 0) android.graphics.Color.rgb(40, 90, 160) else android.graphics.Color.rgb(160, 90, 40))
         }

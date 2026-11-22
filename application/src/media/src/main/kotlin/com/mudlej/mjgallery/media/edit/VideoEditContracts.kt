@@ -1,6 +1,5 @@
 package com.mudlej.mjgallery.media.edit
 
-import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import arrow.core.Either
@@ -8,7 +7,6 @@ import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaTile
 import kotlin.math.ceil
 import kotlin.math.max
-import kotlinx.coroutines.flow.StateFlow
 
 const val VIDEO_OUTPUT_MIME_TYPE = "video/mp4"
 const val VIDEO_OUTPUT_EXTENSION = "mp4"
@@ -48,27 +46,17 @@ data class VideoSource(
     val sameFormat: Boolean get() = sourceMimeType == VIDEO_OUTPUT_MIME_TYPE
 }
 
-data class VideoPlayback(val positionMs: Long = 0, val playing: Boolean = false, val ready: Boolean = false)
-
-interface VideoEditSession : AutoCloseable {
+interface VideoEditSession : TrimPreview, AutoCloseable {
     val source: VideoSource
-    val playback: StateFlow<VideoPlayback>
+    override val durationMs: Long get() = source.durationMs
 
     fun setRange(startMs: Long, endMs: Long)
-
-    fun seekTo(positionMs: Long)
-
-    fun play()
-
-    fun pause()
 
     fun setAudio(muted: Boolean, volume: Int)
 
     suspend fun suspendForExport()
 
     fun resumeAfterExport()
-
-    suspend fun thumbnails(count: Int, heightPx: Int): List<Bitmap>
 
     @Composable
     fun Frame(modifier: Modifier)

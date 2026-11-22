@@ -10,16 +10,17 @@ import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommitCoordinator
 import com.mudlej.mjgallery.library.MutationCoordinator
+import com.mudlej.mjgallery.media.edit.ConstantRateFrames
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.PixelSize
+import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import com.mudlej.mjgallery.media.edit.VIDEO_MAX_VOLUME
 import com.mudlej.mjgallery.media.edit.VIDEO_OUTPUT_MIME_TYPE
 import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import com.mudlej.mjgallery.media.edit.VideoEditSession
-import com.mudlej.mjgallery.media.edit.VideoPlayback
 import com.mudlej.mjgallery.media.edit.VideoSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -42,7 +43,7 @@ class VideoEditorViewModel @Inject constructor(
     private val engine: VideoEditEngine,
     private val coordinator: EditCommitCoordinator,
     private val mutations: MutationCoordinator,
-) : ViewModel(), CropActions, CommitActions {
+) : ViewModel(), CropActions, CommitActions, TrimActions {
     private val mutableState = MutableStateFlow(VideoEditorState(
         item = editorItem { saved["$ITEM.$it"] },
         tool = VideoEditorTool.entries.firstOrNull { it.name == saved.get<String>(TOOL) } ?: VideoEditorTool.TRIM,
@@ -51,21 +52,24 @@ class VideoEditorViewModel @Inject constructor(
     val state = mutableState.asStateFlow()
     private val sessions = MutableStateFlow<VideoEditSession?>(null)
     internal val frameSession: StateFlow<VideoEditSession?> = sessions.asStateFlow()
-    val playback: StateFlow<VideoPlayback> = sessions.flatMapLatest { it?.playback ?: flowOf(VideoPlayback()) }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, VideoPlayback())
-    private val mutableThumbnails = MutableStateFlow<List<Bitmap>?>(null)
-    val thumbnails = mutableThumbnails.asStateFlow()
+    val playback: StateFlow<PreviewPlayback> = sessions.flatMapLatest { it?.playback ?: flowOf(PreviewPlayback()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PreviewPlayback())
 
     private val session: VideoEditSession? get() = sessions.value
     private var history: EditorHistory? = null
     private var opening: Job? = null
-    private var thumbnailLoad: Job? = null
     private var warningsLoad: Job? = null
     private var suspended = false
     private var planned: EditRecipe? = null
     private val locked: Boolean get() = state.value.busy
     private val crop = CropControl(2, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
         { state.value.aspect }, ::setAspectChoice, ::live, ::commit)
+    private val trimming = TrimControl(viewModelScope, { session },
+        frames = { state.value.source?.let { ConstantRateFrames(it.frameDurationMs, it.durationMs) } },
+        minimumMs = { state.value.source?.minimumLengthMs() ?: 0L },
+        span = { state.value.trim?.let { TrimSpan(it.trimStartMs, it.trimEndMs) } },
+        locked = { locked }, live = ::liveTrim, commit = ::commit)
+    val thumbnails: StateFlow<List<Bitmap>?> = trimming.thumbnails
     private val commits = EditCommitFlow(viewModelScope, saved, coordinator, mutations, { state.value.item },
         outputMimeType = { VIDEO_OUTPUT_MIME_TYPE },
         read = { state.value.let { CommitSlice(it.commit, it.message, it.exit, it.replaceLocation, it.metadata, it.replace) } },
@@ -135,11 +139,7 @@ class VideoEditorViewModel @Inject constructor(
         return EditorHistory(recipe, undo, redo)
     }
 
-    fun loadThumbnails(count: Int, heightPx: Int) {
-        val current = session ?: return
-        if (thumbnailLoad != null || count <= 0 || heightPx <= 0) return
-        thumbnailLoad = viewModelScope.launch { mutableThumbnails.value = current.thumbnails(count, heightPx) }
-    }
+    override fun loadThumbnails(count: Int, heightPx: Int) = trimming.loadThumbnails(count, heightPx)
 
     fun hostStopped() {
         session?.pause()
@@ -150,74 +150,28 @@ class VideoEditorViewModel @Inject constructor(
         mutableState.update { it.copy(tool = tool) }
     }
 
-    fun togglePlay() {
-        val current = session ?: return
-        if (current.playback.value.playing) current.pause() else current.play()
-    }
+    override fun togglePlay() = trimming.togglePlay()
 
-    fun scrub(ms: Long) {
-        val source = state.value.source ?: return
-        session?.seekTo(ms.coerceIn(0, source.durationMs))
-    }
+    override fun scrub(ms: Long) = trimming.scrub(ms)
 
-    fun setStart(ms: Long) = moveStart(ms)
+    override fun setStart(ms: Long) = trimming.setStart(ms)
 
-    fun setEnd(ms: Long) = moveEnd(ms)
+    override fun setEnd(ms: Long) = trimming.setEnd(ms)
 
-    fun stepStart(frames: Int) {
-        val steps = frames() ?: return
-        val video = state.value.trim ?: return
-        moveStart(steps.stepStart(video.trimStartMs, frames))
-    }
+    override fun stepStart(frames: Int) = trimming.stepStart(frames)
 
-    fun stepEnd(frames: Int) {
-        val steps = frames() ?: return
-        val video = state.value.trim ?: return
-        moveEnd(steps.stepEnd(video.trimEndMs, frames))
-    }
+    override fun stepEnd(frames: Int) = trimming.stepEnd(frames)
 
-    fun startAtPlayhead() {
-        val current = session ?: return
-        if (locked) return
-        current.pause()
-        moveStart(current.playback.value.positionMs)
-        commit()
-    }
+    override fun startAtPlayhead() = trimming.startAtPlayhead()
 
-    fun endAtPlayhead() {
-        val current = session ?: return
-        if (locked) return
-        current.pause()
-        moveEnd(current.playback.value.positionMs)
-        commit()
-    }
+    override fun endAtPlayhead() = trimming.endAtPlayhead()
 
-    private fun frames(): TrimFrames? = state.value.source?.let { TrimFrames(it.frameDurationMs, it.durationMs) }
+    override fun commitTrim() = trimming.commitTrim()
 
-    fun commitTrim() = commit()
-
-    private fun moveStart(ms: Long) {
-        val source = state.value.source ?: return
+    private fun liveTrim(span: TrimSpan) {
         val recipe = state.value.recipe ?: return
         val video = recipe.video ?: return
-        val steps = frames() ?: return
-        if (locked) return
-        val start = ms.coerceIn(0L, (video.trimEndMs - source.minimumLengthMs()).coerceAtLeast(0L))
-        if (start == video.trimStartMs) return
-        live(recipe.copy(video = video.copy(trimStartMs = start)))
-        session?.seekTo(steps.startPreview(start))
-    }
-
-    private fun moveEnd(ms: Long) {
-        val source = state.value.source ?: return
-        val recipe = state.value.recipe ?: return
-        val video = recipe.video ?: return
-        val steps = frames() ?: return
-        if (locked) return
-        val end = ms.coerceIn((video.trimStartMs + source.minimumLengthMs()).coerceAtMost(source.durationMs), source.durationMs)
-        if (end == video.trimEndMs) return
-        live(recipe.copy(video = video.copy(trimEndMs = end)))
-        session?.seekTo(steps.endPreview(video.trimStartMs, end))
+        live(recipe.copy(video = video.copy(trimStartMs = span.startMs, trimEndMs = span.endMs)))
     }
 
     fun setMuted(muted: Boolean) {

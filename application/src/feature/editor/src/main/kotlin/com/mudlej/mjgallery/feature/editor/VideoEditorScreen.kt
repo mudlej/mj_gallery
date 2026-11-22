@@ -65,10 +65,11 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditCrop
+import com.mudlej.mjgallery.media.edit.PixelSize
+import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import com.mudlej.mjgallery.media.edit.VIDEO_FULL_VOLUME
 import com.mudlej.mjgallery.media.edit.VIDEO_MAX_VOLUME
 import com.mudlej.mjgallery.media.edit.VideoEditSession
-import com.mudlej.mjgallery.media.edit.VideoPlayback
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -132,7 +133,7 @@ private fun VideoWorkspace(state: VideoEditorState, model: VideoEditorViewModel,
 }
 
 @Composable
-private fun VideoPanel(state: VideoEditorState, playback: VideoPlayback, model: VideoEditorViewModel, stage: CropStage,
+private fun VideoPanel(state: VideoEditorState, playback: PreviewPlayback, model: VideoEditorViewModel, stage: CropStage,
     trimEnd: Boolean, onTrimEnd: (Boolean) -> Unit, modifier: Modifier) {
     val source = state.source ?: return
     val trim = state.trim ?: return
@@ -140,7 +141,8 @@ private fun VideoPanel(state: VideoEditorState, playback: VideoPlayback, model: 
         when (state.tool) {
             VideoEditorTool.TRIM -> {
                 val thumbnails by model.thumbnails.collectAsStateWithLifecycle()
-                VideoTrimPanel(source, trim, playback, thumbnails, trimEnd, onTrimEnd, model)
+                TrimPanel(source.durationMs, PixelSize(source.width, source.height), TrimSpan(trim.trimStartMs, trim.trimEndMs), playback,
+                    thumbnails, trimEnd, onTrimEnd, model)
             }
             VideoEditorTool.CROP -> state.displayCrop?.let { EditorCropPanel(state.aspect, it, stage) }
             VideoEditorTool.AUDIO -> VideoAudioPanel(source.hasAudio, trim.muted, trim.volume, model)
@@ -205,7 +207,7 @@ private fun VideoTabs(tool: VideoEditorTool, onSelect: (VideoEditorTool) -> Unit
 }
 
 @Composable
-private fun VideoPreviewPane(state: VideoEditorState, session: VideoEditSession?, playback: VideoPlayback, onToggle: () -> Unit,
+private fun VideoPreviewPane(state: VideoEditorState, session: VideoEditSession?, playback: PreviewPlayback, onToggle: () -> Unit,
     stage: CropStage, modifier: Modifier) {
     val source = state.source ?: return
     val recipe = state.recipe ?: return

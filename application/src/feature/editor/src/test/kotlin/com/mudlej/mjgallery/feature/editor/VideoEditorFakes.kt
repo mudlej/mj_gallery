@@ -17,7 +17,7 @@ import com.mudlej.mjgallery.media.edit.EditWarning
 import com.mudlej.mjgallery.media.edit.StagedEdit
 import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import com.mudlej.mjgallery.media.edit.VideoEditSession
-import com.mudlej.mjgallery.media.edit.VideoPlayback
+import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import com.mudlej.mjgallery.media.edit.VideoSource
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -38,7 +38,7 @@ internal fun videoSource(
 internal fun videoStaged() = StagedEdit(File("staged.mp4"), "video/mp4", "mp4", 1920, 1080, 4096, "def", EditMetadataPolicy.KEEP)
 
 internal class FakeVideoSession(override val source: VideoSource, private val events: MutableList<String>) : VideoEditSession {
-    override val playback = MutableStateFlow(VideoPlayback(ready = true))
+    override val playback = MutableStateFlow(PreviewPlayback(ready = true))
     val ranges = mutableListOf<Pair<Long, Long>>()
     val seeks = mutableListOf<Long>()
     val audio = mutableListOf<Pair<Boolean, Int>>()
@@ -67,9 +67,9 @@ internal class FakeVideoSession(override val source: VideoSource, private val ev
 
     override fun resumeAfterExport() { events += "resume" }
 
-    override suspend fun thumbnails(count: Int, heightPx: Int): List<Bitmap> {
-        thumbnailRequests += count to heightPx
-        return List(count) { placeholder(Bitmap::class.java) }
+    override suspend fun thumbnails(timesUs: List<Long>, heightPx: Int): List<Bitmap> {
+        thumbnailRequests += timesUs.size to heightPx
+        return List(timesUs.size) { placeholder(Bitmap::class.java) }
     }
 
     @Composable

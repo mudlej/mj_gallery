@@ -110,7 +110,7 @@ class VideoEditSessionTest {
     @Test fun thumbnailsAndExportSuspension() = runBlocking {
         val session = session()
         try {
-            val strip = session.thumbnails(6, 48)
+            val strip = session.thumbnails(stripTimesUs(session.durationMs, 6), 48)
             assertEquals(6, strip.size)
             strip.forEach {
                 assertTrue("${it.width}x${it.height}", it.height in 47..48 && it.width in 84..86)
@@ -177,7 +177,7 @@ class VideoEditSessionTest {
         Thread.sleep(1_000)
         assertFalse(session.playback.value.ready)
         session.suspendForExport()
-        assertEquals(emptyList<Any>(), session.thumbnails(4, 32))
+        assertEquals(emptyList<Any>(), session.thumbnails(stripTimesUs(session.durationMs, 4), 32))
         assertFalse(session.playback.value.playing)
     }
 }

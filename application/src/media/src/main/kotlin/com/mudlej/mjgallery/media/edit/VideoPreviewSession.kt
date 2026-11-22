@@ -48,8 +48,8 @@ internal class VideoPreviewSession(
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val players = MutableStateFlow<ExoPlayer?>(null)
-    private val state = MutableStateFlow(VideoPlayback())
-    override val playback: StateFlow<VideoPlayback> = state.asStateFlow()
+    private val state = MutableStateFlow(PreviewPlayback())
+    override val playback: StateFlow<PreviewPlayback> = state.asStateFlow()
     private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
     private var rangeStart = 0L
     private var rangeEnd = source.durationMs
@@ -98,7 +98,7 @@ internal class VideoPreviewSession(
         players.value = player
         arm(player)
         pinned = position
-        state.value = VideoPlayback(positionMs = position)
+        state.value = PreviewPlayback(positionMs = position)
     }
 
     private fun arm(player: ExoPlayer) {
@@ -129,7 +129,7 @@ internal class VideoPreviewSession(
 
     private fun sample() {
         val player = players.value ?: return
-        state.value = VideoPlayback(
+        state.value = PreviewPlayback(
             positionMs = position(player),
             playing = player.isPlaying,
             ready = player.playbackState == Player.STATE_READY,
@@ -185,18 +185,18 @@ internal class VideoPreviewSession(
         if (players.value == null) create(parked)
     }
 
-    override suspend fun thumbnails(count: Int, heightPx: Int): List<Bitmap> {
-        if (count <= 0 || heightPx <= 0 || closed) return emptyList()
+    override suspend fun thumbnails(timesUs: List<Long>, heightPx: Int): List<Bitmap> {
+        if (timesUs.isEmpty() || heightPx <= 0 || closed) return emptyList()
         return withContext(Dispatchers.IO) {
             val retriever = MediaMetadataRetriever()
-            val frames = ArrayList<Bitmap>(count)
+            val frames = ArrayList<Bitmap>(timesUs.size)
             try {
                 retriever.setDataSource(context, uri)
                 val width = max(1, (heightPx.toDouble() * source.width / source.height).roundToInt())
                 val durationUs = source.durationMs * 1000
-                for (index in 0 until count) {
+                for (requested in timesUs) {
                     currentCoroutineContext().ensureActive()
-                    val time = (durationUs * (2L * index + 1) / (2L * count)).coerceIn(0, max(0, durationUs - 1))
+                    val time = requested.coerceIn(0, max(0, durationUs - 1))
                     val frame = retriever.getScaledFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, width, heightPx)
                         ?: retriever.getScaledFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST, width, heightPx)
                     frame?.let(frames::add)
@@ -241,7 +241,7 @@ internal class VideoPreviewSession(
         players.value = null
         volumeProcessor = null
         player.release()
-        state.value = VideoPlayback(positionMs = parked)
+        state.value = PreviewPlayback(positionMs = parked)
     }
 
     private inline fun onMain(crossinline block: () -> Unit) {
