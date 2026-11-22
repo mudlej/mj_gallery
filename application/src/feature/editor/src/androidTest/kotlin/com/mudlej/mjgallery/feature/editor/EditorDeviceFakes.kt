@@ -57,8 +57,11 @@ internal class DeviceEngine(private val source: StillSource) : StillEditEngine {
             override fun close() = Unit
         }.right()
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy): Either<EditError, StagedEdit> =
+    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
+        onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
+        onProgress(42)
         awaitCancellation()
+    }
 
     override suspend fun discard(staged: StagedEdit) = Unit
 }

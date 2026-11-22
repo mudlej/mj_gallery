@@ -213,7 +213,8 @@ class StillEditExportTest {
             avif.outputStream().use { input.copyTo(it) }
         }
         val opened = core.open(fixtures.uri(avif), fixtures.uri(avif), 4096, 4096)
-        if (android.os.Build.VERSION.SDK_INT < 31) {
+        val decodable = runCatching { ImageDecoder.decodeBitmap(ImageDecoder.createSource(avif)).recycle() }.isSuccess
+        if (!decodable) {
             assertEquals(EditFailure.UNREADABLE, opened.failure())
             return@runBlocking
         }

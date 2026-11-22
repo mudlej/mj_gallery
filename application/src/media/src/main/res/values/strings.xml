@@ -5,8 +5,9 @@
     <string name="media_zoom_reset">Reset zoom</string>
     <string name="media_zoom_level">Zoom %1$.1fx</string>
     <string name="media_retry_preview">Retry thumbnail</string>
-    <string name="media_edit_export_channel">Video editing</string>
+    <string name="media_edit_export_channel">Photo and video editing</string>
     <string name="media_edit_export_title">Saving edited video</string>
+    <string name="media_edit_export_photo_title">Saving edited photo</string>
     <string name="media_edit_export_progress">%1$d%%</string>
     <string name="media_edit_export_cancel">Cancel</string>
     <string name="media_edit_keep_alive_title">Saving your edit</string>

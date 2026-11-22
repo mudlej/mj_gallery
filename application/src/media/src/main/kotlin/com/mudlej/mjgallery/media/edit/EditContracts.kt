@@ -111,7 +111,8 @@ interface StillEditEngine {
 
     suspend fun open(item: MediaTile, maxPreviewWidth: Int, maxPreviewHeight: Int): Either<EditError, StillEditSession>
 
-    suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy): Either<EditError, StagedEdit>
+    suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
+        onProgress: (Int?) -> Unit = {}): Either<EditError, StagedEdit>
 
     suspend fun discard(staged: StagedEdit)
 }

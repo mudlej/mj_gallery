@@ -19,6 +19,10 @@ import dagger.hilt.components.SingletonComponent
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 @Singleton
@@ -35,12 +39,26 @@ internal class AndroidStillEditEngine @Inject constructor(
         return core.open(uri, original(uri), maxPreviewWidth, maxPreviewHeight)
     }
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy): Either<EditError, StagedEdit> {
+    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
+        onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
         if (item.key.kind != MediaKind.IMAGE) return EditError(EditFailure.UNSUPPORTED).left()
         val uri = item.key.contentUri()
         val row = row(uri)
         check(row, item)?.let { return it.left() }
-        return core.export(uri, original(uri), recipe, row?.dateTaken, metadata) { check(row(uri), item) }
+        val progress = MutableStateFlow<Int?>(null)
+        return coroutineScope {
+            val work = async {
+                core.export(uri, original(uri), recipe, row?.dateTaken, metadata, { progress.value = it; onProgress(it) }) {
+                    check(row(uri), item)
+                }
+            }
+            val running = EditExports.begin(context, work, progress.asStateFlow(), photo = true)
+            try {
+                work.await()
+            } finally {
+                EditExports.end(running)
+            }
+        }
     }
 
     override suspend fun discard(staged: StagedEdit) = withContext(Dispatchers.IO) { core.discard(staged.file) }

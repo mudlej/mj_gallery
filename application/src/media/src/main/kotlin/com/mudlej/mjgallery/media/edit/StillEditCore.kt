@@ -20,7 +20,6 @@ import java.security.MessageDigest
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
-import kotlin.math.min
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,6 +31,7 @@ import androidx.exifinterface.media.ExifInterface as X
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class StillEditCore(private val context: Context) {
     private val resolver = context.contentResolver
+    private val renderer = StillRender(resolver)
     private val exports: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val staging: File by lazy {
         File(context.noBackupFilesDir, STAGING).apply {
@@ -52,17 +52,21 @@ internal class StillEditCore(private val context: Context) {
         }
 
     suspend fun export(uri: Uri, original: Uri?, recipe: EditRecipe, dateTaken: Long? = null,
-        policy: EditMetadataPolicy = EditMetadataPolicy.KEEP, recheck: suspend () -> EditError? = { null }): Either<EditError, StagedEdit> =
+        policy: EditMetadataPolicy = EditMetadataPolicy.KEEP, onProgress: (Int?) -> Unit = {},
+        recheck: suspend () -> EditError? = { null }): Either<EditError, StagedEdit> =
         withContext(exports) {
             recheck()?.let { return@withContext it.left() }
             var target: File? = null
             var kept = false
             try {
                 guarded(EditFailure.UNREADABLE) {
-                    val (_, output) = format(uri)
+                    val (format, output) = format(uri)
                     val metadata = EditMetadata.read(resolver, uri, original)
                     val file = File(staging, "edit-${UUID.randomUUID()}.${output.extension}").also { target = it }
-                    val size = render(uri, recipe, output, file)
+                    val progress = StillProgress(output, onProgress)
+                    val size = renderer.render(uri, format, recipe, output, availableMemory(), ::admit, progress) { bitmap ->
+                        phase(EditFailure.ENCODE_FAILED) { encode(bitmap, output, file) }
+                    }
                     currentCoroutineContext().ensureActive()
                     if (policy == EditMetadataPolicy.KEEP) {
                         val offset = EditMetadata.inferredOffset(metadata, dateTaken)
@@ -120,73 +124,15 @@ internal class StillEditCore(private val context: Context) {
         }
     }
 
-    private suspend fun render(uri: Uri, recipe: EditRecipe, output: StillOutput, file: File): PixelSize {
-        var outSize = PixelSize(0, 0)
-        val decoded = StillDecoder.decode(resolver, uri) { width, height ->
-            val crop = recipe.crop
-            if (crop.left < 0 || crop.top < 0 || crop.right > width || crop.bottom > height || crop.width <= 0 || crop.height <= 0) {
-                throw Refusal(EditFailure.SOURCE_CHANGED)
-            }
-            outSize = EditGeometry.displaySize(crop.width, crop.height, recipe.orientation)
-            val inPlace = crop.isFull(width, height) && recipe.orientation.isIdentity
-            preflight(width.toLong() * height, outSize.width.toLong() * outSize.height, inPlace)
-        }
-        val source = decoded.bitmap
-        val inPlace = recipe.crop.isFull(source.width, source.height) && recipe.orientation.isIdentity
-        var target: Bitmap? = null
-        try {
-            if (decoded.uprightWidth != source.width || decoded.uprightHeight != source.height) throw Refusal(EditFailure.SOURCE_CHANGED)
-            StillDecoder.relabel(source, StillDecoder.srgb())
-            val out = if (inPlace) source else Bitmap.createBitmap(outSize.width, outSize.height, Bitmap.Config.ARGB_8888, source.hasAlpha(),
-                StillDecoder.srgb()).also {
-                target = it
-                it.isPremultiplied = source.isPremultiplied
-            }
-            transform(source, out, recipe, inPlace)
-            StillDecoder.relabel(out, decoded.colorSpace)
-            phase(EditFailure.ENCODE_FAILED) { encode(out, output, file) }
-            return outSize
-        } finally {
-            target?.recycle()
-            source.recycle()
-        }
-    }
-
-    private suspend fun transform(source: Bitmap, out: Bitmap, recipe: EditRecipe, inPlace: Boolean) {
-        val tables = ToneColorTables.of(recipe.tone).takeUnless { it.isIdentity }
-        if (inPlace && tables == null) return
-        val crop = recipe.crop
-        val width = crop.width
-        val height = crop.height
-        val orientation = recipe.orientation
-        val bandRows = max(1, min(height, BAND_PIXELS / width))
-        val band = IntArray(width * bandRows)
-        val turned = if (orientation.isIdentity) null else IntArray(width * bandRows)
-        var y = 0
-        while (y < height) {
-            currentCoroutineContext().ensureActive()
-            val rows = min(bandRows, height - y)
-            source.getPixels(band, 0, width, crop.left, crop.top + y, width, rows)
-            if (tables != null) parallelRows(rows, width) { from, to -> tables.apply(band, from * width, (to - from) * width) }
-            when {
-                inPlace -> source.setPixels(band, 0, width, crop.left, crop.top + y, width, rows)
-                turned == null -> out.setPixels(band, 0, width, 0, y, width, rows)
-                else -> {
-                    EditGeometry.orientInto(band, width, rows, orientation, turned)
-                    val placed = EditGeometry.toDisplay(EditCrop(0, y, width, y + rows), width, height, orientation)
-                    out.setPixels(turned, 0, placed.width, placed.left, placed.top, placed.width, placed.height)
-                }
-            }
-            y += rows
-        }
-    }
-
-    private fun preflight(sourcePixels: Long, outputPixels: Long, inPlace: Boolean) {
-        val required = stillExportMemory(sourcePixels, outputPixels, inPlace)
+    private fun availableMemory(): Long {
         val info = ActivityManager.MemoryInfo()
         checkNotNull(context.getSystemService(ActivityManager::class.java)).getMemoryInfo(info)
-        val available = info.availMem - info.threshold
-        if (required > available) throw Refusal(EditError(EditFailure.NO_MEMORY, required, max(0L, available)))
+        return max(0L, info.availMem - info.threshold)
+    }
+
+    private fun admit(required: Long, outputPixels: Long) {
+        val available = availableMemory()
+        if (required > available) throw Refusal(EditError(EditFailure.NO_MEMORY, required, available))
         val space = 4 * outputPixels + SPACE_MARGIN
         val usable = staging.usableSpace
         if (space > usable) throw Refusal(EditError(EditFailure.NO_SPACE, space, usable))
@@ -227,15 +173,13 @@ internal class StillEditCore(private val context: Context) {
         fun fail(): Nothing = throw Refusal(EditFailure.VERIFY_FAILED)
         val format = FileInputStream(file).channel.use(StillFormat::probe) ?: fail()
         if (format.output != output || format.animated) fail()
-        var header: Pair<String, android.util.Size>? = null
-        val decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
-            header = info.mimeType to info.size
-            if (info.isAnimated) fail()
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val header = try {
+            StillHeaders.read(ImageDecoder.createSource(file))
+        } catch (_: Refusal) {
+            fail()
         }
-        val complete = decoded.width == size.width && decoded.height == size.height
-        decoded.recycle()
-        if (header?.first != output.mimeType || header?.second != android.util.Size(size.width, size.height) || !complete) fail()
+        if (header.mimeType != output.mimeType || header.width != size.width || header.height != size.height) fail()
+        StillHeaders.sampled(ImageDecoder.createSource(file), header, StillHeaders.sample(size.width, size.height, VERIFY_PIXELS)).recycle()
     }
 
     private fun sha256(file: File): String {
@@ -280,8 +224,4 @@ internal class StillEditCore(private val context: Context) {
     }
 }
 
-private const val BAND_PIXELS = 1 shl 20
-private const val MEMORY_MARGIN = 32L shl 20
-
-internal fun stillExportMemory(sourcePixels: Long, outputPixels: Long, inPlace: Boolean): Long =
-    4 * (sourcePixels + if (inPlace) 0L else outputPixels) + 2 * 4L * BAND_PIXELS + MEMORY_MARGIN
+private const val VERIFY_PIXELS = 4L shl 20

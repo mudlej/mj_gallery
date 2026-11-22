@@ -321,7 +321,8 @@ class EditorScreenTest {
         compose.onNodeWithTag("editor-save-copy").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-progress").assertIsDisplayed()
-        compose.runOnIdle { assertTrue(model.state.value.commit is EditorCommitStage.Exporting) }
+        compose.onNodeWithTag("editor-progress-value").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(42, (model.state.value.commit as EditorCommitStage.Exporting).percent) }
         androidx.test.espresso.Espresso.pressBack()
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(EditorCommitStage.None, model.state.value.commit) }

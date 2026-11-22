@@ -52,6 +52,60 @@ class StillEditMediaStoreTest {
         }
     }
 
+    private fun insert(file: java.io.File): MediaTile {
+        val uri = checkNotNull(resolver.insert(MediaStore.Images.Media.getContentUri("external_primary"), ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "mj-edit-${System.nanoTime()}.jpg")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/mj-edit-test/")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }))
+        inserted += uri
+        checkNotNull(resolver.openOutputStream(uri)).use { output -> file.inputStream().use { it.copyTo(output) } }
+        resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        val deadline = SystemClock.elapsedRealtime() + 10_000
+        var row = checkNotNull(row(uri))
+        while (row.tile.size != file.length() && SystemClock.elapsedRealtime() < deadline) {
+            Thread.sleep(100)
+            row = checkNotNull(row(uri))
+        }
+        return row.tile
+    }
+
+    @Test fun aPhotoExportRunsUnderTheExportServiceAndItsCancelActionRemovesTheStagedFile() = runBlocking {
+        val bitmap = Bitmap.createBitmap(6000, 4000, Bitmap.Config.ARGB_8888)
+        val rows = fixtures.photo(6000, 50, 33)
+        for (y in 0 until 4000 step 50) bitmap.setPixels(rows, 0, 6000, 0, y, 6000, 50)
+        val file = fixtures.file("large.jpg")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        bitmap.recycle()
+        val tile = insert(file)
+        val recipe = EditRecipe(EditCrop(0, 0, 6000, 4000), EditOrientation(1), ToneColor(exposure = 10))
+        val seen = mutableListOf<Int?>()
+        var photo: Boolean? = null
+        val outcome = runCatching {
+            engine.export(tile, recipe, EditMetadataPolicy.KEEP) { percent ->
+                seen += percent
+                if (seen.size == 1) {
+                    photo = EditExports.activity.value.export?.photo
+                    context.startService(android.content.Intent(context, EditExportService::class.java).setAction(EditExportService.ACTION_CANCEL))
+                    val deadline = SystemClock.elapsedRealtime() + 10_000
+                    while (EditExports.activity.value.export?.job?.isCancelled != true && SystemClock.elapsedRealtime() < deadline) Thread.sleep(20)
+                }
+            }
+        }
+        org.junit.Assert.assertTrue("$outcome", outcome.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals(true, photo)
+        assertEquals(1, seen.size)
+        assertEquals(emptyList<java.io.File>(), fixtures.stagedFiles())
+        assertEquals(true, EditExports.activity.value.idle)
+
+        val done = mutableListOf<Int?>()
+        val staged = engine.export(tile, recipe, EditMetadataPolicy.KEEP) { done += it }.value()
+        assertEquals(4000 to 6000, staged.width to staged.height)
+        org.junit.Assert.assertTrue("$done", done.size > 3 && done.zipWithNext().all { (a, b) -> a!! < b!! } && done.last()!! < 100)
+        engine.discard(staged)
+    }
+
     @Test fun mediaStoreItemExportsWithInferredOffsetAndDetectsStaleTiles() = runBlocking {
         val instant = Instant.ofEpochSecond(System.currentTimeMillis() / 1000 - 120)
         val local = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss").format(instant.atOffset(ZoneOffset.ofHoursMinutes(5, 30)))

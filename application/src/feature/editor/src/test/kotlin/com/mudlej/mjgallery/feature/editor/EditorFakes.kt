@@ -80,6 +80,7 @@ internal class FakeEngine : StillEditEngine {
     val exports = mutableListOf<EditRecipe>()
     val policies = mutableListOf<EditMetadataPolicy>()
     val discarded = mutableListOf<StagedEdit>()
+    var progressBeforeGate: List<Int?> = emptyList()
 
     override fun supports(mimeType: String) = true
 
@@ -89,9 +90,11 @@ internal class FakeEngine : StillEditEngine {
         return FakeSession(source).also { sessions += it }.right()
     }
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy): Either<EditError, StagedEdit> {
+    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
+        onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
         exports += recipe
         policies += metadata
+        progressBeforeGate.forEach(onProgress)
         exportGate?.let { gate ->
             if (exportIgnoresCancel) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() }
             else gate.await()

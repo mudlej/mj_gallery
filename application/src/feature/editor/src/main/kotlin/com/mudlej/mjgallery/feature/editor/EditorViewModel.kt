@@ -67,10 +67,10 @@ class EditorViewModel @Inject constructor(
             it.copy(commit = slice.stage, message = slice.message, exit = slice.exit, replaceLocation = slice.location,
                 metadata = slice.metadata, replace = slice.replace)
         } },
-        export = { metadata, _ ->
+        export = { metadata, onProgress ->
             val item = state.value.item
             val recipe = history?.committed?.recipe
-            if (item == null || recipe == null) EditError(EditFailure.UNREADABLE).left() else engine.export(item, recipe, metadata)
+            if (item == null || recipe == null) EditError(EditFailure.UNREADABLE).left() else engine.export(item, recipe, metadata, onProgress)
         },
         discard = engine::discard,
     )

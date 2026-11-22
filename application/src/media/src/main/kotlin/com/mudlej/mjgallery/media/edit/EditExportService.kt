@@ -34,7 +34,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 internal object EditExports {
-    class Running(val job: Job, val progress: StateFlow<Int?>)
+    class Running(val job: Job, val progress: StateFlow<Int?>, val photo: Boolean)
 
     data class Activity(val export: Running? = null, val holds: Int = 0) {
         val idle: Boolean get() = export == null && holds == 0
@@ -43,8 +43,8 @@ internal object EditExports {
     private val current = MutableStateFlow(Activity())
     val activity: StateFlow<Activity> = current.asStateFlow()
 
-    fun begin(context: Context, job: Job, progress: StateFlow<Int?>): Running {
-        val running = Running(job, progress)
+    fun begin(context: Context, job: Job, progress: StateFlow<Int?>, photo: Boolean = false): Running {
+        val running = Running(job, progress, photo)
         current.update { it.copy(export = running) }
         start(context)
         return running
@@ -95,7 +95,7 @@ internal class EditExportService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) EditExports.cancel()
         val now = EditExports.activity.value
-        if (!now.idle) foreground(now.export != null, now.export?.progress?.value)
+        if (!now.idle) foreground(now.export, now.export?.progress?.value)
         if (!watching) {
             watching = true
             scope.launch {
@@ -104,7 +104,7 @@ internal class EditExportService : Service() {
                         stopForeground(STOP_FOREGROUND_REMOVE)
                         stopSelf()
                     } else {
-                        (activity.export?.progress ?: flowOf(null)).collect { foreground(activity.export != null, it) }
+                        (activity.export?.progress ?: flowOf(null)).collect { foreground(activity.export, it) }
                     }
                 }
             }
@@ -136,7 +136,7 @@ internal class EditExportService : Service() {
         else -> listOf(null)
     }
 
-    private fun foreground(export: Boolean, progress: Int?) {
+    private fun foreground(export: EditExports.Running?, progress: Int?) {
         val notification = notification(export, progress)
         while (types.isNotEmpty()) {
             val type = types.first()
@@ -151,15 +151,21 @@ internal class EditExportService : Service() {
         }
     }
 
-    private fun notification(export: Boolean, progress: Int?): Notification {
+    private fun notification(running: EditExports.Running?, progress: Int?): Notification {
+        val export = running != null
+        val title = when {
+            running == null -> R.string.media_edit_keep_alive_title
+            running.photo -> R.string.media_edit_export_photo_title
+            else -> R.string.media_edit_export_title
+        }
         val manager = getSystemService(NotificationManager::class.java)
-        if (manager.getNotificationChannel(CHANNEL) == null) {
+        if (manager.getNotificationChannel(CHANNEL)?.name != getString(R.string.media_edit_export_channel)) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.media_edit_export_channel),
                 NotificationManager.IMPORTANCE_LOW))
         }
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.media_edit_export)
-            .setContentTitle(getString(if (export) R.string.media_edit_export_title else R.string.media_edit_keep_alive_title))
+            .setContentTitle(getString(title))
             .apply { if (export && progress != null) setContentText(getString(R.string.media_edit_export_progress, progress)) }
             .setProgress(100, progress ?: 0, !export || progress == null)
             .setOngoing(true)

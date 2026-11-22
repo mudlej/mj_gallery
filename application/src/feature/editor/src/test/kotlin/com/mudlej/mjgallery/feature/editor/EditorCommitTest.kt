@@ -211,6 +211,24 @@ class EditorCommitTest {
         assertEquals(EditorExit(null), model.state.value.exit)
     }
 
+    @Test fun `photo export progress reaches the save surface and stays a percentage`() {
+        engine.exportGate = CompletableDeferred()
+        engine.progressBeforeGate = listOf(null, 37)
+        val model = edited()
+        model.requestSave()
+        model.chooseCopy()
+        idle()
+        assertEquals(EditorCommitStage.Exporting(EditCommitMode.SAVE_COPY, 37), model.state.value.commit)
+        model.cancelExport()
+        idle()
+        engine.exportGate = CompletableDeferred()
+        engine.progressBeforeGate = listOf(140)
+        model.requestSave()
+        model.chooseCopy()
+        idle()
+        assertEquals(EditorCommitStage.Exporting(EditCommitMode.SAVE_COPY, 100), model.state.value.commit)
+    }
+
     @Test fun `cancelling during export stops it, and a file staged anyway is discarded`() {
         engine.exportGate = CompletableDeferred()
         val model = edited()
