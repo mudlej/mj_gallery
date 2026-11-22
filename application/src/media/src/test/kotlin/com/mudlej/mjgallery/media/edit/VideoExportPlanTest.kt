@@ -11,8 +11,7 @@ class VideoExportPlanTest {
     private val facts = VideoFacts(
         containerMimeType = "video/mp4", videoMimeType = "video/avc", audioMimeType = "audio/mp4a-latm",
         width = 640, height = 360, codedWidth = 640, codedHeight = 360, rotation = 0, durationMs = 4000, videoDurationUs = 4_000_000,
-        frameRate = 30.0, videoBitrate = 2_000_000, hdr = false, hdrEncoderAvailable = false, videoEncoderAvailable = true,
-        audioEncoderAvailable = true, sizeBytes = 10_000_000,
+        frameRate = 30.0, videoBitrate = 2_000_000, hdr = false, hdrEncoderAvailable = false, encoders = ALL, sizeBytes = 10_000_000,
     )
     private val full = EditCrop(0, 0, 640, 360)
     private val orientations = (0..3).flatMap { listOf(EditOrientation(it, false), EditOrientation(it, true)) }
@@ -77,10 +76,10 @@ class VideoExportPlanTest {
             assertFalse(plan.isIdentity, "$volume")
             assertEquals(emptySet<EditWarning>(), plan.warnings, "$volume")
         }
-        plan(recipe(volume = 180), facts.copy(audioMimeType = "audio/ac3", audioMuxable = false, audioEncoderAvailable = false)).let {
+        plan(recipe(volume = 180), facts.copy(audioMimeType = "audio/ac3")).let {
             assertEquals(1.8f, it.gain)
             assertEquals("audio/mp4a-latm", it.audioMimeType)
-            assertEquals(setOf(EditWarning.FORMAT_CONVERSION), it.warnings)
+            assertEquals(setOf(EditWarning.AUDIO_REENCODED), it.warnings)
         }
         assertEquals(VideoAudioMode.REMOVED, plan(recipe(volume = 200, muted = true)).audio)
         assertNull(plan(recipe(volume = 200, muted = true)).gain)
@@ -161,24 +160,24 @@ class VideoExportPlanTest {
             assertEquals(VideoHdrMode.KEEP, it.hdr)
             assertEquals(emptySet<EditWarning>(), it.warnings)
         }
-        plan(recipe(end = 3000), facts.copy(videoMimeType = "video/x-vnd.on2.vp8", videoMuxable = false, containerMimeType = "video/webm")).let {
+        plan(recipe(end = 3000), facts.copy(videoMimeType = "video/x-vnd.on2.vp8", containerMimeType = "video/x-matroska")).let {
             assertTrue(it.transcodeVideo)
             assertEquals("video/avc", it.videoMimeType)
-            assertEquals(setOf(EditWarning.FORMAT_CONVERSION), it.warnings)
+            assertEquals(setOf(EditWarning.FORMAT_CONVERSION, EditWarning.VIDEO_REENCODED), it.warnings)
         }
-        plan(recipe(start = 500), facts.copy(videoMimeType = "video/hevc", videoEncoderAvailable = false)).let {
+        plan(recipe(start = 500), facts.copy(videoMimeType = "video/hevc", encoders = ALL - "video/hevc")).let {
             assertEquals("video/avc", it.videoMimeType)
-            assertEquals(setOf(EditWarning.FORMAT_CONVERSION), it.warnings)
+            assertEquals(setOf(EditWarning.VIDEO_REENCODED), it.warnings)
         }
-        plan(recipe(end = 3000), facts.copy(audioMimeType = "audio/ac3", audioMuxable = false, audioEncoderAvailable = false)).let {
+        plan(recipe(end = 3000), facts.copy(audioMimeType = "audio/ac3")).let {
             assertEquals(VideoAudioMode.TRANSCODED, it.audio)
             assertNull(it.gain)
             assertEquals("audio/mp4a-latm", it.audioMimeType)
-            assertEquals(setOf(EditWarning.FORMAT_CONVERSION), it.warnings)
+            assertEquals(setOf(EditWarning.AUDIO_REENCODED), it.warnings)
         }
-        plan(recipe(end = 3000, muted = true), facts.copy(audioMimeType = "audio/ac3", audioMuxable = false)).let {
+        plan(recipe(end = 3000, muted = true), facts.copy(audioMimeType = "audio/ac3")).let {
             assertEquals(VideoAudioMode.REMOVED, it.audio)
-            assertEquals(setOf(EditWarning.FORMAT_CONVERSION), it.warnings)
+            assertEquals(emptySet<EditWarning>(), it.warnings)
         }
         plan(recipe(end = 3000, volume = 50), facts.copy(audioMimeType = "audio/opus")).let {
             assertEquals("audio/opus", it.audioMimeType)
@@ -226,6 +225,9 @@ class VideoExportPlanTest {
         assertEquals("video/mp4", VideoContainers.sniff(ftyp("mp42")))
         assertEquals("video/quicktime", VideoContainers.sniff(ftyp("qt  ")))
         assertEquals("video/3gpp", VideoContainers.sniff(ftyp("3gp4")))
+        assertEquals("video/3gpp", VideoContainers.sniff(ftyp("3gp6")))
+        assertEquals("video/3gpp2", VideoContainers.sniff(ftyp("3g2a")))
+        assertEquals("video/x-m4v", VideoContainers.sniff(ftyp("M4V ")))
         assertEquals("video/quicktime", VideoContainers.sniff(byteArrayOf(0, 0, 0, 8) + "moov".toByteArray()))
         val ebml = byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte(), 0x9F.toByte(), 0x42, 0x82.toByte(), 0x84.toByte())
         assertEquals("video/webm", VideoContainers.sniff(ebml + "webm".toByteArray()))
@@ -240,5 +242,11 @@ class VideoExportPlanTest {
         assertNull(VideoContainers.date("19040101T000000.000Z"))
         assertNull(VideoContainers.date(""))
         assertNull(VideoContainers.date("garbage"))
+        assertEquals(1_614_834_367_000L, VideoContainers.mp4Date(1_614_834_367L + 2_082_844_800L))
+        assertNull(VideoContainers.mp4Date(0))
+    }
+
+    private companion object {
+        val ALL = VideoOutputFormat.entries.flatMap { it.video + it.audio }.toSet() + setOf("audio/ac3", "audio/mpeg")
     }
 }

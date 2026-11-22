@@ -1,0 +1,186 @@
+package com.mudlej.mjgallery.media.edit
+
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.DataReader
+import androidx.media3.common.Format
+import androidx.media3.common.ParserException
+import androidx.media3.common.util.ParsableByteArray
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.extractor.DefaultExtractorInput
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.PositionHolder
+import androidx.media3.extractor.SeekMap
+import androidx.media3.extractor.TrackOutput
+import androidx.media3.extractor.amr.AmrExtractor
+import androidx.media3.extractor.avi.AviExtractor
+import androidx.media3.extractor.flv.FlvExtractor
+import androidx.media3.extractor.mkv.MatroskaExtractor
+import androidx.media3.extractor.mp4.FragmentedMp4Extractor
+import androidx.media3.extractor.mp4.Mp4Extractor
+import androidx.media3.extractor.ogg.OggExtractor
+import androidx.media3.extractor.ts.AdtsExtractor
+import androidx.media3.extractor.ts.PsExtractor
+import androidx.media3.extractor.ts.TsExtractor
+import java.io.EOFException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import kotlin.math.min
+
+internal class ExtractedTrack(val type: Int, val format: Format, val durationUs: Long, val sampleTimesUs: List<Long>, val sampledBytes: Long = 0)
+
+internal class ExtractedMedia(
+    val container: String,
+    val tracks: List<ExtractedTrack>,
+    val durationUs: Long,
+    val seekable: Boolean,
+    val sizeBytes: Long,
+)
+
+@OptIn(UnstableApi::class)
+internal object VideoExtraction {
+    const val MP2T = "video/mp2t"
+    const val MP2P = "video/mp2p"
+    const val AVI = "video/x-msvideo"
+    const val FLV = "video/x-flv"
+    const val OGG = "video/ogg"
+    const val UNKNOWN = "application/octet-stream"
+    private const val READ_BUDGET = 64L shl 20
+    private const val TIMED_SAMPLES = 48
+    private const val HEAD_BYTES = 64
+
+    fun extractors(): Array<Extractor> = DefaultExtractorsFactory()
+        .setAdtsExtractorFlags(AdtsExtractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING)
+        .setAmrExtractorFlags(AmrExtractor.FLAG_ENABLE_CONSTANT_BITRATE_SEEKING).createExtractors()
+
+    fun read(channel: FileChannel): ExtractedMedia? {
+        val size = channel.size()
+        val budget = Budget()
+        val candidates = extractors()
+        val extractor = candidates.firstOrNull { sniffs(it, channel, size, budget) }
+        candidates.filter { it !== extractor }.forEach { runCatching { it.release() } }
+        extractor ?: return null
+        try {
+            val output = Output()
+            extractor.init(output)
+            val holder = PositionHolder()
+            var input = DefaultExtractorInput(ChannelReader(channel, 0, budget), 0, size)
+            while (!output.complete() && budget.used < READ_BUDGET) {
+                when (extractor.read(input, holder)) {
+                    Extractor.RESULT_SEEK -> input = DefaultExtractorInput(ChannelReader(channel, holder.position, budget), holder.position, size)
+                    Extractor.RESULT_END_OF_INPUT -> break
+                }
+            }
+            val seekMap = output.seekMap
+            val tracks = output.tracks.values.mapNotNull { track ->
+                track.format?.let { ExtractedTrack(track.type, it, track.durationUs, track.times.toList(), track.bytes) }
+            }
+            return ExtractedMedia(container(extractor.underlyingImplementation, head(channel)), tracks,
+                seekMap?.durationUs ?: C.TIME_UNSET, seekMap?.isSeekable == true, size)
+        } finally {
+            runCatching { extractor.release() }
+        }
+    }
+
+    fun head(channel: FileChannel): ByteArray {
+        val buffer = ByteBuffer.allocate(HEAD_BYTES)
+        while (buffer.hasRemaining()) {
+            if (channel.read(buffer, buffer.position().toLong()) <= 0) break
+        }
+        return buffer.array().copyOf(buffer.position())
+    }
+
+    private fun container(extractor: Extractor, head: ByteArray): String = when (extractor) {
+        is Mp4Extractor, is FragmentedMp4Extractor, is MatroskaExtractor -> VideoContainers.sniff(head) ?: UNKNOWN
+        is TsExtractor -> MP2T
+        is PsExtractor -> MP2P
+        is AviExtractor -> AVI
+        is FlvExtractor -> FLV
+        is OggExtractor -> OGG
+        else -> UNKNOWN
+    }
+
+    private fun sniffs(extractor: Extractor, channel: FileChannel, size: Long, budget: Budget): Boolean = try {
+        extractor.sniff(DefaultExtractorInput(ChannelReader(channel, 0, budget), 0, size))
+    } catch (_: EOFException) {
+        false
+    } catch (_: ParserException) {
+        false
+    }
+
+    private class Budget {
+        var used = 0L
+    }
+
+    private class ChannelReader(private val channel: FileChannel, private var position: Long, private val budget: Budget) : DataReader {
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (length == 0) return 0
+            val read = channel.read(ByteBuffer.wrap(buffer, offset, length), position)
+            if (read <= 0) return C.RESULT_END_OF_INPUT
+            position += read
+            budget.used += read
+            return read
+        }
+    }
+
+    private class Output : ExtractorOutput {
+        val tracks = LinkedHashMap<Int, Track>()
+        var ended = false
+        var seekMap: SeekMap? = null
+        private val scratch = ByteArray(1 shl 16)
+
+        override fun track(id: Int, type: Int): TrackOutput = tracks.getOrPut(id) { Track(type, scratch) }
+
+        override fun endTracks() {
+            ended = true
+        }
+
+        override fun seekMap(seekMap: SeekMap) {
+            this.seekMap = seekMap
+        }
+
+        fun complete(): Boolean {
+            if (!ended || seekMap == null || tracks.values.any { it.format == null }) return false
+            return tracks.values.filter { it.type == C.TRACK_TYPE_VIDEO }.all { it.timed() }
+        }
+    }
+
+    private class Track(val type: Int, private val scratch: ByteArray) : TrackOutput {
+        var format: Format? = null
+        var durationUs = C.TIME_UNSET
+        val times = ArrayList<Long>()
+        var bytes = 0L
+
+        fun timed(): Boolean = (format?.frameRate ?: 0f) > 0f || times.size >= TIMED_SAMPLES
+
+        override fun durationUs(durationUs: Long) {
+            this.durationUs = durationUs
+        }
+
+        override fun format(format: Format) {
+            this.format = format
+        }
+
+        override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean, sampleDataPart: Int): Int {
+            val read = input.read(scratch, 0, min(length, scratch.size))
+            if (read == C.RESULT_END_OF_INPUT) {
+                if (allowEndOfInput) return C.RESULT_END_OF_INPUT
+                throw EOFException()
+            }
+            return read
+        }
+
+        override fun sampleData(data: ParsableByteArray, length: Int, sampleDataPart: Int) {
+            data.skipBytes(length)
+        }
+
+        override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
+            if (times.size < TIMED_SAMPLES) {
+                times += timeUs
+                bytes += size
+            }
+        }
+    }
+}

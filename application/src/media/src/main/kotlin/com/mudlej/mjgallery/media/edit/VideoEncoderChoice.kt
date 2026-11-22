@@ -15,13 +15,13 @@ internal class VideoEncoderChoice(val info: MediaCodecInfo, val bitrates: IntRan
 
 @OptIn(UnstableApi::class)
 internal object VideoEncoders {
-    fun choose(mimeType: String, width: Int, height: Int, hdr: ColorInfo?): VideoEncoderChoice? {
-        val landscape = Size(max(width, height), min(width, height))
+    fun choose(mimeType: String, width: Int, height: Int, hdr: ColorInfo?, portrait: Boolean = false): VideoEncoderChoice? {
+        val size = if (portrait) Size(width, height) else Size(max(width, height), min(width, height))
         val all = EncoderUtil.getSupportedEncoders(mimeType)
         val ordered = all.filter { EncoderUtil.isHardwareAccelerated(it, mimeType) } + all.filterNot { EncoderUtil.isHardwareAccelerated(it, mimeType) }
         val info = ordered.firstOrNull { encoder ->
             (hdr == null || (Build.VERSION.SDK_INT >= 33 && EncoderUtil.isHdrEditingSupported(encoder, mimeType, hdr))) &&
-                EncoderUtil.getSupportedResolution(encoder, mimeType, landscape.width, landscape.height) == landscape &&
+                EncoderUtil.getSupportedResolution(encoder, mimeType, size.width, size.height) == size &&
                 EncoderUtil.isBitrateModeSupported(encoder, mimeType, BITRATE_MODE_VBR)
         } ?: return null
         val range = EncoderUtil.getSupportedBitrateRange(info, mimeType)

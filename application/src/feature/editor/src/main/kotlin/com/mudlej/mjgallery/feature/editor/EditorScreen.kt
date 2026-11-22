@@ -98,7 +98,7 @@ fun EditorRoute(model: EditorViewModel, onClose: (EditorResult?) -> Unit) {
             }
             is EditorLoad.Failed -> EditorMessageScreen(model::requestClose) {
                 Text(stringResource(when (load.failure) {
-                    EditorLoadFailure.UNSUPPORTED -> R.string.editor_failed_unsupported
+                    EditorLoadFailure.UNSUPPORTED, EditorLoadFailure.UNDECODABLE -> R.string.editor_failed_unsupported
                     EditorLoadFailure.UNREADABLE -> R.string.editor_failed_unreadable
                     EditorLoadFailure.NO_MEMORY -> R.string.editor_failed_memory
                 }), textAlign = TextAlign.Center, modifier = Modifier.testTag("editor-load-failure"))

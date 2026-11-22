@@ -89,12 +89,14 @@ fun VideoEditorRoute(model: VideoEditorViewModel, onClose: (EditorResult?) -> Un
                     EditorLoadFailure.UNSUPPORTED -> R.string.editor_video_failed_unsupported
                     EditorLoadFailure.UNREADABLE -> R.string.editor_video_failed_unreadable
                     EditorLoadFailure.NO_MEMORY -> R.string.editor_video_failed_memory
+                    EditorLoadFailure.UNDECODABLE -> R.string.editor_video_failed_undecodable
                 }), textAlign = TextAlign.Center, modifier = Modifier.testTag("editor-load-failure"))
             }
             EditorLoad.Ready -> VideoWorkspace(state, model, controls)
         }
     }
-    EditorCommitUi(state.commit, state.source?.let { SaveFacts(state.warnings, state.replace, video = true, state.replaceLocation, state.metadata) },
+    EditorCommitUi(state.commit, state.source?.let { SaveFacts(state.warnings, state.replace, video = true, state.replaceLocation, state.metadata,
+        state.output) },
         state.confirmingDiscard, model)
 }
 

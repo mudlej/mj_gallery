@@ -18,7 +18,6 @@ import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import com.mudlej.mjgallery.media.edit.VIDEO_MAX_VOLUME
-import com.mudlej.mjgallery.media.edit.VIDEO_OUTPUT_MIME_TYPE
 import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import com.mudlej.mjgallery.media.edit.VideoEditSession
 import com.mudlej.mjgallery.media.edit.VideoSource
@@ -71,7 +70,7 @@ class VideoEditorViewModel @Inject constructor(
         locked = { locked }, live = ::liveTrim, commit = ::commit)
     val thumbnails: StateFlow<List<Bitmap>?> = trimming.thumbnails
     private val commits = EditCommitFlow(viewModelScope, saved, coordinator, mutations, { state.value.item },
-        outputMimeType = { VIDEO_OUTPUT_MIME_TYPE },
+        outputMimeType = { state.value.output?.mimeType },
         read = { state.value.let { CommitSlice(it.commit, it.message, it.exit, it.replaceLocation, it.metadata, it.replace) } },
         write = { slice -> mutableState.update {
             it.copy(commit = slice.stage, message = slice.message, exit = slice.exit, replaceLocation = slice.location,
@@ -292,13 +291,13 @@ class VideoEditorViewModel @Inject constructor(
             mutableState.update { it.copy(preparingSave = false) }
             return
         }
-        val result = engine.warnings(item, recipe)
+        val result = engine.planSave(item, recipe)
         mutableState.update { it.copy(preparingSave = false) }
         result.fold({ error ->
             if (open) commits.failBeforeChoice(EditorFailure.Export(error.failure, error.requiredBytes, error.availableBytes))
-        }, { warnings ->
+        }, { output ->
             planned = recipe
-            mutableState.update { it.copy(warnings = source.warnings + warnings) }
+            mutableState.update { it.copy(warnings = source.warnings + output.warnings, output = output) }
             if (open) commits.choose()
         })
     }
@@ -383,6 +382,7 @@ class VideoEditorViewModel @Inject constructor(
 
 private fun EditFailure.toVideoLoad() = when (this) {
     EditFailure.UNSUPPORTED -> EditorLoadFailure.UNSUPPORTED
+    EditFailure.UNDECODABLE -> EditorLoadFailure.UNDECODABLE
     EditFailure.NO_MEMORY -> EditorLoadFailure.NO_MEMORY
     else -> EditorLoadFailure.UNREADABLE
 }

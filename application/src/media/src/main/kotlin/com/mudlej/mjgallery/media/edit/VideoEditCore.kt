@@ -74,12 +74,27 @@ internal class VideoEditCore(private val context: Context) {
         guarded(EditFailure.UNREADABLE) { VideoSourceProbe.probe(context, uri, original) }
     }
 
-    suspend fun open(uri: Uri, original: Uri?): Either<EditError, VideoEditSession> = probe(uri, original).map { probed ->
-        withContext(Dispatchers.Main.immediate) { VideoPreviewSession(context, probed.read, probed.source) }
+    suspend fun open(uri: Uri, original: Uri?): Either<EditError, VideoEditSession> = probe(uri, original).flatMap { probed ->
+        if (!probed.facts.videoDecodable) return@flatMap EditError(EditFailure.UNDECODABLE).left()
+        withContext(Dispatchers.Main.immediate) { VideoPreviewSession(context, probed.read, probed.source) }.right()
     }
 
-    suspend fun warnings(uri: Uri, original: Uri?, recipe: EditRecipe): Either<EditError, Set<EditWarning>> =
-        probe(uri, original).flatMap { VideoExportPlanner.plan(it.facts, recipe) }.map { it.warnings }
+    suspend fun planSave(uri: Uri, original: Uri?, recipe: EditRecipe): Either<EditError, VideoSavePlan> =
+        probe(uri, original).flatMap { probed -> withContext(Dispatchers.IO) { resolve(probed, recipe) } }.map { (plan, _) ->
+            VideoSavePlan(plan.warnings, plan.format.mimeType, plan.videoMimeType, plan.audioMimeType)
+        }
+
+    private fun resolve(probed: ProbedVideo, recipe: EditRecipe): Either<EditError, Pair<VideoExportPlan, VideoEncoderChoice?>> {
+        val unavailable = HashSet<String>()
+        while (true) {
+            val plan = VideoExportPlanner.plan(probed.facts, recipe, unavailable).getOrElse { return it.left() }
+            if (!plan.transcodeVideo) return (plan to null).right()
+            val encoder = VideoEncoders.choose(plan.videoMimeType, plan.width, plan.height,
+                probed.hdrColor.takeIf { plan.hdr == VideoHdrMode.KEEP }, plan.portrait)
+            if (encoder != null) return (VideoExportPlanner.forEncoder(plan, encoder.bitrates) to encoder).right()
+            if (!unavailable.add(plan.videoMimeType)) return EditError(EditFailure.UNSUPPORTED).left()
+        }
+    }
 
     suspend fun export(uri: Uri, original: Uri?, recipe: EditRecipe, onProgress: (Int?) -> Unit = {},
         policy: EditMetadataPolicy = EditMetadataPolicy.KEEP,
@@ -90,17 +105,12 @@ internal class VideoEditCore(private val context: Context) {
         try {
             guarded(EditFailure.UNREADABLE) {
                 val probed = withContext(Dispatchers.IO) { VideoSourceProbe.probe(context, uri, original) }
-                val planned = VideoExportPlanner.plan(probed.facts, recipe).getOrElse { throw Refusal(it) }
-                if (planned.isIdentity) throw Refusal(EditFailure.UNSUPPORTED)
-                val encoder = if (planned.transcodeVideo) {
-                    VideoEncoders.choose(planned.videoMimeType, planned.width, planned.height,
-                        probed.hdrColor.takeIf { planned.hdr == VideoHdrMode.KEEP }) ?: throw Refusal(EditFailure.UNSUPPORTED)
-                } else null
-                val plan = encoder?.let { VideoExportPlanner.forEncoder(planned, it.bitrates) } ?: planned
+                val (plan, encoder) = withContext(Dispatchers.IO) { resolve(probed, recipe) }.getOrElse { throw Refusal(it) }
+                if (plan.isIdentity) throw Refusal(EditFailure.UNSUPPORTED)
                 val file = withContext(Dispatchers.IO) {
                     val usable = staging.usableSpace
                     if (plan.stagingBytes > usable) throw Refusal(EditError(EditFailure.NO_SPACE, plan.stagingBytes, usable))
-                    File(staging, "edit-${UUID.randomUUID()}.$VIDEO_OUTPUT_EXTENSION")
+                    File(staging, "edit-${UUID.randomUUID()}.${plan.format.extension}")
                 }
                 target = file
                 onProgress(null)
@@ -113,7 +123,7 @@ internal class VideoEditCore(private val context: Context) {
                 }
                 recheck()?.let { throw Refusal(it) }
                 kept = true
-                StagedEdit(file, VIDEO_OUTPUT_MIME_TYPE, VIDEO_OUTPUT_EXTENSION, plan.width, plan.height, file.length(), sha, policy)
+                StagedEdit(file, plan.format.mimeType, plan.format.extension, plan.width, plan.height, file.length(), sha, policy)
             }
         } finally {
             if (!kept) target?.let { withContext(NonCancellable + Dispatchers.IO) { it.delete() } }
@@ -129,8 +139,11 @@ internal class VideoEditCore(private val context: Context) {
         class Failed(val error: EditError) : Outcome
     }
 
-    private class Capturing(private val delegate: Codec.EncoderFactory) : Codec.EncoderFactory by delegate {
+    private class Capturing(private val delegate: Codec.EncoderFactory, private val transcode: Boolean) :
+        Codec.EncoderFactory by delegate {
         @Volatile var video: Format? = null
+
+        override fun videoNeedsEncoding(): Boolean = transcode || delegate.videoNeedsEncoding()
 
         override fun createForVideoEncoding(format: Format, logSessionId: LogSessionId?): Codec =
             delegate.createForVideoEncoding(format, logSessionId).also { video = it.configurationFormat }
@@ -138,7 +151,7 @@ internal class VideoEditCore(private val context: Context) {
 
     private suspend fun transform(probed: ProbedVideo, plan: VideoExportPlan, encoder: VideoEncoderChoice?, file: File,
         onProgress: (Int?) -> Unit, policy: EditMetadataPolicy): ExportResult {
-        val encoders = Capturing(encoders(plan, encoder))
+        val encoders = Capturing(encoders(plan, encoder), plan.transcodeVideo)
         val thread = HandlerThread("mj-video-export").apply { start() }
         val handler = Handler(thread.looper)
         val outcome = CompletableDeferred<Outcome>()
@@ -151,6 +164,7 @@ internal class VideoEditCore(private val context: Context) {
             }
 
             override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
+                Log.w(TAG, "export failed: ${exportException.errorCodeName}", exportException)
                 finished = true
                 outcome.complete(Outcome.Failed(EditError(failure(exportException))))
             }
@@ -226,7 +240,7 @@ internal class VideoEditCore(private val context: Context) {
         listener: Transformer.Listener, policy: EditMetadataPolicy): Transformer {
         val metadata = probed.metadata
         val located = probed.facts.locationReadable
-        val muxer = InAppMp4Muxer.Factory { entries ->
+        val mp4 = InAppMp4Muxer.Factory { entries ->
             if (policy == EditMetadataPolicy.REMOVE) {
                 entries.removeAll { it !is Mp4OrientationData }
                 entries += Mp4TimestampData(0L, 0L)
@@ -245,19 +259,26 @@ internal class VideoEditCore(private val context: Context) {
         return Transformer.Builder(context)
             .setLooper(looper)
             .setEncoderFactory(encoders)
-            .setMuxerFactory(muxer)
+            .setMuxerFactory(VideoMuxers.factory(plan.format, mp4))
+            .setPortraitEncodingEnabled(plan.portrait)
+            .setEnsureFileStartsOnVideoFrameEnabled(plan.clipStartUs > 0)
             .setUsePlatformDiagnostics(false)
             .addListener(listener)
             .apply {
+                if (fromStart(probed, plan)) setAssetLoaderFactory(VideoSources.fromStart(context))
                 if (plan.videoMimeType != probed.facts.videoMimeType) setVideoMimeType(plan.videoMimeType)
                 plan.audioMimeType?.let { if (it != probed.facts.audioMimeType) setAudioMimeType(it) }
             }
             .build()
     }
 
+    private fun fromStart(probed: ProbedVideo, plan: VideoExportPlan) =
+        plan.clipStartUs > 0 && probed.facts.containerMimeType in VideoSources.SEARCHED
+
     private fun composition(probed: ProbedVideo, plan: VideoExportPlan): Composition {
         val clipping = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionUs(plan.clipStartUs)
+            .setAllowUnseekableMedia(!probed.seekable || fromStart(probed, plan))
             .apply { plan.clipEndUs?.let(::setEndPositionUs) }
             .build()
         val item = MediaItem.Builder().setUri(probed.read).setClippingConfiguration(clipping).build()

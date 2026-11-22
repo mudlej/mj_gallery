@@ -10,6 +10,7 @@ import com.mudlej.mjgallery.media.edit.EditWarning
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.VIDEO_MAX_VOLUME
 import com.mudlej.mjgallery.media.edit.VideoEdit
+import com.mudlej.mjgallery.media.edit.VideoSavePlan
 import com.mudlej.mjgallery.media.edit.VideoSource
 import com.mudlej.mjgallery.media.edit.minimumTrimMs
 import kotlin.math.min
@@ -27,6 +28,7 @@ data class VideoEditorState(
     val canRedo: Boolean = false,
     val commit: EditorCommitStage = EditorCommitStage.None,
     val warnings: Set<EditWarning> = emptySet(),
+    val output: VideoSavePlan? = null,
     val preparingSave: Boolean = false,
     val confirmingDiscard: Boolean = false,
     val message: EditorMessage? = null,

@@ -115,6 +115,7 @@
     <string name="editor_video_failed_unsupported">لا يمكن تعديل صيغة هذا الفيديو.</string>
     <string name="editor_video_failed_unreadable">تعذّرت قراءة هذا الفيديو. قد يكون غير متاح أو تالفًا.</string>
     <string name="editor_video_failed_memory">لا تكفي الذاكرة لفتح هذا الفيديو.</string>
+    <string name="editor_video_failed_undecodable">لا يستطيع هذا الهاتف تشغيل صيغة هذا الفيديو، لذا لا يمكن تعديله.</string>
     <string name="editor_video_preview_description">معاينة الفيديو، الاقتصاص %1$s بكسل</string>
     <string name="editor_play">تشغيل</string>
     <string name="editor_pause">إيقاف مؤقت</string>
@@ -142,9 +143,15 @@
     <string name="editor_video_save_copy_detail">يُضاف فيديو جديد إلى ألبوم MJ Gallery. يبقى الأصل دون تغيير.</string>
     <string name="editor_video_exporting">جارٍ تجهيز الفيديو المعدّل…</string>
     <string name="editor_video_committing">جارٍ حفظ الفيديو المعدّل…</string>
-    <string name="editor_video_warning_format">يُحفظ هذا الفيديو بصيغة MP4 لأنه لا يمكن الاحتفاظ بصيغته.</string>
+    <string name="editor_video_warning_format">يُحفظ هذا الفيديو بصيغة %1$s لأنه لا يمكن الاحتفاظ بصيغته.</string>
     <string name="editor_video_warning_hdr">يُحوَّل فيديو HDR هذا إلى النطاق القياسي، لذا لا يُحتفظ بسطوعه الإضافي.</string>
     <string name="editor_video_warning_location">تتعذّر قراءة الموقع المحفوظ في هذا الفيديو، لذا لن يُحتفظ به.</string>
+    <string name="editor_video_warning_video_codec">تُحفظ الصورة بترميز %1$s، لذا يُعاد ترميزها وقد تفقد قليلًا من جودتها.</string>
+    <string name="editor_video_warning_audio_codec">يُحفظ الصوت بترميز %1$s، لذا يُعاد ترميزه.</string>
+    <string name="editor_video_warning_date_lost">لا يتّسع ملف WebM لوقت التسجيل، لذا لن يُحتفظ به.</string>
+    <string name="editor_video_warning_location_lost">لا يتّسع ملف WebM للموقع، لذا لن يُحتفظ به.</string>
+    <string name="editor_video_failure_undecodable">لا يستطيع هذا الهاتف تشغيل صيغة هذا الفيديو.</string>
+    <string name="editor_video_failure_audio_undecodable">لا يستطيع هذا الهاتف تشغيل صوت هذا الفيديو، لذا لا يمكن تحويله. اكتم الصوت لحفظ الفيديو.</string>
     <string name="editor_video_location_message">اسمح بالوصول ليحتفظ الفيديو المعدّل بالموقع المحفوظ إن وُجد. لا يُستخدم موقعك الحالي.</string>
     <string name="editor_video_failure_source_changed">تغيّر هذا الفيديو أثناء التعديل. أغلق المحرر وافتحه مجددًا.</string>
     <string name="editor_video_failure_source_unavailable">لم يعد هذا الفيديو متاحًا.</string>
@@ -168,7 +175,7 @@
     <string name="editor_metadata_kept">ستبقى البيانات الوصفية</string>
     <string name="editor_replace_checking">جارٍ التحقق من إمكانية استبدال الأصل…</string>
     <string name="editor_replace_convert_detail">يحفظ التعديل بصيغة JPEG بجانب الأصل، ثم ينقل الأصل إلى المهملات.</string>
-    <string name="editor_video_replace_convert_detail">يحفظ الفيديو المعدّل بصيغة MP4 بجانب الأصل، ثم ينقل الأصل إلى المهملات.</string>
+    <string name="editor_video_replace_convert_detail">يحفظ الفيديو المعدّل بصيغة %1$s بجانب الأصل، ثم ينقل الأصل إلى المهملات.</string>
     <string name="editor_replace_convert_location_needed">يحتاج استبدال الأصل أولًا إلى الوصول إلى الموقع المحفوظ، كي يحتفظ العنصر الجديد بموقع الأصل.</string>
     <string name="editor_replace_convert_location_denied">يحتاج استبدال الأصل إلى الوصول إلى الموقع كي يحتفظ العنصر الجديد بموقع الأصل. لا يزال بإمكانك حفظ نسخة.</string>
     <string name="editor_replace_folder_locked">استبدال الأصل غير متاح لأن معرض إم جي لا يستطيع إضافة ملف إلى مجلد هذا العنصر.</string>

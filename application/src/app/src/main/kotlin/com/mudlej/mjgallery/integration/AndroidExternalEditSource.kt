@@ -13,6 +13,8 @@ import com.mudlej.mjgallery.library.MediaPermissionGateway
 import com.mudlej.mjgallery.library.MediaStoreFailure
 import com.mudlej.mjgallery.library.MediaStoreGateway
 import com.mudlej.mjgallery.library.MountedVolumeGateway
+import com.mudlej.mjgallery.media.edit.EditFailure
+import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -25,10 +27,21 @@ class ExternalEditSources @Inject constructor(
     private val management: MediaManagementGateway,
     private val mounts: MountedVolumeGateway,
     private val eligibility: EditorEligibility,
+    private val videos: VideoEditEngine,
 ) {
     suspend fun resolve(uri: Uri?): ExternalEditOutcome {
         val own = ownEditAuthorities(context.packageName)
-        return ExternalEditResolver(own, Source(uri), eligibility::canEdit).resolve(uri?.editUri())
+        return ExternalEditResolver(own, Source(uri), eligibility::canEdit, ::probe).resolve(uri?.editUri())
+    }
+
+    private suspend fun probe(tile: MediaTile): ExternalEditRefusal? {
+        if (tile.key.kind != MediaKind.VIDEO) return null
+        return when (videos.check(tile)?.failure) {
+            null -> null
+            EditFailure.UNDECODABLE -> ExternalEditRefusal.CANNOT_PLAY
+            EditFailure.UNREADABLE -> ExternalEditRefusal.UNREADABLE
+            else -> ExternalEditRefusal.FORMAT
+        }
     }
 
     private inner class Source(private val uri: Uri?) : ExternalEditSource {

@@ -19,6 +19,13 @@ internal object WebmInspect {
     private const val MASTERING = 0x55D0L
     private const val CLUSTER = 0x1F43B675L
     private const val BLOCK_GROUP = 0xA0L
+    private const val CODEC_DELAY = 0x56AAL
+    private const val SEEK_PRE_ROLL = 0x56BBL
+    private const val SAMPLING_FREQUENCY = 0xB5L
+    private const val CHANNELS = 0x9FL
+    private const val BIT_DEPTH = 0x6264L
+    private const val PIXEL_WIDTH = 0xB0L
+    private const val PIXEL_HEIGHT = 0xBAL
     private const val CUES = 0x1C53BB6BL
     private const val CUE_POINT = 0xBBL
     private const val CUE_TRACK_POSITIONS = 0xB7L
@@ -63,6 +70,75 @@ internal object WebmInspect {
         if (segment.id != SEGMENT) throw StripRejected("Expected Segment")
         walk(file, SEGMENT, segment.dataStart, segment.end, open = false)
         if (segment.end != size) throw StripRejected("Data after Segment")
+    }
+
+    fun checkTrackEntries(file: FileChannel) {
+        val size = file.size()
+        val header = element(file, 0, size)
+        val segment = element(file, header.end, size)
+        if (header.id != EBML || segment.id != SEGMENT) throw StripRejected("Not a WebM")
+        var entries = 0
+        var at = segment.dataStart
+        while (at < segment.end && entries == 0) {
+            val child = element(file, at, segment.end)
+            if (child.id == TRACKS) {
+                children(file, child).filter { it.id == TRACK_ENTRY }.forEach { checkEntry(file, it) }
+                entries = children(file, child).count { it.id == TRACK_ENTRY }
+            }
+            if (child.unknownSize) break
+            at = child.end
+        }
+        if (entries == 0) throw StripRejected("No track entries")
+    }
+
+    private fun checkEntry(file: FileChannel, entry: Element) {
+        val fields = children(file, entry).associateBy { it.id }
+        val codec = fields[CODEC_ID]?.let { text(file, it) } ?: throw StripRejected("Track without CodecID")
+        if (codec in setOf("A_OPUS", "A_VORBIS") && CODEC_PRIVATE !in fields) throw StripRejected("$codec without CodecPrivate")
+        if (codec == "A_OPUS" && (CODEC_DELAY !in fields || SEEK_PRE_ROLL !in fields)) throw StripRejected("Opus without CodecDelay or SeekPreRoll")
+        val private = fields[CODEC_PRIVATE]?.let { value(file, it) }
+        if (codec == "A_OPUS" && private?.let { it.size >= 19 && String(it, 0, 8, Charsets.US_ASCII) == "OpusHead" } != true) {
+            throw StripRejected("Opus CodecPrivate is not an OpusHead")
+        }
+        if (codec == "A_VORBIS" && private?.firstOrNull() != 2.toByte()) throw StripRejected("Vorbis CodecPrivate is not three laced headers")
+        if (codec.startsWith("A_")) {
+            val audio = children(file, fields[AUDIO] ?: throw StripRejected("$codec without Audio")).associateBy { it.id }
+            val rate = audio[SAMPLING_FREQUENCY]?.let { float(file, it) } ?: throw StripRejected("No SamplingFrequency")
+            if (!(rate > 0.0)) throw StripRejected("SamplingFrequency $rate")
+            val channels = audio[CHANNELS]?.let { unsigned(file, it) } ?: 1
+            if (channels !in 1..8) throw StripRejected("Channels $channels")
+            audio[BIT_DEPTH]?.let { if (it.end - it.dataStart > 1 || unsigned(file, it) !in 1..32) throw StripRejected("Bad BitDepth") }
+        }
+        if (codec.startsWith("V_")) {
+            val video = children(file, fields[VIDEO] ?: throw StripRejected("$codec without Video")).associateBy { it.id }
+            val width = video[PIXEL_WIDTH]?.let { unsigned(file, it) } ?: 0
+            val height = video[PIXEL_HEIGHT]?.let { unsigned(file, it) } ?: 0
+            if (width <= 0 || height <= 0) throw StripRejected("Picture size $width x $height")
+        }
+    }
+
+    private fun children(file: FileChannel, parent: Element): List<Element> = buildList {
+        var at = parent.dataStart
+        while (at < parent.end) {
+            val child = element(file, at, parent.end)
+            add(child)
+            at = child.end
+        }
+    }
+
+    private fun unsigned(file: FileChannel, element: Element): Long {
+        val bytes = value(file, element)
+        if (bytes.size > 8) throw StripRejected("Integer too long")
+        return bytes.fold(0L) { total, byte -> (total shl 8) or (byte.toLong() and 0xff) }
+    }
+
+    private fun float(file: FileChannel, element: Element): Double {
+        val bytes = value(file, element)
+        return when (bytes.size) {
+            4 -> java.nio.ByteBuffer.wrap(bytes).float.toDouble()
+            8 -> java.nio.ByteBuffer.wrap(bytes).double
+            else -> throw StripRejected("Float of ${bytes.size} bytes")
+        }
     }
 
     private fun walk(file: FileChannel, parent: Long, from: Long, to: Long, open: Boolean): Long {

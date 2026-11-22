@@ -1,25 +1,27 @@
 package com.mudlej.mjgallery.media.edit
 
 import android.content.Context
-import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
+import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.container.Mp4TimestampData
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.transformer.EncoderUtil
-import androidx.media3.transformer.InAppMp4Muxer
 import com.mudlej.mjgallery.domain.media.LocationDetails
-import com.mudlej.mjgallery.media.details.parseIso6709
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.nio.channels.FileChannel
 import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.math.abs
 
 internal data class VideoMetadata(val createdMs: Long?, val location: LocationDetails.Coordinates?)
 
@@ -31,28 +33,39 @@ internal class ProbedVideo(
     val audioChannels: Int?,
     val read: Uri,
     val hdrColor: ColorInfo? = null,
+    val seekable: Boolean = true,
 ) {
     val source: VideoSource get() = VideoSource(facts.width, facts.height, facts.durationMs, facts.frameDurationMs,
         facts.audioMimeType != null, facts.containerMimeType, VideoExportPlanner.sourceWarnings(facts))
 }
 
 internal object VideoContainers {
+    const val MP4 = "video/mp4"
+    const val QUICKTIME = "video/quicktime"
+    const val THREE_GPP = "video/3gpp"
+    const val THREE_GPP2 = "video/3gpp2"
+    const val M4V = "video/x-m4v"
+    const val WEBM = "video/webm"
+    const val MATROSKA = "video/x-matroska"
     private val quickTimeAtoms = setOf("moov", "mdat", "wide", "free", "skip", "pnot")
+    val ISO = setOf(MP4, QUICKTIME, THREE_GPP, THREE_GPP2, M4V)
 
     fun sniff(head: ByteArray): String? {
         fun ascii(from: Int, length: Int) = if (head.size >= from + length) String(head, from, length, Charsets.ISO_8859_1) else ""
         if (head.size >= 4 && head[0] == 0x1A.toByte() && head[1] == 0x45.toByte() && head[2] == 0xDF.toByte() && head[3] == 0xA3.toByte()) {
-            return if (String(head, Charsets.ISO_8859_1).contains("webm")) "video/webm" else "video/x-matroska"
+            return if (String(head, Charsets.ISO_8859_1).contains("webm")) WEBM else MATROSKA
         }
         if (ascii(4, 4) == "ftyp") {
             val brand = ascii(8, 4)
             return when {
-                brand == "qt  " -> "video/quicktime"
-                brand.startsWith("3gp") || brand.startsWith("3g2") -> "video/3gpp"
-                else -> "video/mp4"
+                brand == "qt  " -> QUICKTIME
+                brand.startsWith("3g2") -> THREE_GPP2
+                brand.startsWith("3g") -> THREE_GPP
+                brand.startsWith("M4V") -> M4V
+                else -> MP4
             }
         }
-        return if (ascii(4, 4) in quickTimeAtoms) "video/quicktime" else null
+        return if (ascii(4, 4) in quickTimeAtoms) QUICKTIME else null
     }
 
     fun date(value: String?): Long? {
@@ -69,134 +82,125 @@ internal object VideoContainers {
         }
         return null
     }
+
+    fun mp4Date(seconds: Long): Long? = ((seconds - MP4_EPOCH_OFFSET) * 1000).takeIf { it > 0 }
+
+    private const val MP4_EPOCH_OFFSET = 2_082_844_800L
 }
 
 @OptIn(UnstableApi::class)
 internal object VideoSourceProbe {
-    private const val HEAD_BYTES = 64
-    private val ISO_CONTAINERS = setOf("video/mp4", "video/quicktime", "video/3gpp")
+    private val VIDEO_TARGETS = VideoOutputFormat.entries.flatMap { it.video }.toSet()
+    private val AUDIO_TARGETS = VideoOutputFormat.entries.flatMap { it.audio }.toSet()
 
     fun probe(context: Context, uri: Uri, original: Uri?): ProbedVideo {
-        val resolver = context.contentResolver
         val located = original != null && readable(context, original)
         val read = if (located) checkNotNull(original) else uri
-        val head = try {
-            resolver.openInputStream(read)?.use { input ->
-                val bytes = ByteArray(HEAD_BYTES)
-                var count = 0
-                while (count < bytes.size) {
-                    val n = input.read(bytes, count, bytes.size - count)
-                    if (n < 0) break
-                    count += n
-                }
-                bytes.copyOf(count)
-            } ?: throw Refusal(EditFailure.UNREADABLE)
+        val descriptor = try {
+            context.contentResolver.openFileDescriptor(read, "r") ?: throw Refusal(EditFailure.UNREADABLE)
         } catch (_: FileNotFoundException) {
             throw Refusal(EditFailure.UNREADABLE)
         } catch (_: SecurityException) {
             throw Refusal(EditFailure.UNREADABLE)
         }
-        val container = VideoContainers.sniff(head) ?: throw Refusal(EditFailure.UNSUPPORTED)
-        val size = try {
-            resolver.openFileDescriptor(read, "r")?.use { it.statSize } ?: 0L
-        } catch (_: IOException) {
-            0L
-        }
-        val extractor = MediaExtractor()
-        val retriever = MediaMetadataRetriever()
-        try {
-            try {
-                extractor.setDataSource(context, read, null)
-                retriever.setDataSource(context, read)
-            } catch (_: IOException) {
-                throw Refusal(EditFailure.UNREADABLE)
-            } catch (_: IllegalArgumentException) {
-                throw Refusal(EditFailure.UNREADABLE)
-            } catch (_: RuntimeException) {
-                throw Refusal(EditFailure.UNSUPPORTED)
-            }
-            if (extractor.drmInitData != null || !extractor.psshInfo.isNullOrEmpty()) throw Refusal(EditFailure.UNSUPPORTED)
-            val formats = (0 until extractor.trackCount).map(extractor::getTrackFormat)
-            val video = formats.firstOrNull { it.mime().startsWith("video/") } ?: throw Refusal(EditFailure.UNSUPPORTED)
-            val audio = formats.firstOrNull { it.mime().startsWith("audio/") }
-            fun key(code: Int) = retriever.extractMetadata(code)?.trim()?.takeIf { it.isNotEmpty() }
-            val codedWidth = video.int(MediaFormat.KEY_WIDTH) ?: key(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
-            val codedHeight = video.int(MediaFormat.KEY_HEIGHT) ?: key(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
-            if (codedWidth == null || codedHeight == null || codedWidth <= 0 || codedHeight <= 0) throw Refusal(EditFailure.UNSUPPORTED)
-            val rotation = Math.floorMod(video.int(MediaFormat.KEY_ROTATION)
-                ?: key(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0, 360)
-            if (rotation % 90 != 0) throw Refusal(EditFailure.UNSUPPORTED)
-            val parWidth = video.int(MediaFormat.KEY_PIXEL_ASPECT_RATIO_WIDTH)
-            val parHeight = video.int(MediaFormat.KEY_PIXEL_ASPECT_RATIO_HEIGHT)
-            if (parWidth != null && parHeight != null && parWidth != parHeight) throw Refusal(EditFailure.UNSUPPORTED)
-            val videoDurationUs = video.long(MediaFormat.KEY_DURATION) ?: 0L
-            val durationMs = key(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0 }
-                ?: (formats.maxOfOrNull { it.long(MediaFormat.KEY_DURATION) ?: 0L } ?: 0L) / 1000
-            if (durationMs <= 0) throw Refusal(EditFailure.UNSUPPORTED)
-            val frameRate = video.number(MediaFormat.KEY_FRAME_RATE)?.toDouble()?.takeIf { it > 0.0 && it.isFinite() }
-                ?: key(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)?.toLongOrNull()?.takeIf { it > 0 }
-                    ?.let { it * 1_000_000.0 / (videoDurationUs.takeIf { d -> d > 0 } ?: (durationMs * 1000)) }
-                ?: 0.0
-            val audioBitrate = audio?.long(MediaFormat.KEY_BIT_RATE) ?: 0L
-            val bitrate = video.long(MediaFormat.KEY_BIT_RATE)?.takeIf { it > 0 }
-                ?: key(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()?.minus(audioBitrate)?.takeIf { it > 0 } ?: 0L
-            val videoMime = video.mime()
-            val transfer = video.int(MediaFormat.KEY_COLOR_TRANSFER)
-            val hdr = transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG ||
-                videoMime.equals("video/dolby-vision", ignoreCase = true)
-            val colorInfo = if (hdr) ColorInfo.Builder()
-                .setColorSpace(video.int(MediaFormat.KEY_COLOR_STANDARD) ?: C.COLOR_SPACE_BT2020)
-                .setColorRange(video.int(MediaFormat.KEY_COLOR_RANGE) ?: C.COLOR_RANGE_LIMITED)
-                .setColorTransfer(transfer ?: C.COLOR_TRANSFER_HLG)
-                .build() else null
-            val location = if (located) location(context, read, container, key(MediaMetadataRetriever.METADATA_KEY_LOCATION)) else null
-            val muxer = InAppMp4Muxer.Factory()
-            val audioMime = audio?.mime()
-            val swapped = rotation % 180 != 0
-            val facts = VideoFacts(
-                containerMimeType = container,
-                videoMimeType = videoMime,
-                audioMimeType = audioMime,
-                width = if (swapped) codedHeight else codedWidth,
-                height = if (swapped) codedWidth else codedHeight,
-                codedWidth = codedWidth,
-                codedHeight = codedHeight,
-                rotation = rotation,
-                durationMs = durationMs,
-                videoDurationUs = videoDurationUs,
-                frameRate = frameRate,
-                videoBitrate = bitrate,
-                hdr = hdr,
-                hdrEncoderAvailable = colorInfo != null && EncoderUtil.getSupportedEncodersForHdrEditing(videoMime, colorInfo).isNotEmpty(),
-                videoEncoderAvailable = EncoderUtil.getSupportedEncoders(videoMime).isNotEmpty(),
-                audioEncoderAvailable = audioMime != null && EncoderUtil.getSupportedEncoders(audioMime).isNotEmpty(),
-                videoMuxable = videoMime in muxer.getSupportedSampleMimeTypes(C.TRACK_TYPE_VIDEO),
-                audioMuxable = audioMime == null || audioMime in muxer.getSupportedSampleMimeTypes(C.TRACK_TYPE_AUDIO),
-                locationReadable = located && location !is ContainerLocation.Unparsed,
-                sizeBytes = size,
-                extraTracks = formats.size > 1 + (if (audio == null) 0 else 1),
-            )
-            val metadata = VideoMetadata(VideoContainers.date(key(MediaMetadataRetriever.METADATA_KEY_DATE)),
-                (location as? ContainerLocation.Found)?.coordinates)
-            return ProbedVideo(facts, metadata, audio?.int(MediaFormat.KEY_SAMPLE_RATE), audio?.int(MediaFormat.KEY_CHANNEL_COUNT), read, colorInfo)
-        } finally {
-            runCatching { extractor.release() }
-            runCatching { retriever.release() }
-        }
+        return descriptor.use { FileInputStream(it.fileDescriptor).channel.use { channel -> probe(channel, read, located) } }
     }
 
-    private fun location(context: Context, uri: Uri, container: String, retrieved: String?): ContainerLocation {
-        if (retrieved != null) return parseIso6709(retrieved)?.let { ContainerLocation.Found(it) } ?: ContainerLocation.Unparsed
-        if (container !in ISO_CONTAINERS) return ContainerLocation.Absent
-        return try {
-            context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
-                FileInputStream(descriptor.fileDescriptor).channel.use(VideoLocationBoxes::read)
-            } ?: ContainerLocation.Unparsed
+    private fun probe(channel: FileChannel, read: Uri, located: Boolean): ProbedVideo {
+        val media = try {
+            VideoExtraction.read(channel)
         } catch (_: IOException) {
-            ContainerLocation.Unparsed
-        } catch (_: SecurityException) {
-            ContainerLocation.Unparsed
-        }
+            throw Refusal(EditFailure.UNREADABLE)
+        } catch (_: RuntimeException) {
+            throw Refusal(EditFailure.UNSUPPORTED)
+        } ?: throw Refusal(EditFailure.UNSUPPORTED)
+        if (media.tracks.any { it.format.drmInitData != null }) throw Refusal(EditFailure.UNSUPPORTED)
+        val video = media.tracks.firstOrNull { it.type == C.TRACK_TYPE_VIDEO } ?: throw Refusal(EditFailure.UNSUPPORTED)
+        val audio = media.tracks.firstOrNull { it.type == C.TRACK_TYPE_AUDIO }
+        val format = video.format
+        val videoMime = format.sampleMimeType?.lowercase() ?: throw Refusal(EditFailure.UNSUPPORTED)
+        if (format.width <= 0 || format.height <= 0) throw Refusal(EditFailure.UNSUPPORTED)
+        val rotation = Math.floorMod(format.rotationDegrees, 360)
+        if (rotation % 90 != 0) throw Refusal(EditFailure.UNSUPPORTED)
+        if (abs(format.pixelWidthHeightRatio - 1f) > 0.01f) throw Refusal(EditFailure.UNSUPPORTED)
+        val durationUs = media.durationUs.takeIf { it != C.TIME_UNSET && it > 0 }
+            ?: media.tracks.maxOfOrNull { it.durationUs.takeIf { d -> d != C.TIME_UNSET } ?: 0L } ?: 0L
+        val durationMs = durationUs / 1000
+        if (durationMs <= 0) throw Refusal(EditFailure.UNSUPPORTED)
+        val videoDurationUs = video.durationUs.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+        val audioBitrate = audio?.let { it.format.bitrate().takeIf { rate -> rate > 0 }?.toLong() ?: sampledRate(it) } ?: 0L
+        val bitrate = format.bitrate().takeIf { it > 0 }?.toLong()
+            ?: (media.sizeBytes * 8_000_000.0 / durationUs).toLong().minus(audioBitrate).takeIf { it > 0 } ?: 0L
+        val color = format.colorInfo
+        val hdr = color?.colorTransfer == C.COLOR_TRANSFER_ST2084 || color?.colorTransfer == C.COLOR_TRANSFER_HLG ||
+            videoMime == VideoCodecs.DOLBY_VISION
+        val hdrColor = if (hdr) ColorInfo.Builder()
+            .setColorSpace(color?.colorSpace?.takeIf { it != Format.NO_VALUE } ?: C.COLOR_SPACE_BT2020)
+            .setColorRange(color?.colorRange?.takeIf { it != Format.NO_VALUE } ?: C.COLOR_RANGE_LIMITED)
+            .setColorTransfer(color?.colorTransfer?.takeIf { it != Format.NO_VALUE } ?: C.COLOR_TRANSFER_HLG)
+            .build() else null
+        val location = if (located && media.container in VideoContainers.ISO) VideoLocationBoxes.read(channel) else ContainerLocation.Absent
+        val created = media.tracks.firstNotNullOfOrNull { track ->
+            (0 until (track.format.metadata?.length() ?: 0)).firstNotNullOfOrNull { track.format.metadata?.get(it) as? Mp4TimestampData }
+        }?.let { VideoContainers.mp4Date(it.creationTimestampSeconds) }
+        val metadata = VideoMetadata(created, (location as? ContainerLocation.Found)?.coordinates)
+        val audioMime = audio?.format?.sampleMimeType?.lowercase()
+        val swapped = rotation % 180 != 0
+        val facts = VideoFacts(
+            containerMimeType = media.container,
+            videoMimeType = videoMime,
+            audioMimeType = audioMime,
+            width = if (swapped) format.height else format.width,
+            height = if (swapped) format.width else format.height,
+            codedWidth = format.width,
+            codedHeight = format.height,
+            rotation = rotation,
+            durationMs = durationMs,
+            videoDurationUs = videoDurationUs,
+            frameRate = frameRate(video),
+            videoBitrate = bitrate,
+            hdr = hdr,
+            hdrEncoderAvailable = hdrColor != null && EncoderUtil.getSupportedEncodersForHdrEditing(videoMime, hdrColor).isNotEmpty(),
+            encoders = (VIDEO_TARGETS + AUDIO_TARGETS + listOfNotNull(videoMime, audioMime)).filter(::encodable).toSet(),
+            videoDecodable = decodable(format),
+            audioDecodable = audio == null || decodable(audio.format),
+            videoCopyable = format.initializationData.isNotEmpty() || videoMime !in setOf(VideoCodecs.AVC, VideoCodecs.HEVC),
+            locationReadable = located && location !is ContainerLocation.Unparsed,
+            sizeBytes = media.sizeBytes,
+            extraTracks = media.tracks.size > 1 + (if (audio == null) 0 else 1),
+            dated = metadata.createdMs != null,
+            located = metadata.location != null,
+            videoStartUs = video.sampleTimesUs.minOrNull()?.coerceAtLeast(0) ?: 0,
+            audioDurationUs = audio?.durationUs?.takeIf { it != C.TIME_UNSET && it > 0 } ?: if (audio != null) durationUs else 0,
+            durationEstimated = media.container in VideoSources.SEARCHED,
+        )
+        return ProbedVideo(facts, metadata, audio?.format?.sampleRate?.takeIf { it > 0 }, audio?.format?.channelCount?.takeIf { it > 0 },
+            read, hdrColor, media.seekable)
+    }
+
+    private fun Format.bitrate(): Int = averageBitrate.takeIf { it > 0 } ?: bitrate
+
+    private fun sampledRate(track: ExtractedTrack): Long {
+        val times = track.sampleTimesUs.sorted()
+        if (times.size < 8 || times.last() <= times.first()) return 0
+        val span = (times.last() - times.first()) * times.size / (times.size - 1)
+        return track.sampledBytes * 8_000_000 / span
+    }
+
+    private fun frameRate(video: ExtractedTrack): Double {
+        video.format.frameRate.takeIf { it > 0f && it.isFinite() }?.let { return it.toDouble() }
+        val deltas = video.sampleTimesUs.distinct().sorted().zipWithNext { a, b -> b - a }
+        val median = deltas.sorted().getOrNull(deltas.size / 2) ?: return 0.0
+        val near = deltas.filter { it in median / 2..median * 3 / 2 }
+        return if (near.isEmpty() || median <= 0) 0.0 else 1_000_000.0 * near.size / near.sum()
+    }
+
+    private fun encodable(mimeType: String): Boolean = EncoderUtil.getSupportedEncoders(mimeType).isNotEmpty()
+
+    private fun decodable(format: Format): Boolean = try {
+        MediaCodecUtil.getDecoderInfosSoftMatch(MediaCodecSelector.DEFAULT, format, false, false).isNotEmpty()
+    } catch (_: MediaCodecUtil.DecoderQueryException) {
+        false
     }
 
     private fun readable(context: Context, uri: Uri): Boolean = try {

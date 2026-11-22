@@ -10,7 +10,6 @@ import arrow.core.right
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
-import com.mudlej.mjgallery.media.edit.EDITABLE_VIDEO_MIME_TYPES
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.EditWarning
@@ -18,6 +17,7 @@ import com.mudlej.mjgallery.media.edit.StagedEdit
 import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import com.mudlej.mjgallery.media.edit.VideoEditSession
 import com.mudlej.mjgallery.media.edit.PreviewPlayback
+import com.mudlej.mjgallery.media.edit.VideoSavePlan
 import com.mudlej.mjgallery.media.edit.VideoSource
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -84,6 +84,8 @@ internal class FakeVideoEngine : VideoEditEngine {
     val events = mutableListOf<String>()
     val sessions = mutableListOf<FakeVideoSession>()
     var warningsResult: Either<EditError, Set<EditWarning>> = emptySet<EditWarning>().right()
+    var outputMimeType = "video/mp4"
+    var checkResult: EditError? = null
     var warningsGate: CompletableDeferred<Unit>? = null
     val warningRequests = mutableListOf<EditRecipe>()
     var exportResult: Either<EditError, StagedEdit> = videoStaged().right()
@@ -96,18 +98,20 @@ internal class FakeVideoEngine : VideoEditEngine {
     val policies = mutableListOf<EditMetadataPolicy>()
     val discarded = mutableListOf<StagedEdit>()
 
-    override fun supports(mimeType: String) = mimeType.lowercase() in EDITABLE_VIDEO_MIME_TYPES
+    override fun supports(mimeType: String) = mimeType.lowercase().startsWith("video/")
+
+    override suspend fun check(item: MediaTile): EditError? = checkResult
 
     override suspend fun open(item: MediaTile): Either<EditError, VideoEditSession> {
         openFailure?.let { return it.left() }
         return FakeVideoSession(source, events).also { sessions += it }.right()
     }
 
-    override suspend fun warnings(item: MediaTile, recipe: EditRecipe): Either<EditError, Set<EditWarning>> {
+    override suspend fun planSave(item: MediaTile, recipe: EditRecipe): Either<EditError, VideoSavePlan> {
         events += "warnings"
         warningRequests += recipe
         warningsGate?.await()
-        return warningsResult
+        return warningsResult.map { VideoSavePlan(it, outputMimeType, "video/avc", "audio/mp4a-latm") }
     }
 
     override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,

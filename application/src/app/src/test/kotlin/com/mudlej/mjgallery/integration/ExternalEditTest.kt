@@ -44,8 +44,9 @@ class ExternalEditTest {
         override suspend fun row(key: MediaKey): EditRow = (rows[key] ?: EditRow.Missing).also { reads += "row ${key.volumeName} ${key.mediaStoreId}" }
     }
 
-    private fun resolve(text: String?, source: Fake, editable: suspend (MediaTile) -> Boolean = { true }) =
-        runBlocking { ExternalEditResolver(own, source, editable).resolve(text?.let(::uri)) }
+    private fun resolve(text: String?, source: Fake, editable: suspend (MediaTile) -> Boolean = { true },
+        probe: suspend (MediaTile) -> ExternalEditRefusal? = { null }) =
+        runBlocking { ExternalEditResolver(own, source, editable, probe).resolve(text?.let(::uri)) }
 
     private fun refused(reason: ExternalEditRefusal) = ExternalEditOutcome.Refused(reason)
 
@@ -218,15 +219,18 @@ class ExternalEditTest {
     }
 
     @Test fun `an item the editor does not support is refused by format`() {
-        listOf(tile(mime = "image/gif"), video(mime = "video/x-msvideo")).forEach { item ->
-            val path = if (item.key.kind == MediaKind.IMAGE) "images" else "video"
-            val source = Fake(rows = mutableMapOf(item.key to EditRow.Found(item, true)))
-            assertEquals(refused(ExternalEditRefusal.FORMAT),
-                resolve("content://media/external_primary/$path/media/42", source, editable = ::editable), item.mimeType)
+        val gif = tile(mime = "image/gif")
+        assertEquals(refused(ExternalEditRefusal.FORMAT), resolve("content://media/external_primary/images/media/42",
+            Fake(rows = mutableMapOf(gif.key to EditRow.Found(gif, true))), editable = ::editable))
+        val clip = video(mime = "video/x-msvideo")
+        val rows = mutableMapOf<MediaKey, EditRow>(clip.key to EditRow.Found(clip, true))
+        val uri = "content://media/external_primary/video/media/42"
+        assertEquals(ExternalEditOutcome.Open(clip), resolve(uri, Fake(rows = rows), editable = ::editable))
+        listOf(ExternalEditRefusal.FORMAT, ExternalEditRefusal.CANNOT_PLAY, ExternalEditRefusal.UNREADABLE).forEach { reason ->
+            assertEquals(refused(reason), resolve(uri, Fake(rows = rows), editable = ::editable, probe = { reason }))
         }
-        val clip = video()
-        assertEquals(ExternalEditOutcome.Open(clip), resolve("content://media/external_primary/video/media/42",
-            Fake(rows = mutableMapOf(clip.key to EditRow.Found(clip, true))), editable = ::editable))
+        assertEquals(ExternalEditOutcome.Open(gif), resolve("content://media/external_primary/images/media/42",
+            Fake(rows = mutableMapOf(gif.key to EditRow.Found(gif, true))), probe = { null }))
     }
 
     @Test fun `a GIF opens only when the suspending file check finds it animated`() {

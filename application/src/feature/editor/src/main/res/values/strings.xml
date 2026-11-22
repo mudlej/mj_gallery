@@ -111,6 +111,7 @@
     <string name="editor_video_failed_unsupported">This video format cannot be edited.</string>
     <string name="editor_video_failed_unreadable">This video could not be read. It may be unavailable or damaged.</string>
     <string name="editor_video_failed_memory">Not enough memory to open this video.</string>
+    <string name="editor_video_failed_undecodable">This phone cannot play this video\'s format, so it cannot be edited.</string>
     <string name="editor_video_preview_description">Video preview, crop %1$s pixels</string>
     <string name="editor_play">Play</string>
     <string name="editor_pause">Pause</string>
@@ -138,9 +139,15 @@
     <string name="editor_video_save_copy_detail">Adds a new video to the MJ Gallery album. The original stays unchanged.</string>
     <string name="editor_video_exporting">Preparing the edited video…</string>
     <string name="editor_video_committing">Saving the edited video…</string>
-    <string name="editor_video_warning_format">This video is saved as MP4 because its format cannot be kept.</string>
+    <string name="editor_video_warning_format">This video is saved as %1$s because its format cannot be kept.</string>
     <string name="editor_video_warning_hdr">This HDR video is converted to standard range, so its extra brightness is not kept.</string>
     <string name="editor_video_warning_location">The saved location in this video cannot be read, so it will not be kept.</string>
+    <string name="editor_video_warning_video_codec">The picture is saved as %1$s, so it is re-encoded and may lose a little quality.</string>
+    <string name="editor_video_warning_audio_codec">The sound is saved as %1$s, so it is re-encoded.</string>
+    <string name="editor_video_warning_date_lost">A WebM file cannot hold the recording time, so it is not kept.</string>
+    <string name="editor_video_warning_location_lost">A WebM file cannot hold a location, so it is not kept.</string>
+    <string name="editor_video_failure_undecodable">This phone cannot play this video\'s format.</string>
+    <string name="editor_video_failure_audio_undecodable">This phone cannot play this video\'s sound, so it cannot be converted. Mute the video to save it.</string>
     <string name="editor_video_location_message">Allow access so the edited video keeps any saved location. Your current location is not used.</string>
     <string name="editor_video_failure_source_changed">This video changed while you were editing. Close the editor and open it again.</string>
     <string name="editor_video_failure_source_unavailable">This video is no longer available.</string>
@@ -164,7 +171,7 @@
     <string name="editor_metadata_kept">Metadata will be kept</string>
     <string name="editor_replace_checking">Checking whether the original can be replaced…</string>
     <string name="editor_replace_convert_detail">Saves the edit as JPEG next to the original, then moves the original to Trash.</string>
-    <string name="editor_video_replace_convert_detail">Saves the edited video as MP4 next to the original, then moves the original to Trash.</string>
+    <string name="editor_video_replace_convert_detail">Saves the edited video as %1$s next to the original, then moves the original to Trash.</string>
     <string name="editor_replace_convert_location_needed">Replace original first needs access to saved locations, so the new item keeps the original\'s location.</string>
     <string name="editor_replace_convert_location_denied">Replace original needs location access so the new item keeps the original\'s location. You can still save a copy.</string>
     <string name="editor_replace_folder_locked">Replace original is not available because MJ Gallery cannot add a file to this item\'s folder.</string>

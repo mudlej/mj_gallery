@@ -16,8 +16,11 @@ internal const val EDIT_COPY_VOLUME = "external_primary"
 
 enum class EditCommitMode { SAVE_COPY, REPLACE, CONVERT }
 
-fun editReplaceMode(sourceMimeType: String, outputMimeType: String): EditCommitMode =
-    if (sourceMimeType.equals(outputMimeType, ignoreCase = true)) EditCommitMode.REPLACE else EditCommitMode.CONVERT
+fun editReplaceMode(sourceMimeType: String, outputMimeType: String): EditCommitMode {
+    val source = sourceMimeType.lowercase()
+    val output = outputMimeType.lowercase()
+    return if (source == output || (source == "video/mp4" && output == "video/3gpp")) EditCommitMode.REPLACE else EditCommitMode.CONVERT
+}
 
 enum class EditCommitPhase { ACCEPTED, WRITING, VERIFYING, DONE, FAILED, NEEDS_RESTORE }
 

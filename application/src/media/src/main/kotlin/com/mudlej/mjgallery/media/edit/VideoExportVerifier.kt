@@ -12,6 +12,7 @@ import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.media.details.parseIso6709
 import com.mudlej.mjgallery.media.privacy.Mp4Inspect
 import com.mudlej.mjgallery.media.privacy.StripRejected
+import com.mudlej.mjgallery.media.privacy.WebmInspect
 import java.io.File
 import java.io.FileInputStream
 import java.io.RandomAccessFile
@@ -23,10 +24,11 @@ internal object VideoExportVerifier {
     private const val TAG = "VideoEditVerify"
     private const val LOCATION_TOLERANCE = 1.5e-4
     private const val FRAME_PROBE_SIZE = 320
+    private val CONFIGURED = setOf(VideoCodecs.AAC, VideoCodecs.OPUS, VideoCodecs.VORBIS)
 
     fun verify(file: File, probed: ProbedVideo, plan: VideoExportPlan, result: ExportResult, policy: EditMetadataPolicy) {
-        val head = FileInputStream(file).use { input -> ByteArray(16).also { input.read(it) } }
-        check(VideoContainers.sniff(head) == VideoExportPlanner.MP4) { "container" }
+        val head = FileInputStream(file).use { input -> ByteArray(64).let { it.copyOf(input.read(it).coerceAtLeast(0)) } }
+        check(VideoContainers.sniff(head) == plan.format.mimeType) { "container ${VideoContainers.sniff(head)}" }
         val videoProcess = if (plan.transcodeVideo) ExportResult.CONVERSION_PROCESS_TRANSCODED else ExportResult.CONVERSION_PROCESS_TRANSMUXED
         check(result.videoConversionProcess == videoProcess) { "video process ${result.videoConversionProcess}" }
         val audioProcess = when (plan.audio) {
@@ -36,18 +38,29 @@ internal object VideoExportVerifier {
         }
         check(result.audioConversionProcess == audioProcess) { "audio process ${result.audioConversionProcess}" }
         tracks(file, probed, plan)
+        timeline(file, probed, plan)
+        if (plan.format == VideoOutputFormat.WEBM) structure(file)
         frames(file, probed, plan, policy)
-        if (policy == EditMetadataPolicy.REMOVE) clean(file)
+        if (policy == EditMetadataPolicy.REMOVE) clean(file, plan.format)
     }
 
-    private fun clean(file: File) {
-        val times = try {
-            RandomAccessFile(file, "r").use { Mp4Inspect.creationTimes(it.channel) }
+    private fun structure(file: File) = try {
+        RandomAccessFile(file, "r").use { WebmInspect.checkTrackEntries(it.channel) }
+    } catch (failure: StripRejected) {
+        Log.w(TAG, "track entries ${failure.message}")
+        throw Refusal(EditFailure.VERIFY_FAILED)
+    }
+
+    private fun clean(file: File, format: VideoOutputFormat) {
+        try {
+            RandomAccessFile(file, "r").use { access ->
+                if (format == VideoOutputFormat.WEBM) WebmInspect.inspect(access.channel)
+                else Mp4Inspect.creationTimes(access.channel).let { check(it.isNotEmpty() && it.all { time -> time == 0L }) { "creation times $it" } }
+            }
         } catch (failure: StripRejected) {
             Log.w(TAG, "structure ${failure.message}")
             throw Refusal(EditFailure.VERIFY_FAILED)
         }
-        check(times.isNotEmpty() && times.all { it == 0L }) { "creation times $times" }
     }
 
     private fun tracks(file: File, probed: ProbedVideo, plan: VideoExportPlan) {
@@ -66,22 +79,54 @@ internal object VideoExportVerifier {
             val rotation = Math.floorMod(video.int(MediaFormat.KEY_ROTATION) ?: 0, 360)
             val display = if (rotation % 180 == 0) width to height else height to width
             check(display == plan.width to plan.height) { "size $display rotation $rotation" }
-            val duration = checkNotNull(video.long(MediaFormat.KEY_DURATION))
-            check(abs(duration - plan.expectedVideoDurationUs) <= plan.durationToleranceUs) {
-                "duration $duration expected ${plan.expectedVideoDurationUs}"
-            }
             val transfer = video.int(MediaFormat.KEY_COLOR_TRANSFER)
             val hdr = transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG
             if (plan.transcodeVideo) check(hdr == (probed.facts.hdr && plan.hdr == VideoHdrMode.KEEP)) { "transfer $transfer" }
             else check(!hdr || probed.facts.hdr) { "transfer $transfer" }
             audios.singleOrNull()?.let { audio ->
                 check(audio.mime() == plan.audioMimeType) { "audio mime ${audio.mime()}" }
-                probed.audioSampleRate?.let { check(audio.int(MediaFormat.KEY_SAMPLE_RATE) == it) { "sample rate" } }
+                if (plan.audioMimeType == probed.facts.audioMimeType) {
+                    probed.audioSampleRate?.let { check(audio.int(MediaFormat.KEY_SAMPLE_RATE) == it) { "sample rate" } }
+                }
                 probed.audioChannels?.let { check(audio.int(MediaFormat.KEY_CHANNEL_COUNT) == it) { "channels" } }
+                check((audio.int(MediaFormat.KEY_SAMPLE_RATE) ?: 0) > 0 && (audio.int(MediaFormat.KEY_CHANNEL_COUNT) ?: 0) > 0) { "audio $audio" }
+                if (audio.mime() in CONFIGURED) check(audio.containsKey("csd-0")) { "no codec data in $audio" }
             }
         } finally {
             runCatching { extractor.release() }
         }
+    }
+
+    private fun timeline(file: File, probed: ProbedVideo, plan: VideoExportPlan) {
+        val spans = VideoTimeline.read(file)
+        val video = spans["video"] ?: return check(false) { "no video samples" }
+        val frameUs = (probed.facts.frameDurationMs * 1000).toLong()
+        val tolerance = plan.durationToleranceUs
+        check(video.firstUs >= 0 && video.firstUs <= plan.firstVideoUs + max(tolerance, 3 * frameUs)) { "first picture at ${video.firstUs}" }
+        val endUs = plan.firstVideoUs + plan.expectedVideoDurationUs
+        check(abs(video.endUs - endUs) <= tolerance + frameUs) { "pictures end at ${video.endUs}, expected $endUs" }
+        val audio = spans["audio"]
+        if (plan.audio != VideoAudioMode.REMOVED) {
+            check(audio != null) { "no sound samples" }
+            audio ?: return
+            val packet = max(audio.stepUs, 1_000)
+            check(audio.firstUs >= video.firstUs - 2 * packet && audio.firstUs <= video.firstUs + max(tolerance, packet)) {
+                "first sound at ${audio.firstUs}, first picture at ${video.firstUs}"
+            }
+            check(audio.endUs <= plan.firstVideoUs + plan.rangeUs + tolerance + packet) { "sound ends at ${audio.endUs}, kept ${plan.rangeUs}" }
+            val available = probed.facts.audioDurationUs.takeIf { it > 0 }?.let { it - plan.clipStartUs } ?: plan.rangeUs
+            check(audio.endUs >= minOf(plan.rangeUs, available) - tolerance - 3 * packet) { "sound ends at ${audio.endUs}, kept ${plan.rangeUs}" }
+        }
+        val longest = maxOf(video.endUs, audio?.endUs ?: 0)
+        val stated = MediaMetadataRetriever().let { retriever ->
+            try {
+                retriever.setDataSource(file.path)
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.times(1000)
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+        check(stated != null && abs(stated - longest) <= tolerance + frameUs) { "container states $stated, samples end at $longest" }
     }
 
     private fun frames(file: File, probed: ProbedVideo, plan: VideoExportPlan, policy: EditMetadataPolicy) {
@@ -97,7 +142,7 @@ internal object VideoExportVerifier {
             }
             val created = VideoContainers.date(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE))
             val location = parseIso6709(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION))
-            if (policy == EditMetadataPolicy.REMOVE) {
+            if (policy == EditMetadataPolicy.REMOVE || plan.format == VideoOutputFormat.WEBM) {
                 check(created == null && retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION) == null) {
                     "metadata left: created $created location $location"
                 }

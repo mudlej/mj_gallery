@@ -17,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -78,7 +79,9 @@ class VideoEditMediaStoreTest {
         assertEquals("scanner DATE_TAKEN", created * 1000, row.dateTaken)
         val tile = row.tile
         assertTrue(engine.supports(tile.mimeType))
-        assertTrue(engine.supports("video/x-matroska") && engine.supports("VIDEO/QUICKTIME") && !engine.supports("video/avi"))
+        assertTrue(engine.supports("video/x-matroska") && engine.supports("VIDEO/QUICKTIME") && engine.supports("video/avi"))
+        assertFalse(engine.supports("image/jpeg"))
+        assertNull(engine.check(tile))
 
         val session = engine.open(tile).value()
         try {
@@ -89,9 +92,10 @@ class VideoEditMediaStoreTest {
         }
         val duration = session.source.durationMs
         val trim = EditRecipe(EditCrop(0, 0, 640, 360), video = VideoEdit(0, 3000))
-        val warnings = engine.warnings(tile, trim).value()
-        assertTrue("$warnings", warnings - EditWarning.LOCATION_NOT_READABLE == emptySet<EditWarning>())
-        assertEquals(EditFailure.UNSUPPORTED, engine.warnings(tile, trim.copy(video = VideoEdit(0, 50))).failure())
+        val plan = engine.planSave(tile, trim).value()
+        assertTrue("$plan", plan.warnings - EditWarning.LOCATION_NOT_READABLE == emptySet<EditWarning>())
+        assertEquals("video/mp4", plan.mimeType)
+        assertEquals(EditFailure.UNSUPPORTED, engine.planSave(tile, trim.copy(video = VideoEdit(0, 50))).failure())
 
         assertEquals(EditFailure.SOURCE_CHANGED, engine.export(tile.copy(generationModified = tile.generationModified - 1), trim, EditMetadataPolicy.KEEP) {}.failure())
         assertEquals(EditFailure.SOURCE_CHANGED, engine.export(tile.copy(size = tile.size + 1), trim, EditMetadataPolicy.KEEP) {}.failure())

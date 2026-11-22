@@ -8,13 +8,8 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import kotlin.math.ceil
 import kotlin.math.max
 
-const val VIDEO_OUTPUT_MIME_TYPE = "video/mp4"
-const val VIDEO_OUTPUT_EXTENSION = "mp4"
 const val VIDEO_FULL_VOLUME = 100
 const val VIDEO_MAX_VOLUME = 200
-
-val EDITABLE_VIDEO_MIME_TYPES: Set<String> =
-    setOf("video/mp4", "video/quicktime", "video/3gpp", "video/webm", "video/x-matroska")
 
 data class VideoEdit(
     val trimStartMs: Long,
@@ -42,8 +37,26 @@ data class VideoSource(
     val hasAudio: Boolean,
     val sourceMimeType: String,
     val warnings: Set<EditWarning>,
-) {
-    val sameFormat: Boolean get() = sourceMimeType == VIDEO_OUTPUT_MIME_TYPE
+)
+
+data class VideoSavePlan(val warnings: Set<EditWarning>, val mimeType: String, val videoMimeType: String, val audioMimeType: String?)
+
+fun videoFormatName(mimeType: String): String = when (mimeType.lowercase()) {
+    "video/mp4" -> "MP4"
+    "video/webm" -> "WebM"
+    "video/3gpp" -> "3GP"
+    "video/avc" -> "H.264"
+    "video/hevc" -> "HEVC"
+    "video/x-vnd.on2.vp8" -> "VP8"
+    "video/x-vnd.on2.vp9" -> "VP9"
+    "video/av01" -> "AV1"
+    "video/mp4v-es" -> "MPEG-4"
+    "audio/mp4a-latm" -> "AAC"
+    "audio/opus" -> "Opus"
+    "audio/vorbis" -> "Vorbis"
+    "audio/3gpp" -> "AMR"
+    "audio/amr-wb" -> "AMR-WB"
+    else -> mimeType.substringAfter('/').uppercase()
 }
 
 interface VideoEditSession : TrimPreview, AutoCloseable {
@@ -65,9 +78,11 @@ interface VideoEditSession : TrimPreview, AutoCloseable {
 interface VideoEditEngine {
     fun supports(mimeType: String): Boolean
 
+    suspend fun check(item: MediaTile): EditError?
+
     suspend fun open(item: MediaTile): Either<EditError, VideoEditSession>
 
-    suspend fun warnings(item: MediaTile, recipe: EditRecipe): Either<EditError, Set<EditWarning>>
+    suspend fun planSave(item: MediaTile, recipe: EditRecipe): Either<EditError, VideoSavePlan>
 
     suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy, onProgress: (Int?) -> Unit): Either<EditError, StagedEdit>
 

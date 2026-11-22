@@ -73,7 +73,7 @@ class VideoEditLocationTest {
             assertEquals(1_710_062_430_000L, VideoContainers.date(VideoFixtures.metadata(staged.file, MediaMetadataRetriever.METADATA_KEY_DATE)))
             core.discard(staged.file)
         }
-        val hidden = core.warnings(fixtures.uri(source), null, EditRecipe(EditCrop(0, 0, 640, 360), video = VideoEdit(0, end, muted = true))).value()
+        val hidden = core.planSave(fixtures.uri(source), null, EditRecipe(EditCrop(0, 0, 640, 360), video = VideoEdit(0, end, muted = true))).value().warnings
         assertTrue("$hidden", EditWarning.LOCATION_NOT_READABLE in hidden)
     }
 
@@ -110,7 +110,7 @@ class VideoEditLocationTest {
     private suspend fun exportKeepsLocation(tile: MediaTile) {
         val end = core.probe(tile.key.contentUri(), null).value().facts.durationMs
         val recipe = EditRecipe(EditCrop(0, 0, tile.width, tile.height), video = VideoEdit(0, end, muted = true))
-        val warnings = engine.warnings(tile, recipe).value()
+        val warnings = engine.planSave(tile, recipe).value().warnings
         assertFalse("$warnings", EditWarning.LOCATION_NOT_READABLE in warnings)
         val staged = engine.export(tile, recipe, EditMetadataPolicy.KEEP) {}.value()
         assertLocation(48.8566, 2.3522, staged.file)

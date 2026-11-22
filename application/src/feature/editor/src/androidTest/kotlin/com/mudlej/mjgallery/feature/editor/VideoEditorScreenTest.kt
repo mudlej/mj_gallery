@@ -54,8 +54,8 @@ class VideoEditorScreenTest {
     private lateinit var engine: DeviceVideoEngine
 
     private fun show(source: VideoSource = deviceVideoSource(), arabic: Boolean = false, warnings: Set<EditWarning> = emptySet(),
-        tile: com.mudlej.mjgallery.domain.media.MediaTile = deviceVideoTile()) {
-        engine = DeviceVideoEngine(source, warnings)
+        tile: com.mudlej.mjgallery.domain.media.MediaTile = deviceVideoTile(), output: String = "video/mp4") {
+        engine = DeviceVideoEngine(source, warnings, output)
         model = VideoEditorViewModel(SavedStateHandle(), engine, DeviceCoordinator(), DeviceMutations)
         compose.runOnIdle { model.open(tile) }
         compose.setContent {
@@ -313,9 +313,33 @@ class VideoEditorScreenTest {
             .config[SemanticsProperties.Text].joinToString(""))
         assertTrue(detail, detail == "Saves the edited video as MP4 next to the original, then moves the original to Trash." ||
             detail.startsWith("Replace original first needs access to saved locations"))
-        compose.onNodeWithText("This video is saved as MP4 because its format cannot be kept.").assertIsDisplayed()
+        assertEquals("This video is saved as MP4 because its format cannot be kept.", warning(EditWarning.FORMAT_CONVERSION))
         compose.onNodeWithText("This HDR video is converted to standard range, so its extra brightness is not kept.").assertIsDisplayed()
         compose.onNodeWithTag("editor-save-copy").assertIsEnabled()
+    }
+
+    private fun warning(warning: EditWarning) = withoutBidiControls(compose.onNodeWithTag("editor-warning-${warning.name}",
+        useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].joinToString(""))
+
+    @Test fun aWebmSaveNamesTheCodecsItReencodesInEnglishAndArabic() {
+        val all = setOf(EditWarning.VIDEO_REENCODED, EditWarning.AUDIO_REENCODED, EditWarning.DATE_NOT_KEPT, EditWarning.LOCATION_NOT_KEPT)
+        show(deviceVideoSource(mime = "video/webm"), warnings = all, tile = deviceVideoTile().copy(mimeType = "video/webm"), output = "video/webm")
+        compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(1_000f) }
+        compose.onNodeWithTag("editor-save").performClick()
+        compose.waitForIdle()
+        assertEquals("The picture is saved as VP9, so it is re-encoded and may lose a little quality.", warning(EditWarning.VIDEO_REENCODED))
+        assertEquals("The sound is saved as Opus, so it is re-encoded.", warning(EditWarning.AUDIO_REENCODED))
+        assertEquals("A WebM file cannot hold the recording time, so it is not kept.", warning(EditWarning.DATE_NOT_KEPT))
+        assertEquals("A WebM file cannot hold a location, so it is not kept.", warning(EditWarning.LOCATION_NOT_KEPT))
+    }
+
+    @Test fun aWebmSaveNamesTheCodecsInArabic() {
+        show(deviceVideoSource(mime = "video/webm"), arabic = true, warnings = setOf(EditWarning.VIDEO_REENCODED),
+            tile = deviceVideoTile().copy(mimeType = "video/webm"), output = "video/webm")
+        compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(1_000f) }
+        compose.onNodeWithTag("editor-save").performClick()
+        compose.waitForIdle()
+        assertEquals("تُحفظ الصورة بترميز VP9، لذا يُعاد ترميزها وقد تفقد قليلًا من جودتها.", warning(EditWarning.VIDEO_REENCODED))
     }
 
     @Test fun aSaveCancelledFromTheNotificationStaysOnScreenAsAMessage() {

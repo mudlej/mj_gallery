@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import arrow.core.Either
+import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
@@ -19,6 +20,7 @@ import com.mudlej.mjgallery.media.edit.StagedEdit
 import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import com.mudlej.mjgallery.media.edit.VideoEditSession
 import com.mudlej.mjgallery.media.edit.PreviewPlayback
+import com.mudlej.mjgallery.media.edit.VideoSavePlan
 import com.mudlej.mjgallery.media.edit.VideoSource
 import java.util.Collections
 import kotlinx.coroutines.awaitCancellation
@@ -65,15 +67,19 @@ internal class DeviceVideoSession(override val source: VideoSource) : VideoEditS
     override fun close() = Unit
 }
 
-internal class DeviceVideoEngine(private val source: VideoSource, private val warnings: Set<EditWarning> = emptySet()) : VideoEditEngine {
+internal class DeviceVideoEngine(private val source: VideoSource, private val warnings: Set<EditWarning> = emptySet(),
+    private val output: String = "video/mp4", private val openFailure: EditError? = null) : VideoEditEngine {
     lateinit var session: DeviceVideoSession
 
     override fun supports(mimeType: String) = true
 
-    override suspend fun open(item: MediaTile): Either<EditError, VideoEditSession> =
-        DeviceVideoSession(source).also { session = it }.right()
+    override suspend fun check(item: MediaTile): EditError? = openFailure
 
-    override suspend fun warnings(item: MediaTile, recipe: EditRecipe): Either<EditError, Set<EditWarning>> = warnings.right()
+    override suspend fun open(item: MediaTile): Either<EditError, VideoEditSession> =
+        openFailure?.left() ?: DeviceVideoSession(source).also { session = it }.right()
+
+    override suspend fun planSave(item: MediaTile, recipe: EditRecipe): Either<EditError, VideoSavePlan> =
+        VideoSavePlan(warnings, output, "video/x-vnd.on2.vp9", "audio/opus").right()
 
     var cancelledOutside = false
 

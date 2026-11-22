@@ -31,7 +31,13 @@ internal class AndroidVideoEditEngine @Inject constructor(
 ) : VideoEditEngine {
     private val core = VideoEditCore(context)
 
-    override fun supports(mimeType: String): Boolean = mimeType.lowercase() in EDITABLE_VIDEO_MIME_TYPES
+    override fun supports(mimeType: String): Boolean = mimeType.lowercase().startsWith("video/")
+
+    override suspend fun check(item: MediaTile): EditError? {
+        if (item.key.kind != MediaKind.VIDEO) return EditError(EditFailure.UNSUPPORTED)
+        val uri = item.key.contentUri()
+        return core.probe(uri, null).fold({ it }, { if (it.facts.videoDecodable) null else EditError(EditFailure.UNDECODABLE) })
+    }
 
     override suspend fun open(item: MediaTile): Either<EditError, VideoEditSession> {
         if (item.key.kind != MediaKind.VIDEO) return EditError(EditFailure.UNSUPPORTED).left()
@@ -39,10 +45,10 @@ internal class AndroidVideoEditEngine @Inject constructor(
         return core.open(uri, original(uri))
     }
 
-    override suspend fun warnings(item: MediaTile, recipe: EditRecipe): Either<EditError, Set<EditWarning>> {
+    override suspend fun planSave(item: MediaTile, recipe: EditRecipe): Either<EditError, VideoSavePlan> {
         if (item.key.kind != MediaKind.VIDEO) return EditError(EditFailure.UNSUPPORTED).left()
         val uri = item.key.contentUri()
-        return core.warnings(uri, original(uri), recipe)
+        return core.planSave(uri, original(uri), recipe)
     }
 
     override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,

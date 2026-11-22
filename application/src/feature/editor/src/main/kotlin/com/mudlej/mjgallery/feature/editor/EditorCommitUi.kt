@@ -50,11 +50,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.mudlej.mjgallery.design.ltrIsolated
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.library.EditCommitFailure
 import com.mudlej.mjgallery.library.EditCommitMode
 import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditWarning
+import com.mudlej.mjgallery.media.edit.VideoSavePlan
+import com.mudlej.mjgallery.media.edit.videoFormatName
 
 interface CommitActions {
     fun chooseCopy()
@@ -82,6 +85,7 @@ internal class SaveFacts(
     val video: Boolean,
     val location: ReplaceLocation = ReplaceLocation.NONE,
     val metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP,
+    val output: VideoSavePlan? = null,
 )
 
 @Composable
@@ -209,7 +213,7 @@ private fun EditorCommitSheet(facts: SaveFacts, actions: CommitActions) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(warning.text(facts.video)), Modifier.testTag("editor-warning-${warning.name}"),
+                        Text(stringResource(warning.text(facts.video), facts.named(warning)), Modifier.testTag("editor-warning-${warning.name}"),
                             style = MaterialTheme.typography.bodyMedium)
                         if (warning == EditWarning.LOCATION_NOT_READABLE) {
                             Text(stringResource(if (facts.video) R.string.editor_video_location_message
@@ -227,7 +231,7 @@ private fun EditorCommitSheet(facts: SaveFacts, actions: CommitActions) {
                 R.string.editor_video_save_copy_detail else R.string.editor_save_copy_detail),
                 enabled = true, tag = "editor-save-copy", onClick = actions::chooseCopy)
             CommitChoice(stringResource(R.string.editor_replace), stringResource(facts.replaceDetail(facts.location == ReplaceLocation.DENIED,
-                granted)), enabled = facts.replace is ReplaceOffer.Available, tag = "editor-replace", onClick = { actions.chooseReplace(granted) })
+                granted), facts.formatName()), enabled = facts.replace is ReplaceOffer.Available, tag = "editor-replace", onClick = { actions.chooseReplace(granted) })
             TextButton(onClick = actions::dismissCommit, Modifier.align(Alignment.End).testTag("editor-commit-cancel")) {
                 Text(stringResource(R.string.editor_cancel))
             }
@@ -291,6 +295,18 @@ private fun EditorFailureDialog(stage: EditorCommitStage.Failed, video: Boolean,
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.editor_ok)) } })
 }
 
+private fun SaveFacts.named(warning: EditWarning): String {
+    val mimeType = when (warning) {
+        EditWarning.FORMAT_CONVERSION -> output?.mimeType
+        EditWarning.VIDEO_REENCODED -> output?.videoMimeType
+        EditWarning.AUDIO_REENCODED -> output?.audioMimeType
+        else -> null
+    }
+    return ltrIsolated(videoFormatName(mimeType ?: "video/mp4"))
+}
+
+private fun SaveFacts.formatName(): String = ltrIsolated(videoFormatName(output?.mimeType ?: "video/mp4"))
+
 internal fun EditWarning.text(video: Boolean = false): Int = when (this) {
     EditWarning.FORMAT_CONVERSION -> if (video) R.string.editor_video_warning_format else R.string.editor_warning_format
     EditWarning.HDR_NOT_KEPT -> if (video) R.string.editor_video_warning_hdr else R.string.editor_warning_hdr
@@ -300,6 +316,10 @@ internal fun EditWarning.text(video: Boolean = false): Int = when (this) {
     EditWarning.LOCATION_NOT_READABLE -> if (video) R.string.editor_video_warning_location else R.string.editor_warning_location
     EditWarning.COLOURS_REDUCED -> R.string.editor_animated_warning_colours
     EditWarning.EXTRA_BLOCKS_NOT_KEPT -> R.string.editor_animated_warning_blocks
+    EditWarning.VIDEO_REENCODED -> R.string.editor_video_warning_video_codec
+    EditWarning.AUDIO_REENCODED -> R.string.editor_video_warning_audio_codec
+    EditWarning.DATE_NOT_KEPT -> R.string.editor_video_warning_date_lost
+    EditWarning.LOCATION_NOT_KEPT -> R.string.editor_video_warning_location_lost
 }
 
 private fun EditFailure.text(video: Boolean): Int = when (this) {
@@ -310,6 +330,8 @@ private fun EditFailure.text(video: Boolean): Int = when (this) {
     EditFailure.NO_SPACE -> R.string.editor_failure_no_space_plain
     EditFailure.ENCODE_FAILED -> if (video) R.string.editor_video_failure_encode else R.string.editor_failure_encode
     EditFailure.VERIFY_FAILED -> if (video) R.string.editor_video_failure_verify else R.string.editor_failure_verify
+    EditFailure.UNDECODABLE -> R.string.editor_video_failure_undecodable
+    EditFailure.AUDIO_UNDECODABLE -> R.string.editor_video_failure_audio_undecodable
 }
 
 private fun EditCommitFailure.text(video: Boolean): Int = when (this) {

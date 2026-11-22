@@ -3,7 +3,6 @@ package com.mudlej.mjgallery.feature.editor
 import androidx.lifecycle.SavedStateHandle
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.media.edit.CropEdge
-import com.mudlej.mjgallery.media.edit.EDITABLE_VIDEO_MIME_TYPES
 import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditFailure
@@ -71,6 +70,8 @@ class VideoEditorViewModelTest {
         assertEquals(EditorLoad.Failed(EditorLoadFailure.UNSUPPORTED), opened().state.value.load)
         engine.openFailure = EditError(EditFailure.NO_MEMORY, 9, 1)
         assertEquals(EditorLoad.Failed(EditorLoadFailure.NO_MEMORY, 9, 1), opened().state.value.load)
+        engine.openFailure = EditError(EditFailure.UNDECODABLE)
+        assertEquals(EditorLoad.Failed(EditorLoadFailure.UNDECODABLE), opened().state.value.load)
         engine.openFailure = null
         engine.source = videoSource(durationMs = 0)
         assertEquals(EditorLoad.Failed(EditorLoadFailure.UNREADABLE), opened().state.value.load)
@@ -335,13 +336,13 @@ class VideoEditorViewModelTest {
         assertTrue(session.closed)
     }
 
-    @Test fun `editable accepts the engine's video formats and nothing else`() {
-        assertEquals(setOf("video/mp4", "video/quicktime", "video/3gpp", "video/webm", "video/x-matroska"), EDITABLE_VIDEO_MIME_TYPES)
-        (EDITABLE_VIDEO_MIME_TYPES + "VIDEO/MP4").forEach {
+    @Test fun `every video is offered to the editor and its probe decides`() {
+        listOf("video/mp4", "video/quicktime", "video/3gpp", "video/webm", "video/x-matroska", "video/avi", "video/x-msvideo",
+            "video/mp2t", "video/x-flv", "VIDEO/MP4").forEach {
             assertTrue(editable(videoTile(mime = it)), it)
             assertTrue(FakeVideoEngine().supports(it), it)
         }
-        listOf("video/avi", "video/x-msvideo", "video/mp2t", "image/jpeg").forEach { assertFalse(editable(videoTile(mime = it)), it) }
+        listOf("image/jpeg", "application/octet-stream").forEach { assertFalse(editable(videoTile(mime = it)), it) }
         assertFalse(editable(tile(mime = "video/mp4", kind = MediaKind.IMAGE)))
     }
 

@@ -64,7 +64,9 @@ data class EditRecipe(
         isIdentity(source.width, source.height) && (video == null || video.isIdentity(source.durationMs))
 }
 
-enum class EditFailure { UNSUPPORTED, UNREADABLE, SOURCE_CHANGED, NO_MEMORY, NO_SPACE, ENCODE_FAILED, VERIFY_FAILED }
+enum class EditFailure {
+    UNSUPPORTED, UNREADABLE, SOURCE_CHANGED, NO_MEMORY, NO_SPACE, ENCODE_FAILED, VERIFY_FAILED, UNDECODABLE, AUDIO_UNDECODABLE,
+}
 
 data class EditError(val failure: EditFailure, val requiredBytes: Long = 0, val availableBytes: Long = 0)
 
@@ -77,6 +79,10 @@ enum class EditWarning {
     LOCATION_NOT_READABLE,
     COLOURS_REDUCED,
     EXTRA_BLOCKS_NOT_KEPT,
+    VIDEO_REENCODED,
+    AUDIO_REENCODED,
+    DATE_NOT_KEPT,
+    LOCATION_NOT_KEPT,
 }
 
 data class StillSource(

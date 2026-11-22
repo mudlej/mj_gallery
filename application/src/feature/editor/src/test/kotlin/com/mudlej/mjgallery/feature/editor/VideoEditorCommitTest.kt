@@ -225,6 +225,19 @@ class VideoEditorCommitTest {
         assertEquals(EditorExit(EditorResult(EditCommitMode.REPLACE, result)), model.state.value.exit)
     }
 
+    @Test fun `replace follows the format the plan writes, not a fixed MP4`() {
+        engine.outputMimeType = "video/webm"
+        val kept = models.video(engine, coordinator).apply { open(videoTile(mime = "video/webm")); idle(); setStart(2_000); commitTrim() }
+        kept.choosing()
+        assertEquals(ReplaceOffer.Available(EditCommitMode.REPLACE), kept.state.value.replace)
+        assertEquals("video/webm", kept.state.value.output?.mimeType)
+        kept.dismissCommit()
+        engine.outputMimeType = "video/mp4"
+        val converted = models.video(engine, coordinator).apply { open(videoTile(mime = "video/webm")); idle(); setStart(2_000); commitTrim() }
+        converted.choosing()
+        assertEquals(ReplaceOffer.Available(EditCommitMode.CONVERT), converted.state.value.replace)
+    }
+
     @Test fun `after allowing location access the open sheet asks for the warnings again`() {
         engine.warningsResult = arrow.core.Either.Right(setOf(EditWarning.LOCATION_NOT_READABLE))
         val model = edited()

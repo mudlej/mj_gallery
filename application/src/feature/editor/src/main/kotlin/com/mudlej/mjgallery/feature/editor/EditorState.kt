@@ -59,7 +59,7 @@ enum class ToneField(val light: Boolean) {
     }
 }
 
-enum class EditorLoadFailure { UNSUPPORTED, UNREADABLE, NO_MEMORY }
+enum class EditorLoadFailure { UNSUPPORTED, UNREADABLE, NO_MEMORY, UNDECODABLE }
 
 sealed interface EditorLoad {
     data object Loading : EditorLoad

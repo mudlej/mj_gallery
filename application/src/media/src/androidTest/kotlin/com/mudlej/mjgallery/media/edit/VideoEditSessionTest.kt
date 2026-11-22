@@ -43,7 +43,7 @@ class VideoEditSessionTest {
             assertTrue(session.source.durationMs in 3990..4100)
             assertEquals(1000.0 / 30, session.source.frameDurationMs, 0.01)
             assertTrue(session.source.hasAudio)
-            assertTrue(session.source.sameFormat)
+            assertEquals("video/mp4", session.source.sourceMimeType)
             assertEquals(setOf(EditWarning.LOCATION_NOT_READABLE), session.source.warnings)
         } finally {
             main { session.close() }

@@ -21,6 +21,7 @@ enum class ExternalEditRefusal(val offersApp: Boolean = false) {
     NOT_IN_LIBRARY,
     UNREADABLE,
     FORMAT,
+    CANNOT_PLAY,
     NEEDS_ACCESS(offersApp = true),
     NOT_ALLOWED(offersApp = true),
 }
@@ -92,6 +93,7 @@ class ExternalEditResolver(
     private val ownAuthorities: Set<String>,
     private val source: ExternalEditSource,
     private val editable: suspend (MediaTile) -> Boolean,
+    private val probe: suspend (MediaTile) -> ExternalEditRefusal? = { null },
 ) {
     suspend fun resolve(uri: EditUri?): ExternalEditOutcome = try {
         resolveChecked(uri)
@@ -127,7 +129,7 @@ class ExternalEditResolver(
             is EditRow.Found -> when {
                 !row.active || row.tile.key != key -> refused(ExternalEditRefusal.UNREADABLE)
                 !editable(row.tile) -> refused(ExternalEditRefusal.FORMAT)
-                else -> ExternalEditOutcome.Open(row.tile)
+                else -> probe(row.tile)?.let(::refused) ?: ExternalEditOutcome.Open(row.tile)
             }
         }
     }

@@ -307,11 +307,15 @@ fun ViewerScreen(
         val actionable = state.confirmed && !pager.isScrollInProgress &&
             state.pages.any { it.media.key == request.item.key && it.available }
         val video = model.video
-        val playing by remember(video, request.item.key) {
+        val gif = model.gif
+        val playing by remember(video, gif, request.item.key) {
             val key = request.item.key
-            if (video == null || key.kind != MediaKind.VIDEO) flowOf(false)
-            else video.state.map { it.plays(key) }.distinctUntilChanged()
-        }.collectAsStateWithLifecycle(video.plays(request.item.key))
+            when {
+                video != null && key.kind == MediaKind.VIDEO -> video.state.map { it.plays(key) }
+                gif != null && request.item.isGif() -> gif.state.map { it.controls(key) }
+                else -> flowOf(false)
+            }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(video.plays(request.item.key) || gif.controls(request.item.key))
         val subject = request.item
         val trimmable by produceState(false, subject.key, subject.generationModified, subject.size, onEdit != null) {
             value = onEdit != null && subject.isGif() && animatedEditable(subject)
@@ -343,6 +347,12 @@ fun ViewerScreen(
             .padding(bottom = if (chrome && !playing) ISLAND_CLEARANCE else 0.dp))
     }
 }
+
+private fun ViewerGifState.controls(key: com.mudlej.mjgallery.domain.media.MediaKey) =
+    this.key == key && animated == true && failure == null
+
+private fun com.mudlej.mjgallery.media.AnimatedMediaEngine?.controls(key: com.mudlej.mjgallery.domain.media.MediaKey) =
+    this?.state?.value?.controls(key) == true
 
 private fun ViewerVideoState.plays(key: com.mudlej.mjgallery.domain.media.MediaKey) =
     key.kind == MediaKind.VIDEO && this.key == key && playbackRequested
