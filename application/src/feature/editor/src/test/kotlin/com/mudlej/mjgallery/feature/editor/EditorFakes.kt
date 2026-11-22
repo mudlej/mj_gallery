@@ -13,6 +13,7 @@ import com.mudlej.mjgallery.domain.diagnostics.OperationId
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommit
 import com.mudlej.mjgallery.library.EditCommitCoordinator
@@ -86,14 +87,18 @@ internal class FakeEngine : StillEditEngine {
 
     override fun supports(mimeType: String) = true
 
-    override suspend fun open(item: MediaTile, maxPreviewWidth: Int, maxPreviewHeight: Int): Either<EditError, StillEditSession> {
+    val subjects = mutableListOf<EditSubject>()
+
+    override suspend fun open(item: EditSubject, maxPreviewWidth: Int, maxPreviewHeight: Int): Either<EditError, StillEditSession> {
+        subjects += item
         opened += maxPreviewWidth to maxPreviewHeight
         openFailure?.let { return it.left() }
         return FakeSession(source).also { sessions += it }.right()
     }
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy, output: StillOutputChoice,
+    override suspend fun export(item: EditSubject, recipe: EditRecipe, metadata: EditMetadataPolicy, output: StillOutputChoice,
         onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
+        subjects += item
         exports += recipe
         policies += metadata
         outputs += output
@@ -134,14 +139,18 @@ internal class FakeCoordinator : EditCommitCoordinator {
         return consent
     }
 
-    override suspend fun replaceMode(source: MediaTile, outputMimeType: String): Either<EditCommitFailure, EditCommitMode> =
-        offer ?: editReplaceMode(source.mimeType, outputMimeType).right()
+    val offers = mutableListOf<MediaTile>()
+
+    override suspend fun replaceMode(source: MediaTile, outputMimeType: String): Either<EditCommitFailure, EditCommitMode> {
+        offers += source
+        return offer ?: editReplaceMode(source.mimeType, outputMimeType).right()
+    }
 
     override suspend fun commit(request: EditCommitRequest): Either<EditCommitFailure, OperationId> {
         requests += request
         commitGate?.await()
         commitResult.onRight { id ->
-            progress(id).value = EditCommit(id, request.mode, EditCommitPhase.ACCEPTED, request.source.key, request.source.displayName)
+            progress(id).value = EditCommit(id, request.mode, EditCommitPhase.ACCEPTED, (request.source as? EditSubject.Library)?.tile?.key, request.source.displayName)
         }
         return commitResult
     }

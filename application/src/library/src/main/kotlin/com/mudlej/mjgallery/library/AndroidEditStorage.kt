@@ -197,7 +197,7 @@ internal class AndroidEditStorage @Inject constructor(
             }
         }
         val written = EditDigest(count, hash.digest().hex())
-        if (count != row.sourceSize) return@call Either.Left(EditCommitFailure.SOURCE_CHANGED)
+        if (count != row.originalSize) return@call Either.Left(EditCommitFailure.SOURCE_CHANGED)
         if (FileInputStream(target).use { digestOf(it) } != written) return@call Either.Left(EditCommitFailure.VERIFY_FAILED)
         Either.Right(target.path to written)
     }
@@ -209,8 +209,8 @@ internal class AndroidEditStorage @Inject constructor(
     }
 
     override suspend fun prepareWrite(row: EditCommitEntity, guard: EditGuard?) = call {
-        gates.withVolume(row.sourceVolume) {
-            val current = exact.stable(row.key, row.sourceVersion)
+        gates.withVolume(row.key.volumeName) {
+            val current = exact.stable(row.key, row.originalVersion)
             if (current is Either.Left) return@withVolume Either.Left(current.value.edit())
             val before = (current as Either.Right).value ?: return@withVolume Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE)
             if (before.isPending || before.isTrashed) return@withVolume Either.Left(EditCommitFailure.SOURCE_CHANGED)
@@ -224,7 +224,7 @@ internal class AndroidEditStorage @Inject constructor(
     override suspend fun write(row: EditCommitEntity, path: String, since: Long): Either<EditWriteFailure, EditDigest> = withContext(io) {
         var opened = false
         try {
-            val current = exact.stable(row.key, row.sourceVersion).getOrNull()
+            val current = exact.stable(row.key, row.originalVersion).getOrNull()
             if (current == null || current.generationModified != since || current.isPending || current.isTrashed) {
                 return@withContext Either.Left(EditWriteFailure(EditCommitFailure.SOURCE_CHANGED, false))
             }
@@ -258,7 +258,7 @@ internal class AndroidEditStorage @Inject constructor(
     private suspend fun scanned(row: EditCommitEntity, after: Long?): Either<EditCommitFailure, StagedMedia?> {
         var attempt = 0
         while (true) {
-            val current = exact.stable(row.key, row.sourceVersion)
+            val current = exact.stable(row.key, row.originalVersion)
             if (current is Either.Left) return Either.Left(current.value.edit())
             val value = (current as Either.Right).value
             if (after == null || value == null || value.generationModified > after || ++attempt >= SCAN_ATTEMPTS) return Either.Right(value)
@@ -269,7 +269,7 @@ internal class AndroidEditStorage @Inject constructor(
     override suspend fun verify(row: EditCommitEntity, expected: EditDigest, after: Long?) = call {
         val uri = row.key.shareUri()
         repeat(VERIFY_ATTEMPTS) { attempt ->
-            val read = exact.stable(row.key, row.sourceVersion)
+            val read = exact.stable(row.key, row.originalVersion)
             if (read is Either.Left && read.value == ExactFailure.CHANGED) return@call Either.Left(EditCommitFailure.SOURCE_CHANGED)
             val before = if (read is Either.Right) read.value ?: return@call Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE) else null
             if (before != null && (before.isPending || before.isTrashed)) return@call Either.Left(EditCommitFailure.VERIFY_FAILED)
@@ -278,7 +278,7 @@ internal class AndroidEditStorage @Inject constructor(
                 carryCaptureDate(row, uri, before)
                 if (providerBytes(uri) != expected) return@call Either.Left(EditCommitFailure.VERIFY_FAILED)
                 if (stableSource(row) == before) {
-                    exact.projectEventually(row.key, row.sourceVersion) {
+                    exact.projectEventually(row.key, row.originalVersion) {
                         it != null && !it.isPending && !it.isTrashed && it.size == expected.bytes
                     }
                     return@call Either.Right(Unit)
@@ -299,15 +299,15 @@ internal class AndroidEditStorage @Inject constructor(
         }
     }
 
-    private suspend fun stableSource(row: EditCommitEntity) = exact.stable(row.key, row.sourceVersion).getOrNull()
+    private suspend fun stableSource(row: EditCommitEntity) = exact.stable(row.key, row.originalVersion).getOrNull()
 
     private suspend fun carryCaptureDate(row: EditCommitEntity, uri: Uri, current: StagedMedia) {
         if (row.kind != MediaKind.IMAGE.name) return
         if (row.policy == EditMetadataPolicy.REMOVE) {
-            dates { delete(row.sourceVolume, MediaKind.IMAGE, listOf(row.sourceId)) }
+            dates { delete(row.key.volumeName, MediaKind.IMAGE, listOf(row.key.mediaStoreId)) }
             return
         }
-        val cached = dates { find(row.sourceVolume, MediaKind.IMAGE, row.sourceId) } ?: return
+        val cached = dates { find(row.key.volumeName, MediaKind.IMAGE, row.key.mediaStoreId) } ?: return
         val modified = modifiedSeconds(uri) ?: return
         if (!cached.matches(modified, current.size)) dates { upsert(listOf(cached.copy(dateModifiedSeconds = modified, size = current.size))) }
     }
@@ -319,8 +319,9 @@ internal class AndroidEditStorage @Inject constructor(
             dates { delete(volume, MediaKind.IMAGE, listOf(ContentUris.parseId(output))) }
             return
         }
-        val source = dates { find(row.sourceVolume, MediaKind.IMAGE, row.sourceId) } ?: return
-        if (!source.matches(modifiedSeconds(row.key.shareUri()) ?: return, row.sourceSize)) return
+        val original = row.sourceKey ?: return
+        val source = dates { find(original.volumeName, MediaKind.IMAGE, original.mediaStoreId) } ?: return
+        if (!source.matches(modifiedSeconds(original.shareUri()) ?: return, row.originalSize)) return
         val modified = modifiedSeconds(output) ?: return
         dates { upsert(listOf(source.copy(volumeName = volume, mediaStoreId = ContentUris.parseId(output),
             dateModifiedSeconds = modified, size = row.stagedBytes))) }
@@ -329,7 +330,7 @@ internal class AndroidEditStorage @Inject constructor(
     private suspend fun carryHidden(row: EditCommitEntity, dateAdded: Long) {
         if (row.mode != EditCommitMode.CONVERT.name) return
         val hidden = database.hiddenDao()
-        if (hidden.hiddenIds(row.sourceVolume, row.mediaKind, listOf(row.sourceId)).isEmpty()) return
+        if (hidden.hiddenIds(row.key.volumeName, row.mediaKind, listOf(row.key.mediaStoreId)).isEmpty()) return
         hidden.upsert(HiddenItemEntity(row.target.volumeName, row.mediaKind, row.outputId!!, dateAdded, System.currentTimeMillis()))
     }
 

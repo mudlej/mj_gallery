@@ -176,6 +176,7 @@ private fun MetadataSwitch(policy: EditMetadataPolicy, onChange: (EditMetadataPo
 
 private fun SaveFacts.replaceDetail(denied: Boolean, granted: Boolean): Int = when (val offer = replace) {
     ReplaceOffer.Checking -> R.string.editor_replace_checking
+    ReplaceOffer.CopyOnly -> R.string.editor_copy_only
     is ReplaceOffer.Unavailable ->
         if (offer.reason == EditCommitFailure.FOLDER_LOCKED) R.string.editor_replace_folder_locked else R.string.editor_replace_unavailable_now
     is ReplaceOffer.Available -> if (offer.mode == EditCommitMode.CONVERT) when {
@@ -231,8 +232,14 @@ private fun EditorCommitSheet(facts: SaveFacts, actions: CommitActions) {
             CommitChoice(stringResource(R.string.editor_save_copy), stringResource(if (facts.video)
                 R.string.editor_video_save_copy_detail else R.string.editor_save_copy_detail),
                 enabled = true, tag = "editor-save-copy", onClick = actions::chooseCopy)
-            CommitChoice(stringResource(R.string.editor_replace), stringResource(facts.replaceDetail(facts.location == ReplaceLocation.DENIED,
-                granted), facts.formatName()), enabled = facts.replace is ReplaceOffer.Available, tag = "editor-replace", onClick = { actions.chooseReplace(granted) })
+            if (facts.replace == ReplaceOffer.CopyOnly) {
+                Text(stringResource(R.string.editor_copy_only), Modifier.testTag("editor-copy-only"), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                CommitChoice(stringResource(R.string.editor_replace), stringResource(facts.replaceDetail(facts.location == ReplaceLocation.DENIED,
+                    granted), facts.formatName()), enabled = facts.replace is ReplaceOffer.Available, tag = "editor-replace",
+                    onClick = { actions.chooseReplace(granted) })
+            }
             TextButton(onClick = actions::dismissCommit, Modifier.align(Alignment.End).testTag("editor-commit-cancel")) {
                 Text(stringResource(R.string.editor_cancel))
             }

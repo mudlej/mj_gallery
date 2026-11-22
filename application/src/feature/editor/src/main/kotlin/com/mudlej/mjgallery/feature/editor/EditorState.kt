@@ -4,7 +4,7 @@ import android.content.IntentSender
 import android.graphics.Bitmap
 import com.mudlej.mjgallery.domain.diagnostics.OperationId
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
-import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.library.EditCommitFailure
 import com.mudlej.mjgallery.library.EditCommitMode
 import com.mudlej.mjgallery.media.edit.EditCrop
@@ -98,6 +98,7 @@ sealed interface ReplaceOffer {
     data object Checking : ReplaceOffer
     data class Available(val mode: EditCommitMode) : ReplaceOffer
     data class Unavailable(val reason: EditCommitFailure) : ReplaceOffer
+    data object CopyOnly : ReplaceOffer
 }
 
 enum class ReplaceLocation { NONE, REQUESTED, WAITING, DENIED }
@@ -105,7 +106,7 @@ enum class ReplaceLocation { NONE, REQUESTED, WAITING, DENIED }
 enum class EditorMessage { CONSENT_DENIED, CONSENT_UNAVAILABLE, EXPORT_CANCELLED }
 
 data class EditorState(
-    val item: MediaTile? = null,
+    val item: EditSubject? = null,
     val load: EditorLoad = EditorLoad.Loading,
     val source: StillSource? = null,
     val recipe: EditRecipe? = null,

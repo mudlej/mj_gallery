@@ -12,6 +12,7 @@ import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditRecipe
@@ -73,17 +74,17 @@ internal class DeviceVideoEngine(private val source: VideoSource, private val wa
 
     override fun supports(mimeType: String) = true
 
-    override suspend fun check(item: MediaTile): EditError? = openFailure
+    override suspend fun check(item: EditSubject): EditError? = openFailure
 
-    override suspend fun open(item: MediaTile): Either<EditError, VideoEditSession> =
+    override suspend fun open(item: EditSubject): Either<EditError, VideoEditSession> =
         openFailure?.left() ?: DeviceVideoSession(source).also { session = it }.right()
 
-    override suspend fun planSave(item: MediaTile, recipe: EditRecipe): Either<EditError, VideoSavePlan> =
+    override suspend fun planSave(item: EditSubject, recipe: EditRecipe): Either<EditError, VideoSavePlan> =
         VideoSavePlan(warnings, output, "video/x-vnd.on2.vp9", "audio/opus").right()
 
     var cancelledOutside = false
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: com.mudlej.mjgallery.domain.media.EditMetadataPolicy,
+    override suspend fun export(item: EditSubject, recipe: EditRecipe, metadata: com.mudlej.mjgallery.domain.media.EditMetadataPolicy,
         onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
         if (cancelledOutside) throw kotlin.coroutines.cancellation.CancellationException("notification Cancel")
         awaitCancellation()

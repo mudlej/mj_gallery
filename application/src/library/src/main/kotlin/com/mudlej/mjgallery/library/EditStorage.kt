@@ -68,8 +68,12 @@ internal class RoomEditJournal @Inject constructor(private val database: Library
     override suspend fun put(row: EditCommitEntity) = dao.put(row)
     override suspend fun claimant(key: MediaKey) = dao.claimant(key.volumeName, key.kind.name, key.mediaStoreId)
     override suspend fun accept(row: EditCommitEntity) = database.withTransaction {
-        if (dao.claimant(row.sourceVolume, row.kind, row.sourceId) != null) return@withTransaction false
-        dao.claim(MutationKeyClaimEntity(row.sourceVolume, row.kind, row.sourceId, row.operationId))
+        val volume = row.sourceVolume
+        val id = row.sourceId
+        if (volume != null && id != null) {
+            if (dao.claimant(volume, row.kind, id) != null) return@withTransaction false
+            dao.claim(MutationKeyClaimEntity(volume, row.kind, id, row.operationId))
+        }
         dao.put(row)
         true
     }
@@ -98,14 +102,21 @@ internal enum class EditStep(val phase: EditCommitPhase) {
 }
 
 internal val EditCommitEntity.step get() = EditStep.valueOf(phase)
-internal val EditCommitEntity.key get() = MediaKey.create(sourceVolume, MediaKind.valueOf(kind), sourceId).getOrNull()!!
+internal val EditCommitEntity.sourceKey: MediaKey? get() {
+    val volume = sourceVolume ?: return null
+    return MediaKey.create(volume, MediaKind.valueOf(kind), sourceId ?: return null).getOrNull()
+}
+internal val EditCommitEntity.imported get() = sourceKey == null
+internal val EditCommitEntity.key get() = checkNotNull(sourceKey) { "No library source" }
+internal val EditCommitEntity.originalSize get() = checkNotNull(sourceSize) { "No library source" }
+internal val EditCommitEntity.originalVersion get() = checkNotNull(sourceVersion) { "No library source" }
 internal val EditCommitEntity.staged get() = EditDigest(stagedBytes, stagedSha256)
-internal val EditCommitEntity.backup get() = backupSha256?.let { EditDigest(sourceSize, it) }
+internal val EditCommitEntity.backup get() = backupSha256?.let { EditDigest(originalSize, it) }
 internal fun EditCommitEntity.at(step: EditStep) = copy(phase = step.name)
 internal val EditCommitEntity.policy get() = EditMetadataPolicy.valueOf(metadataPolicy)
 internal val EditCommitEntity.target get() = if (mode == EditCommitMode.REPLACE.name) FolderId(EDIT_COPY_VOLUME, EDIT_COPY_ALBUM_PATH)
     else FolderId(targetVolume!!, targetPath!!)
-internal fun EditCommitEntity.asOriginal() = copy(stagedPath = backupPath!!, stagedBytes = sourceSize, stagedSha256 = backupSha256!!,
+internal fun EditCommitEntity.asOriginal() = copy(stagedPath = backupPath!!, stagedBytes = originalSize, stagedSha256 = backupSha256!!,
     metadataPolicy = EditMetadataPolicy.KEEP.name)
 internal fun EditCommitEntity.copyName(): String {
     val base = sourceName.lastIndexOf('.').takeIf { it > 0 }?.let { sourceName.substring(0, it) } ?: sourceName

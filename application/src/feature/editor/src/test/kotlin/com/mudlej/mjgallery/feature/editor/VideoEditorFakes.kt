@@ -9,6 +9,7 @@ import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditRecipe
@@ -100,22 +101,26 @@ internal class FakeVideoEngine : VideoEditEngine {
 
     override fun supports(mimeType: String) = mimeType.lowercase().startsWith("video/")
 
-    override suspend fun check(item: MediaTile): EditError? = checkResult
+    override suspend fun check(item: EditSubject): EditError? = checkResult
 
-    override suspend fun open(item: MediaTile): Either<EditError, VideoEditSession> {
+    val subjects = mutableListOf<EditSubject>()
+
+    override suspend fun open(item: EditSubject): Either<EditError, VideoEditSession> {
+        subjects += item
         openFailure?.let { return it.left() }
         return FakeVideoSession(source, events).also { sessions += it }.right()
     }
 
-    override suspend fun planSave(item: MediaTile, recipe: EditRecipe): Either<EditError, VideoSavePlan> {
+    override suspend fun planSave(item: EditSubject, recipe: EditRecipe): Either<EditError, VideoSavePlan> {
         events += "warnings"
         warningRequests += recipe
         warningsGate?.await()
         return warningsResult.map { VideoSavePlan(it, outputMimeType, "video/avc", "audio/mp4a-latm") }
     }
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
+    override suspend fun export(item: EditSubject, recipe: EditRecipe, metadata: EditMetadataPolicy,
         onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
+        subjects += item
         events += "export"
         exports += recipe
         policies += metadata

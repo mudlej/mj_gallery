@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.feature.editor
 
 import androidx.lifecycle.SavedStateHandle
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditCrop
@@ -282,12 +283,12 @@ class EditorViewModelTest {
     @Test fun `the saved item fields round trip and malformed ones are refused`() {
         val item = tile(42)
         val fields = item.editorFields()
-        assertEquals(item, editorItem { fields[it] })
+        assertEquals(EditSubject.Library(item), editorItem { fields[it] })
         assertNull(editorItem { if (it == "width") -1 else fields[it] })
         assertNull(editorItem { if (it == "size") 3 else fields[it] })
         assertNull(editorItem { if (it == "key") byteArrayOf(9) else fields[it] })
         val restored = models.editor(engine, coordinator, SavedStateHandle(fields.mapKeys { "editor.item.${it.key}" }))
-        assertEquals(item, restored.state.value.item)
+        assertEquals(EditSubject.Library(item), restored.state.value.item)
     }
 
     @Test fun `editable accepts the still formats the engine supports and nothing else`() {

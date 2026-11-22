@@ -1,7 +1,7 @@
 package com.mudlej.mjgallery.feature.editor
 
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
-import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.EditGeometry
 import com.mudlej.mjgallery.media.edit.EditOrientation
@@ -18,7 +18,7 @@ import kotlin.math.min
 enum class VideoEditorTool { TRIM, CROP, AUDIO }
 
 data class VideoEditorState(
-    val item: MediaTile? = null,
+    val item: EditSubject? = null,
     val load: EditorLoad = EditorLoad.Loading,
     val source: VideoSource? = null,
     val recipe: EditRecipe? = null,

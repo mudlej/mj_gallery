@@ -6,6 +6,7 @@ import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.media.edit.AnimatedEditEngine
 import com.mudlej.mjgallery.media.edit.AnimatedEditSession
@@ -76,22 +77,26 @@ internal class FakeAnimatedEngine : AnimatedEditEngine {
 
     override fun supports(mimeType: String) = mimeType.equals(GIF_MIME_TYPE, ignoreCase = true)
 
-    override suspend fun probe(item: MediaTile): Either<AnimatedFailure, AnimatedSource> =
+    override suspend fun probe(item: EditSubject): Either<AnimatedFailure, AnimatedSource> =
         openFailure?.left() ?: FakeAnimatedSession(frames).source.right()
 
-    override suspend fun open(item: MediaTile): Either<AnimatedFailure, AnimatedEditSession> {
+    val subjects = mutableListOf<EditSubject>()
+
+    override suspend fun open(item: EditSubject): Either<AnimatedFailure, AnimatedEditSession> {
+        subjects += item
         events += "open"
         openFailure?.let { return it.left() }
         return FakeAnimatedSession(frames).also { sessions += it }.right()
     }
 
-    override suspend fun warnings(item: MediaTile, kept: IntRange): Either<EditError, Set<EditWarning>> {
+    override suspend fun warnings(item: EditSubject, kept: IntRange): Either<EditError, Set<EditWarning>> {
         events += "warnings"
         warningRequests += kept
         return warningsResult
     }
 
-    override suspend fun export(item: MediaTile, kept: IntRange, metadata: EditMetadataPolicy): Either<EditError, StagedEdit> {
+    override suspend fun export(item: EditSubject, kept: IntRange, metadata: EditMetadataPolicy): Either<EditError, StagedEdit> {
+        subjects += item
         events += "export"
         exports += kept to metadata
         exportGate?.await()

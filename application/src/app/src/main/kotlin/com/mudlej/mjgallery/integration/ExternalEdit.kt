@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.integration
 
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
@@ -13,13 +14,17 @@ enum class MediaPath(val kind: MediaKind?) { IMAGES(MediaKind.IMAGE), VIDEO(Medi
 sealed interface EditUriTarget {
     data class Media(val volume: String, val path: MediaPath, val id: Long) : EditUriTarget
     data object Document : EditUriTarget
+    data object Foreign : EditUriTarget
     data class Refused(val reason: ExternalEditRefusal) : EditUriTarget
 }
 
 enum class ExternalEditRefusal(val offersApp: Boolean = false) {
     UNSUPPORTED,
-    NOT_IN_LIBRARY,
     UNREADABLE,
+    TOO_LARGE,
+    NO_SPACE,
+    PROVIDER_FAILED,
+    PROVIDER_STALLED,
     FORMAT,
     CANNOT_PLAY,
     NEEDS_ACCESS(offersApp = true),
@@ -27,8 +32,9 @@ enum class ExternalEditRefusal(val offersApp: Boolean = false) {
 }
 
 sealed interface ExternalEditOutcome {
-    data class Open(val item: MediaTile) : ExternalEditOutcome
-    data class Refused(val reason: ExternalEditRefusal) : ExternalEditOutcome
+    data class Open(val item: EditSubject) : ExternalEditOutcome
+    data class Refused(val reason: ExternalEditRefusal, val capBytes: Long = 0) : ExternalEditOutcome
+    data object Foreign : ExternalEditOutcome
 }
 
 data class EditAccess(val managementMissing: Boolean, val images: MediaGrant, val videos: MediaGrant) {
@@ -71,7 +77,7 @@ fun classifyEditUri(uri: EditUri, ownAuthorities: Set<String>): EditUriTarget {
     return when (authority) {
         MEDIA_AUTHORITY -> mediaTarget(uri.segments)
         in DOCUMENT_AUTHORITIES -> EditUriTarget.Document
-        else -> EditUriTarget.Refused(ExternalEditRefusal.NOT_IN_LIBRARY)
+        else -> EditUriTarget.Foreign
     }
 }
 
@@ -92,11 +98,22 @@ private fun mediaTarget(segments: List<String>): EditUriTarget {
 class ExternalEditResolver(
     private val ownAuthorities: Set<String>,
     private val source: ExternalEditSource,
-    private val editable: suspend (MediaTile) -> Boolean,
-    private val probe: suspend (MediaTile) -> ExternalEditRefusal? = { null },
+    private val editable: suspend (EditSubject) -> Boolean,
+    private val probe: suspend (EditSubject) -> ExternalEditRefusal? = { null },
 ) {
-    suspend fun resolve(uri: EditUri?): ExternalEditOutcome = try {
-        resolveChecked(uri)
+    suspend fun resolve(uri: EditUri?): ExternalEditOutcome = guarded { resolveChecked(uri) }
+
+    suspend fun check(subject: EditSubject.Imported): ExternalEditOutcome = guarded {
+        val access = source.access()
+        when {
+            access.managementMissing || access.of(subject.kind) == MediaGrant.DENIED -> refused(ExternalEditRefusal.NEEDS_ACCESS)
+            !editable(subject) -> refused(ExternalEditRefusal.FORMAT)
+            else -> probe(subject)?.let(::refused) ?: ExternalEditOutcome.Open(subject)
+        }
+    }
+
+    private suspend fun guarded(block: suspend () -> ExternalEditOutcome): ExternalEditOutcome = try {
+        block()
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (_: RuntimeException) {
@@ -111,11 +128,12 @@ class ExternalEditResolver(
         if (access.managementMissing || (access.images == MediaGrant.DENIED && access.videos == MediaGrant.DENIED)) {
             return refused(ExternalEditRefusal.NEEDS_ACCESS)
         }
+        if (target == EditUriTarget.Foreign) return ExternalEditOutcome.Foreign
         if (target == EditUriTarget.Document) {
             target = source.documentMediaUri()?.let { classifyEditUri(it, ownAuthorities) } ?: EditUriTarget.Document
             if (target is EditUriTarget.Refused) return refused(target.reason)
         }
-        val media = target as? EditUriTarget.Media ?: return refused(ExternalEditRefusal.NOT_IN_LIBRARY)
+        val media = target as? EditUriTarget.Media ?: return ExternalEditOutcome.Foreign
         media.path.kind?.let { if (access.of(it) == MediaGrant.DENIED) return refused(ExternalEditRefusal.NEEDS_ACCESS) }
         val located = media.path.kind?.takeIf { media.volume != ANY_EXTERNAL }?.let { LocatedMedia(media.volume, it) }
             ?: source.locate(media.volume, media.path, media.id) ?: return refused(unseen(access, media.path.kind))
@@ -128,8 +146,8 @@ class ExternalEditResolver(
             EditRow.Denied -> refused(ExternalEditRefusal.NEEDS_ACCESS)
             is EditRow.Found -> when {
                 !row.active || row.tile.key != key -> refused(ExternalEditRefusal.UNREADABLE)
-                !editable(row.tile) -> refused(ExternalEditRefusal.FORMAT)
-                else -> probe(row.tile)?.let(::refused) ?: ExternalEditOutcome.Open(row.tile)
+                !editable(EditSubject.Library(row.tile)) -> refused(ExternalEditRefusal.FORMAT)
+                else -> probe(EditSubject.Library(row.tile))?.let(::refused) ?: ExternalEditOutcome.Open(EditSubject.Library(row.tile))
             }
         }
     }

@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.media.edit
 import android.graphics.Bitmap
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import java.io.File
 
@@ -140,10 +141,17 @@ interface StillEditSession : AutoCloseable {
 interface StillEditEngine {
     fun supports(mimeType: String): Boolean
 
-    suspend fun open(item: MediaTile, maxPreviewWidth: Int, maxPreviewHeight: Int): Either<EditError, StillEditSession>
+    suspend fun open(subject: EditSubject, maxPreviewWidth: Int, maxPreviewHeight: Int): Either<EditError, StillEditSession>
+
+    suspend fun open(item: MediaTile, maxPreviewWidth: Int, maxPreviewHeight: Int) =
+        open(EditSubject.Library(item), maxPreviewWidth, maxPreviewHeight)
+
+    suspend fun export(subject: EditSubject, recipe: EditRecipe, metadata: EditMetadataPolicy,
+        output: StillOutputChoice = StillOutputChoice.PLANNED, onProgress: (Int?) -> Unit = {}): Either<EditError, StagedEdit>
 
     suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
-        output: StillOutputChoice = StillOutputChoice.PLANNED, onProgress: (Int?) -> Unit = {}): Either<EditError, StagedEdit>
+        output: StillOutputChoice = StillOutputChoice.PLANNED, onProgress: (Int?) -> Unit = {}) =
+        export(EditSubject.Library(item), recipe, metadata, output, onProgress)
 
     suspend fun discard(staged: StagedEdit)
 }

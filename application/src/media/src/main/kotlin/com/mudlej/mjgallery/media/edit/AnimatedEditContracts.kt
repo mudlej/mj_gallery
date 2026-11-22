@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.media.edit
 import android.graphics.Bitmap
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import kotlinx.coroutines.flow.StateFlow
 
@@ -27,13 +28,18 @@ interface AnimatedEditSession : TrimPreview, AutoCloseable {
 interface AnimatedEditEngine {
     fun supports(mimeType: String): Boolean
 
-    suspend fun probe(item: MediaTile): Either<AnimatedFailure, AnimatedSource>
+    suspend fun probe(subject: EditSubject): Either<AnimatedFailure, AnimatedSource>
 
-    suspend fun open(item: MediaTile): Either<AnimatedFailure, AnimatedEditSession>
+    suspend fun open(subject: EditSubject): Either<AnimatedFailure, AnimatedEditSession>
 
-    suspend fun warnings(item: MediaTile, kept: IntRange): Either<EditError, Set<EditWarning>>
+    suspend fun warnings(subject: EditSubject, kept: IntRange): Either<EditError, Set<EditWarning>>
 
-    suspend fun export(item: MediaTile, kept: IntRange, metadata: EditMetadataPolicy): Either<EditError, StagedEdit>
+    suspend fun export(subject: EditSubject, kept: IntRange, metadata: EditMetadataPolicy): Either<EditError, StagedEdit>
+
+    suspend fun probe(item: MediaTile) = probe(EditSubject.Library(item))
+    suspend fun open(item: MediaTile) = open(EditSubject.Library(item))
+    suspend fun warnings(item: MediaTile, kept: IntRange) = warnings(EditSubject.Library(item), kept)
+    suspend fun export(item: MediaTile, kept: IntRange, metadata: EditMetadataPolicy) = export(EditSubject.Library(item), kept, metadata)
 
     suspend fun discard(staged: StagedEdit)
 }

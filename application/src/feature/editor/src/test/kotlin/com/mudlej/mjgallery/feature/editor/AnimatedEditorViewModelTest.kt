@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.feature.editor
 
 import androidx.lifecycle.SavedStateHandle
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.media.edit.AnimatedFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -160,7 +161,7 @@ class AnimatedEditorViewModelTest {
         first.commitTrim()
         first.undo()
         val restored = models.animated(engine, coordinator, saved)
-        assertEquals(gifTile(), restored.state.value.item)
+        assertEquals(EditSubject.Library(gifTile()), restored.state.value.item)
         restored.open(gifTile())
         idle()
         assertEquals(TrimSpan(150, 550), restored.trim)

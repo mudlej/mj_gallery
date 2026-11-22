@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import kotlin.math.ceil
 import kotlin.math.max
@@ -78,13 +79,19 @@ interface VideoEditSession : TrimPreview, AutoCloseable {
 interface VideoEditEngine {
     fun supports(mimeType: String): Boolean
 
-    suspend fun check(item: MediaTile): EditError?
+    suspend fun check(subject: EditSubject): EditError?
 
-    suspend fun open(item: MediaTile): Either<EditError, VideoEditSession>
+    suspend fun open(subject: EditSubject): Either<EditError, VideoEditSession>
 
-    suspend fun planSave(item: MediaTile, recipe: EditRecipe): Either<EditError, VideoSavePlan>
+    suspend fun planSave(subject: EditSubject, recipe: EditRecipe): Either<EditError, VideoSavePlan>
 
-    suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy, onProgress: (Int?) -> Unit): Either<EditError, StagedEdit>
+    suspend fun export(subject: EditSubject, recipe: EditRecipe, metadata: EditMetadataPolicy, onProgress: (Int?) -> Unit): Either<EditError, StagedEdit>
+
+    suspend fun check(item: MediaTile) = check(EditSubject.Library(item))
+    suspend fun open(item: MediaTile) = open(EditSubject.Library(item))
+    suspend fun planSave(item: MediaTile, recipe: EditRecipe) = planSave(EditSubject.Library(item), recipe)
+    suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy, onProgress: (Int?) -> Unit) =
+        export(EditSubject.Library(item), recipe, metadata, onProgress)
 
     suspend fun discard(staged: StagedEdit)
 }

@@ -10,6 +10,7 @@ import com.mudlej.mjgallery.domain.diagnostics.OperationId
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommit
 import com.mudlej.mjgallery.library.EditCommitCoordinator
@@ -50,7 +51,7 @@ internal class DeviceEngine(private val source: StillSource, private val exportR
 
     override fun supports(mimeType: String) = true
 
-    override suspend fun open(item: MediaTile, maxPreviewWidth: Int, maxPreviewHeight: Int): Either<EditError, StillEditSession> =
+    override suspend fun open(item: EditSubject, maxPreviewWidth: Int, maxPreviewHeight: Int): Either<EditError, StillEditSession> =
         object : StillEditSession {
             override val source = this@DeviceEngine.source
             override val original = bitmap(Color.DKGRAY)
@@ -59,7 +60,7 @@ internal class DeviceEngine(private val source: StillSource, private val exportR
             override fun close() = Unit
         }.right()
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy, output: StillOutputChoice,
+    override suspend fun export(item: EditSubject, recipe: EditRecipe, metadata: EditMetadataPolicy, output: StillOutputChoice,
         onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
         exportResult?.let { return it }
         onProgress(42)

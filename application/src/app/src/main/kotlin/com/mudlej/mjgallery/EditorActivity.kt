@@ -17,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjPalette
 import com.mudlej.mjgallery.design.MjThemeMode
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.feature.editor.AnimatedEditorRoute
@@ -27,6 +28,7 @@ import com.mudlej.mjgallery.feature.editor.EditorRoute
 import com.mudlej.mjgallery.feature.editor.EditorViewModel
 import com.mudlej.mjgallery.feature.editor.VideoEditorRoute
 import com.mudlej.mjgallery.feature.editor.VideoEditorViewModel
+import com.mudlej.mjgallery.media.edit.EditInbox
 import com.mudlej.mjgallery.feature.editor.toBundle
 import com.mudlej.mjgallery.feature.editor.toEditorBundle
 import com.mudlej.mjgallery.feature.editor.toEditorItem
@@ -42,6 +44,7 @@ class EditorActivity : AppCompatActivity() {
     private val video: VideoEditorViewModel by viewModels()
     private val animated: AnimatedEditorViewModel by viewModels()
     @Inject lateinit var eligibility: EditorEligibility
+    @Inject lateinit var inbox: EditInbox
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -53,7 +56,11 @@ class EditorActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
-        val isVideo = item.key.kind == MediaKind.VIDEO
+        lifecycleScope.launch {
+            inbox.touch(item)
+            inbox.sweep(keep = item)
+        }
+        val isVideo = item.kind == MediaKind.VIDEO
         val isAnimated = eligibility.animatedEditor(item)
         when {
             isVideo -> video.open(item)
@@ -92,7 +99,9 @@ class EditorActivity : AppCompatActivity() {
     companion object {
         private const val EXTRA_ITEM = "com.mudlej.mjgallery.EDITOR_ITEM"
         const val EXTRA_RESULT = "com.mudlej.mjgallery.EDITOR_RESULT"
-        fun intent(context: Context, item: MediaTile): Intent =
-            Intent(context, EditorActivity::class.java).putExtra(EXTRA_ITEM, item.toEditorBundle())
+        fun intent(context: Context, item: MediaTile): Intent = intent(context, EditSubject.Library(item))
+
+        fun intent(context: Context, subject: EditSubject): Intent =
+            Intent(context, EditorActivity::class.java).putExtra(EXTRA_ITEM, subject.toEditorBundle())
     }
 }

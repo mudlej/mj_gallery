@@ -5,7 +5,8 @@ import androidx.lifecycle.SavedStateHandle
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.diagnostics.OperationId
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
-import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.EditSubject
+import com.mudlej.mjgallery.domain.media.libraryTile
 import com.mudlej.mjgallery.library.EditCommitCoordinator
 import com.mudlej.mjgallery.library.EditCommitFailure
 import com.mudlej.mjgallery.library.EditCommitMode
@@ -41,7 +42,7 @@ internal class EditCommitFlow(
     private val saved: SavedStateHandle,
     private val coordinator: EditCommitCoordinator,
     mutations: MutationCoordinator,
-    private val item: () -> MediaTile?,
+    private val item: () -> EditSubject?,
     private val outputMimeType: () -> String?,
     private val read: () -> CommitSlice,
     private val write: (CommitSlice) -> Unit,
@@ -53,7 +54,7 @@ internal class EditCommitFlow(
     private var latest: Job? = null
     private var cancellable: Job? = null
     private var offering: Job? = null
-    private val trash = OriginalTrash(scope, saved, mutations, item, { read().stage }, ::stage) { result ->
+    private val trash = OriginalTrash(scope, saved, mutations, { item()?.libraryTile }, { read().stage }, ::stage) { result ->
         update { it.copy(exit = EditorExit(result)) }
     }
 
@@ -90,8 +91,15 @@ internal class EditCommitFlow(
         update { it.copy(stage = EditorCommitStage.Choosing, location = ReplaceLocation.NONE, metadata = EditMetadataPolicy.KEEP,
             replace = ReplaceOffer.Checking) }
         offering?.cancel()
+        val tile = when (item) {
+            is EditSubject.Library -> item.tile
+            is EditSubject.Imported -> {
+                update { it.copy(replace = ReplaceOffer.CopyOnly) }
+                return
+            }
+        }
         offering = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val offer = coordinator.replaceMode(item, output).fold({ ReplaceOffer.Unavailable(it) }, { ReplaceOffer.Available(it) })
+            val offer = coordinator.replaceMode(tile, output).fold({ ReplaceOffer.Unavailable(it) }, { ReplaceOffer.Available(it) })
             if (stage == EditorCommitStage.Choosing) update { it.copy(replace = offer) }
         }
     }
@@ -132,7 +140,7 @@ internal class EditCommitFlow(
     }
 
     private fun requestConsent() {
-        val item = item() ?: return
+        val item = item()?.libraryTile ?: return
         update { it.copy(stage = EditorCommitStage.RequestingConsent, location = ReplaceLocation.NONE) }
         scope.launch {
             coordinator.writeConsent(item.key).fold(

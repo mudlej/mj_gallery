@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import arrow.core.left
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommitCoordinator
 import com.mudlej.mjgallery.library.MutationCoordinator
@@ -85,7 +86,9 @@ class EditorViewModel @Inject constructor(
         commits.restore()
     }
 
-    fun open(item: MediaTile) {
+    fun open(item: MediaTile) = open(EditSubject.Library(item))
+
+    fun open(item: EditSubject) {
         if (state.value.item == null) {
             item.editorFields().forEach { (name, value) -> saved["$ITEM.$name"] = value }
             mutableState.update { it.copy(item = item) }

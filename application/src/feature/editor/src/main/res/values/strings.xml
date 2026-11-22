@@ -187,4 +187,5 @@
     <string name="editor_warning_transparency_lost">The transparency of this image cannot be read, so it is not kept.</string>
     <string name="editor_failure_jpeg_offer">You can save it as JPEG instead.</string>
     <string name="editor_save_as_jpeg">Save as JPEG</string>
+    <string name="editor_copy_only">This file comes from another app, so MJ Gallery can only save it as a copy. That app\'s file stays unchanged.</string>
 </resources>

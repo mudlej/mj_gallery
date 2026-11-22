@@ -11,5 +11,7 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <provider android:name="com.mudlej.mjgallery.EditImportTestProvider" android:exported="true"
+            android:authorities="com.mudlej.mjgallery.test.editimport" />
     </application>
 </manifest>

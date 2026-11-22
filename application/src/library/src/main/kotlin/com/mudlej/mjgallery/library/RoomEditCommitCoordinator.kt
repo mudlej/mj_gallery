@@ -8,11 +8,13 @@ import com.mudlej.mjgallery.diagnostics.DiagnosticOperationPhase
 import com.mudlej.mjgallery.diagnostics.DiagnosticOperationTransition
 import com.mudlej.mjgallery.diagnostics.DiagnosticSink
 import com.mudlej.mjgallery.domain.diagnostics.OperationId
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaReadContext
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.libraryTile
 import com.mudlej.mjgallery.library.db.EditCommitEntity
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -99,9 +101,12 @@ internal class RoomEditCommitCoordinator @Inject constructor(
     }
 
     private suspend fun accept(request: EditCommitRequest): Either<EditCommitFailure, EditCommitEntity> {
-        val tile = request.source
         if (!request.staged.isFile || request.staged.length() != request.bytes || request.sha256.isBlank()) {
             return Either.Left(EditCommitFailure.VERIFY_FAILED)
+        }
+        val tile = when (val subject = request.source) {
+            is EditSubject.Library -> subject.tile
+            is EditSubject.Imported -> return acceptImported(request, subject)
         }
         if (tile.readContext != MediaReadContext.ACTIVE) return Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE)
         val source = storage.source(tile.key)
@@ -141,12 +146,32 @@ internal class RoomEditCommitCoordinator @Inject constructor(
         }
     }
 
+    private suspend fun acceptImported(request: EditCommitRequest, subject: EditSubject.Imported): Either<EditCommitFailure, EditCommitEntity> {
+        if (request.mode != EditCommitMode.SAVE_COPY) return Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE)
+        if (storage.freeBytes(COPY_VOLUME) < request.bytes + SPACE_MARGIN) return Either.Left(EditCommitFailure.NO_SPACE)
+        return admission.mutex.withLock {
+            val id = UUID.randomUUID().toString()
+            val adopted = storage.adopt(request.staged, id)
+            if (adopted is Either.Left) { storage.discard(id); return@withLock adopted }
+            val entity = EditCommitEntity(operationId = id, mode = request.mode.name, phase = EditStep.ACCEPTED.name,
+                sourceVolume = null, kind = subject.kind.name, sourceId = null, sourceName = subject.displayName, sourceVersion = null,
+                sourceGeneration = null, sourceSize = null, sourceDateTaken = subject.capturedAtMillis, mimeType = request.mimeType,
+                extension = request.extension, stagedPath = (adopted as Either.Right).value, stagedBytes = request.bytes,
+                stagedSha256 = request.sha256.lowercase(), createdAtMillis = System.currentTimeMillis(),
+                metadataPolicy = request.metadata.name, targetVolume = EDIT_COPY_VOLUME, targetPath = EDIT_COPY_ALBUM_PATH)
+            claim(id)
+            val journaled = try { journal.accept(entity) } catch (failure: SQLiteException) { storage.discard(id); release(id); throw failure }
+            if (!journaled) { storage.discard(id); release(id); return@withLock Either.Left(EditCommitFailure.BUSY) }
+            Either.Right(entity)
+        }
+    }
+
     private suspend fun enoughSpace(request: EditCommitRequest, sourceSize: Long): Boolean = when (request.mode) {
         EditCommitMode.SAVE_COPY -> storage.freeBytes(COPY_VOLUME) >= request.bytes + SPACE_MARGIN
-        EditCommitMode.CONVERT -> storage.freeBytes(request.source.key.volumeName) >= request.bytes + SPACE_MARGIN
+        EditCommitMode.CONVERT -> storage.freeBytes(request.libraryKey.volumeName) >= request.bytes + SPACE_MARGIN
         EditCommitMode.REPLACE -> {
             val growth = maxOf(0L, request.bytes - sourceSize)
-            val volume = request.source.key.volumeName
+            val volume = request.libraryKey.volumeName
             val shared = if (volume == COPY_VOLUME) sourceSize + SPACE_MARGIN else 0L
             storage.freeBytes(null) >= sourceSize + SPACE_MARGIN && storage.freeBytes(volume) >= growth + shared
         }
@@ -163,8 +188,8 @@ internal class RoomEditCommitCoordinator @Inject constructor(
         if (backup is Either.Left) return fail(row, backup.value)
         val (path, digest) = (backup as Either.Right).value
         row = save(row.copy(backupPath = path, backupSha256 = digest.sha256))
-        if (digest.bytes != row.sourceSize) return fail(row, EditCommitFailure.SOURCE_CHANGED)
-        val before = storage.prepareWrite(row, EditGuard(row.sourceGeneration, row.sourceSize))
+        if (digest.bytes != row.originalSize) return fail(row, EditCommitFailure.SOURCE_CHANGED)
+        val before = storage.prepareWrite(row, EditGuard(checkNotNull(row.sourceGeneration), row.originalSize))
         if (before is Either.Left) return fail(row, before.value)
         val generation = (before as Either.Right).value
         row = row.copy(phase = EditStep.WRITING.name, observedGeneration = generation).also { journal.put(it) }
@@ -394,7 +419,7 @@ internal class RoomEditCommitCoordinator @Inject constructor(
     private suspend inline fun guardedResult(block: () -> Either<EditCommitFailure, Unit>): Either<EditCommitFailure, Unit> =
         try { block() } catch (failure: SQLiteException) { storageFailure(failure); Either.Left(EditCommitFailure.PROVIDER_FAILED) }
 
-    private fun EditCommitEntity.model() = EditCommit(editOperationId(operationId), EditCommitMode.valueOf(mode), step.phase, key, sourceName,
+    private fun EditCommitEntity.model() = EditCommit(editOperationId(operationId), EditCommitMode.valueOf(mode), step.phase, sourceKey, sourceName,
         result = when {
             mode == EditCommitMode.REPLACE.name && step == EditStep.DONE -> key
             step == EditStep.DONE || step == EditStep.FAILED -> outputId?.let { MediaKey.create(target.volumeName, MediaKind.valueOf(kind), it).getOrNull() }
@@ -408,6 +433,8 @@ internal class RoomEditCommitCoordinator @Inject constructor(
     private fun storageFailure(failure: SQLiteException) = record.storageFailure(failure)
     private fun transition(row: EditCommitEntity, phase: DiagnosticOperationPhase, transition: DiagnosticOperationTransition) =
         record.transition(row, phase, transition)
+
+    private val EditCommitRequest.libraryKey get() = checkNotNull(source.libraryTile).key
 
     private companion object {
         const val COPY_VOLUME = EDIT_COPY_VOLUME

@@ -16,13 +16,13 @@ data class EditCommitEntity(
     @PrimaryKey val operationId: String,
     val mode: String,
     val phase: String,
-    val sourceVolume: String,
+    val sourceVolume: String?,
     val kind: String,
-    val sourceId: Long,
+    val sourceId: Long?,
     val sourceName: String,
-    val sourceVersion: String,
-    val sourceGeneration: Long,
-    val sourceSize: Long,
+    val sourceVersion: String?,
+    val sourceGeneration: Long?,
+    val sourceSize: Long?,
     val sourceDateTaken: Long?,
     val mimeType: String,
     val extension: String,
@@ -41,6 +41,7 @@ data class EditCommitEntity(
     @ColumnInfo(defaultValue = "'KEEP'") val metadataPolicy: String = "KEEP",
     val targetVolume: String? = null,
     val targetPath: String? = null,
+    val outputKind: String? = null,
 )
 
 @Dao
@@ -67,5 +68,24 @@ val MIGRATION_24_25 = object : Migration(24, 25) {
         db.addColumn("edit_commit", "targetPath", "TEXT")
         db.execSQL("UPDATE edit_commit SET targetVolume = 'external_primary', targetPath = 'Pictures/MJ Gallery/' " +
             "WHERE mode = 'SAVE_COPY' AND targetVolume IS NULL")
+    }
+}
+
+val MIGRATION_25_26 = object : Migration(25, 26) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("""CREATE TABLE IF NOT EXISTS `edit_commit_new` (`operationId` TEXT NOT NULL, `mode` TEXT NOT NULL,
+            `phase` TEXT NOT NULL, `sourceVolume` TEXT, `kind` TEXT NOT NULL, `sourceId` INTEGER, `sourceName` TEXT NOT NULL,
+            `sourceVersion` TEXT, `sourceGeneration` INTEGER, `sourceSize` INTEGER, `sourceDateTaken` INTEGER, `mimeType` TEXT NOT NULL,
+            `extension` TEXT NOT NULL, `stagedPath` TEXT NOT NULL, `stagedBytes` INTEGER NOT NULL, `stagedSha256` TEXT NOT NULL,
+            `backupPath` TEXT, `backupSha256` TEXT, `outputUri` TEXT, `outputId` INTEGER, `failure` TEXT, `originalKept` INTEGER NOT NULL,
+            `acknowledged` INTEGER NOT NULL, `createdAtMillis` INTEGER NOT NULL, `observedGeneration` INTEGER,
+            `metadataPolicy` TEXT NOT NULL DEFAULT 'KEEP', `targetVolume` TEXT, `targetPath` TEXT, `outputKind` TEXT,
+            PRIMARY KEY(`operationId`))""")
+        val columns = "operationId, mode, phase, sourceVolume, kind, sourceId, sourceName, sourceVersion, sourceGeneration, sourceSize, " +
+            "sourceDateTaken, mimeType, extension, stagedPath, stagedBytes, stagedSha256, backupPath, backupSha256, outputUri, outputId, " +
+            "failure, originalKept, acknowledged, createdAtMillis, observedGeneration, metadataPolicy, targetVolume, targetPath"
+        db.execSQL("INSERT INTO edit_commit_new ($columns) SELECT $columns FROM edit_commit")
+        db.execSQL("DROP TABLE edit_commit")
+        db.execSQL("ALTER TABLE edit_commit_new RENAME TO edit_commit")
     }
 }

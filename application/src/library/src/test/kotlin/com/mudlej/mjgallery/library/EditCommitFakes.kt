@@ -25,8 +25,11 @@ internal class FakeEditJournal : EditJournal {
     override suspend fun put(row: EditCommitEntity) { rows.value = rows.value + (row.operationId to row) }
     override suspend fun claimant(key: MediaKey) = claims[key]
     override suspend fun accept(row: EditCommitEntity): Boolean {
-        if (claims[row.key] != null) return false
-        claims[row.key] = row.operationId
+        val key = row.sourceKey
+        if (key != null) {
+            if (claims[key] != null) return false
+            claims[key] = row.operationId
+        }
         put(row)
         return true
     }

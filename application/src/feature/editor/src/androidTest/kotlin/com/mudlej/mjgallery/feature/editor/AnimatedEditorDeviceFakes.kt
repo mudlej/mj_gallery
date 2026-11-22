@@ -6,6 +6,7 @@ import arrow.core.right
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.media.edit.AnimatedEditEngine
 import com.mudlej.mjgallery.media.edit.AnimatedEditSession
@@ -61,15 +62,15 @@ internal class DeviceAnimatedEngine(private val warnings: Set<EditWarning> = emp
 
     override fun supports(mimeType: String) = mimeType == GIF_MIME_TYPE
 
-    override suspend fun probe(item: MediaTile): Either<AnimatedFailure, AnimatedSource> =
+    override suspend fun probe(item: EditSubject): Either<AnimatedFailure, AnimatedSource> =
         failure?.let { Either.Left(it) } ?: DeviceAnimatedSession(deviceGifFrames()).source.right()
 
-    override suspend fun open(item: MediaTile): Either<AnimatedFailure, AnimatedEditSession> =
+    override suspend fun open(item: EditSubject): Either<AnimatedFailure, AnimatedEditSession> =
         failure?.let { Either.Left(it) } ?: DeviceAnimatedSession(deviceGifFrames()).also { session = it }.right()
 
-    override suspend fun warnings(item: MediaTile, kept: IntRange): Either<EditError, Set<EditWarning>> = warnings.right()
+    override suspend fun warnings(item: EditSubject, kept: IntRange): Either<EditError, Set<EditWarning>> = warnings.right()
 
-    override suspend fun export(item: MediaTile, kept: IntRange, metadata: EditMetadataPolicy): Either<EditError, StagedEdit> =
+    override suspend fun export(item: EditSubject, kept: IntRange, metadata: EditMetadataPolicy): Either<EditError, StagedEdit> =
         awaitCancellation()
 
     override suspend fun discard(staged: StagedEdit) = Unit

@@ -1,7 +1,7 @@
 package com.mudlej.mjgallery.feature.editor
 
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
-import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.media.edit.AnimatedFailure
 import com.mudlej.mjgallery.media.edit.AnimatedSource
 import com.mudlej.mjgallery.media.edit.EditWarning
@@ -16,7 +16,7 @@ sealed interface AnimatedLoad {
 }
 
 data class AnimatedEditorState(
-    val item: MediaTile? = null,
+    val item: EditSubject? = null,
     val load: AnimatedLoad = AnimatedLoad.Loading,
     val source: AnimatedSource? = null,
     val frames: ListedFrames? = null,

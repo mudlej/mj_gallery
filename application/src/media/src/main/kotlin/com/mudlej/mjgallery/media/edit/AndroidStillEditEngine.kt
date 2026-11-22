@@ -1,16 +1,11 @@
 package com.mudlej.mjgallery.media.edit
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.provider.MediaStore
 import arrow.core.Either
 import arrow.core.left
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaKind
-import com.mudlej.mjgallery.domain.media.MediaTile
-import com.mudlej.mjgallery.media.contentUri
+import com.mudlej.mjgallery.domain.media.EditSubject
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -30,26 +25,27 @@ internal class AndroidStillEditEngine @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : StillEditEngine {
     private val core = StillEditCore(context)
+    private val subjects = EditSubjectReads(context)
 
     override fun supports(mimeType: String): Boolean = mimeType.lowercase() in SUPPORTED
 
-    override suspend fun open(item: MediaTile, maxPreviewWidth: Int, maxPreviewHeight: Int): Either<EditError, StillEditSession> {
-        if (item.key.kind != MediaKind.IMAGE) return EditError(EditFailure.UNSUPPORTED).left()
-        val uri = item.key.contentUri()
-        return core.open(uri, original(uri), maxPreviewWidth, maxPreviewHeight)
+    override suspend fun open(subject: EditSubject, maxPreviewWidth: Int, maxPreviewHeight: Int): Either<EditError, StillEditSession> {
+        if (subject.kind != MediaKind.IMAGE) return EditError(EditFailure.UNSUPPORTED).left()
+        val uri = subjects.uri(subject) ?: return EditError(EditFailure.UNREADABLE).left()
+        return core.open(uri, subjects.original(subject, uri), maxPreviewWidth, maxPreviewHeight)
     }
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy, output: StillOutputChoice,
+    override suspend fun export(subject: EditSubject, recipe: EditRecipe, metadata: EditMetadataPolicy, output: StillOutputChoice,
         onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
-        if (item.key.kind != MediaKind.IMAGE) return EditError(EditFailure.UNSUPPORTED).left()
-        val uri = item.key.contentUri()
-        val row = row(uri)
-        check(row, item)?.let { return it.left() }
+        if (subject.kind != MediaKind.IMAGE) return EditError(EditFailure.UNSUPPORTED).left()
+        val uri = subjects.uri(subject) ?: return EditError(EditFailure.UNREADABLE).left()
+        val row = subjects.state(subject)
+        subjects.check(subject, row)?.let { return it.left() }
         val progress = MutableStateFlow<Int?>(null)
         return coroutineScope {
             val work = async {
-                core.export(uri, original(uri), recipe, row?.dateTaken, metadata, output, { progress.value = it; onProgress(it) }) {
-                    check(row(uri), item)
+                core.export(uri, subjects.original(subject, uri), recipe, row?.dateTaken, metadata, output, { progress.value = it; onProgress(it) }) {
+                    subjects.unchanged(subject)
                 }
             }
             val running = EditExports.begin(context, work, progress.asStateFlow(), photo = true)
@@ -62,32 +58,6 @@ internal class AndroidStillEditEngine @Inject constructor(
     }
 
     override suspend fun discard(staged: StagedEdit) = withContext(Dispatchers.IO) { core.discard(staged.file) }
-
-    private fun original(uri: Uri): Uri? =
-        if (context.checkSelfPermission(Manifest.permission.ACCESS_MEDIA_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            MediaStore.setRequireOriginal(uri)
-        } else null
-
-    private class Row(val generation: Long, val size: Long, val dateTaken: Long?)
-
-    private suspend fun row(uri: Uri): Row? = withContext(Dispatchers.IO) {
-        val projection = arrayOf(MediaStore.MediaColumns.GENERATION_MODIFIED, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_TAKEN)
-        try {
-            context.contentResolver.query(uri, projection, null, null, null)?.use {
-                if (it.moveToFirst()) Row(it.getLong(0), it.getLong(1), if (it.isNull(2)) null else it.getLong(2)) else null
-            }
-        } catch (_: SecurityException) {
-            null
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-    }
-
-    private fun check(row: Row?, item: MediaTile): EditError? = when {
-        row == null -> EditError(EditFailure.UNREADABLE)
-        row.generation != item.generationModified || row.size != item.size -> EditError(EditFailure.SOURCE_CHANGED)
-        else -> null
-    }
 
     private companion object {
         val SUPPORTED = setOf("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif")

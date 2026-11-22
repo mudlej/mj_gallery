@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,6 +74,52 @@ class EditCommitMigrationTest {
                 db.query("SELECT metadataPolicy, targetVolume, targetPath FROM edit_commit WHERE operationId = 'convert'").use {
                     it.moveToFirst()
                     assertEquals(listOf("REMOVE", "card", "DCIM/Camera/"), (0..2).map(it::getString))
+                }
+            }
+        } finally { context.deleteDatabase(upgraded) }
+    }
+
+    @Test fun upgradeTo26KeepsEveryRowAndAllowsImportedRowsAndAnOutputKind() {
+        val upgraded = "library-v25-v26"
+        try {
+            helper.createDatabase(upgraded, 25).use { db ->
+                db.execSQL("""INSERT INTO edit_commit (operationId, mode, phase, sourceVolume, kind, sourceId, sourceName, sourceVersion,
+                    sourceGeneration, sourceSize, sourceDateTaken, mimeType, extension, stagedPath, stagedBytes, stagedSha256, backupPath,
+                    backupSha256, outputUri, outputId, failure, originalKept, acknowledged, createdAtMillis, observedGeneration,
+                    metadataPolicy, targetVolume, targetPath)
+                    VALUES ('replace', 'REPLACE', 'NEEDS_RESTORE', 'external_primary', 'IMAGE', 5, 'a.jpg', 'v', 3, 10, 7, 'image/jpeg',
+                    'jpg', '/s', 12, 'ab', '/b', 'cd', NULL, NULL, 'INTERRUPTED', 0, 1, 1, 4, 'REMOVE', NULL, NULL)""")
+                db.execSQL("""INSERT INTO edit_commit (operationId, mode, phase, sourceVolume, kind, sourceId, sourceName, sourceVersion,
+                    sourceGeneration, sourceSize, mimeType, extension, stagedPath, stagedBytes, stagedSha256, outputUri, outputId,
+                    originalKept, acknowledged, createdAtMillis, targetVolume, targetPath)
+                    VALUES ('copy', 'SAVE_COPY', 'COPYING', 'card', 'VIDEO', 6, 'b.mp4', 'w', 8, 20, 'video/mp4', 'mp4', '/t', 30, 'ef',
+                    'content://media/external_primary/video/media/9', 9, 1, 0, 2, 'external_primary', 'Pictures/MJ Gallery/')""")
+                db.execSQL("INSERT INTO mutation_key_claim (volumeName, kind, mediaStoreId, operationId) VALUES ('card', 'VIDEO', 6, 'copy')")
+            }
+            helper.runMigrationsAndValidate(upgraded, 26, true, MIGRATION_25_26).use { db ->
+                db.query("""SELECT operationId, mode, phase, sourceVolume, kind, sourceId, sourceName, sourceVersion, sourceGeneration,
+                    sourceSize, sourceDateTaken, mimeType, extension, stagedPath, stagedBytes, stagedSha256, backupPath, backupSha256,
+                    outputUri, outputId, failure, originalKept, acknowledged, createdAtMillis, observedGeneration, metadataPolicy,
+                    targetVolume, targetPath, outputKind FROM edit_commit ORDER BY operationId""").use {
+                    it.moveToFirst()
+                    assertEquals(listOf("copy", "SAVE_COPY", "COPYING", "card", "VIDEO", "6", "b.mp4", "w", "8", "20", null, "video/mp4",
+                        "mp4", "/t", "30", "ef", null, null, "content://media/external_primary/video/media/9", "9", null, "1", "0", "2", null,
+                        "KEEP", "external_primary", "Pictures/MJ Gallery/", null), (0..28).map(it::getString))
+                    it.moveToNext()
+                    assertEquals(listOf("replace", "REPLACE", "NEEDS_RESTORE", "external_primary", "IMAGE", "5", "a.jpg", "v", "3", "10",
+                        "7", "image/jpeg", "jpg", "/s", "12", "ab", "/b", "cd", null, null, "INTERRUPTED", "0", "1", "1", "4", "REMOVE",
+                        null, null, null), (0..28).map(it::getString))
+                    assertFalse(it.moveToNext())
+                }
+                db.query("SELECT operationId FROM mutation_key_claim").use { it.moveToFirst(); assertEquals("copy", it.getString(0)) }
+                db.execSQL("""INSERT INTO edit_commit (operationId, mode, phase, sourceVolume, kind, sourceId, sourceName, sourceVersion,
+                    sourceGeneration, sourceSize, sourceDateTaken, mimeType, extension, stagedPath, stagedBytes, stagedSha256, originalKept,
+                    acknowledged, createdAtMillis, targetVolume, targetPath, outputKind)
+                    VALUES ('imported', 'SAVE_COPY', 'ACCEPTED', NULL, 'IMAGE', NULL, 'holiday.jpg', NULL, NULL, NULL, 5, 'image/jpeg',
+                    'jpg', '/u', 40, 'gh', 1, 0, 3, 'external_primary', 'Pictures/MJ Gallery/', 'IMAGE')""")
+                db.query("SELECT sourceVolume, sourceId, sourceSize, metadataPolicy, outputKind FROM edit_commit WHERE operationId = 'imported'").use {
+                    it.moveToFirst()
+                    assertEquals(listOf(null, null, null, "KEEP", "IMAGE"), (0..4).map(it::getString))
                 }
             }
         } finally { context.deleteDatabase(upgraded) }
