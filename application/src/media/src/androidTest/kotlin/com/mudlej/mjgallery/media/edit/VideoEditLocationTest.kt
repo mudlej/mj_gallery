@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.media.edit
 
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import android.Manifest
 import android.content.ContentUris
 import android.content.ContentValues
@@ -111,7 +112,7 @@ class VideoEditLocationTest {
         val recipe = EditRecipe(EditCrop(0, 0, tile.width, tile.height), video = VideoEdit(0, end, muted = true))
         val warnings = engine.warnings(tile, recipe).value()
         assertFalse("$warnings", EditWarning.LOCATION_NOT_READABLE in warnings)
-        val staged = engine.export(tile, recipe) {}.value()
+        val staged = engine.export(tile, recipe, EditMetadataPolicy.KEEP) {}.value()
         assertLocation(48.8566, 2.3522, staged.file)
         assertEquals(1_710_062_430_000L, VideoContainers.date(VideoFixtures.metadata(staged.file, MediaMetadataRetriever.METADATA_KEY_DATE)))
         assertNull(VideoFixtures.audio(staged.file))

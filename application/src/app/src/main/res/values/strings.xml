@@ -5,12 +5,11 @@
     <string name="mj_preference_update_failed">The preference change could not be saved. Existing settings were kept.</string>
     <string name="mj_media_operation_unavailable">This action needs an accessible media library. No media operation was started.</string>
     <string name="mj_unlock_title">Confirm it\'s you</string>
-    <string name="mj_edit_entry_unsupported">MJ Gallery can\'t open this image for editing.</string>
-    <string name="mj_edit_entry_not_in_library">This image isn\'t in your device\'s photo library, so MJ Gallery can\'t edit it.</string>
-    <string name="mj_edit_entry_video">MJ Gallery edits only photos sent from other apps. To edit a video, open it in MJ Gallery.</string>
-    <string name="mj_edit_entry_unreadable">This image can\'t be opened. It may have been moved or deleted.</string>
-    <string name="mj_edit_entry_format">MJ Gallery can\'t edit this type of image.</string>
-    <string name="mj_edit_entry_needs_access">MJ Gallery needs access to your photos before it can edit them. Open MJ Gallery to allow access.</string>
-    <string name="mj_edit_entry_not_allowed">MJ Gallery can see only the photos you allowed, and this isn\'t one of them. Open MJ Gallery to allow it.</string>
+    <string name="mj_edit_entry_unsupported">MJ Gallery can\'t open this item for editing.</string>
+    <string name="mj_edit_entry_not_in_library">This item isn\'t in your device\'s photo and video library, so MJ Gallery can\'t edit it.</string>
+    <string name="mj_edit_entry_unreadable">This item can\'t be opened. It may have been moved or deleted.</string>
+    <string name="mj_edit_entry_format">MJ Gallery can\'t edit this file type.</string>
+    <string name="mj_edit_entry_needs_access">MJ Gallery needs access to your photos and videos before it can edit them. Open MJ Gallery to allow access.</string>
+    <string name="mj_edit_entry_not_allowed">MJ Gallery can see only the photos and videos you allowed, and this isn\'t one of them. Open MJ Gallery to allow it.</string>
     <string name="mj_edit_entry_open_app">Open MJ Gallery</string>
 </resources>

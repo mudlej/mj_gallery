@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.library
 
 import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -265,6 +266,87 @@ class EditCommitCoordinatorTest {
             storage.release.complete(Unit)
             advanceUntilIdle()
             assertFalse(next.working().first())
+        }
+    }
+
+    @Test fun `a conversion publishes beside the source under its own name and keeps the original for the editor to remove`() = runTest {
+        with(harness) {
+            val coordinator = process()
+            val id = commit(coordinator, EditCommitMode.CONVERT)
+            val done = state(coordinator, id)
+            assertEquals(EditCommitPhase.DONE, done.phase)
+            assertEquals(EditCommitMode.CONVERT, done.mode)
+            assertTrue(done.originalKept)
+            val copy = storage.copies.single()
+            assertEquals("IMG_1.jpg", copy.name)
+            assertArrayEquals(edited, copy.bytes)
+            assertEquals(copy.id, done.result!!.mediaStoreId)
+            val row = journal.rows.value.getValue(id.value)
+            assertEquals("external_primary" to "DCIM/Camera/", row.targetVolume to row.targetPath)
+            assertFalse("write" in storage.calls || "backup" in storage.calls || "prepare" in storage.calls)
+            assertOriginalIntact()
+            assertEquals(10L, storage.generation)
+            assertClean()
+        }
+    }
+
+    @Test fun `a conversion is refused before any effect when the source's folder takes no new item or space is short`() = runTest {
+        with(harness) {
+            val coordinator = process()
+            storage.mimeType = "image/heic"
+            storage.folderWritable = false
+            val staged = staged()
+            assertEquals(Either.Left(EditCommitFailure.FOLDER_LOCKED), coordinator.commit(request(EditCommitMode.CONVERT, file = staged)))
+            assertFalse(staged.exists())
+            storage.folderWritable = true
+            storage.free = edited.size + 32L * 1024 * 1024 - 1
+            assertEquals(Either.Left(EditCommitFailure.NO_SPACE), coordinator.commit(request(EditCommitMode.CONVERT)))
+            assertTrue(journal.rows.value.isEmpty())
+            assertFalse("createCopy" in storage.calls)
+        }
+    }
+
+    @Test fun `the replace kind must still match the formats MediaStore reports at commit`() = runTest {
+        with(harness) {
+            val coordinator = process()
+            assertEquals(Either.Left(EditCommitFailure.SOURCE_CHANGED), coordinator.commit(request(EditCommitMode.CONVERT)))
+            storage.mimeType = "image/heic"
+            assertEquals(Either.Left(EditCommitFailure.SOURCE_CHANGED), coordinator.commit(request(EditCommitMode.REPLACE)))
+            assertTrue(journal.rows.value.isEmpty())
+            assertOriginalIntact()
+        }
+    }
+
+    @Test fun `the offered replace kind follows MediaStore's format and the folder`() = runTest {
+        with(harness) {
+            val coordinator = process()
+            assertEquals(Either.Right(EditCommitMode.REPLACE), coordinator.replaceMode(storage.tile(), "image/JPEG"))
+            storage.mimeType = "image/heic"
+            assertEquals(Either.Right(EditCommitMode.CONVERT), coordinator.replaceMode(storage.tile(), "image/jpeg"))
+            storage.folderWritable = false
+            assertEquals(Either.Left(EditCommitFailure.FOLDER_LOCKED), coordinator.replaceMode(storage.tile(), "image/jpeg"))
+            assertEquals(Either.Right(EditCommitMode.REPLACE), coordinator.replaceMode(storage.tile(), "image/heic"))
+            storage.folderWritable = true
+            storage.folder = null
+            assertEquals(Either.Left(EditCommitFailure.FOLDER_LOCKED), coordinator.replaceMode(storage.tile(), "image/jpeg"))
+            storage.present = false
+            assertEquals(Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE), coordinator.replaceMode(storage.tile(), "image/jpeg"))
+            assertTrue(storage.copies.isEmpty() && journal.rows.value.isEmpty())
+        }
+    }
+
+    @Test fun `the metadata policy is journaled and a copy without metadata gets a neutral name`() = runTest {
+        with(harness) {
+            val coordinator = process()
+            val id = commit(coordinator, EditCommitMode.SAVE_COPY, metadata = EditMetadataPolicy.REMOVE)
+            assertEquals(EditCommitPhase.DONE, state(coordinator, id).phase)
+            assertEquals("REMOVE", journal.rows.value.getValue(id.value).metadataPolicy)
+            assertEquals("MJ_edit_${id.value.take(8)}.jpg", storage.copies.single().name)
+            val replaced = commit(coordinator, EditCommitMode.REPLACE, metadata = EditMetadataPolicy.REMOVE)
+            assertEquals("REMOVE", journal.rows.value.getValue(replaced.value).metadataPolicy)
+            val converted = commit(coordinator, EditCommitMode.CONVERT, metadata = EditMetadataPolicy.REMOVE)
+            assertEquals(EditCommitPhase.DONE, state(coordinator, converted).phase)
+            assertEquals("IMG_1.jpg", storage.copies.last().name)
         }
     }
 }

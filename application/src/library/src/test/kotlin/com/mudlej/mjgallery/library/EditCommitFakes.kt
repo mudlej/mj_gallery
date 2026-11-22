@@ -2,6 +2,7 @@ package com.mudlej.mjgallery.library
 
 import android.content.IntentSender
 import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
@@ -48,6 +49,9 @@ internal class FakeEditStorage(private val root: File, original: ByteArray) : Ed
     var generation = 10L
     var version = "v1"
     var dateTaken: Long? = 1_600_000_000_000L
+    var mimeType = "image/jpeg"
+    var folder: String? = "DCIM/Camera/"
+    var folderWritable = true
     var present = true
     var writeDenied = false
     var unreadable: EditCommitFailure? = null
@@ -63,7 +67,7 @@ internal class FakeEditStorage(private val root: File, original: ByteArray) : Ed
     private var nextId = 100L
 
     fun tile(generation: Long = this.generation, size: Long = bytes.size.toLong()) =
-        MediaTile(key, "IMG_1.jpg", "image/jpeg", 10, 10, 0, 1, 1, generation, size)
+        MediaTile(key, "IMG_1.jpg", mimeType, 10, 10, 0, 1, 1, generation, size)
 
     fun pending() = copies.filter { it.pending }
     fun operationDirectories() = File(root, "ops").list()?.toList() ?: emptyList()
@@ -84,9 +88,10 @@ internal class FakeEditStorage(private val root: File, original: ByteArray) : Ed
 
     override suspend fun source(key: MediaKey) = step("source") {
         if (!present) Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE)
-        else Either.Right(EditSource(version, generation, bytes.size.toLong(), dateTaken, "image/jpeg"))
+        else Either.Right(EditSource(version, generation, bytes.size.toLong(), dateTaken, mimeType, folder))
     }
     override suspend fun freeBytes(volume: String?): Long = free
+    override suspend fun writable(folder: FolderId, kind: MediaKind): Boolean = folderWritable
     override suspend fun adopt(staged: File, id: String) = step("adopt") {
         val target = File(File(root, "ops/$id").also { it.mkdirs() }, "staged")
         check(staged.renameTo(target))

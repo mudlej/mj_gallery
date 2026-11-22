@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.library
 
 import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
@@ -17,12 +18,12 @@ class EditCommitRecoveryTest {
     @TempDir lateinit var root: File
 
     private suspend fun TestScope.diesAt(name: String, mode: EditCommitMode, vararg faults: Pair<String, Fault>,
-        before: EditCommitHarness.() -> Unit = {},
+        before: EditCommitHarness.() -> Unit = {}, metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP,
         check: suspend EditCommitHarness.(RoomEditCommitCoordinator, com.mudlej.mjgallery.domain.diagnostics.OperationId) -> Unit) {
         with(EditCommitHarness(File(root, name).apply { mkdirs() })) {
             storage.faults += faults
             val dying = process()
-            val id = commit(dying, mode)
+            val id = commit(dying, mode, metadata = metadata)
             assertTrue(storage.dead, "$name did not die")
             assertFalse(state(dying, id).terminal, name)
             before()
@@ -54,6 +55,40 @@ class EditCommitRecoveryTest {
             assertEquals(EditCommitPhase.DONE, done.phase)
             assertEquals(storage.copies.single().id, done.result!!.mediaStoreId)
             assertArrayEquals(edited, storage.copies.single().bytes)
+            assertClean()
+        }
+    }
+
+    @Test fun `conversion recovery at every boundary removes the new item and never touches the original`() = runTest {
+        val cases = listOf("digest" to Fault.DIE_BEFORE, "createCopy" to Fault.DIE_BEFORE, "createCopy" to Fault.DIE_AFTER,
+            "writeCopy" to Fault.PARTIAL_DIE, "writeCopy" to Fault.DIE_AFTER, "publishCopy" to Fault.DIE_BEFORE)
+        for ((step, fault) in cases) {
+            diesAt("convert-$step-$fault", EditCommitMode.CONVERT, step to fault) { coordinator, id ->
+                val failed = state(coordinator, id)
+                assertEquals(EditCommitPhase.FAILED, failed.phase, step)
+                assertEquals(EditCommitMode.CONVERT, failed.mode)
+                assertEquals(EditCommitFailure.INTERRUPTED, failed.failure)
+                assertTrue(failed.originalKept)
+                assertTrue(storage.copies.isEmpty(), "$step $fault")
+                assertFalse("write" in storage.calls || "backup" in storage.calls)
+                assertOriginalIntact()
+                assertEquals(10L, storage.generation)
+                assertClean()
+            }
+        }
+    }
+
+    @Test fun `a conversion published just before death is confirmed and keeps its journaled policy`() = runTest {
+        diesAt("convert-published", EditCommitMode.CONVERT, "publishCopy" to Fault.DIE_AFTER,
+            metadata = EditMetadataPolicy.REMOVE) { coordinator, id ->
+            val done = state(coordinator, id)
+            assertEquals(EditCommitPhase.DONE, done.phase)
+            assertTrue(done.originalKept)
+            assertEquals(storage.copies.single().id, done.result!!.mediaStoreId)
+            val row = journal.rows.value.getValue(id.value)
+            assertEquals(Triple("REMOVE", "external_primary", "DCIM/Camera/"), Triple(row.metadataPolicy, row.targetVolume, row.targetPath))
+            assertTrue("publishedCopy" in storage.calls)
+            assertOriginalIntact()
             assertClean()
         }
     }

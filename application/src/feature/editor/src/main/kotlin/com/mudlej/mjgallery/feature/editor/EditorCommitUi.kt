@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Info
@@ -27,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -39,13 +42,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.library.EditCommitFailure
+import com.mudlej.mjgallery.library.EditCommitMode
 import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditWarning
 
@@ -62,19 +69,26 @@ interface CommitActions {
     fun locationAccessChanged()
     fun confirmDiscard()
     fun keepEditing()
+    fun setMetadata(policy: EditMetadataPolicy)
+    fun takeTrashConsent(): IntentSender?
+    fun trashResult(approved: Boolean)
+    fun trashLaunchFailed()
+    fun trashOriginal()
 }
 
 internal class SaveFacts(
     val warnings: Set<EditWarning>,
-    val sameFormat: Boolean,
+    val replace: ReplaceOffer,
     val video: Boolean,
     val location: ReplaceLocation = ReplaceLocation.NONE,
+    val metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP,
 )
 
 @Composable
 internal fun EditorCommitUi(stage: EditorCommitStage, facts: SaveFacts?, confirmingDiscard: Boolean, actions: CommitActions) {
     val video = facts?.video == true
     EditorConsentLauncher(stage, actions)
+    EditorTrashLauncher(stage, actions)
     when (stage) {
         EditorCommitStage.Choosing -> if (facts != null) EditorCommitSheet(facts, actions)
         EditorCommitStage.RequestingConsent, EditorCommitStage.ConsentPending ->
@@ -84,6 +98,8 @@ internal fun EditorCommitUi(stage: EditorCommitStage, facts: SaveFacts?, confirm
         is EditorCommitStage.Saving, is EditorCommitStage.Committing -> EditorProgress(stringResource(if (video) R.string.editor_video_committing
             else R.string.editor_committing), null, null)
         is EditorCommitStage.Failed -> EditorFailureDialog(stage, video, actions::dismissCommit)
+        EditorCommitStage.Removing, is EditorCommitStage.AwaitingTrash -> EditorProgress(stringResource(R.string.editor_removing_original), null, null)
+        is EditorCommitStage.Kept -> EditorKeptDialog(stage, actions)
         else -> Unit
     }
     if (confirmingDiscard) AlertDialog(onDismissRequest = actions::keepEditing,
@@ -105,6 +121,67 @@ private fun EditorConsentLauncher(stage: EditorCommitStage, actions: CommitActio
         try { launcher.launch(IntentSenderRequest.Builder(sender).build()) }
         catch (_: ActivityNotFoundException) { actions.consentLaunchFailed() }
         catch (_: SecurityException) { actions.consentLaunchFailed() }
+    }
+}
+
+@Composable
+private fun EditorTrashLauncher(stage: EditorCommitStage, actions: CommitActions) {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        actions.trashResult(it.resultCode == Activity.RESULT_OK)
+    }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    LaunchedEffect(stage, lifecycle) {
+        if (stage !is EditorCommitStage.AwaitingTrash || !lifecycle.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
+        val sender = actions.takeTrashConsent() ?: return@LaunchedEffect
+        try { launcher.launch(IntentSenderRequest.Builder(sender).build()) }
+        catch (_: ActivityNotFoundException) { actions.trashLaunchFailed() }
+        catch (_: SecurityException) { actions.trashLaunchFailed() }
+    }
+}
+
+@Composable
+private fun EditorKeptDialog(stage: EditorCommitStage.Kept, actions: CommitActions) {
+    AlertDialog(onDismissRequest = actions::dismissCommit, modifier = Modifier.testTag("editor-kept"),
+        title = { Text(stringResource(R.string.editor_kept_title)) },
+        text = { Text(stringResource(if (stage.canTrash) R.string.editor_kept_message else R.string.editor_kept_changed)) },
+        confirmButton = { TextButton(onClick = actions::dismissCommit, Modifier.testTag("editor-kept-ok")) { Text(stringResource(R.string.editor_ok)) } },
+        dismissButton = {
+            if (stage.canTrash) TextButton(onClick = actions::trashOriginal, Modifier.testTag("editor-trash-original")) {
+                Text(stringResource(R.string.editor_trash_original))
+            }
+        })
+}
+
+@Composable
+private fun MetadataSwitch(policy: EditMetadataPolicy, onChange: (EditMetadataPolicy) -> Unit) {
+    val removing = policy == EditMetadataPolicy.REMOVE
+    val state = stringResource(if (removing) R.string.editor_metadata_removed else R.string.editor_metadata_kept)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("editor-remove-metadata")
+        .toggleable(removing, role = Role.Switch) { onChange(if (it) EditMetadataPolicy.REMOVE else EditMetadataPolicy.KEEP) }
+        .semantics { stateDescription = state },
+        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.editor_remove_metadata), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.editor_remove_metadata_detail), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = removing, onCheckedChange = null)
+    }
+}
+
+private fun SaveFacts.replaceDetail(denied: Boolean, granted: Boolean): Int = when (val offer = replace) {
+    ReplaceOffer.Checking -> R.string.editor_replace_checking
+    is ReplaceOffer.Unavailable ->
+        if (offer.reason == EditCommitFailure.FOLDER_LOCKED) R.string.editor_replace_folder_locked else R.string.editor_replace_unavailable_now
+    is ReplaceOffer.Available -> if (offer.mode == EditCommitMode.CONVERT) when {
+        denied -> R.string.editor_replace_convert_location_denied
+        !granted -> R.string.editor_replace_convert_location_needed
+        video -> R.string.editor_video_replace_convert_detail
+        else -> R.string.editor_replace_convert_detail
+    } else when {
+        denied -> R.string.editor_replace_location_denied
+        !granted -> R.string.editor_replace_location_needed
+        else -> R.string.editor_replace_detail
     }
 }
 
@@ -145,15 +222,12 @@ private fun EditorCommitSheet(facts: SaveFacts, actions: CommitActions) {
                     }
                 }
             }
+            MetadataSwitch(facts.metadata, actions::setMetadata)
             CommitChoice(stringResource(R.string.editor_save_copy), stringResource(if (facts.video)
                 R.string.editor_video_save_copy_detail else R.string.editor_save_copy_detail),
                 enabled = true, tag = "editor-save-copy", onClick = actions::chooseCopy)
-            CommitChoice(stringResource(R.string.editor_replace), stringResource(when {
-                !facts.sameFormat -> if (facts.video) R.string.editor_video_replace_unavailable else R.string.editor_replace_unavailable
-                facts.location == ReplaceLocation.DENIED -> R.string.editor_replace_location_denied
-                !granted -> R.string.editor_replace_location_needed
-                else -> R.string.editor_replace_detail
-            }), enabled = facts.sameFormat, tag = "editor-replace", onClick = { actions.chooseReplace(granted) })
+            CommitChoice(stringResource(R.string.editor_replace), stringResource(facts.replaceDetail(facts.location == ReplaceLocation.DENIED,
+                granted)), enabled = facts.replace is ReplaceOffer.Available, tag = "editor-replace", onClick = { actions.chooseReplace(granted) })
             TextButton(onClick = actions::dismissCommit, Modifier.align(Alignment.End).testTag("editor-commit-cancel")) {
                 Text(stringResource(R.string.editor_cancel))
             }
@@ -246,4 +320,5 @@ private fun EditCommitFailure.text(video: Boolean): Int = when (this) {
     EditCommitFailure.VERIFY_FAILED -> if (video) R.string.editor_video_failure_verify else R.string.editor_failure_verify
     EditCommitFailure.BUSY -> if (video) R.string.editor_video_failure_busy else R.string.editor_failure_busy
     EditCommitFailure.INTERRUPTED -> R.string.editor_failure_interrupted
+    EditCommitFailure.FOLDER_LOCKED -> R.string.editor_failure_folder_locked
 }

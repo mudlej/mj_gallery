@@ -12,7 +12,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -51,10 +53,11 @@ class VideoEditorScreenTest {
     private lateinit var model: VideoEditorViewModel
     private lateinit var engine: DeviceVideoEngine
 
-    private fun show(source: VideoSource = deviceVideoSource(), arabic: Boolean = false, warnings: Set<EditWarning> = emptySet()) {
+    private fun show(source: VideoSource = deviceVideoSource(), arabic: Boolean = false, warnings: Set<EditWarning> = emptySet(),
+        tile: com.mudlej.mjgallery.domain.media.MediaTile = deviceVideoTile()) {
         engine = DeviceVideoEngine(source, warnings)
-        model = VideoEditorViewModel(SavedStateHandle(), engine, DeviceCoordinator)
-        compose.runOnIdle { model.open(deviceVideoTile()) }
+        model = VideoEditorViewModel(SavedStateHandle(), engine, DeviceCoordinator(), DeviceMutations)
+        compose.runOnIdle { model.open(tile) }
         compose.setContent {
             MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = MjPalette.VIOLET) {
                 if (arabic) Arabic { VideoEditorRoute(model) {} } else VideoEditorRoute(model) {}
@@ -218,6 +221,59 @@ class VideoEditorScreenTest {
         compose.runOnIdle { assertTrue(trim().muted) }
     }
 
+    private fun volumeTo(value: Float) {
+        compose.onNodeWithTag("editor-volume-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
+        compose.waitForIdle()
+    }
+
+    private fun checkBoost(audioTab: String, limited: String, spoken: String, locale: Locale) {
+        tab(audioTab).performClick()
+        compose.waitForIdle()
+        val slider = compose.onNodeWithTag("editor-volume-slider").fetchSemanticsNode()
+        val range = slider.config[SemanticsProperties.ProgressBarRangeInfo]
+        assertEquals(0f..200f, range.range)
+        assertEquals(100f, range.current)
+        val panel = bounds("editor-panel")
+        val width = bounds("editor-volume-slider").width
+        compose.onAllNodes(hasTestTag("editor-volume-hint")).assertCountEquals(0)
+        volumeTo(150f)
+        compose.runOnIdle { assertEquals(150, trim().volume) }
+        val percent = java.text.NumberFormat.getPercentInstance(locale)
+        assertEquals(withoutBidiControls(percent.format(1.5)), text("editor-volume-value"))
+        compose.onNodeWithTag("editor-volume-hint", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(limited, text("editor-volume-hint"))
+        assertEquals("${withoutBidiControls(percent.format(1.5))}. $spoken", state("editor-volume-slider"))
+        assertEquals("the panel keeps its height", panel.height, bounds("editor-panel").height, 0.5f)
+        assertEquals("the slider keeps its width", width, bounds("editor-volume-slider").width, 0.5f)
+        assertTrue("the hint stays inside the volume row", bounds("editor-volume-hint").bottom <= bounds("editor-volume-slider").bottom + 2)
+        volumeTo(250f)
+        compose.runOnIdle { assertEquals(200, trim().volume) }
+        volumeTo(80f)
+        compose.runOnIdle { assertEquals(80, trim().volume) }
+        compose.onAllNodes(hasTestTag("editor-volume-hint")).assertCountEquals(0)
+        assertEquals(withoutBidiControls(percent.format(0.8)), state("editor-volume-slider"))
+    }
+
+    @Test fun theVolumeGoesToTwiceFullAndSaysWhenLoudPartsAreLimited() {
+        show()
+        checkBoost("Audio", "Loud parts limited", "Loud parts are limited to avoid distortion.", Locale.ENGLISH)
+        volumeTo(180f)
+        compose.onNodeWithTag("editor-mute").performClick()
+        compose.waitForIdle()
+        compose.onAllNodes(hasTestTag("editor-volume-hint")).assertCountEquals(0)
+    }
+
+    @Test fun theArabicVolumeHintAndReadoutSitBesideTheMirroredSlider() {
+        show(arabic = true)
+        checkBoost("الصوت", "الأجزاء العالية محدودة", "تُخفَّض الأجزاء العالية لتجنّب التشويه.", Locale.forLanguageTag("ar"))
+        volumeTo(200f)
+        val slider = bounds("editor-volume-slider")
+        assertTrue("readout left of the slider", bounds("editor-volume-value").right <= slider.left + 1)
+        val hint = bounds("editor-volume-hint")
+        assertEquals("hint aligned with the readout", bounds("editor-volume-value").left, hint.left, 1f)
+        assertTrue("hint $hint on the readout's side of the slider $slider", hint.center.x < slider.center.x)
+    }
+
     @Test fun aVideoWithoutSoundShowsOneSentence() {
         show(deviceVideoSource(hasAudio = false))
         tab("Audio").performClick()
@@ -237,21 +293,26 @@ class VideoEditorScreenTest {
         compose.onNodeWithText("Adds a new video to the MJ Gallery album. The original stays unchanged.").assertIsDisplayed()
         compose.onNodeWithTag("editor-replace").assertIsEnabled()
         compose.onAllNodes(isSelected() and hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertCountEquals(0)
-        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On) and
             hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertCountEquals(0)
+        compose.onNodeWithTag("editor-remove-metadata")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
         compose.onNodeWithTag("editor-commit-cancel").performClick()
         compose.waitForIdle()
         compose.onAllNodes(hasTestTag("editor-commit-sheet")).assertCountEquals(0)
     }
 
-    @Test fun aConvertedVideoOffersOnlyACopyAndExplainsWhy() {
-        show(deviceVideoSource(mime = "video/quicktime"), warnings = setOf(EditWarning.FORMAT_CONVERSION, EditWarning.HDR_NOT_KEPT))
+    @Test fun aVideoInAnotherFormatOffersReplaceAsAConversionAndNamesItsLosses() {
+        show(deviceVideoSource(mime = "video/quicktime"), warnings = setOf(EditWarning.FORMAT_CONVERSION, EditWarning.HDR_NOT_KEPT),
+            tile = deviceVideoTile().copy(mimeType = "video/quicktime", displayName = "VID_8.mov"))
         compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(1_000f) }
         compose.onNodeWithTag("editor-save").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("editor-replace").assertIsNotEnabled()
-        compose.onNodeWithText("Replace original is not available because the edited video is saved as MP4, a different format.")
-            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("editor-replace").assertIsEnabled()
+        val detail = withoutBidiControls(compose.onNodeWithTag("editor-replace-detail", useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsProperties.Text].joinToString(""))
+        assertTrue(detail, detail == "Saves the edited video as MP4 next to the original, then moves the original to Trash." ||
+            detail.startsWith("Replace original first needs access to saved locations"))
         compose.onNodeWithText("This video is saved as MP4 because its format cannot be kept.").assertIsDisplayed()
         compose.onNodeWithText("This HDR video is converted to standard range, so its extra brightness is not kept.").assertIsDisplayed()
         compose.onNodeWithTag("editor-save-copy").assertIsEnabled()

@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.editor
 
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.EditGeometry
@@ -7,7 +8,7 @@ import com.mudlej.mjgallery.media.edit.EditOrientation
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.EditWarning
 import com.mudlej.mjgallery.media.edit.PixelSize
-import com.mudlej.mjgallery.media.edit.VIDEO_FULL_VOLUME
+import com.mudlej.mjgallery.media.edit.VIDEO_MAX_VOLUME
 import com.mudlej.mjgallery.media.edit.VideoEdit
 import com.mudlej.mjgallery.media.edit.VideoSource
 import com.mudlej.mjgallery.media.edit.minimumTrimMs
@@ -31,6 +32,8 @@ data class VideoEditorState(
     val message: EditorMessage? = null,
     val exit: EditorExit? = null,
     val replaceLocation: ReplaceLocation = ReplaceLocation.NONE,
+    val metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP,
+    val replace: ReplaceOffer = ReplaceOffer.Checking,
 ) {
     val trim: VideoEdit? get() = recipe?.video
 
@@ -84,7 +87,7 @@ internal fun LongArray.toVideoRecipe(source: VideoSource): EditorEntry? {
     if (size != VIDEO_RECIPE_LONGS) return null
     if (this[0] < 0 || this[1] < 0 || this[2] > source.width || this[3] > source.height) return null
     if (this[2] <= this[0] || this[3] <= this[1]) return null
-    if (this[4] !in 0..3 || this[5] !in 0..1 || this[8] !in 0..1 || this[9] !in 0..VIDEO_FULL_VOLUME) return null
+    if (this[4] !in 0..3 || this[5] !in 0..1 || this[8] !in 0..1 || this[9] !in 0..VIDEO_MAX_VOLUME) return null
     if (this[6] < 0 || this[7] > source.durationMs || this[7] - this[6] < source.minimumLengthMs()) return null
     val aspect = EditorAspect.entries.getOrNull(this[10].toInt()) ?: return null
     return EditorEntry(EditRecipe(EditCrop(this[0].toInt(), this[1].toInt(), this[2].toInt(), this[3].toInt()),

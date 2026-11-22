@@ -10,11 +10,13 @@ import android.os.Bundle
 import android.os.storage.StorageManager
 import android.provider.MediaStore
 import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.library.db.EditCommitEntity
+import com.mudlej.mjgallery.library.db.HiddenItemEntity
 import com.mudlej.mjgallery.library.db.LibraryDatabase
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -44,16 +46,23 @@ internal class AndroidEditStorage @Inject constructor(
 ) : EditStorage {
     private val resolver get() = context.contentResolver
     private val exact = ExactMediaAccess(authority, media, mounts, permissions, gates, database)
+    private val placement = PendingPlacement(context)
     private val root get() = File(context.noBackupFilesDir, "edit-commit")
     internal var onChunk: (suspend () -> Unit)? = null
 
     override suspend fun source(key: MediaKey) = call {
-        exact.source(key).map { EditSource(it.version, it.row.generationModified, it.row.size, it.row.dateTakenMillis, it.row.mimeType) }
+        exact.source(key).map {
+            EditSource(it.version, it.row.generationModified, it.row.size, it.row.dateTakenMillis, it.row.mimeType, it.row.relativePath)
+        }
             .mapLeft { if (it == ExactFailure.CHANGED) EditCommitFailure.SOURCE_CHANGED else EditCommitFailure.SOURCE_UNAVAILABLE }
     }
 
     override suspend fun freeBytes(volume: String?): Long = withContext(io) {
         try { (if (volume == null) context.noBackupFilesDir else volumeRoot(volume))?.usableSpace ?: 0L } catch (_: SecurityException) { 0L }
+    }
+
+    override suspend fun writable(folder: FolderId, kind: MediaKind): Boolean = withContext(io) {
+        try { placement.writable(folder, setOf(kind), exact.volumes()) } catch (_: SecurityException) { false }
     }
 
     override suspend fun adopt(staged: File, id: String) = call {
@@ -79,34 +88,25 @@ internal class AndroidEditStorage @Inject constructor(
     }
 
     override suspend fun createCopy(row: EditCommitEntity) = call {
-        gates.withVolume(COPY_VOLUME) {
-            if (COPY_VOLUME !in exact.volumes()) return@withVolume Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE)
-            val uri = resolver.insert(collection(row.kind), ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, row.stagingPrefix() + row.extension)
-                put(MediaStore.MediaColumns.MIME_TYPE, row.mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, EDIT_COPY_ALBUM_PATH)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-                row.sourceDateTaken?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }
-            }) ?: return@withVolume Either.Left(EditCommitFailure.PROVIDER_FAILED)
+        val folder = row.target
+        gates.withVolume(folder.volumeName) {
+            val volumes = exact.volumes()
+            if (folder.volumeName !in volumes) return@withVolume Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE)
+            if (!placement.writable(folder, setOf(row.mediaKind), volumes)) return@withVolume Either.Left(EditCommitFailure.FOLDER_LOCKED)
+            val uri = placement.allocate(folder.volumeName, row.mediaKind, row.stagingPrefix() + row.extension, row.mimeType,
+                row.sourceDateTaken.takeIf { row.policy == EditMetadataPolicy.KEEP })
+                ?: return@withVolume Either.Left(EditCommitFailure.PROVIDER_FAILED)
+            placement.place(uri, folder, row.stagingPrefix())
             Either.Right(EditOutput(uri.toString(), ContentUris.parseId(uri)))
         }
     }
 
     override suspend fun findCopy(row: EditCommitEntity) = call {
-        val args = Bundle().apply {
-            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
-            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
-            putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION,
-                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?")
-            putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(row.stagingPrefix() + "%", context.packageName))
+        when (val found = placement.find(row.target, row.mediaKind, row.stagingPrefix())) {
+            null -> Either.Left(EditCommitFailure.PROVIDER_FAILED)
+            is Either.Left -> Either.Left(EditCommitFailure.VERIFY_FAILED)
+            is Either.Right -> Either.Right(found.value?.let { EditOutput(it.toString(), ContentUris.parseId(it)) })
         }
-        val collection = collection(row.kind)
-        resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.IS_PENDING), args, null)?.use {
-            if (!it.moveToFirst()) return@call Either.Right(null)
-            if (it.getInt(1) != 1 || it.count != 1) return@call Either.Left(EditCommitFailure.VERIFY_FAILED)
-            val uri = ContentUris.withAppendedId(collection, it.getLong(0))
-            Either.Right(EditOutput(uri.toString(), it.getLong(0)))
-        } ?: Either.Left(EditCommitFailure.PROVIDER_FAILED)
     }
 
     override suspend fun writeCopy(row: EditCommitEntity) = call {
@@ -121,21 +121,23 @@ internal class AndroidEditStorage @Inject constructor(
     override suspend fun publishCopy(row: EditCommitEntity) = call {
         val uri = Uri.parse(row.outputUri ?: return@call Either.Left(EditCommitFailure.VERIFY_FAILED))
         val key = outputKey(row)
-        val version = exact.fence(COPY_VOLUME)?.opaqueVersion ?: return@call Either.Left(EditCommitFailure.PROVIDER_FAILED)
-        val published = gates.withVolume(COPY_VOLUME) {
+        val folder = row.target
+        val version = exact.fence(folder.volumeName)?.opaqueVersion ?: return@call Either.Left(EditCommitFailure.PROVIDER_FAILED)
+        val published = gates.withVolume(folder.volumeName) {
             val before = exact.stable(key, version).getOrNull() ?: return@withVolume Either.Left(EditCommitFailure.VERIFY_FAILED)
             if (before.isPending) {
                 if (!owned(uri, row, pending = true)) return@withVolume Either.Left(EditCommitFailure.VERIFY_FAILED)
-                val album = FolderId(COPY_VOLUME, EDIT_COPY_ALBUM_PATH)
+                carryHidden(row, before.dateAdded)
                 resolver.update(uri, ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, uniqueTransferName(resolver, album, row.copyName(), row.outputId,
-                        File(volumeRoot(COPY_VOLUME) ?: throw IOException("Storage unavailable"), EDIT_COPY_ALBUM_PATH)))
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, uniqueTransferName(resolver, folder, row.copyName(), row.outputId,
+                        placement.directory(folder)))
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
-                    row.sourceDateTaken?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }
+                    if (row.policy == EditMetadataPolicy.KEEP) row.sourceDateTaken?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }
                 }, null, null)
             }
             val after = exact.stable(key, version).getOrNull() ?: return@withVolume Either.Left(EditCommitFailure.VERIFY_FAILED)
             if (!publishedAsExpected(after, row)) return@withVolume Either.Left(EditCommitFailure.VERIFY_FAILED)
+            if (after.dateAdded != before.dateAdded) carryHidden(row, after.dateAdded)
             carryCopyDate(row, uri)
             Either.Right(key)
         }
@@ -146,18 +148,23 @@ internal class AndroidEditStorage @Inject constructor(
     override suspend fun publishedCopy(row: EditCommitEntity) = call {
         val uri = Uri.parse(row.outputUri ?: return@call Either.Right(null))
         val key = outputKey(row)
-        val version = exact.fence(COPY_VOLUME)?.opaqueVersion ?: return@call Either.Left(EditCommitFailure.PROVIDER_FAILED)
+        val volume = row.target.volumeName
+        val version = exact.fence(volume)?.opaqueVersion ?: return@call Either.Left(EditCommitFailure.PROVIDER_FAILED)
         val before = exact.stable(key, version).getOrNull() ?: return@call Either.Right(null)
         if (!publishedAsExpected(before, row) || providerBytes(uri) != row.staged) return@call Either.Right(null)
-        gates.withVolume(COPY_VOLUME) { carryCopyDate(row, uri) }
+        gates.withVolume(volume) {
+            carryHidden(row, before.dateAdded)
+            carryCopyDate(row, uri)
+        }
         exact.projectEventually(key, version) { it != null && publishedAsExpected(it, row) }
         Either.Right(key)
     }
 
     override suspend fun discardCopy(row: EditCommitEntity) = call {
         val uri = Uri.parse(row.outputUri ?: return@call Either.Right(Unit))
-        gates.withVolume(COPY_VOLUME) {
-            val current = exact.stable(outputKey(row), exact.fence(COPY_VOLUME)?.opaqueVersion ?: "")
+        val volume = row.target.volumeName
+        gates.withVolume(volume) {
+            val current = exact.stable(outputKey(row), exact.fence(volume)?.opaqueVersion ?: "")
             if (current is Either.Left) return@withVolume Either.Left(EditCommitFailure.PROVIDER_FAILED)
             if ((current as Either.Right).value == null) return@withVolume Either.Right(Unit)
             if (!owned(uri, row, pending = false)) return@withVolume Either.Left(EditCommitFailure.VERIFY_FAILED)
@@ -165,7 +172,7 @@ internal class AndroidEditStorage @Inject constructor(
                 putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
                 putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
             })
-            val gone = exact.stable(outputKey(row), exact.fence(COPY_VOLUME)?.opaqueVersion ?: "")
+            val gone = exact.stable(outputKey(row), exact.fence(volume)?.opaqueVersion ?: "")
             if (gone is Either.Right && gone.value == null) Either.Right(Unit) else Either.Left(EditCommitFailure.PROVIDER_FAILED)
         }
     }
@@ -296,6 +303,10 @@ internal class AndroidEditStorage @Inject constructor(
 
     private suspend fun carryCaptureDate(row: EditCommitEntity, uri: Uri, current: StagedMedia) {
         if (row.kind != MediaKind.IMAGE.name) return
+        if (row.policy == EditMetadataPolicy.REMOVE) {
+            dates { delete(row.sourceVolume, MediaKind.IMAGE, listOf(row.sourceId)) }
+            return
+        }
         val cached = dates { find(row.sourceVolume, MediaKind.IMAGE, row.sourceId) } ?: return
         val modified = modifiedSeconds(uri) ?: return
         if (!cached.matches(modified, current.size)) dates { upsert(listOf(cached.copy(dateModifiedSeconds = modified, size = current.size))) }
@@ -303,11 +314,23 @@ internal class AndroidEditStorage @Inject constructor(
 
     private suspend fun carryCopyDate(row: EditCommitEntity, output: Uri) {
         if (row.kind != MediaKind.IMAGE.name) return
+        val volume = row.target.volumeName
+        if (row.policy == EditMetadataPolicy.REMOVE) {
+            dates { delete(volume, MediaKind.IMAGE, listOf(ContentUris.parseId(output))) }
+            return
+        }
         val source = dates { find(row.sourceVolume, MediaKind.IMAGE, row.sourceId) } ?: return
         if (!source.matches(modifiedSeconds(row.key.shareUri()) ?: return, row.sourceSize)) return
         val modified = modifiedSeconds(output) ?: return
-        dates { upsert(listOf(source.copy(volumeName = COPY_VOLUME, mediaStoreId = ContentUris.parseId(output),
+        dates { upsert(listOf(source.copy(volumeName = volume, mediaStoreId = ContentUris.parseId(output),
             dateModifiedSeconds = modified, size = row.stagedBytes))) }
+    }
+
+    private suspend fun carryHidden(row: EditCommitEntity, dateAdded: Long) {
+        if (row.mode != EditCommitMode.CONVERT.name) return
+        val hidden = database.hiddenDao()
+        if (hidden.hiddenIds(row.sourceVolume, row.mediaKind, listOf(row.sourceId)).isEmpty()) return
+        hidden.upsert(HiddenItemEntity(row.target.volumeName, row.mediaKind, row.outputId!!, dateAdded, System.currentTimeMillis()))
     }
 
     private suspend fun <T> dates(block: suspend com.mudlej.mjgallery.library.db.CaptureDateDao.() -> T): T? = try {
@@ -315,7 +338,7 @@ internal class AndroidEditStorage @Inject constructor(
     } catch (_: SecurityException) { null } catch (_: IllegalArgumentException) { null } catch (_: SQLiteException) { null }
 
     private fun publishedAsExpected(row: StagedMedia, entity: EditCommitEntity) = !row.isPending && !row.isTrashed &&
-        row.relativePath == EDIT_COPY_ALBUM_PATH && row.size == entity.stagedBytes
+        row.relativePath == entity.target.relativePath && row.size == entity.stagedBytes
 
     private fun owned(uri: Uri, row: EditCommitEntity, pending: Boolean): Boolean = resolver.query(uri,
         arrayOf(MediaStore.MediaColumns.OWNER_PACKAGE_NAME, MediaStore.MediaColumns.IS_PENDING, MediaStore.MediaColumns.DISPLAY_NAME),
@@ -362,9 +385,8 @@ internal class AndroidEditStorage @Inject constructor(
     private fun fullAccess(row: EditCommitEntity) = permissions.currentScope().let {
         (if (row.kind == MediaKind.IMAGE.name) it.images else it.videos) == MediaGrant.FULL
     }
-    private fun collection(kind: String) = if (kind == MediaKind.IMAGE.name)
-        MediaStore.Images.Media.getContentUri(COPY_VOLUME) else MediaStore.Video.Media.getContentUri(COPY_VOLUME)
-    private fun outputKey(row: EditCommitEntity) = MediaKey.create(COPY_VOLUME, MediaKind.valueOf(row.kind), row.outputId!!).getOrNull()!!
+    private val EditCommitEntity.mediaKind get() = MediaKind.valueOf(kind)
+    private fun outputKey(row: EditCommitEntity) = MediaKey.create(row.target.volumeName, row.mediaKind, row.outputId!!).getOrNull()!!
     private fun ExactFailure.edit() = if (this == ExactFailure.CHANGED) EditCommitFailure.SOURCE_CHANGED else EditCommitFailure.PROVIDER_FAILED
 
     private suspend inline fun <T> call(denied: EditCommitFailure = EditCommitFailure.SOURCE_UNAVAILABLE,
@@ -380,7 +402,6 @@ internal class AndroidEditStorage @Inject constructor(
         }
 
     private companion object {
-        const val COPY_VOLUME = MediaStore.VOLUME_EXTERNAL_PRIMARY
         const val BUFFER = 256 * 1024
         const val SCAN_ATTEMPTS = 50
         const val VERIFY_ATTEMPTS = 80

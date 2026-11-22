@@ -74,8 +74,14 @@ class ViewerActivity : AppCompatActivity() {
         editing = false
         if (outcome.resultCode != Activity.RESULT_OK) return@registerForActivityResult
         val result = outcome.data?.getBundleExtra(EditorActivity.EXTRA_RESULT)?.toEditorResult() ?: return@registerForActivityResult
-        val message = getString(if (result.mode == EditCommitMode.SAVE_COPY) EditorR.string.editor_saved_copy
-            else EditorR.string.editor_replaced)
+        val original = model.state.value.request?.item?.key
+        val converted = result.key
+        if (result.originalRemoved && original != null && converted != null) model.replaced(original, converted)
+        val message = getString(when {
+            result.mode == EditCommitMode.SAVE_COPY -> EditorR.string.editor_saved_copy
+            result.mode == EditCommitMode.CONVERT && !result.originalRemoved -> EditorR.string.editor_converted_kept
+            else -> EditorR.string.editor_replaced
+        })
         lifecycleScope.launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Long) }
     }
 

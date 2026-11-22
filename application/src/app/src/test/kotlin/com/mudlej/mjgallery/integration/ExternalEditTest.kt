@@ -20,11 +20,13 @@ class ExternalEditTest {
         return EditUri(scheme, authority, rest.substringAfter('/', "").split('/').filter { it.isNotEmpty() })
     }
 
-    private fun tile(volume: String = "external_primary", id: Long = 42, mime: String = "image/jpeg") =
-        MediaTile(MediaKey.create(volume, MediaKind.IMAGE, id).getOrNull()!!, "a.jpg", mime, 40, 30, 0, 1, 1, 7, 99)
+    private fun tile(volume: String = "external_primary", id: Long = 42, mime: String = "image/jpeg", kind: MediaKind = MediaKind.IMAGE) =
+        MediaTile(MediaKey.create(volume, kind, id).getOrNull()!!, "a.jpg", mime, 40, 30, 0, 1, 1, 7, 99)
+
+    private fun video(volume: String = "external_primary", mime: String = "video/mp4") = tile(volume, mime = mime, kind = MediaKind.VIDEO)
 
     private class Fake(
-        var access: EditAccess = EditAccess(false, MediaGrant.FULL),
+        var access: EditAccess = EditAccess(false, MediaGrant.FULL, MediaGrant.FULL),
         var document: EditUri? = null,
         var located: LocatedMedia? = null,
         val rows: MutableMap<MediaKey, EditRow> = mutableMapOf(),
@@ -82,21 +84,32 @@ class ExternalEditTest {
         assertEquals(listOf("access", "locate external IMAGES 42", "row 1234-abcd 42"), source.reads)
     }
 
-    @Test fun `a files-collection row opens only when it is an image`() {
-        val item = tile()
-        val rows = mutableMapOf<MediaKey, EditRow>(item.key to EditRow.Found(item, true))
-        assertEquals(ExternalEditOutcome.Open(item),
-            resolve("content://media/external/file/42", Fake(located = LocatedMedia("external_primary", MediaKind.IMAGE), rows = rows)))
-        assertEquals(refused(ExternalEditRefusal.VIDEO),
-            resolve("content://media/external/file/42", Fake(located = LocatedMedia("external_primary", MediaKind.VIDEO), rows = rows)))
-        assertEquals(refused(ExternalEditRefusal.UNSUPPORTED),
-            resolve("content://media/external/file/42", Fake(located = LocatedMedia("external_primary", null), rows = rows)))
+
+    @Test fun `a MediaStore video opens the provider's own row`() {
+        val item = video()
+        val source = Fake(rows = mutableMapOf(item.key to EditRow.Found(item, active = true)))
+        assertEquals(ExternalEditOutcome.Open(item), resolve("content://media/external_primary/video/media/42", source))
+        assertEquals(listOf("access", "row external_primary 42"), source.reads)
     }
 
-    @Test fun `MediaStore videos are refused without reading them`() {
-        val source = Fake()
-        assertEquals(refused(ExternalEditRefusal.VIDEO), resolve("content://media/external/video/media/42", source))
-        assertTrue(source.reads.isEmpty())
+    @Test fun `a video on the generic external volume is resolved to its own volume`() {
+        val item = video(volume = "1234-abcd")
+        val source = Fake(located = LocatedMedia("1234-abcd", MediaKind.VIDEO), rows = mutableMapOf(item.key to EditRow.Found(item, true)))
+        assertEquals(ExternalEditOutcome.Open(item), resolve("content://media/external/video/media/42", source))
+        assertEquals(listOf("access", "locate external VIDEO 42", "row 1234-abcd 42"), source.reads)
+    }
+
+    @Test fun `a files or downloads row opens as the kind MediaStore gives it`() {
+        val image = tile()
+        val clip = video()
+        val rows = mutableMapOf<MediaKey, EditRow>(image.key to EditRow.Found(image, true), clip.key to EditRow.Found(clip, true))
+        listOf("content://media/external/file/42", "content://media/external/downloads/42").forEach { text ->
+            assertEquals(ExternalEditOutcome.Open(image), resolve(text, Fake(located = LocatedMedia("external_primary", MediaKind.IMAGE), rows = rows)), text)
+            val source = Fake(located = LocatedMedia("external_primary", MediaKind.VIDEO), rows = rows)
+            assertEquals(ExternalEditOutcome.Open(clip), resolve(text, source), text)
+            assertEquals(listOf("access", "locate external FILES 42", "row external_primary 42"), source.reads, text)
+            assertEquals(refused(ExternalEditRefusal.UNSUPPORTED), resolve(text, Fake(located = LocatedMedia("external_primary", null), rows = rows)), text)
+        }
     }
 
     @Test fun `malformed MediaStore paths are refused`() {
@@ -104,60 +117,115 @@ class ExternalEditTest {
             "content://media/internal/images/media/4", "content://media/external/audio/media/4",
             "content://media/picker/0/com.android.providers.media.photopicker/media/42",
             "content://media/external/images/media/42/extra", "content://media/External/images/media/4",
-            "content://media/external/images/media/99999999999999999999").forEach { text ->
-            assertEquals(refused(ExternalEditRefusal.UNSUPPORTED), resolve(text, Fake()), text)
+            "content://media/external/images/media/99999999999999999999", "content://media/external/video/media/abc",
+            "content://media/internal/video/media/4", "content://media/external/video/media/42/extra",
+            "content://media/external/video/thumbnails/4", "content://media/external/video/42",
+            "content://media/external/videos/media/4").forEach { text ->
+            val source = Fake()
+            assertEquals(refused(ExternalEditRefusal.UNSUPPORTED), resolve(text, source), text)
+            assertTrue(source.reads.isEmpty(), text)
         }
     }
 
     @Test fun `other providers are not in the device library`() {
-        listOf("content://com.example.files.provider/root/a.jpg", "content://com.android.providers.downloads.documents/document/5")
+        listOf("content://com.example.files.provider/root/a.jpg", "content://com.example.files.provider/root/a.mp4",
+            "content://com.android.providers.downloads.documents/document/5")
             .forEach { assertEquals(refused(ExternalEditRefusal.NOT_IN_LIBRARY), resolve(it, Fake()), it) }
     }
 
-    @Test fun `a document is opened only when the platform maps it to a MediaStore image`() {
+    @Test fun `a document is opened only when the platform maps it to a MediaStore image or video`() {
         val item = tile()
-        val rows = mutableMapOf<MediaKey, EditRow>(item.key to EditRow.Found(item, true))
+        val clip = video()
+        val rows = mutableMapOf<MediaKey, EditRow>(item.key to EditRow.Found(item, true), clip.key to EditRow.Found(clip, true))
         val document = "content://com.android.providers.media.documents/document/image%3A42"
         assertEquals(ExternalEditOutcome.Open(item),
             resolve(document, Fake(document = uri("content://media/external_primary/images/media/42"), rows = rows)))
+        assertEquals(ExternalEditOutcome.Open(clip), resolve("content://com.android.providers.media.documents/document/video%3A42",
+            Fake(document = uri("content://media/external_primary/video/media/42"), rows = rows)))
         assertEquals(refused(ExternalEditRefusal.NOT_IN_LIBRARY), resolve(document, Fake(rows = rows)))
         assertEquals(refused(ExternalEditRefusal.UNSUPPORTED),
             resolve(document, Fake(document = uri("content://com.mudlej.mjgallery.debug.privateshare/a"), rows = rows)))
+        assertEquals(refused(ExternalEditRefusal.UNSUPPORTED),
+            resolve(document, Fake(document = uri("content://media/internal/video/media/42"), rows = rows)))
     }
 
     @Test fun `missing access sends the user to the app before anything else is read`() {
-        listOf(EditAccess(true, MediaGrant.FULL), EditAccess(false, MediaGrant.DENIED)).forEach { access ->
-            val source = Fake(access = access)
-            assertEquals(refused(ExternalEditRefusal.NEEDS_ACCESS), resolve("content://media/external_primary/images/media/42", source))
-            assertEquals(listOf("access"), source.reads)
-            assertTrue(ExternalEditRefusal.NEEDS_ACCESS.offersApp)
+        listOf(EditAccess(true, MediaGrant.FULL, MediaGrant.FULL), EditAccess(false, MediaGrant.DENIED, MediaGrant.DENIED)).forEach { access ->
+            listOf("content://media/external_primary/images/media/42", "content://media/external_primary/video/media/42",
+                "content://media/external/file/42").forEach { text ->
+                val source = Fake(access = access)
+                assertEquals(refused(ExternalEditRefusal.NEEDS_ACCESS), resolve(text, source), text)
+                assertEquals(listOf("access"), source.reads, text)
+            }
         }
+        assertTrue(ExternalEditRefusal.NEEDS_ACCESS.offersApp)
     }
 
-    @Test fun `an item the app cannot see is not allowed under selected access and unreadable under full access`() {
-        val uri = "content://media/external_primary/images/media/42"
-        assertEquals(refused(ExternalEditRefusal.NOT_ALLOWED), resolve(uri, Fake(access = EditAccess(false, MediaGrant.SELECTED))))
-        assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve(uri, Fake()))
-        assertEquals(refused(ExternalEditRefusal.NOT_ALLOWED),
-            resolve("content://media/external/images/media/42", Fake(access = EditAccess(false, MediaGrant.SELECTED))))
+    @Test fun `each kind needs its own grant`() {
+        val image = tile()
+        val clip = video()
+        val rows = mutableMapOf<MediaKey, EditRow>(image.key to EditRow.Found(image, true), clip.key to EditRow.Found(clip, true))
+        val imagesOnly = EditAccess(false, MediaGrant.FULL, MediaGrant.DENIED)
+        val videosOnly = EditAccess(false, MediaGrant.DENIED, MediaGrant.FULL)
+        val deniedVideo = Fake(access = imagesOnly, rows = rows)
+        assertEquals(refused(ExternalEditRefusal.NEEDS_ACCESS), resolve("content://media/external_primary/video/media/42", deniedVideo))
+        assertEquals(listOf("access"), deniedVideo.reads)
+        assertEquals(ExternalEditOutcome.Open(image), resolve("content://media/external_primary/images/media/42", Fake(access = imagesOnly, rows = rows)))
+        val deniedImage = Fake(access = videosOnly, rows = rows)
+        assertEquals(refused(ExternalEditRefusal.NEEDS_ACCESS), resolve("content://media/external/images/media/42", deniedImage))
+        assertEquals(listOf("access"), deniedImage.reads)
+        assertEquals(ExternalEditOutcome.Open(clip), resolve("content://media/external_primary/video/media/42", Fake(access = videosOnly, rows = rows)))
+        assertEquals(refused(ExternalEditRefusal.NEEDS_ACCESS), resolve("content://media/external/file/42",
+            Fake(access = imagesOnly, located = LocatedMedia("external_primary", MediaKind.VIDEO), rows = rows)))
+        assertEquals(refused(ExternalEditRefusal.NEEDS_ACCESS), resolve("content://media/external/file/42", Fake(access = imagesOnly)))
+        assertEquals(refused(ExternalEditRefusal.NEEDS_ACCESS), resolve("content://com.android.providers.media.documents/document/video%3A42",
+            Fake(access = imagesOnly, document = uri("content://media/external_primary/video/media/42"), rows = rows)))
+    }
+
+    @Test fun `an item the app cannot see is not allowed under selected access of its kind and unreadable under full access`() {
+        val image = "content://media/external_primary/images/media/42"
+        val clip = "content://media/external_primary/video/media/42"
+        val selectedImages = EditAccess(false, MediaGrant.SELECTED, MediaGrant.FULL)
+        val selectedVideos = EditAccess(false, MediaGrant.FULL, MediaGrant.SELECTED)
+        assertEquals(refused(ExternalEditRefusal.NOT_ALLOWED), resolve(image, Fake(access = selectedImages)))
+        assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve(clip, Fake(access = selectedImages)))
+        assertEquals(refused(ExternalEditRefusal.NOT_ALLOWED), resolve(clip, Fake(access = selectedVideos)))
+        assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve(image, Fake(access = selectedVideos)))
+        assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve(image, Fake()))
+        assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve(clip, Fake()))
+        assertEquals(refused(ExternalEditRefusal.NOT_ALLOWED), resolve("content://media/external/images/media/42", Fake(access = selectedImages)))
+        assertEquals(refused(ExternalEditRefusal.NOT_ALLOWED), resolve("content://media/external/video/media/42", Fake(access = selectedVideos)))
+        assertEquals(refused(ExternalEditRefusal.NOT_ALLOWED), resolve("content://media/external/file/42", Fake(access = selectedVideos)))
+        assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve("content://media/external/file/42", Fake()))
+        assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve("content://media/external/file/42",
+            Fake(access = selectedImages, located = LocatedMedia("external_primary", MediaKind.VIDEO))))
         assertTrue(ExternalEditRefusal.NOT_ALLOWED.offersApp)
     }
 
     @Test fun `pending, trashed, denied, unmounted and failing reads never open the editor`() {
-        val item = tile()
-        val uri = "content://media/external_primary/images/media/42"
-        assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve(uri, Fake(rows = mutableMapOf(item.key to EditRow.Found(item, false)))))
-        assertEquals(refused(ExternalEditRefusal.NEEDS_ACCESS), resolve(uri, Fake(rows = mutableMapOf(item.key to EditRow.Denied))))
-        assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve("content://media/5678-dcba/images/media/42", Fake()))
-        assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve("content://media/external/images/media/42", Fake(failing = true)))
-        val other = tile(id = 43)
-        assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve(uri, Fake(rows = mutableMapOf(item.key to EditRow.Found(other, true)))))
+        listOf(tile(), video()).forEach { item ->
+            val path = if (item.key.kind == MediaKind.IMAGE) "images" else "video"
+            val uri = "content://media/external_primary/$path/media/42"
+            assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve(uri, Fake(rows = mutableMapOf(item.key to EditRow.Found(item, false)))))
+            assertEquals(refused(ExternalEditRefusal.NEEDS_ACCESS), resolve(uri, Fake(rows = mutableMapOf(item.key to EditRow.Denied))))
+            assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve("content://media/5678-dcba/$path/media/42", Fake()))
+            assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve("content://media/external/$path/media/42", Fake(failing = true)))
+            val other = tile(id = 43, kind = item.key.kind)
+            assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve(uri, Fake(rows = mutableMapOf(item.key to EditRow.Found(other, true)))))
+        }
+        assertEquals(refused(ExternalEditRefusal.UNREADABLE), resolve("content://media/external_primary/video/media/42",
+            Fake(rows = mutableMapOf(video().key to EditRow.Found(tile(), true)))))
     }
 
-    @Test fun `an image the editor does not support is refused by format`() {
-        val item = tile(mime = "image/gif")
-        val source = Fake(rows = mutableMapOf(item.key to EditRow.Found(item, true)))
-        assertEquals(refused(ExternalEditRefusal.FORMAT),
-            resolve("content://media/external_primary/images/media/42", source, editable = ::editable))
+    @Test fun `an item the editor does not support is refused by format`() {
+        listOf(tile(mime = "image/gif"), video(mime = "video/x-msvideo")).forEach { item ->
+            val path = if (item.key.kind == MediaKind.IMAGE) "images" else "video"
+            val source = Fake(rows = mutableMapOf(item.key to EditRow.Found(item, true)))
+            assertEquals(refused(ExternalEditRefusal.FORMAT),
+                resolve("content://media/external_primary/$path/media/42", source, editable = ::editable), item.mimeType)
+        }
+        val clip = video()
+        assertEquals(ExternalEditOutcome.Open(clip), resolve("content://media/external_primary/video/media/42",
+            Fake(rows = mutableMapOf(clip.key to EditRow.Found(clip, true))), editable = ::editable))
     }
 }

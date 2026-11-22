@@ -61,7 +61,6 @@
     <string name="editor_save_copy_detail">تُضاف صورة جديدة إلى ألبوم MJ Gallery. يبقى الأصل دون تغيير.</string>
     <string name="editor_replace">استبدال الأصل</string>
     <string name="editor_replace_detail">يُستبدل الأصل. إذا تعذّر الحفظ، يعيد معرض إم جي الأصل كما كان.</string>
-    <string name="editor_replace_unavailable">استبدال الأصل غير متاح لأن التعديل يُحفظ بصيغة مختلفة.</string>
     <string name="editor_cancel">إلغاء</string>
     <string name="editor_warning_format">تُحفظ هذه الصورة بصيغة JPEG لأنه لا يمكن الكتابة بصيغتها.</string>
     <string name="editor_warning_hdr">لا يُحتفظ بالسطوع الإضافي لتقنية HDR.</string>
@@ -136,10 +135,11 @@
     <string name="editor_mute">كتم الصوت</string>
     <string name="editor_mute_detail">يزيل الصوت من الفيديو المحفوظ.</string>
     <string name="editor_volume">مستوى الصوت</string>
+    <string name="editor_volume_limited">الأجزاء العالية محدودة</string>
+    <string name="editor_volume_limited_spoken">تُخفَّض الأجزاء العالية لتجنّب التشويه.</string>
     <string name="editor_no_audio">لا يحتوي هذا الفيديو على صوت.</string>
     <string name="editor_video_discard_message">ستفقد تعديلاتك على هذا الفيديو.</string>
     <string name="editor_video_save_copy_detail">يُضاف فيديو جديد إلى ألبوم MJ Gallery. يبقى الأصل دون تغيير.</string>
-    <string name="editor_video_replace_unavailable">استبدال الأصل غير متاح لأن الفيديو المعدّل يُحفظ بصيغة MP4، وهي صيغة مختلفة.</string>
     <string name="editor_video_exporting">جارٍ تجهيز الفيديو المعدّل…</string>
     <string name="editor_video_committing">جارٍ حفظ الفيديو المعدّل…</string>
     <string name="editor_video_warning_format">يُحفظ هذا الفيديو بصيغة MP4 لأنه لا يمكن الاحتفاظ بصيغته.</string>
@@ -162,4 +162,22 @@
     <string name="editor_save_original_as_new">حفظ الأصل كعنصر جديد</string>
     <string name="editor_discard_original_confirm">هل تريد تجاهل الأصل المحفوظ؟ إنه النسخة الوحيدة ولا يمكن استرجاعه بعد ذلك.</string>
     <string name="editor_saved_original_as_new">حُفظ الأصل كعنصر جديد في ألبوم MJ Gallery.</string>
+    <string name="editor_remove_metadata">إزالة البيانات الوصفية</string>
+    <string name="editor_remove_metadata_detail">يزيل الموقع والتواريخ وتفاصيل الكاميرا. ويحمل العنصر المحفوظ تاريخ الحفظ.</string>
+    <string name="editor_metadata_removed">ستُزال البيانات الوصفية</string>
+    <string name="editor_metadata_kept">ستبقى البيانات الوصفية</string>
+    <string name="editor_replace_checking">جارٍ التحقق من إمكانية استبدال الأصل…</string>
+    <string name="editor_replace_convert_detail">يحفظ التعديل بصيغة JPEG بجانب الأصل، ثم ينقل الأصل إلى المهملات.</string>
+    <string name="editor_video_replace_convert_detail">يحفظ الفيديو المعدّل بصيغة MP4 بجانب الأصل، ثم ينقل الأصل إلى المهملات.</string>
+    <string name="editor_replace_convert_location_needed">يحتاج استبدال الأصل أولًا إلى الوصول إلى الموقع المحفوظ، كي يحتفظ العنصر الجديد بموقع الأصل.</string>
+    <string name="editor_replace_convert_location_denied">يحتاج استبدال الأصل إلى الوصول إلى الموقع كي يحتفظ العنصر الجديد بموقع الأصل. لا يزال بإمكانك حفظ نسخة.</string>
+    <string name="editor_replace_folder_locked">استبدال الأصل غير متاح لأن معرض إم جي لا يستطيع إضافة ملف إلى مجلد هذا العنصر.</string>
+    <string name="editor_replace_unavailable_now">استبدال الأصل غير متاح الآن.</string>
+    <string name="editor_failure_folder_locked">لا يستطيع معرض إم جي إضافة ملف إلى مجلد هذا العنصر.</string>
+    <string name="editor_removing_original">جارٍ نقل الأصل إلى المهملات…</string>
+    <string name="editor_kept_title">تم الحفظ كنسخة</string>
+    <string name="editor_kept_message">حُفظ التعديل كعنصر جديد بجانب الأصل. ولم يُنقل الأصل إلى المهملات.</string>
+    <string name="editor_kept_changed">حُفظ التعديل كعنصر جديد بجانب الأصل. تغيّر الأصل أو لم يعد متاحًا، لذلك بقي كما هو.</string>
+    <string name="editor_trash_original">نقل الأصل إلى المهملات</string>
+    <string name="editor_converted_kept">تم الحفظ كنسخة، وبقي الأصل.</string>
 </resources>

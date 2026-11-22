@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.media.edit
 
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import android.content.ContentUris
 import android.content.ContentValues
 import android.net.Uri
@@ -92,13 +93,13 @@ class VideoEditMediaStoreTest {
         assertTrue("$warnings", warnings - EditWarning.LOCATION_NOT_READABLE == emptySet<EditWarning>())
         assertEquals(EditFailure.UNSUPPORTED, engine.warnings(tile, trim.copy(video = VideoEdit(0, 50))).failure())
 
-        assertEquals(EditFailure.SOURCE_CHANGED, engine.export(tile.copy(generationModified = tile.generationModified - 1), trim) {}.failure())
-        assertEquals(EditFailure.SOURCE_CHANGED, engine.export(tile.copy(size = tile.size + 1), trim) {}.failure())
+        assertEquals(EditFailure.SOURCE_CHANGED, engine.export(tile.copy(generationModified = tile.generationModified - 1), trim, EditMetadataPolicy.KEEP) {}.failure())
+        assertEquals(EditFailure.SOURCE_CHANGED, engine.export(tile.copy(size = tile.size + 1), trim, EditMetadataPolicy.KEEP) {}.failure())
         assertEquals(emptyList<File>(), fixtures.stagedFiles())
 
         for (recipe in listOf(trim, EditRecipe(EditCrop(0, 0, 320, 180), video = VideoEdit(500, duration)))) {
             val progress = mutableListOf<Int?>()
-            val staged = engine.export(tile, recipe) { progress += it }.value()
+            val staged = engine.export(tile, recipe, EditMetadataPolicy.KEEP) { progress += it }.value()
             assertTrue(EditExports.activity.value.idle)
             assertTrue("$progress", progress.isNotEmpty() && progress.filterNotNull().all { it in 0..100 })
             val copy = insert(staged.file, created * 1000)

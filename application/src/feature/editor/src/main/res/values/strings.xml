@@ -57,7 +57,6 @@
     <string name="editor_save_copy_detail">Adds a new image to the MJ Gallery album. The original stays unchanged.</string>
     <string name="editor_replace">Replace original</string>
     <string name="editor_replace_detail">Overwrites the original. If saving fails, MJ Gallery puts the original back.</string>
-    <string name="editor_replace_unavailable">Replace original is not available because the edit is saved in a different format.</string>
     <string name="editor_cancel">Cancel</string>
     <string name="editor_warning_format">This image is saved as JPEG because its format cannot be written.</string>
     <string name="editor_warning_hdr">The extra HDR brightness is not kept.</string>
@@ -132,10 +131,11 @@
     <string name="editor_mute">Mute</string>
     <string name="editor_mute_detail">Removes the sound from the saved video.</string>
     <string name="editor_volume">Volume</string>
+    <string name="editor_volume_limited">Loud parts limited</string>
+    <string name="editor_volume_limited_spoken">Loud parts are limited to avoid distortion.</string>
     <string name="editor_no_audio">This video has no sound.</string>
     <string name="editor_video_discard_message">Your edits to this video will be lost.</string>
     <string name="editor_video_save_copy_detail">Adds a new video to the MJ Gallery album. The original stays unchanged.</string>
-    <string name="editor_video_replace_unavailable">Replace original is not available because the edited video is saved as MP4, a different format.</string>
     <string name="editor_video_exporting">Preparing the edited video…</string>
     <string name="editor_video_committing">Saving the edited video…</string>
     <string name="editor_video_warning_format">This video is saved as MP4 because its format cannot be kept.</string>
@@ -158,4 +158,22 @@
     <string name="editor_save_original_as_new">Save the original as a new item</string>
     <string name="editor_discard_original_confirm">Discard the kept original? It is the only copy and cannot be recovered.</string>
     <string name="editor_saved_original_as_new">The original was saved as a new item in the MJ Gallery album.</string>
+    <string name="editor_remove_metadata">Remove metadata</string>
+    <string name="editor_remove_metadata_detail">Removes location, dates and camera details. The saved item is dated now.</string>
+    <string name="editor_metadata_removed">Metadata will be removed</string>
+    <string name="editor_metadata_kept">Metadata will be kept</string>
+    <string name="editor_replace_checking">Checking whether the original can be replaced…</string>
+    <string name="editor_replace_convert_detail">Saves the edit as JPEG next to the original, then moves the original to Trash.</string>
+    <string name="editor_video_replace_convert_detail">Saves the edited video as MP4 next to the original, then moves the original to Trash.</string>
+    <string name="editor_replace_convert_location_needed">Replace original first needs access to saved locations, so the new item keeps the original\'s location.</string>
+    <string name="editor_replace_convert_location_denied">Replace original needs location access so the new item keeps the original\'s location. You can still save a copy.</string>
+    <string name="editor_replace_folder_locked">Replace original is not available because MJ Gallery cannot add a file to this item\'s folder.</string>
+    <string name="editor_replace_unavailable_now">Replace original is not available right now.</string>
+    <string name="editor_failure_folder_locked">MJ Gallery cannot add a file to this item\'s folder.</string>
+    <string name="editor_removing_original">Moving the original to Trash…</string>
+    <string name="editor_kept_title">Saved as a copy</string>
+    <string name="editor_kept_message">The edit was saved as a new item next to the original. The original was not moved to Trash.</string>
+    <string name="editor_kept_changed">The edit was saved as a new item next to the original. The original changed or is no longer available, so it was kept.</string>
+    <string name="editor_trash_original">Move original to Trash</string>
+    <string name="editor_converted_kept">Saved as a copy. The original was kept.</string>
 </resources>

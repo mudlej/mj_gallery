@@ -1,11 +1,14 @@
 package com.mudlej.mjgallery.library.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "edit_commit")
@@ -35,6 +38,9 @@ data class EditCommitEntity(
     val acknowledged: Boolean = false,
     val createdAtMillis: Long,
     val observedGeneration: Long? = null,
+    @ColumnInfo(defaultValue = "'KEEP'") val metadataPolicy: String = "KEEP",
+    val targetVolume: String? = null,
+    val targetPath: String? = null,
 )
 
 @Dao
@@ -52,4 +58,14 @@ interface EditJournalDao {
     suspend fun claimant(volume: String, kind: String, id: Long): String?
     @Insert suspend fun claim(row: MutationKeyClaimEntity)
     @Query("DELETE FROM mutation_key_claim WHERE operationId = :id") suspend fun release(id: String)
+}
+
+val MIGRATION_24_25 = object : Migration(24, 25) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.addColumn("edit_commit", "metadataPolicy", "TEXT NOT NULL DEFAULT 'KEEP'")
+        db.addColumn("edit_commit", "targetVolume", "TEXT")
+        db.addColumn("edit_commit", "targetPath", "TEXT")
+        db.execSQL("UPDATE edit_commit SET targetVolume = 'external_primary', targetPath = 'Pictures/MJ Gallery/' " +
+            "WHERE mode = 'SAVE_COPY' AND targetVolume IS NULL")
+    }
 }

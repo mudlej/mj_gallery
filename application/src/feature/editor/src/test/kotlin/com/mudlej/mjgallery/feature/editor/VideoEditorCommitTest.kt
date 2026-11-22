@@ -200,15 +200,16 @@ class VideoEditorCommitTest {
         assertEquals(2, engine.events.count { it == "resume" })
     }
 
-    @Test fun `replace needs an MP4 source and asks Android first`() {
-        engine.source = videoSource(mime = "video/x-matroska")
-        val converted = edited()
+    @Test fun `replace converts a source MediaStore lists in another format and asks Android first only for MP4`() {
+        val converted = models.video(engine, coordinator).apply { open(videoTile(mime = "video/x-matroska")); idle(); setStart(2_000); commitTrim() }
         converted.choosing()
+        assertEquals(ReplaceOffer.Available(EditCommitMode.CONVERT), converted.state.value.replace)
         converted.chooseReplace()
         idle()
-        assertEquals(EditorCommitStage.Choosing, converted.state.value.commit)
         assertTrue(coordinator.consents.isEmpty())
-        engine.source = videoSource()
+        assertEquals(EditCommitMode.CONVERT, coordinator.requests.single().mode)
+        coordinator.requests.clear()
+        engine.events.clear()
         val model = edited()
         model.choosing()
         model.chooseReplace()

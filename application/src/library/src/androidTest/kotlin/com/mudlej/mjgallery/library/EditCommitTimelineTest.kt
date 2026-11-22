@@ -12,6 +12,7 @@ import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.diagnostics.DiagnosticEvent
 import com.mudlej.mjgallery.diagnostics.DiagnosticSink
 import com.mudlej.mjgallery.domain.media.MediaKey
@@ -105,7 +106,8 @@ class EditCommitTimelineTest {
         val coordinator = RoomEditCommitCoordinator(RoomEditJournal(fixture.database), storage, MediaOperationAdmission(),
             Dispatchers.IO, diagnostics).also { it.start(scope) }
         val staged = File(context.noBackupFilesDir, "edit-staging/$token-${UUID.randomUUID()}").apply { parentFile!!.mkdirs(); writeBytes(bytes) }
-        val id = (coordinator.commit(EditCommitRequest(source, mode, staged, "image/jpeg", "jpg", bytes.size.toLong(), sha(bytes))) as Either.Right).value
+        val id = (coordinator.commit(EditCommitRequest(source, mode, staged, "image/jpeg", "jpg", bytes.size.toLong(), sha(bytes),
+            EditMetadataPolicy.KEEP)) as Either.Right).value
         val done = withTimeout(30_000) { coordinator.observe(id).first { it?.terminal == true }!! }
         assertEquals(done.failure?.name, EditCommitPhase.DONE, done.phase)
         return done

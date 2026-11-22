@@ -2,6 +2,7 @@ package com.mudlej.mjgallery.media.edit
 
 import android.graphics.Bitmap
 import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaTile
 import java.io.File
 
@@ -95,6 +96,7 @@ data class StagedEdit(
     val height: Int,
     val bytes: Long,
     val sha256: String,
+    val metadata: EditMetadataPolicy,
 )
 
 interface StillEditSession : AutoCloseable {
@@ -109,7 +111,7 @@ interface StillEditEngine {
 
     suspend fun open(item: MediaTile, maxPreviewWidth: Int, maxPreviewHeight: Int): Either<EditError, StillEditSession>
 
-    suspend fun export(item: MediaTile, recipe: EditRecipe): Either<EditError, StagedEdit>
+    suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy): Either<EditError, StagedEdit>
 
     suspend fun discard(staged: StagedEdit)
 }

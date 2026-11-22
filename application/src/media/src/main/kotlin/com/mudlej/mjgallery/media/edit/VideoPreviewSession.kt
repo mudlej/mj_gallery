@@ -18,14 +18,18 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.PlayerMessage
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -55,6 +59,8 @@ internal class VideoPreviewSession(
     private var pinned: Long? = null
     private var message: PlayerMessage? = null
     private var closed = false
+    var volumeProcessor: VolumeProcessor? = null
+        private set
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -79,11 +85,13 @@ internal class VideoPreviewSession(
     }
 
     private fun create(position: Long) {
-        val player = ExoPlayer.Builder(context).build()
+        val processor = VolumeProcessor(boost())
+        val player = ExoPlayer.Builder(context, Renderers(context, processor)).build()
         player.setSeekParameters(SeekParameters.EXACT)
         player.setAudioAttributes(audio, true)
         player.repeatMode = Player.REPEAT_MODE_OFF
-        player.volume = if (muted) 0f else volume / 100f
+        player.volume = level()
+        volumeProcessor = processor
         player.addListener(listener)
         player.setMediaItem(MediaItem.fromUri(uri), position)
         player.prepare()
@@ -162,9 +170,14 @@ internal class VideoPreviewSession(
 
     override fun setAudio(muted: Boolean, volume: Int) = onMain {
         this.muted = muted
-        this.volume = volume.coerceIn(0, VIDEO_FULL_VOLUME)
-        players.value?.volume = if (muted) 0f else this.volume / 100f
+        this.volume = volume.coerceIn(0, VIDEO_MAX_VOLUME)
+        volumeProcessor?.gain = boost()
+        players.value?.volume = level()
     }
+
+    private fun boost() = volumeGain(max(volume, VIDEO_FULL_VOLUME))
+
+    private fun level() = if (muted) 0f else volumeGain(min(volume, VIDEO_FULL_VOLUME))
 
     override suspend fun suspendForExport() = withContext(Dispatchers.Main.immediate) { park() }
 
@@ -226,6 +239,7 @@ internal class VideoPreviewSession(
         message = null
         player.removeListener(listener)
         players.value = null
+        volumeProcessor = null
         player.release()
         state.value = VideoPlayback(positionMs = parked)
     }
@@ -236,6 +250,16 @@ internal class VideoPreviewSession(
         } else {
             main.post { if (!closed) block() }
         }
+    }
+
+    private class Renderers(context: Context, private val processor: VolumeProcessor) : DefaultRenderersFactory(context) {
+        override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
+            enableAudioOutputPlaybackParams: Boolean): AudioSink =
+            DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                .setAudioProcessors(arrayOf(processor))
+                .build()
     }
 
     private companion object {

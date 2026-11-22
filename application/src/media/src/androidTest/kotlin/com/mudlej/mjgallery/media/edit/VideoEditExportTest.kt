@@ -1,5 +1,7 @@
 package com.mudlej.mjgallery.media.edit
 
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
+import com.mudlej.mjgallery.media.privacy.Mp4Inspect
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -158,18 +160,30 @@ class VideoEditExportTest {
         assertEquals(Swatch.GREEN, VideoFixtures.swatch(frame, 119, 400))
     }
 
-    @Test fun halfVolumeKeepsTheAudioFormatAndHalvesTheLevel() = runBlocking {
+    @Test fun volumeScalesTheLevelAndABoostIsLimitedBelowFullScale() = runBlocking {
         val source = fixtures.clip("volume.mp4")
-        val staged = export(source, recipe(volume = 50, end = full(source)))
-        val audio = checkNotNull(VideoFixtures.audio(staged.file))
         val original = checkNotNull(VideoFixtures.audio(source))
-        assertEquals(original.getString(MediaFormat.KEY_MIME), audio.getString(MediaFormat.KEY_MIME))
-        assertEquals(original.getInteger(MediaFormat.KEY_SAMPLE_RATE), audio.getInteger(MediaFormat.KEY_SAMPLE_RATE))
-        assertEquals(original.getInteger(MediaFormat.KEY_CHANNEL_COUNT), audio.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
-        assertArrayEquals(VideoFixtures.firstVideoSample(source), VideoFixtures.firstVideoSample(staged.file))
-        val before = VideoFixtures.rms(source, 500_000, 3_500_000)
-        val after = VideoFixtures.rms(staged.file, 500_000, 3_500_000)
-        assertTrue("rms $before -> $after", VideoFixtures.near(0.5, after / before, 0.05))
+        val before = VideoFixtures.level(source, 500_000, 3_500_000)
+        val ceiling = PeakLimitedGain.CEILING
+        val expected = mapOf(50 to 0.5, 150 to 1.5, 200 to ceiling / VideoFixtures.TONE_AMPLITUDE)
+        for ((volume, ratio) in expected) {
+            val staged = export(source, recipe(volume = volume, end = full(source)))
+            val audio = checkNotNull(VideoFixtures.audio(staged.file))
+            assertEquals("$volume", original.getString(MediaFormat.KEY_MIME), audio.getString(MediaFormat.KEY_MIME))
+            assertEquals("$volume", original.getInteger(MediaFormat.KEY_SAMPLE_RATE), audio.getInteger(MediaFormat.KEY_SAMPLE_RATE))
+            assertEquals("$volume", original.getInteger(MediaFormat.KEY_CHANNEL_COUNT), audio.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
+            assertArrayEquals(VideoFixtures.firstVideoSample(source), VideoFixtures.firstVideoSample(staged.file))
+            assertTrue("$volume duration", kotlin.math.abs(durationMs(staged.file) - durationMs(source)) <= 50)
+            val audioMs = audio.getLong(MediaFormat.KEY_DURATION) / 1000 to original.getLong(MediaFormat.KEY_DURATION) / 1000
+            assertTrue("$volume audio $audioMs", kotlin.math.abs(audioMs.first - audioMs.second) <= 50)
+            val after = VideoFixtures.level(staged.file, 500_000, 3_500_000)
+            assertTrue("$volume: $before -> $after", VideoFixtures.near(ratio, after.rms / before.rms, 0.05 * ratio))
+            val whole = VideoFixtures.level(staged.file, 0, Long.MAX_VALUE)
+            android.util.Log.i("VolumeLevels", "$volume%: $before -> $after, whole $whole")
+            assertTrue("$volume peak $whole", whole.peak < 32767 / 32768.0)
+            if (volume > 100) assertTrue("$volume peak $whole", whole.peak <= ceiling + 0.02)
+            core.discard(staged.file)
+        }
     }
 
     @Test fun portraitSourceTrimAndCrop() = runBlocking {
@@ -252,5 +266,21 @@ class VideoEditExportTest {
         assertEquals(emptyList<File>(), fixtures.stagedFiles())
         assertEquals(EditFailure.SOURCE_CHANGED, core.export(fixtures.uri(again), null, recipe(end = full(again) + 1)).failure())
         assertEquals(EditFailure.UNREADABLE, core.export(fixtures.uri(fixtures.file("missing.mp4")), null, recipe(end = 3000)).failure())
+    }
+
+    @Test fun removeMetadataDropsLocationAndCreationTimeAndPassesTheMp4Allowlist() = runBlocking {
+        val source = fixtures.clip("private.mp4", location = 37.4220f to -122.0841f, createdUtcSeconds = 1_614_834_367L)
+        for (recipe in listOf(recipe(end = 2500), recipe(crop = EditCrop(0, 0, 320, 360)), recipe(muted = true))) {
+            val staged = core.export(fixtures.uri(source), fixtures.uri(source), recipe, policy = EditMetadataPolicy.REMOVE).value()
+            assertEquals(EditMetadataPolicy.REMOVE, staged.metadata)
+            assertNull("$recipe", VideoFixtures.metadata(staged.file, MediaMetadataRetriever.METADATA_KEY_LOCATION))
+            assertNull("$recipe", VideoContainers.date(VideoFixtures.metadata(staged.file, MediaMetadataRetriever.METADATA_KEY_DATE)))
+            assertFalse(VideoFixtures.hasXyz(staged.file))
+            java.io.RandomAccessFile(staged.file, "r").use {
+                Mp4Inspect.inspect(it.channel)
+                assertTrue(Mp4Inspect.creationTimes(it.channel).all { time -> time == 0L })
+            }
+            core.discard(staged.file)
+        }
     }
 }

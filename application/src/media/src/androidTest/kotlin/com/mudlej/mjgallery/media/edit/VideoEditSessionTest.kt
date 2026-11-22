@@ -1,8 +1,10 @@
 package com.mudlej.mjgallery.media.edit
 
+import androidx.media3.common.C
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -10,6 +12,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -123,6 +126,36 @@ class VideoEditSessionTest {
             main { session.resumeAfterExport() }
             session.awaitReady()
             assertEquals(2000L, session.playback.value.positionMs)
+        } finally {
+            main { session.close() }
+        }
+    }
+
+    @Test fun aBoostedPreviewRunsTheExportVolumeProcessorInTheSink() = runBlocking {
+        val session = session() as VideoPreviewSession
+        try {
+            session.awaitReady()
+            main {
+                session.setAudio(muted = false, volume = 200)
+                session.play()
+            }
+            val processor = checkNotNull(session.volumeProcessor)
+            assertEquals(2f, processor.gain)
+            withTimeout(10_000) { while (processor.frames == 0L) delay(20) }
+            assertEquals(C.ENCODING_PCM_16BIT, processor.encoding)
+            main { session.setAudio(muted = false, volume = 250) }
+            assertEquals(2f, processor.gain)
+            main { session.setAudio(muted = false, volume = 50) }
+            assertEquals(1f, processor.gain)
+            main { session.setAudio(muted = true, volume = 150) }
+            assertEquals(1.5f, processor.gain)
+            main { session.pause() }
+            session.suspendForExport()
+            assertNull(session.volumeProcessor)
+            main { session.resumeAfterExport() }
+            session.awaitReady()
+            assertEquals(1.5f, checkNotNull(session.volumeProcessor).gain)
+            assertTrue(processor !== session.volumeProcessor)
         } finally {
             main { session.close() }
         }

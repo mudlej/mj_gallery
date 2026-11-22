@@ -8,7 +8,7 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommitMode
 import com.mudlej.mjgallery.media.edit.EDITABLE_VIDEO_MIME_TYPES
 
-data class EditorResult(val mode: EditCommitMode, val key: MediaKey?)
+data class EditorResult(val mode: EditCommitMode, val key: MediaKey?, val originalRemoved: Boolean = false)
 
 private val EDITABLE_IMAGE_TYPES = setOf(
     "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/avif",
@@ -34,6 +34,7 @@ fun Bundle.toEditorItem(): MediaTile? = editorItem { rawValue(it) }
 
 fun EditorResult.toBundle(): Bundle = Bundle().apply {
     putString("mode", mode.name)
+    putBoolean("originalRemoved", originalRemoved)
     key?.let { putByteArray("key", MediaKeyCodec().encode(it)) }
 }
 
@@ -41,7 +42,7 @@ fun Bundle.toEditorResult(): EditorResult? {
     val mode = EditCommitMode.entries.firstOrNull { it.name == getString("mode") } ?: return null
     val key = if (containsKey("key")) getByteArray("key")?.let { MediaKeyCodec().decode(it).getOrNull() } ?: return null
         else null
-    return EditorResult(mode, key)
+    return EditorResult(mode, key, getBoolean("originalRemoved"))
 }
 
 internal fun MediaTile.editorFields(): Map<String, Any> = mapOf(

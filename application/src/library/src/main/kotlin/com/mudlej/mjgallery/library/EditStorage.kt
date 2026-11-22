@@ -3,6 +3,8 @@ package com.mudlej.mjgallery.library
 import android.content.IntentSender
 import androidx.room.withTransaction
 import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
+import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.library.db.EditCommitEntity
@@ -12,7 +14,8 @@ import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 
-internal data class EditSource(val version: String, val generation: Long, val size: Long, val dateTaken: Long?, val mimeType: String)
+internal data class EditSource(val version: String, val generation: Long, val size: Long, val dateTaken: Long?, val mimeType: String,
+    val relativePath: String?)
 internal data class EditDigest(val bytes: Long, val sha256: String)
 internal data class EditOutput(val uri: String, val id: Long)
 internal data class EditRow(val generation: Long, val size: Long)
@@ -24,6 +27,7 @@ internal interface EditStorage {
     suspend fun source(key: MediaKey): Either<EditCommitFailure, EditSource>
     suspend fun peek(key: MediaKey, version: String): Either<EditCommitFailure, EditRow?>
     suspend fun freeBytes(volume: String?): Long
+    suspend fun writable(folder: FolderId, kind: MediaKind): Boolean
     suspend fun adopt(staged: File, id: String): Either<EditCommitFailure, String>
     suspend fun digest(path: String): Either<EditCommitFailure, EditDigest>
     suspend fun operations(): Set<String>
@@ -98,10 +102,18 @@ internal val EditCommitEntity.key get() = MediaKey.create(sourceVolume, MediaKin
 internal val EditCommitEntity.staged get() = EditDigest(stagedBytes, stagedSha256)
 internal val EditCommitEntity.backup get() = backupSha256?.let { EditDigest(sourceSize, it) }
 internal fun EditCommitEntity.at(step: EditStep) = copy(phase = step.name)
-internal fun EditCommitEntity.asOriginal() = copy(stagedPath = backupPath!!, stagedBytes = sourceSize, stagedSha256 = backupSha256!!)
+internal val EditCommitEntity.policy get() = EditMetadataPolicy.valueOf(metadataPolicy)
+internal val EditCommitEntity.target get() = if (mode == EditCommitMode.REPLACE.name) FolderId(EDIT_COPY_VOLUME, EDIT_COPY_ALBUM_PATH)
+    else FolderId(targetVolume!!, targetPath!!)
+internal fun EditCommitEntity.asOriginal() = copy(stagedPath = backupPath!!, stagedBytes = sourceSize, stagedSha256 = backupSha256!!,
+    metadataPolicy = EditMetadataPolicy.KEEP.name)
 internal fun EditCommitEntity.copyName(): String {
-    if (mode == EditCommitMode.REPLACE.name) return sourceName
     val base = sourceName.lastIndexOf('.').takeIf { it > 0 }?.let { sourceName.substring(0, it) } ?: sourceName
-    return "${base}_edited.$extension"
+    return when (EditCommitMode.valueOf(mode)) {
+        EditCommitMode.REPLACE -> sourceName
+        EditCommitMode.CONVERT -> "$base.$extension"
+        EditCommitMode.SAVE_COPY -> if (policy == EditMetadataPolicy.REMOVE) "MJ_edit_${operationId.filter { it.isLetterOrDigit() }.take(8)}.$extension"
+            else "${base}_edited.$extension"
+    }
 }
 internal fun EditCommitEntity.stagingPrefix() = "mj-edit-$operationId."

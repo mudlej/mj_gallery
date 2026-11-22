@@ -8,6 +8,9 @@ import android.net.Uri
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
+import com.mudlej.mjgallery.media.privacy.ImageContainer
+import com.mudlej.mjgallery.media.privacy.verifyCleanImage
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -49,7 +52,7 @@ internal class StillEditCore(private val context: Context) {
         }
 
     suspend fun export(uri: Uri, original: Uri?, recipe: EditRecipe, dateTaken: Long? = null,
-        recheck: suspend () -> EditError? = { null }): Either<EditError, StagedEdit> =
+        policy: EditMetadataPolicy = EditMetadataPolicy.KEEP, recheck: suspend () -> EditError? = { null }): Either<EditError, StagedEdit> =
         withContext(exports) {
             recheck()?.let { return@withContext it.left() }
             var target: File? = null
@@ -61,11 +64,13 @@ internal class StillEditCore(private val context: Context) {
                     val file = File(staging, "edit-${UUID.randomUUID()}.${output.extension}").also { target = it }
                     val size = render(uri, recipe, output, file)
                     currentCoroutineContext().ensureActive()
-                    val offset = EditMetadata.inferredOffset(metadata, dateTaken)
-                    phase(EditFailure.ENCODE_FAILED) { EditMetadata.write(file, metadata, size.width, size.height, offset) }
-                    phase(EditFailure.VERIFY_FAILED) { verify(file, output, size, metadata, offset?.let { dateTaken }) }
+                    if (policy == EditMetadataPolicy.KEEP) {
+                        val offset = EditMetadata.inferredOffset(metadata, dateTaken)
+                        phase(EditFailure.ENCODE_FAILED) { EditMetadata.write(file, metadata, size.width, size.height, offset) }
+                        phase(EditFailure.VERIFY_FAILED) { verify(file, output, size, metadata, offset?.let { dateTaken }) }
+                    } else phase(EditFailure.VERIFY_FAILED) { verifyClean(file, output, size) }
                     val staged = StagedEdit(file, output.mimeType, output.extension, size.width, size.height, file.length(),
-                        phase(EditFailure.VERIFY_FAILED) { sha256(file) })
+                        phase(EditFailure.VERIFY_FAILED) { sha256(file) }, policy)
                     recheck()?.let { throw Refusal(it) }
                     kept = true
                     staged
@@ -123,7 +128,8 @@ internal class StillEditCore(private val context: Context) {
                 throw Refusal(EditFailure.SOURCE_CHANGED)
             }
             outSize = EditGeometry.displaySize(crop.width, crop.height, recipe.orientation)
-            preflight(width.toLong() * height, outSize.width.toLong() * outSize.height)
+            val inPlace = crop.isFull(width, height) && recipe.orientation.isIdentity
+            preflight(width.toLong() * height, outSize.width.toLong() * outSize.height, inPlace)
         }
         val source = decoded.bitmap
         val inPlace = recipe.crop.isFull(source.width, source.height) && recipe.orientation.isIdentity
@@ -175,8 +181,8 @@ internal class StillEditCore(private val context: Context) {
         }
     }
 
-    private fun preflight(sourcePixels: Long, outputPixels: Long) {
-        val required = 4 * (sourcePixels + outputPixels) + 2 * 4L * BAND_PIXELS + MEMORY_MARGIN
+    private fun preflight(sourcePixels: Long, outputPixels: Long, inPlace: Boolean) {
+        val required = stillExportMemory(sourcePixels, outputPixels, inPlace)
         val info = ActivityManager.MemoryInfo()
         checkNotNull(context.getSystemService(ActivityManager::class.java)).getMemoryInfo(info)
         val available = info.availMem - info.threshold
@@ -197,6 +203,28 @@ internal class StillEditCore(private val context: Context) {
 
     private fun verify(file: File, output: StillOutput, size: PixelSize, metadata: SourceMetadata, pinnedDateTaken: Long?) {
         fun fail(): Nothing = throw Refusal(EditFailure.VERIFY_FAILED)
+        decodes(file, output, size)
+        val exif = X(file)
+        if (exif.getAttributeInt(X.TAG_ORIENTATION, X.ORIENTATION_UNDEFINED) != X.ORIENTATION_NORMAL) fail()
+        if (exif.hasThumbnail()) fail()
+        metadata.captured?.let { if (exif.getAttribute(X.TAG_DATETIME_ORIGINAL) != it) fail() }
+        metadata.capturedOffset?.let { if (exif.getAttribute(X.TAG_OFFSET_TIME_ORIGINAL) != it) fail() }
+        if (pinnedDateTaken != null) {
+            val local = CaptureOffset.localMillis(exif.getAttribute(X.TAG_DATETIME_ORIGINAL)) ?: fail()
+            val offset = CaptureOffset.millis(exif.getAttribute(X.TAG_OFFSET_TIME_ORIGINAL)) ?: fail()
+            if (pinnedDateTaken - (local - offset) !in 0L..999L) fail()
+        }
+    }
+
+    private fun verifyClean(file: File, output: StillOutput, size: PixelSize) {
+        decodes(file, output, size)
+        val container = ImageContainer.entries.first { it.mimeType == output.mimeType }
+        val orientation = verifyCleanImage(file, container).getAttributeInt(X.TAG_ORIENTATION, X.ORIENTATION_UNDEFINED)
+        if (orientation != X.ORIENTATION_UNDEFINED && orientation != X.ORIENTATION_NORMAL) throw Refusal(EditFailure.VERIFY_FAILED)
+    }
+
+    private fun decodes(file: File, output: StillOutput, size: PixelSize) {
+        fun fail(): Nothing = throw Refusal(EditFailure.VERIFY_FAILED)
         val format = FileInputStream(file).channel.use(StillFormat::probe) ?: fail()
         if (format.output != output || format.animated) fail()
         var header: Pair<String, android.util.Size>? = null
@@ -208,16 +236,6 @@ internal class StillEditCore(private val context: Context) {
         val complete = decoded.width == size.width && decoded.height == size.height
         decoded.recycle()
         if (header?.first != output.mimeType || header?.second != android.util.Size(size.width, size.height) || !complete) fail()
-        val exif = X(file)
-        if (exif.getAttributeInt(X.TAG_ORIENTATION, X.ORIENTATION_UNDEFINED) != X.ORIENTATION_NORMAL) fail()
-        if (exif.hasThumbnail()) fail()
-        metadata.captured?.let { if (exif.getAttribute(X.TAG_DATETIME_ORIGINAL) != it) fail() }
-        metadata.capturedOffset?.let { if (exif.getAttribute(X.TAG_OFFSET_TIME_ORIGINAL) != it) fail() }
-        if (pinnedDateTaken != null) {
-            val local = CaptureOffset.localMillis(exif.getAttribute(X.TAG_DATETIME_ORIGINAL)) ?: fail()
-            val offset = CaptureOffset.millis(exif.getAttribute(X.TAG_OFFSET_TIME_ORIGINAL)) ?: fail()
-            if (pinnedDateTaken - (local - offset) !in 0L..999L) fail()
-        }
     }
 
     private fun sha256(file: File): String {
@@ -258,8 +276,12 @@ internal class StillEditCore(private val context: Context) {
 
     private companion object {
         const val STAGING = "edit-staging"
-        const val BAND_PIXELS = 1 shl 20
-        const val MEMORY_MARGIN = 32L shl 20
         const val SPACE_MARGIN = 8L shl 20
     }
 }
+
+private const val BAND_PIXELS = 1 shl 20
+private const val MEMORY_MARGIN = 32L shl 20
+
+internal fun stillExportMemory(sourcePixels: Long, outputPixels: Long, inPlace: Boolean): Long =
+    4 * (sourcePixels + if (inPlace) 0L else outputPixels) + 2 * 4L * BAND_PIXELS + MEMORY_MARGIN

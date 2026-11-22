@@ -4,6 +4,7 @@ import arrow.core.Either
 import com.mudlej.mjgallery.diagnostics.DiagnosticEvent
 import com.mudlej.mjgallery.diagnostics.DiagnosticSink
 import com.mudlej.mjgallery.domain.diagnostics.OperationId
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -41,11 +42,13 @@ internal class EditCommitHarness(private val root: File) {
     fun staged(bytes: ByteArray = edited) = File(root, "staged-${UUID.randomUUID()}").apply { writeBytes(bytes) }
 
     fun request(mode: EditCommitMode, bytes: ByteArray = edited, file: File = staged(bytes), sha: String = digestOf(bytes).sha256,
-        tile: com.mudlej.mjgallery.domain.media.MediaTile = storage.tile()) =
-        EditCommitRequest(tile, mode, file, "image/jpeg", "jpg", bytes.size.toLong(), sha)
+        tile: com.mudlej.mjgallery.domain.media.MediaTile = storage.tile(), metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP) =
+        EditCommitRequest(tile, mode, file, "image/jpeg", "jpg", bytes.size.toLong(), sha, metadata)
 
-    suspend fun TestScope.commit(coordinator: RoomEditCommitCoordinator, mode: EditCommitMode, bytes: ByteArray = edited): OperationId {
-        val result = coordinator.commit(request(mode, bytes))
+    suspend fun TestScope.commit(coordinator: RoomEditCommitCoordinator, mode: EditCommitMode, bytes: ByteArray = edited,
+        metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP): OperationId {
+        if (mode == EditCommitMode.CONVERT) storage.mimeType = "image/heic"
+        val result = coordinator.commit(request(mode, bytes, metadata = metadata))
         assertTrue(result is Either.Right, "$result")
         advanceUntilIdle()
         return (result as Either.Right).value

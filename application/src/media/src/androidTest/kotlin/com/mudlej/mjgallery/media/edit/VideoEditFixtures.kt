@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+internal class AudioLevel(val rms: Double, val peak: Double) {
+    override fun toString() = "rms %.4f peak %.4f".format(rms, peak)
+}
+
 internal enum class Swatch(val r: Int, val g: Int, val b: Int) {
     RED(255, 0, 0), GREEN(0, 255, 0), BLUE(0, 0, 255), YELLOW(255, 255, 0), BLACK(0, 0, 0), WHITE(255, 255, 255);
 
@@ -370,7 +374,9 @@ internal class VideoFixtures(private val context: Context) {
             }
         }
 
-        fun rms(file: File, fromUs: Long, toUs: Long): Double {
+        fun rms(file: File, fromUs: Long, toUs: Long): Double = level(file, fromUs, toUs).rms
+
+        fun level(file: File, fromUs: Long, toUs: Long): AudioLevel {
             val extractor = MediaExtractor()
             extractor.setDataSource(file.path)
             val track = (0 until extractor.trackCount).first { extractor.getTrackFormat(it).mime().startsWith("audio/") }
@@ -382,6 +388,7 @@ internal class VideoFixtures(private val context: Context) {
             val info = MediaCodec.BufferInfo()
             var sum = 0.0
             var count = 0L
+            var peak = 0
             var inputDone = false
             try {
                 while (true) {
@@ -403,7 +410,9 @@ internal class VideoFixtures(private val context: Context) {
                         if (info.presentationTimeUs in fromUs until toUs && info.size > 0) {
                             val shorts = checkNotNull(codec.getOutputBuffer(index)).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
                             while (shorts.hasRemaining()) {
-                                val value = shorts.get() / Short.MAX_VALUE.toDouble()
+                                val sample = shorts.get().toInt()
+                                peak = maxOf(peak, abs(sample))
+                                val value = sample / Short.MAX_VALUE.toDouble()
                                 sum += value * value
                                 count++
                             }
@@ -418,7 +427,7 @@ internal class VideoFixtures(private val context: Context) {
                 extractor.release()
             }
             check(count > 0)
-            return sqrt(sum / count)
+            return AudioLevel(sqrt(sum / count), peak / 32768.0)
         }
 
         fun near(expected: Double, actual: Double, tolerance: Double) = abs(expected - actual) <= tolerance

@@ -5,8 +5,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import arrow.core.left
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommitCoordinator
+import com.mudlej.mjgallery.library.MutationCoordinator
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EDIT_ADJUSTMENT_LIMIT
 import com.mudlej.mjgallery.media.edit.EditCrop
@@ -36,6 +38,7 @@ class EditorViewModel @Inject constructor(
     private val saved: SavedStateHandle,
     private val engine: StillEditEngine,
     private val coordinator: EditCommitCoordinator,
+    private val mutations: MutationCoordinator,
 ) : ViewModel(), CropActions, CommitActions {
     private val mutableState = MutableStateFlow(EditorState(
         item = editorItem { saved["$ITEM.$it"] },
@@ -57,15 +60,17 @@ class EditorViewModel @Inject constructor(
     private var generation = 0L
     private val crop = CropControl(1, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
         { state.value.aspect }, ::setAspectChoice, ::live, ::commit)
-    private val commits = EditCommitFlow(viewModelScope, saved, coordinator, { state.value.item },
-        read = { state.value.let { CommitSlice(it.commit, it.message, it.exit, it.replaceLocation) } },
+    private val commits = EditCommitFlow(viewModelScope, saved, coordinator, mutations, { state.value.item },
+        outputMimeType = { state.value.source?.outputMimeType },
+        read = { state.value.let { CommitSlice(it.commit, it.message, it.exit, it.replaceLocation, it.metadata, it.replace) } },
         write = { slice -> mutableState.update {
-            it.copy(commit = slice.stage, message = slice.message, exit = slice.exit, replaceLocation = slice.location)
+            it.copy(commit = slice.stage, message = slice.message, exit = slice.exit, replaceLocation = slice.location,
+                metadata = slice.metadata, replace = slice.replace)
         } },
-        export = { _ ->
+        export = { metadata, _ ->
             val item = state.value.item
             val recipe = history?.committed?.recipe
-            if (item == null || recipe == null) EditError(EditFailure.UNREADABLE).left() else engine.export(item, recipe)
+            if (item == null || recipe == null) EditError(EditFailure.UNREADABLE).left() else engine.export(item, recipe, metadata)
         },
         discard = engine::discard,
     )
@@ -235,8 +240,17 @@ class EditorViewModel @Inject constructor(
 
     override fun chooseCopy() = commits.chooseCopy()
 
-    override fun chooseReplace(locationGranted: Boolean) =
-        commits.chooseReplace(state.value.source?.sameFormat == true, locationGranted)
+    override fun chooseReplace(locationGranted: Boolean) = commits.chooseReplace(locationGranted)
+
+    override fun setMetadata(policy: EditMetadataPolicy) = commits.setMetadata(policy)
+
+    override fun takeTrashConsent(): IntentSender? = commits.takeTrashConsent()
+
+    override fun trashResult(approved: Boolean) = commits.trashResult(approved)
+
+    override fun trashLaunchFailed() = commits.trashLaunchFailed()
+
+    override fun trashOriginal() = commits.trashOriginal()
 
     override fun takeLocationRequest(): Boolean = commits.takeLocationRequest()
 

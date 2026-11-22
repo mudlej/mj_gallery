@@ -1,5 +1,8 @@
 package com.mudlej.mjgallery.media.edit
 
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
+import com.mudlej.mjgallery.media.privacy.ImageContainer
+import com.mudlej.mjgallery.media.privacy.verifyCleanImage
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
@@ -265,5 +268,37 @@ class StillEditExportTest {
         assertEquals(listOf(kept.file), fixtures.stagedFiles())
         core.discard(kept.file)
         assertEquals(emptyList<File>(), fixtures.stagedFiles())
+    }
+
+    @Test fun removeMetadataWritesNoTagAndNoDateAndPassesThePrivacyAllowlist() = runBlocking {
+        val sources = listOf(
+            fixtures.write("private.jpg", 640, 480, fixtures.photo(640, 480, 4), Bitmap.CompressFormat.JPEG, 92),
+            fixtures.write("private.png", 160, 120, fixtures.noise(160, 120, 5), Bitmap.CompressFormat.PNG),
+            fixtures.write("private.webp", 160, 120, fixtures.noise(160, 120, 6), Bitmap.CompressFormat.WEBP_LOSSY, 90),
+        )
+        for (file in sources) {
+            if (file.extension == "jpg") ExifInterface(file).apply {
+                setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, "2026:11:03 10:11:12")
+                setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, "+03:00")
+                setAttribute(ExifInterface.TAG_MAKE, "MJ Camera")
+                setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
+                setLatLong(37.4219, -122.084)
+                saveAttributes()
+            }
+            val size = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)).let { (it.width to it.height).also { _ -> it.recycle() } }
+            val staged = core.export(fixtures.uri(file), fixtures.uri(file), EditRecipe(EditCrop(0, 0, size.first, size.second),
+                EditOrientation(1)), dateTaken = 1_762_153_872_000L, policy = EditMetadataPolicy.REMOVE).value()
+            assertEquals(EditMetadataPolicy.REMOVE, staged.metadata)
+            val exif = ExifInterface(staged.file)
+            for (tag in listOf(ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_OFFSET_TIME_ORIGINAL, ExifInterface.TAG_DATETIME,
+                ExifInterface.TAG_MAKE)) assertNull("${file.name} $tag", exif.getAttribute(tag))
+            assertNull(exif.latLong)
+            assertFalse(exif.hasThumbnail())
+            assertTrue(exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED) in
+                setOf(ExifInterface.ORIENTATION_UNDEFINED, ExifInterface.ORIENTATION_NORMAL))
+            verifyCleanImage(staged.file, ImageContainer.entries.first { it.mimeType == staged.mimeType })
+            assertEquals(size.second to size.first, staged.width to staged.height)
+            core.discard(staged.file)
+        }
     }
 }

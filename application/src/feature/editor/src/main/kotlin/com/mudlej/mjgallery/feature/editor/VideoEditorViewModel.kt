@@ -6,14 +6,17 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import arrow.core.left
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommitCoordinator
+import com.mudlej.mjgallery.library.MutationCoordinator
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.PixelSize
-import com.mudlej.mjgallery.media.edit.VIDEO_FULL_VOLUME
+import com.mudlej.mjgallery.media.edit.VIDEO_MAX_VOLUME
+import com.mudlej.mjgallery.media.edit.VIDEO_OUTPUT_MIME_TYPE
 import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import com.mudlej.mjgallery.media.edit.VideoEditSession
 import com.mudlej.mjgallery.media.edit.VideoPlayback
@@ -38,6 +41,7 @@ class VideoEditorViewModel @Inject constructor(
     private val saved: SavedStateHandle,
     private val engine: VideoEditEngine,
     private val coordinator: EditCommitCoordinator,
+    private val mutations: MutationCoordinator,
 ) : ViewModel(), CropActions, CommitActions {
     private val mutableState = MutableStateFlow(VideoEditorState(
         item = editorItem { saved["$ITEM.$it"] },
@@ -62,12 +66,14 @@ class VideoEditorViewModel @Inject constructor(
     private val locked: Boolean get() = state.value.busy
     private val crop = CropControl(2, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
         { state.value.aspect }, ::setAspectChoice, ::live, ::commit)
-    private val commits = EditCommitFlow(viewModelScope, saved, coordinator, { state.value.item },
-        read = { state.value.let { CommitSlice(it.commit, it.message, it.exit, it.replaceLocation) } },
+    private val commits = EditCommitFlow(viewModelScope, saved, coordinator, mutations, { state.value.item },
+        outputMimeType = { VIDEO_OUTPUT_MIME_TYPE },
+        read = { state.value.let { CommitSlice(it.commit, it.message, it.exit, it.replaceLocation, it.metadata, it.replace) } },
         write = { slice -> mutableState.update {
-            it.copy(commit = slice.stage, message = slice.message, exit = slice.exit, replaceLocation = slice.location)
+            it.copy(commit = slice.stage, message = slice.message, exit = slice.exit, replaceLocation = slice.location,
+                metadata = slice.metadata, replace = slice.replace)
         } },
-        export = { onProgress ->
+        export = { metadata, onProgress ->
             val item = state.value.item
             val recipe = planned
             val current = session
@@ -75,7 +81,7 @@ class VideoEditorViewModel @Inject constructor(
             else {
                 suspended = true
                 current.suspendForExport()
-                engine.export(item, recipe, onProgress)
+                engine.export(item, recipe, metadata, onProgress)
             }
         },
         discard = engine::discard,
@@ -225,7 +231,7 @@ class VideoEditorViewModel @Inject constructor(
     fun setVolume(volume: Int) {
         val recipe = state.value.recipe ?: return
         val video = recipe.video ?: return
-        val value = volume.coerceIn(0, VIDEO_FULL_VOLUME)
+        val value = volume.coerceIn(0, VIDEO_MAX_VOLUME)
         if (video.muted || video.volume == value || locked) return
         live(recipe.copy(video = video.copy(volume = value)))
     }
@@ -345,8 +351,17 @@ class VideoEditorViewModel @Inject constructor(
 
     override fun chooseCopy() = commits.chooseCopy()
 
-    override fun chooseReplace(locationGranted: Boolean) =
-        commits.chooseReplace(state.value.source?.sameFormat == true, locationGranted)
+    override fun chooseReplace(locationGranted: Boolean) = commits.chooseReplace(locationGranted)
+
+    override fun setMetadata(policy: EditMetadataPolicy) = commits.setMetadata(policy)
+
+    override fun takeTrashConsent(): IntentSender? = commits.takeTrashConsent()
+
+    override fun trashResult(approved: Boolean) = commits.trashResult(approved)
+
+    override fun trashLaunchFailed() = commits.trashLaunchFailed()
+
+    override fun trashOriginal() = commits.trashOriginal()
 
     override fun takeLocationRequest(): Boolean = commits.takeLocationRequest()
 

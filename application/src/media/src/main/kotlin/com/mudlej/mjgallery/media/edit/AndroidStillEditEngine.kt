@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.MediaStore
 import arrow.core.Either
 import arrow.core.left
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.media.contentUri
@@ -34,12 +35,12 @@ internal class AndroidStillEditEngine @Inject constructor(
         return core.open(uri, original(uri), maxPreviewWidth, maxPreviewHeight)
     }
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe): Either<EditError, StagedEdit> {
+    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy): Either<EditError, StagedEdit> {
         if (item.key.kind != MediaKind.IMAGE) return EditError(EditFailure.UNSUPPORTED).left()
         val uri = item.key.contentUri()
         val row = row(uri)
         check(row, item)?.let { return it.left() }
-        return core.export(uri, original(uri), recipe, row?.dateTaken) { check(row(uri), item) }
+        return core.export(uri, original(uri), recipe, row?.dateTaken, metadata) { check(row(uri), item) }
     }
 
     override suspend fun discard(staged: StagedEdit) = withContext(Dispatchers.IO) { core.discard(staged.file) }

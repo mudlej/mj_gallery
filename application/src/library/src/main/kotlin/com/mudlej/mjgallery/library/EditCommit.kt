@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.library
 import android.content.IntentSender
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.diagnostics.OperationId
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaTile
 import java.io.File
@@ -11,8 +12,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 
 const val EDIT_COPY_ALBUM_PATH = "Pictures/MJ Gallery/"
+internal const val EDIT_COPY_VOLUME = "external_primary"
 
-enum class EditCommitMode { SAVE_COPY, REPLACE }
+enum class EditCommitMode { SAVE_COPY, REPLACE, CONVERT }
+
+fun editReplaceMode(sourceMimeType: String, outputMimeType: String): EditCommitMode =
+    if (sourceMimeType.equals(outputMimeType, ignoreCase = true)) EditCommitMode.REPLACE else EditCommitMode.CONVERT
 
 enum class EditCommitPhase { ACCEPTED, WRITING, VERIFYING, DONE, FAILED, NEEDS_RESTORE }
 
@@ -25,6 +30,7 @@ enum class EditCommitFailure {
     VERIFY_FAILED,
     BUSY,
     INTERRUPTED,
+    FOLDER_LOCKED,
 }
 
 data class EditCommitRequest(
@@ -35,6 +41,7 @@ data class EditCommitRequest(
     val extension: String,
     val bytes: Long,
     val sha256: String,
+    val metadata: EditMetadataPolicy,
 )
 
 data class EditCommit(
@@ -54,6 +61,8 @@ interface EditCommitCoordinator {
     fun start(scope: CoroutineScope)
 
     suspend fun writeConsent(source: MediaKey): Either<EditCommitFailure, IntentSender>
+
+    suspend fun replaceMode(source: MediaTile, outputMimeType: String): Either<EditCommitFailure, EditCommitMode>
 
     suspend fun commit(request: EditCommitRequest): Either<EditCommitFailure, OperationId>
 

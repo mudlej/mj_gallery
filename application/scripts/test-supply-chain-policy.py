@@ -167,7 +167,7 @@ def mutate_kgp_verification_metadata(path: Path, *, remove_hashes: bool) -> None
 PROVIDER = '<provider android:name="com.mudlej.mjgallery.diagnostics.DiagnosticFileProvider" android:authorities="com.mudlej.mjgallery.diagnostics" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/mj_diagnostic_file_paths"/></provider>'
 
 
-EDIT_ENTRY = '<activity android:name="com.mudlej.mjgallery.EditIntentActivity" android:exported="true" android:taskAffinity=""><intent-filter><action android:name="android.intent.action.EDIT"/><category android:name="android.intent.category.DEFAULT"/><data android:scheme="content"/><data android:mimeType="image/*"/></intent-filter></activity>'
+EDIT_ENTRY = '<activity android:name="com.mudlej.mjgallery.EditIntentActivity" android:exported="true" android:taskAffinity=""><intent-filter><action android:name="android.intent.action.EDIT"/><category android:name="android.intent.category.DEFAULT"/><data android:scheme="content"/><data android:mimeType="image/*"/><data android:mimeType="video/*"/></intent-filter></activity>'
 
 
 def valid_manifest() -> str:
@@ -658,8 +658,16 @@ def main() -> None:
             ("edit entry other class", lambda text: text.replace("com.mudlej.mjgallery.EditIntentActivity", "com.mudlej.mjgallery.EditorActivity")),
             ("edit entry alias", lambda text: text.replace('<activity android:name="com.mudlej.mjgallery.EditIntentActivity"', '<activity-alias android:name="com.mudlej.mjgallery.EditIntentActivity" android:targetActivity="com.mudlej.mjgallery.EditorActivity"').replace("</intent-filter></activity></application>", "</intent-filter></activity-alias></application>")),
             ("edit entry task affinity", lambda text: text.replace('android:taskAffinity=""', "")),
-            ("edit entry video", lambda text: text.replace("image/*", "video/*")),
+            ("edit entry images only", lambda text: text.replace('<data android:mimeType="video/*"/>', "")),
+            ("edit entry videos only", lambda text: text.replace('<data android:mimeType="image/*"/>', "")),
+            ("edit entry images twice", lambda text: text.replace("video/*", "image/*")),
             ("edit entry any type", lambda text: text.replace("image/*", "*/*")),
+            ("edit entry any type added", lambda text: text.replace('<data android:mimeType="video/*"/>', '<data android:mimeType="video/*"/><data android:mimeType="*/*"/>')),
+            ("edit entry third type", lambda text: text.replace('<data android:mimeType="video/*"/>', '<data android:mimeType="video/*"/><data android:mimeType="audio/*"/>')),
+            ("edit entry no type", lambda text: text.replace('<data android:mimeType="image/*"/><data android:mimeType="video/*"/>', "")),
+            ("edit entry type with scheme", lambda text: text.replace('<data android:mimeType="video/*"/>', '<data android:mimeType="video/*" android:scheme="file"/>')),
+            ("edit entry extra category", lambda text: text.replace('<category android:name="android.intent.category.DEFAULT"/>', '<category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.OPENABLE"/>')),
+            ("edit entry video second filter", lambda text: text.replace('<data android:mimeType="video/*"/></intent-filter>', '</intent-filter><intent-filter><action android:name="android.intent.action.EDIT"/><category android:name="android.intent.category.DEFAULT"/><data android:scheme="content"/><data android:mimeType="video/*"/></intent-filter>')),
             ("edit entry file scheme", lambda text: text.replace('android:scheme="content"', 'android:scheme="file"')),
             ("edit entry extra scheme", lambda text: text.replace('<data android:scheme="content"/>', '<data android:scheme="content"/><data android:scheme="file"/>')),
             ("edit entry no scheme", lambda text: text.replace('<data android:scheme="content"/>', "")),
@@ -677,6 +685,14 @@ def main() -> None:
         wrong = apk_policy.resolve_compiled_references(compiled, {"0x7f100001": "wrong", "0x7f100002": "mj_data_extraction_rules", "0x7f100003": "mj_diagnostic_file_paths"})
         merged.write_text(wrong, encoding="utf-8")
         must_fail("wrong compiled XML resolution", lambda: manifest.check_manifest(merged), manifest.ManifestPolicyError)
+
+        affinity = 'A: http://schemas.android.com/apk/res/android:taskAffinity(0x01010012)="{}"'
+        pooled = with_edit.replace('android:taskAffinity=""', 'android:taskAffinity="@string/0x24"')
+        merged.write_text(apk_policy.resolve_task_affinities(pooled, affinity.format("")), encoding="utf-8")
+        manifest.check_manifest(merged)
+        merged.write_text(apk_policy.resolve_task_affinities(pooled, affinity.format("other.task")), encoding="utf-8")
+        must_fail("compiled edit entry task affinity", lambda: manifest.check_manifest(merged), manifest.ManifestPolicyError)
+        must_fail("compiled task affinity count", lambda: apk_policy.resolve_task_affinities(pooled, ""), apk_policy.ApkPolicyError)
 
         valid_paths = '<paths><cache-path name="diagnostic_exports" path="diagnostic-exports/"/></paths>'
         for label, xml in (

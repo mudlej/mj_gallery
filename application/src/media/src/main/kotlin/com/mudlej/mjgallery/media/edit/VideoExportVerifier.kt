@@ -8,9 +8,13 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.ExportResult
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.media.details.parseIso6709
+import com.mudlej.mjgallery.media.privacy.Mp4Inspect
+import com.mudlej.mjgallery.media.privacy.StripRejected
 import java.io.File
 import java.io.FileInputStream
+import java.io.RandomAccessFile
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -20,7 +24,7 @@ internal object VideoExportVerifier {
     private const val LOCATION_TOLERANCE = 1.5e-4
     private const val FRAME_PROBE_SIZE = 320
 
-    fun verify(file: File, probed: ProbedVideo, plan: VideoExportPlan, result: ExportResult) {
+    fun verify(file: File, probed: ProbedVideo, plan: VideoExportPlan, result: ExportResult, policy: EditMetadataPolicy) {
         val head = FileInputStream(file).use { input -> ByteArray(16).also { input.read(it) } }
         check(VideoContainers.sniff(head) == VideoExportPlanner.MP4) { "container" }
         val videoProcess = if (plan.transcodeVideo) ExportResult.CONVERSION_PROCESS_TRANSCODED else ExportResult.CONVERSION_PROCESS_TRANSMUXED
@@ -32,7 +36,18 @@ internal object VideoExportVerifier {
         }
         check(result.audioConversionProcess == audioProcess) { "audio process ${result.audioConversionProcess}" }
         tracks(file, probed, plan)
-        frames(file, probed, plan)
+        frames(file, probed, plan, policy)
+        if (policy == EditMetadataPolicy.REMOVE) clean(file)
+    }
+
+    private fun clean(file: File) {
+        val times = try {
+            RandomAccessFile(file, "r").use { Mp4Inspect.creationTimes(it.channel) }
+        } catch (failure: StripRejected) {
+            Log.w(TAG, "structure ${failure.message}")
+            throw Refusal(EditFailure.VERIFY_FAILED)
+        }
+        check(times.isNotEmpty() && times.all { it == 0L }) { "creation times $times" }
     }
 
     private fun tracks(file: File, probed: ProbedVideo, plan: VideoExportPlan) {
@@ -69,7 +84,7 @@ internal object VideoExportVerifier {
         }
     }
 
-    private fun frames(file: File, probed: ProbedVideo, plan: VideoExportPlan) {
+    private fun frames(file: File, probed: ProbedVideo, plan: VideoExportPlan, policy: EditMetadataPolicy) {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(file.path)
@@ -81,8 +96,14 @@ internal object VideoExportVerifier {
                 frame?.recycle()
             }
             val created = VideoContainers.date(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE))
-            check(created?.div(1000) == probed.metadata.createdMs?.div(1000)) { "created $created expected ${probed.metadata.createdMs}" }
             val location = parseIso6709(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION))
+            if (policy == EditMetadataPolicy.REMOVE) {
+                check(created == null && retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_LOCATION) == null) {
+                    "metadata left: created $created location $location"
+                }
+                return
+            }
+            check(created?.div(1000) == probed.metadata.createdMs?.div(1000)) { "created $created expected ${probed.metadata.createdMs}" }
             val expected = probed.metadata.location
             when {
                 expected != null -> check(location != null && abs(location.latitude - expected.latitude) <= LOCATION_TOLERANCE &&

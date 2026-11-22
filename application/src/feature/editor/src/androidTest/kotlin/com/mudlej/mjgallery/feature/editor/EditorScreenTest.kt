@@ -10,10 +10,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -54,8 +56,9 @@ class EditorScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     private lateinit var model: EditorViewModel
 
-    private fun show(source: com.mudlej.mjgallery.media.edit.StillSource = deviceSource(), arabic: Boolean = false) {
-        model = EditorViewModel(SavedStateHandle(), DeviceEngine(source), DeviceCoordinator)
+    private fun show(source: com.mudlej.mjgallery.media.edit.StillSource = deviceSource(), arabic: Boolean = false,
+        coordinator: DeviceCoordinator = DeviceCoordinator()) {
+        model = EditorViewModel(SavedStateHandle(), DeviceEngine(source), coordinator, DeviceMutations)
         compose.runOnIdle { model.open(deviceTile()) }
         compose.setContent {
             MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = MjPalette.VIOLET) {
@@ -205,7 +208,7 @@ class EditorScreenTest {
         }
         compose.onNodeWithTag("editor-replace").assertIsEnabled()
         compose.onAllNodes(isSelected() and hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertCountEquals(0)
-        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ToggleableState) and
+        compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On) and
             hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertCountEquals(0)
         compose.onNodeWithTag("editor-commit-cancel").performClick()
         compose.waitForIdle()
@@ -213,17 +216,72 @@ class EditorScreenTest {
     }
 
     @Test fun replaceIsDisabledWithItsReasonAndWarningsAreSentences() {
-        show(deviceSource(sameFormat = false, warnings = setOf(EditWarning.FORMAT_CONVERSION, EditWarning.LOCATION_NOT_READABLE)))
+        show(deviceSource(sameFormat = false, warnings = setOf(EditWarning.FORMAT_CONVERSION, EditWarning.LOCATION_NOT_READABLE)),
+            coordinator = DeviceCoordinator(arrow.core.Either.Left(com.mudlej.mjgallery.library.EditCommitFailure.FOLDER_LOCKED)))
         compose.onNodeWithContentDescriptionText("Flip horizontal").performClick()
         compose.onNodeWithTag("editor-save").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-replace").assertIsNotEnabled()
-        compose.onNodeWithText("Replace original is not available because the edit is saved in a different format.")
+        compose.onNodeWithText("Replace original is not available because MJ Gallery cannot add a file to this item's folder.")
             .performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("This image is saved as JPEG because its format cannot be written.").assertIsDisplayed()
         compose.onNodeWithText("The saved location in this photo cannot be read, so it will not be kept.").assertIsDisplayed()
         compose.onNodeWithText("Allow").assertIsDisplayed()
         compose.onNodeWithTag("editor-save-copy").assertIsEnabled()
+    }
+
+    @Test fun aConversionIsOfferedAsReplaceWithWhatItDoes() {
+        show(deviceSource(sameFormat = false, warnings = setOf(EditWarning.FORMAT_CONVERSION)))
+        compose.onNodeWithContentDescriptionText("Flip horizontal").performClick()
+        compose.onNodeWithTag("editor-save").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-replace").assertIsEnabled()
+        val detail = text("editor-replace-detail")
+        assertTrue(detail, detail == "Saves the edit as JPEG next to the original, then moves the original to Trash." ||
+            detail.startsWith("Replace original first needs access to saved locations"))
+    }
+
+    @Test fun theRemoveMetadataSwitchStartsOffSaysWhatItDoesAndIsNotRemembered() {
+        show()
+        openSheet()
+        val switch = compose.onNodeWithTag("editor-remove-metadata")
+        switch.performScrollTo().assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Metadata will be kept"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+        compose.onNodeWithText("Remove metadata").assertIsDisplayed()
+        compose.onNodeWithText("Removes location, dates and camera details. The saved item is dated now.").assertIsDisplayed()
+        assertTrue(switch.fetchSemanticsNode().size.height >= with(compose.density) { 48.dp.roundToPx() })
+        switch.performClick()
+        compose.waitForIdle()
+        switch.assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Metadata will be removed"))
+        compose.runOnIdle { assertEquals(com.mudlej.mjgallery.domain.media.EditMetadataPolicy.REMOVE, model.state.value.metadata) }
+        compose.onNodeWithTag("editor-commit-cancel").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-save").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-remove-metadata").performScrollTo()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+    }
+
+    @Test fun theRemoveMetadataSwitchReadsAndAnnouncesItsStateInArabic() {
+        show(arabic = true)
+        openSheet("تدوير لليمين")
+        val row = compose.onNodeWithTag("editor-remove-metadata").performScrollTo()
+        row.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "ستبقى البيانات الوصفية"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+        compose.onNodeWithText("إزالة البيانات الوصفية", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("يزيل الموقع والتواريخ وتفاصيل الكاميرا. ويحمل العنصر المحفوظ تاريخ الحفظ.").assertIsDisplayed()
+        row.performClick()
+        compose.waitForIdle()
+        row.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "ستُزال البيانات الوصفية"))
+    }
+
+    private fun openSheet(rotate: String = "Rotate right") {
+        compose.onNodeWithContentDescriptionText(rotate).performClick()
+        compose.onNodeWithTag("editor-save").performClick()
+        compose.waitForIdle()
     }
 
     @Test fun undoRedoAndResetFollowTheHistory() {
@@ -271,7 +329,7 @@ class EditorScreenTest {
     }
 
     @Test fun atFontScaleTwoInANarrowWindowSaveStaysWholeAndResetMovesToTheMenu() {
-        model = EditorViewModel(SavedStateHandle(), DeviceEngine(deviceSource()), DeviceCoordinator)
+        model = EditorViewModel(SavedStateHandle(), DeviceEngine(deviceSource()), DeviceCoordinator(), DeviceMutations)
         compose.runOnIdle { model.open(deviceTile()) }
         compose.setContent {
             val density = androidx.compose.ui.platform.LocalDensity.current

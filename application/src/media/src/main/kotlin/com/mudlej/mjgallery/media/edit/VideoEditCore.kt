@@ -17,10 +17,9 @@ import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.AudioProcessor
-import androidx.media3.common.audio.DefaultGainProvider
-import androidx.media3.common.audio.GainProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.container.Mp4LocationData
+import androidx.media3.container.Mp4OrientationData
 import androidx.media3.container.Mp4TimestampData
 import androidx.media3.effect.Crop
 import androidx.media3.effect.Presentation
@@ -42,6 +41,7 @@ import arrow.core.flatMap
 import arrow.core.getOrElse
 import arrow.core.left
 import arrow.core.right
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
@@ -82,6 +82,7 @@ internal class VideoEditCore(private val context: Context) {
         probe(uri, original).flatMap { VideoExportPlanner.plan(it.facts, recipe) }.map { it.warnings }
 
     suspend fun export(uri: Uri, original: Uri?, recipe: EditRecipe, onProgress: (Int?) -> Unit = {},
+        policy: EditMetadataPolicy = EditMetadataPolicy.KEEP,
         recheck: suspend () -> EditError? = { null }): Either<EditError, StagedEdit> = exports.withLock {
         recheck()?.let { return@withLock it.left() }
         var target: File? = null
@@ -103,16 +104,16 @@ internal class VideoEditCore(private val context: Context) {
                 }
                 target = file
                 onProgress(null)
-                val result = transform(probed, plan, encoder, file, onProgress)
+                val result = transform(probed, plan, encoder, file, onProgress, policy)
                 val sha = withContext(Dispatchers.IO) {
                     phase(EditFailure.VERIFY_FAILED) {
-                        VideoExportVerifier.verify(file, probed, plan, result)
+                        VideoExportVerifier.verify(file, probed, plan, result, policy)
                         sha256(file)
                     }
                 }
                 recheck()?.let { throw Refusal(it) }
                 kept = true
-                StagedEdit(file, VIDEO_OUTPUT_MIME_TYPE, VIDEO_OUTPUT_EXTENSION, plan.width, plan.height, file.length(), sha)
+                StagedEdit(file, VIDEO_OUTPUT_MIME_TYPE, VIDEO_OUTPUT_EXTENSION, plan.width, plan.height, file.length(), sha, policy)
             }
         } finally {
             if (!kept) target?.let { withContext(NonCancellable + Dispatchers.IO) { it.delete() } }
@@ -136,7 +137,7 @@ internal class VideoEditCore(private val context: Context) {
     }
 
     private suspend fun transform(probed: ProbedVideo, plan: VideoExportPlan, encoder: VideoEncoderChoice?, file: File,
-        onProgress: (Int?) -> Unit): ExportResult {
+        onProgress: (Int?) -> Unit, policy: EditMetadataPolicy): ExportResult {
         val encoders = Capturing(encoders(plan, encoder))
         val thread = HandlerThread("mj-video-export").apply { start() }
         val handler = Handler(thread.looper)
@@ -161,7 +162,8 @@ internal class VideoEditCore(private val context: Context) {
         try {
             handler.post {
                 try {
-                    transformer = transformer(probed, plan, encoders, thread.looper, listener).also { it.start(composition(probed, plan), file.path) }
+                    transformer = transformer(probed, plan, encoders, thread.looper, listener, policy)
+                        .also { it.start(composition(probed, plan), file.path) }
                 } catch (failure: RuntimeException) {
                     finished = true
                     outcome.complete(Outcome.Failed(EditError(EditFailure.ENCODE_FAILED)))
@@ -221,10 +223,15 @@ internal class VideoEditCore(private val context: Context) {
             .build()
 
     private fun transformer(probed: ProbedVideo, plan: VideoExportPlan, encoders: Codec.EncoderFactory, looper: Looper,
-        listener: Transformer.Listener): Transformer {
+        listener: Transformer.Listener, policy: EditMetadataPolicy): Transformer {
         val metadata = probed.metadata
         val located = probed.facts.locationReadable
         val muxer = InAppMp4Muxer.Factory { entries ->
+            if (policy == EditMetadataPolicy.REMOVE) {
+                entries.removeAll { it !is Mp4OrientationData }
+                entries += Mp4TimestampData(0L, 0L)
+                return@Factory
+            }
             if (!located) entries.removeAll { it is Mp4LocationData }
             if (entries.none { it is Mp4TimestampData }) {
                 val seconds = metadata.createdMs?.let(Mp4TimestampData::unixTimeToMp4TimeSeconds) ?: 0L
@@ -262,7 +269,7 @@ internal class VideoEditCore(private val context: Context) {
                 is VideoEffectStep.Size -> Presentation.createForWidthAndHeight(step.width, step.height, Presentation.LAYOUT_STRETCH_TO_FIT)
             }
         }
-        val audio: List<AudioProcessor> = plan.gain?.let { listOf(GainProcessor(DefaultGainProvider.Builder(it).build())) }.orEmpty()
+        val audio: List<AudioProcessor> = plan.gain?.let { listOf(VolumeProcessor(it)) }.orEmpty()
         val edited = EditedMediaItem.Builder(item)
             .setRemoveAudio(plan.audio == VideoAudioMode.REMOVED)
             .setEffects(Effects(audio, effects))

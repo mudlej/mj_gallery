@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.feature.editor
 import android.content.IntentSender
 import android.graphics.Bitmap
 import com.mudlej.mjgallery.domain.diagnostics.OperationId
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommitFailure
 import com.mudlej.mjgallery.library.EditCommitMode
@@ -82,10 +83,19 @@ sealed interface EditorCommitStage {
     data object ConsentPending : EditorCommitStage
     data class Committing(val mode: EditCommitMode, val id: OperationId) : EditorCommitStage
     data class Failed(val mode: EditCommitMode, val failure: EditorFailure, val originalKept: Boolean = true) : EditorCommitStage
+    data object Removing : EditorCommitStage
+    class AwaitingTrash(val sender: IntentSender, val launched: Boolean = false) : EditorCommitStage
+    data class Kept(val result: EditorResult, val canTrash: Boolean) : EditorCommitStage
 }
 
-internal val EditorCommitStage.busy: Boolean get() =
-    this is EditorCommitStage.Exporting || this is EditorCommitStage.Saving || this is EditorCommitStage.Committing
+internal val EditorCommitStage.busy: Boolean get() = this is EditorCommitStage.Exporting || this is EditorCommitStage.Saving ||
+    this is EditorCommitStage.Committing || this is EditorCommitStage.Removing || this is EditorCommitStage.AwaitingTrash
+
+sealed interface ReplaceOffer {
+    data object Checking : ReplaceOffer
+    data class Available(val mode: EditCommitMode) : ReplaceOffer
+    data class Unavailable(val reason: EditCommitFailure) : ReplaceOffer
+}
 
 enum class ReplaceLocation { NONE, REQUESTED, WAITING, DENIED }
 
@@ -105,6 +115,8 @@ data class EditorState(
     val message: EditorMessage? = null,
     val exit: EditorExit? = null,
     val replaceLocation: ReplaceLocation = ReplaceLocation.NONE,
+    val metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP,
+    val replace: ReplaceOffer = ReplaceOffer.Checking,
 ) {
     val changed: Boolean get() {
         val source = source ?: return false

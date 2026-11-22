@@ -196,6 +196,18 @@ def resolve_compiled_references(manifest: str, xml_resources: dict[str, str]) ->
         manifest,
     )
 
+TASK_AFFINITY = "http://schemas.android.com/apk/res/android:taskAffinity"
+
+
+def resolve_task_affinities(manifest: str, xmltree: str) -> str:
+    values = re.findall(rf'A: {re.escape(TASK_AFFINITY)}\(0x[0-9a-fA-F]{{8}}\)="([^"]*)"', xmltree)
+    printed = re.findall(r'android:taskAffinity="[^"]*"', manifest)
+    if len(values) != len(printed):
+        raise ApkPolicyError("apkanalyzer and aapt2 disagree on the task affinity attributes in the compiled manifest")
+    remaining = iter(values)
+    return re.sub(r'android:taskAffinity="[^"]*"', lambda _: f'android:taskAffinity="{next(remaining)}"', manifest)
+
+
 def compiled_resource_path(apk: Path, analyzer: Path, resource_type: str, resource_name: str) -> str:
     resource_path = run_tool(
         [
@@ -235,7 +247,8 @@ def inspect_manifest(apk: Path) -> None:
     aapt2 = find_build_tool("aapt2")
     result = run_tool([str(analyzer), "manifest", "print", str(apk)], "apkanalyzer manifest inspection")
     xml_resources = compiled_xml_resources(apk, analyzer, aapt2)
-    resolved_manifest = resolve_compiled_references(result.stdout, xml_resources)
+    xmltree = run_tool([str(aapt2), "dump", "xmltree", "--file", "AndroidManifest.xml", str(apk)], "aapt2 manifest inspection").stdout
+    resolved_manifest = resolve_task_affinities(resolve_compiled_references(result.stdout, xml_resources), xmltree)
     resource_path, compiled_paths = compiled_xml_resource(apk, analyzer, "mj_diagnostic_file_paths")
     check_diagnostic_paths_xml(compiled_paths, f"compiled {resource_path} in {apk}")
     backup_path, compiled_backup = compiled_xml_resource(apk, analyzer, "mj_backup_rules")

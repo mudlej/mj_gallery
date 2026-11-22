@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.MediaStore
 import arrow.core.Either
 import arrow.core.left
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.media.contentUri
@@ -44,13 +45,16 @@ internal class AndroidVideoEditEngine @Inject constructor(
         return core.warnings(uri, original(uri), recipe)
     }
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
+    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
+        onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
         if (item.key.kind != MediaKind.VIDEO) return EditError(EditFailure.UNSUPPORTED).left()
         val uri = item.key.contentUri()
         check(row(uri), item)?.let { return it.left() }
         val progress = MutableStateFlow<Int?>(null)
         return coroutineScope {
-            val work = async { core.export(uri, original(uri), recipe, { progress.value = it; onProgress(it) }) { check(row(uri), item) } }
+            val work = async {
+                core.export(uri, original(uri), recipe, { progress.value = it; onProgress(it) }, metadata) { check(row(uri), item) }
+            }
             val running = EditExports.begin(context, work, progress.asStateFlow())
             try {
                 work.await()

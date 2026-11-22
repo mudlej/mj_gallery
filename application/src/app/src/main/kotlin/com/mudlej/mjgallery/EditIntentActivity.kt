@@ -27,6 +27,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import com.mudlej.mjgallery.design.MjGalleryTheme
+import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.feature.editor.toEditorResult
@@ -67,11 +68,11 @@ class EditIntentActivity : AppCompatActivity() {
     private fun finishWith(outcome: ActivityResult) {
         val result = outcome.data?.getBundleExtra(EditorActivity.EXTRA_RESULT)?.toEditorResult()
             ?.takeIf { outcome.resultCode == Activity.RESULT_OK }
-        val key = result?.key?.takeIf { it.kind == MediaKind.IMAGE }
+        val key = result?.key
         when {
             result == null -> setResult(Activity.RESULT_CANCELED)
             key == null -> setResult(Activity.RESULT_OK)
-            else -> setResult(Activity.RESULT_OK, Intent().setData(MediaStore.Images.Media.getContentUri(key.volumeName, key.mediaStoreId)))
+            else -> setResult(Activity.RESULT_OK, Intent().setData(editResultUri(key)))
         }
         finish()
     }
@@ -92,6 +93,11 @@ class EditIntentActivity : AppCompatActivity() {
     }
 }
 
+internal fun editResultUri(key: MediaKey): Uri = when (key.kind) {
+    MediaKind.IMAGE -> MediaStore.Images.Media.getContentUri(key.volumeName, key.mediaStoreId)
+    MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(key.volumeName, key.mediaStoreId)
+}
+
 @Composable
 private fun EditEntryMessage(reason: ExternalEditRefusal, openApp: () -> Unit, cancel: () -> Unit) {
     AlertDialog(
@@ -109,7 +115,6 @@ private fun EditEntryMessage(reason: ExternalEditRefusal, openApp: () -> Unit, c
 private fun ExternalEditRefusal.message() = when (this) {
     ExternalEditRefusal.UNSUPPORTED -> R.string.mj_edit_entry_unsupported
     ExternalEditRefusal.NOT_IN_LIBRARY -> R.string.mj_edit_entry_not_in_library
-    ExternalEditRefusal.VIDEO -> R.string.mj_edit_entry_video
     ExternalEditRefusal.UNREADABLE -> R.string.mj_edit_entry_unreadable
     ExternalEditRefusal.FORMAT -> R.string.mj_edit_entry_format
     ExternalEditRefusal.NEEDS_ACCESS -> R.string.mj_edit_entry_needs_access

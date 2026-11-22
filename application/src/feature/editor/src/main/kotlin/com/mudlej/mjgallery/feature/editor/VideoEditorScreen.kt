@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -50,6 +52,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -62,6 +65,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditCrop
+import com.mudlej.mjgallery.media.edit.VIDEO_FULL_VOLUME
+import com.mudlej.mjgallery.media.edit.VIDEO_MAX_VOLUME
 import com.mudlej.mjgallery.media.edit.VideoEditSession
 import com.mudlej.mjgallery.media.edit.VideoPlayback
 import kotlin.math.max
@@ -88,7 +93,7 @@ fun VideoEditorRoute(model: VideoEditorViewModel, onClose: (EditorResult?) -> Un
             EditorLoad.Ready -> VideoWorkspace(state, model, controls)
         }
     }
-    EditorCommitUi(state.commit, state.source?.let { SaveFacts(state.warnings, it.sameFormat, video = true, state.replaceLocation) },
+    EditorCommitUi(state.commit, state.source?.let { SaveFacts(state.warnings, state.replace, video = true, state.replaceLocation, state.metadata) },
         state.confirmingDiscard, model)
 }
 
@@ -162,13 +167,24 @@ private fun VideoAudioPanel(hasAudio: Boolean, muted: Boolean, volume: Int, mode
         }
         val label = stringResource(R.string.editor_volume)
         val readout = percentText(volume)
+        val limited = volume > VIDEO_FULL_VOLUME && !muted
+        val hint = stringResource(R.string.editor_volume_limited)
+        val spoken = if (limited) "$readout. ${stringResource(R.string.editor_volume_limited_spoken)}" else readout
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = MaterialTheme.typography.titleSmall)
-            EditorSlider(value = volume.toFloat(), range = 0f..100f, onChange = { model.setVolume(it.roundToInt()) },
-                onDone = model::commitVolume, enabled = !muted,
+            EditorSlider(value = volume.toFloat(), range = 0f..VIDEO_MAX_VOLUME.toFloat(), origin = VIDEO_FULL_VOLUME.toFloat(),
+                onChange = { model.setVolume(it.roundToInt()) }, onDone = model::commitVolume, enabled = !muted,
                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp).testTag("editor-volume-slider")
-                    .semantics { contentDescription = label; stateDescription = readout })
-            Text(readout, Modifier.widthIn(min = 44.dp).testTag("editor-volume-value"), style = numberStyle(), textAlign = TextAlign.End)
+                    .semantics { contentDescription = label; stateDescription = spoken })
+            Column(Modifier.width(IntrinsicSize.Max), horizontalAlignment = Alignment.End) {
+                Text(readout, Modifier.widthIn(min = 44.dp).testTag("editor-volume-value"), style = numberStyle(), textAlign = TextAlign.End)
+                val small = MaterialTheme.typography.labelSmall
+                Box(contentAlignment = Alignment.CenterEnd) {
+                    Text(hint, Modifier.alpha(0f).clearAndSetSemantics {}, style = small, maxLines = 1)
+                    if (limited) Text(hint, Modifier.testTag("editor-volume-hint"), style = small, maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }

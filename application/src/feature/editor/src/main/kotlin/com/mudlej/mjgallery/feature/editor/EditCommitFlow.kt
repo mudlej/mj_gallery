@@ -4,13 +4,16 @@ import android.content.IntentSender
 import androidx.lifecycle.SavedStateHandle
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.diagnostics.OperationId
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommitCoordinator
 import com.mudlej.mjgallery.library.EditCommitFailure
 import com.mudlej.mjgallery.library.EditCommitMode
 import com.mudlej.mjgallery.library.EditCommitPhase
 import com.mudlej.mjgallery.library.EditCommitRequest
+import com.mudlej.mjgallery.library.MutationCoordinator
 import com.mudlej.mjgallery.media.edit.EditError
+import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.StagedEdit
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -29,21 +32,29 @@ internal data class CommitSlice(
     val message: EditorMessage?,
     val exit: EditorExit?,
     val location: ReplaceLocation = ReplaceLocation.NONE,
+    val metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP,
+    val replace: ReplaceOffer = ReplaceOffer.Checking,
 )
 
 internal class EditCommitFlow(
     private val scope: CoroutineScope,
     private val saved: SavedStateHandle,
     private val coordinator: EditCommitCoordinator,
+    mutations: MutationCoordinator,
     private val item: () -> MediaTile?,
+    private val outputMimeType: () -> String?,
     private val read: () -> CommitSlice,
     private val write: (CommitSlice) -> Unit,
-    private val export: suspend (onProgress: (Int?) -> Unit) -> Either<EditError, StagedEdit>,
+    private val export: suspend (metadata: EditMetadataPolicy, onProgress: (Int?) -> Unit) -> Either<EditError, StagedEdit>,
     private val discard: suspend (StagedEdit) -> Unit,
     private val afterExport: () -> Unit = {},
 ) {
     private var latest: Job? = null
     private var cancellable: Job? = null
+    private var offering: Job? = null
+    private val trash = OriginalTrash(scope, saved, mutations, item, { read().stage }, ::stage) { result ->
+        update { it.copy(exit = EditorExit(result)) }
+    }
 
     val stage: EditorCommitStage get() = read().stage
 
@@ -52,27 +63,51 @@ internal class EditCommitFlow(
     private fun stage(stage: EditorCommitStage) = update { it.copy(stage = stage) }
 
     fun restore() {
+        if (trash.restore()) return
+        val mode = EditCommitMode.entries.firstOrNull { it.name == saved.get<String>(COMMIT_MODE) }
+        val metadata = EditMetadataPolicy.entries.firstOrNull { it.name == saved.get<String>(METADATA) } ?: EditMetadataPolicy.KEEP
         if (saved.get<Boolean>(CONSENT) == true) {
-            stage(EditorCommitStage.ConsentPending)
+            update { it.copy(stage = EditorCommitStage.ConsentPending, metadata = metadata) }
             return
         }
         val id = saved.get<String>(COMMIT_ID)?.let { OperationId.create(it).getOrNull() } ?: return
-        val mode = EditCommitMode.entries.firstOrNull { it.name == saved.get<String>(COMMIT_MODE) } ?: return
-        stage(EditorCommitStage.Committing(mode, id))
-        scope.launch { observe(mode, id) }
+        if (mode == null) return
+        update { it.copy(stage = EditorCommitStage.Committing(mode, id), metadata = metadata) }
+        scope.launch { observe(mode, id, restored = true) }
     }
 
     fun choose() {
-        if (stage == EditorCommitStage.None) update { it.copy(stage = EditorCommitStage.Choosing, location = ReplaceLocation.NONE) }
+        if (stage != EditorCommitStage.None) return
+        val item = item() ?: return
+        val output = outputMimeType() ?: return
+        update { it.copy(stage = EditorCommitStage.Choosing, location = ReplaceLocation.NONE, metadata = EditMetadataPolicy.KEEP,
+            replace = ReplaceOffer.Checking) }
+        offering?.cancel()
+        offering = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val offer = coordinator.replaceMode(item, output).fold({ ReplaceOffer.Unavailable(it) }, { ReplaceOffer.Available(it) })
+            if (stage == EditorCommitStage.Choosing) update { it.copy(replace = offer) }
+        }
+    }
+
+    fun setMetadata(policy: EditMetadataPolicy) {
+        if (stage == EditorCommitStage.Choosing) update { it.copy(metadata = policy) }
     }
 
     fun chooseCopy() {
-        if (stage == EditorCommitStage.Choosing) begin(EditCommitMode.SAVE_COPY)
+        if (stage == EditorCommitStage.Choosing) begin(EditCommitMode.SAVE_COPY, read().metadata)
     }
 
-    fun chooseReplace(allowed: Boolean, locationGranted: Boolean) {
-        if (stage != EditorCommitStage.Choosing || !allowed) return
-        if (locationGranted) requestConsent() else update { it.copy(location = ReplaceLocation.REQUESTED) }
+    fun chooseReplace(locationGranted: Boolean) {
+        if (stage != EditorCommitStage.Choosing || read().replace !is ReplaceOffer.Available) return
+        if (locationGranted) replace() else update { it.copy(location = ReplaceLocation.REQUESTED) }
+    }
+
+    private fun replace() {
+        when ((read().replace as? ReplaceOffer.Available)?.mode) {
+            EditCommitMode.REPLACE -> requestConsent()
+            EditCommitMode.CONVERT -> begin(EditCommitMode.CONVERT, read().metadata)
+            else -> Unit
+        }
     }
 
     fun takeLocationRequest(): Boolean {
@@ -85,7 +120,7 @@ internal class EditCommitFlow(
         if (stage != EditorCommitStage.Choosing || read().location != ReplaceLocation.WAITING) return
         if (granted) {
             update { it.copy(location = ReplaceLocation.NONE) }
-            requestConsent()
+            replace()
         } else update { it.copy(location = ReplaceLocation.DENIED) }
     }
 
@@ -105,6 +140,8 @@ internal class EditCommitFlow(
         if (current.launched) return null
         stage(EditorCommitStage.AwaitingConsent(current.sender, launched = true))
         saved[CONSENT] = true
+        saved[COMMIT_MODE] = EditCommitMode.REPLACE.name
+        saved[METADATA] = read().metadata.name
         return current.sender
     }
 
@@ -112,7 +149,8 @@ internal class EditCommitFlow(
         val current = stage
         if (current !is EditorCommitStage.AwaitingConsent && current != EditorCommitStage.ConsentPending) return
         saved.remove<Boolean>(CONSENT)
-        if (approved) begin(EditCommitMode.REPLACE)
+        val mode = EditCommitMode.entries.firstOrNull { it.name == saved.get<String>(COMMIT_MODE) } ?: EditCommitMode.REPLACE
+        if (approved) begin(mode, read().metadata)
         else update { it.copy(stage = EditorCommitStage.None, message = EditorMessage.CONSENT_DENIED) }
     }
 
@@ -122,10 +160,10 @@ internal class EditCommitFlow(
         update { it.copy(stage = EditorCommitStage.None, message = EditorMessage.CONSENT_UNAVAILABLE) }
     }
 
-    private fun begin(mode: EditCommitMode) {
+    private fun begin(mode: EditCommitMode, metadata: EditMetadataPolicy) {
         val item = item() ?: return
         val previous = latest
-        update { it.copy(stage = EditorCommitStage.Exporting(mode), location = ReplaceLocation.NONE) }
+        update { it.copy(stage = EditorCommitStage.Exporting(mode), location = ReplaceLocation.NONE, metadata = metadata) }
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val self = currentCoroutineContext().job
             var staged: StagedEdit? = null
@@ -134,7 +172,7 @@ internal class EditCommitFlow(
                 withContext(NonCancellable) { previous?.join() }
                 currentCoroutineContext().ensureActive()
                 val outcome = try {
-                    export { percent -> scope.launch { progress(mode, percent) } }
+                    export(metadata) { percent -> scope.launch { progress(mode, percent) } }
                 } catch (cancelled: CancellationException) {
                     currentCoroutineContext().ensureActive()
                     if (latest === self) exportStopped(mode)
@@ -145,11 +183,15 @@ internal class EditCommitFlow(
                     return@launch
                 }, { it })
                 staged = exported
+                if (exported.metadata != metadata) {
+                    fail(mode, EditorFailure.Export(EditFailure.VERIFY_FAILED))
+                    return@launch
+                }
                 currentCoroutineContext().ensureActive()
                 if (cancellable === self) cancellable = null
                 stage(EditorCommitStage.Saving(mode))
                 val request = EditCommitRequest(item, mode, exported.file, exported.mimeType, exported.extension,
-                    exported.bytes, exported.sha256)
+                    exported.bytes, exported.sha256, metadata)
                 val id = withContext(NonCancellable) { coordinator.commit(request) }.fold({ failure ->
                     fail(mode, EditorFailure.Commit(failure))
                     return@launch
@@ -157,8 +199,9 @@ internal class EditCommitFlow(
                 handedOff = true
                 saved[COMMIT_ID] = id.value
                 saved[COMMIT_MODE] = mode.name
+                saved[METADATA] = metadata.name
                 stage(EditorCommitStage.Committing(mode, id))
-                observe(mode, id)
+                observe(mode, id, restored = false)
             } finally {
                 if (cancellable === self) cancellable = null
                 val leftover = staged
@@ -182,15 +225,18 @@ internal class EditCommitFlow(
         if (current.mode == mode && current.percent != value) stage(EditorCommitStage.Exporting(mode, value))
     }
 
-    private suspend fun observe(mode: EditCommitMode, id: OperationId) {
+    private suspend fun observe(mode: EditCommitMode, id: OperationId, restored: Boolean) {
         val commit = coordinator.observe(id).first { it == null || it.terminal || it.phase == EditCommitPhase.NEEDS_RESTORE }
+        val converted = commit?.result?.takeIf { mode == EditCommitMode.CONVERT && commit.phase == EditCommitPhase.DONE }
+        if (converted != null) if (restored) trash.found(converted) else trash.start(converted)
         saved.remove<String>(COMMIT_ID)
         saved.remove<String>(COMMIT_MODE)
+        saved.remove<String>(METADATA)
         when {
             commit == null -> fail(mode, EditorFailure.Lost)
             commit.phase == EditCommitPhase.DONE -> {
                 coordinator.acknowledge(id)
-                update { it.copy(exit = EditorExit(EditorResult(mode, commit.result))) }
+                if (converted == null) update { it.copy(exit = EditorExit(EditorResult(mode, commit.result))) }
                 return
             }
             commit.phase == EditCommitPhase.NEEDS_RESTORE || !commit.originalKept -> {
@@ -227,9 +273,18 @@ internal class EditCommitFlow(
             is EditorCommitStage.Failed -> update {
                 if (current.originalKept) it.copy(stage = EditorCommitStage.None) else it.copy(exit = EditorExit(null))
             }
+            is EditorCommitStage.Kept -> trash.dismiss()
             else -> Unit
         }
     }
+
+    fun takeTrashConsent(): IntentSender? = trash.takeConsent()
+
+    fun trashResult(approved: Boolean) = trash.consentResult(approved)
+
+    fun trashLaunchFailed() = trash.launchFailed()
+
+    fun trashOriginal() = trash.again()
 
     fun messageShown() = update { it.copy(message = null) }
 
@@ -243,7 +298,7 @@ internal class EditCommitFlow(
                 saved.remove<Boolean>(CONSENT)
                 stage(EditorCommitStage.None)
             }
-            EditorCommitStage.Choosing, is EditorCommitStage.Failed -> dismiss()
+            EditorCommitStage.Choosing, is EditorCommitStage.Failed, is EditorCommitStage.Kept -> dismiss()
             else -> Unit
         }
         return true
@@ -253,5 +308,6 @@ internal class EditCommitFlow(
         const val COMMIT_ID = "editor.commit.id"
         const val COMMIT_MODE = "editor.commit.mode"
         const val CONSENT = "editor.commit.consent"
+        const val METADATA = "editor.commit.metadata"
     }
 }

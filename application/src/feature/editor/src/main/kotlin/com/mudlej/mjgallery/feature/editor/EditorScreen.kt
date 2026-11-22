@@ -105,7 +105,7 @@ fun EditorRoute(model: EditorViewModel, onClose: (EditorResult?) -> Unit) {
             EditorLoad.Ready -> EditorWorkspace(state, preview, model, controls)
         }
     }
-    EditorCommitUi(state.commit, state.source?.let { SaveFacts(it.warnings, it.sameFormat, video = false, state.replaceLocation) },
+    EditorCommitUi(state.commit, state.source?.let { SaveFacts(it.warnings, state.replace, video = false, state.replaceLocation, state.metadata) },
         state.confirmingDiscard, model)
 }
 

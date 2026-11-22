@@ -176,6 +176,25 @@ class ViewerViewModel internal constructor(
         observe(request)
     }
 
+    fun replaced(original: com.mudlej.mjgallery.domain.media.MediaKey, replacement: com.mudlej.mjgallery.domain.media.MediaKey) {
+        val current = state.value
+        val request = current.request ?: return
+        if (closed || current.exitRequested || request.item.key != original) return
+        val item = request.item.copy(key = replacement)
+        leftByChange = original
+        advanceAfterRemoval = false
+        saved["viewer.advanceAfterRemoval"] = false
+        unavailable = false
+        saved["viewer.unavailable"] = false
+        still.invalidateAuthority()
+        playback.select(null)
+        val pages = current.pages.map { if (it.media.key == original) ViewerPage(item, false) else it }
+        mutableState.value = current.copy(request = request.copy(item = item), pages = pages, failed = false, confirmed = false,
+            resolvingRemoval = false)
+        beginStill(item)
+        observe(request.copy(item = item))
+    }
+
     fun hide() = changeHidden(ViewerMessage.HIDE_FAILED) { hidden.hide(it) }
 
     fun requestUnhide() {

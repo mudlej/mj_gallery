@@ -77,7 +77,8 @@ internal class DeviceVideoEngine(private val source: VideoSource, private val wa
 
     var cancelledOutside = false
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
+    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: com.mudlej.mjgallery.domain.media.EditMetadataPolicy,
+        onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
         if (cancelledOutside) throw kotlin.coroutines.cancellation.CancellationException("notification Cancel")
         awaitCancellation()
     }

@@ -7,6 +7,7 @@ import androidx.lifecycle.SavedStateHandle
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.media.edit.EDITABLE_VIDEO_MIME_TYPES
@@ -34,7 +35,7 @@ internal fun videoSource(
     height: Int = 1080,
 ) = VideoSource(width, height, durationMs, frameDurationMs, hasAudio, mime, warnings)
 
-internal fun videoStaged() = StagedEdit(File("staged.mp4"), "video/mp4", "mp4", 1920, 1080, 4096, "def")
+internal fun videoStaged() = StagedEdit(File("staged.mp4"), "video/mp4", "mp4", 1920, 1080, 4096, "def", EditMetadataPolicy.KEEP)
 
 internal class FakeVideoSession(override val source: VideoSource, private val events: MutableList<String>) : VideoEditSession {
     override val playback = MutableStateFlow(VideoPlayback(ready = true))
@@ -92,6 +93,7 @@ internal class FakeVideoEngine : VideoEditEngine {
     var progressBeforeGate: List<Int?> = emptyList()
     var progressAfterGate: List<Int?> = emptyList()
     val exports = mutableListOf<EditRecipe>()
+    val policies = mutableListOf<EditMetadataPolicy>()
     val discarded = mutableListOf<StagedEdit>()
 
     override fun supports(mimeType: String) = mimeType.lowercase() in EDITABLE_VIDEO_MIME_TYPES
@@ -108,9 +110,11 @@ internal class FakeVideoEngine : VideoEditEngine {
         return warningsResult
     }
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe, onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
+    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
+        onProgress: (Int?) -> Unit): Either<EditError, StagedEdit> {
         events += "export"
         exports += recipe
+        policies += metadata
         progressBeforeGate.forEach(onProgress)
         exportGate?.let { gate ->
             if (exportIgnoresCancel) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() }
@@ -118,11 +122,12 @@ internal class FakeVideoEngine : VideoEditEngine {
         }
         progressAfterGate.forEach(onProgress)
         if (exportCancelledOutside) throw kotlin.coroutines.cancellation.CancellationException("notification Cancel")
-        return exportResult
+        return exportResult.map { it.copy(metadata = metadata) }
     }
 
     override suspend fun discard(staged: StagedEdit) { discarded += staged }
 }
 
-internal fun Models.video(engine: FakeVideoEngine, coordinator: FakeCoordinator, saved: SavedStateHandle = SavedStateHandle()) =
-    create(VideoEditorViewModel::class.java) { VideoEditorViewModel(saved, engine, coordinator) }
+internal fun Models.video(engine: FakeVideoEngine, coordinator: FakeCoordinator, saved: SavedStateHandle = SavedStateHandle(),
+    mutations: FakeMutations = FakeMutations()) =
+    create(VideoEditorViewModel::class.java) { VideoEditorViewModel(saved, engine, coordinator, mutations) }

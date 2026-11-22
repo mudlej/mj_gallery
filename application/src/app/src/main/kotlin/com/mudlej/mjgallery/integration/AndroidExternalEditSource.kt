@@ -31,7 +31,7 @@ class ExternalEditSources @Inject constructor(
     }
 
     private inner class Source(private val uri: Uri?) : ExternalEditSource {
-        override suspend fun access() = EditAccess(management.requiresGrant(), permissions.currentScope().images)
+        override suspend fun access() = permissions.currentScope().let { EditAccess(management.requiresGrant(), it.images, it.videos) }
 
         override suspend fun documentMediaUri(): EditUri? = withContext(Dispatchers.IO) {
             try {
@@ -46,23 +46,19 @@ class ExternalEditSources @Inject constructor(
         override suspend fun locate(volume: String, path: MediaPath, id: Long): LocatedMedia? = withContext(Dispatchers.IO) {
             val collection = when (path) {
                 MediaPath.IMAGES -> MediaStore.Images.Media.getContentUri(volume, id)
+                MediaPath.VIDEO -> MediaStore.Video.Media.getContentUri(volume, id)
                 MediaPath.FILES -> MediaStore.Files.getContentUri(volume, id)
             }
-            val projection = when (path) {
-                MediaPath.IMAGES -> arrayOf(MediaStore.MediaColumns.VOLUME_NAME)
-                MediaPath.FILES -> arrayOf(MediaStore.MediaColumns.VOLUME_NAME, MediaStore.Files.FileColumns.MEDIA_TYPE)
-            }
+            val projection = path.kind?.let { arrayOf(MediaStore.MediaColumns.VOLUME_NAME) }
+                ?: arrayOf(MediaStore.MediaColumns.VOLUME_NAME, MediaStore.Files.FileColumns.MEDIA_TYPE)
             try {
                 context.contentResolver.query(collection, projection, null, null, null)?.use { cursor ->
                     if (!cursor.moveToFirst()) return@use null
                     val name = cursor.getString(0) ?: return@use null
-                    val kind = when (path) {
-                        MediaPath.IMAGES -> MediaKind.IMAGE
-                        MediaPath.FILES -> when (cursor.getInt(1)) {
-                            MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE -> MediaKind.IMAGE
-                            MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO -> MediaKind.VIDEO
-                            else -> null
-                        }
+                    val kind = path.kind ?: when (cursor.getInt(1)) {
+                        MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE -> MediaKind.IMAGE
+                        MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO -> MediaKind.VIDEO
+                        else -> null
                     }
                     LocatedMedia(name, kind)
                 }

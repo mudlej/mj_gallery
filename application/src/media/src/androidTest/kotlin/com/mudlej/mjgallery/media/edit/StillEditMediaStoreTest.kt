@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.media.edit
 
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import android.content.ContentUris
 import android.content.ContentValues
 import android.graphics.Bitmap
@@ -83,12 +84,12 @@ class StillEditMediaStoreTest {
             assertEquals("image/jpeg", it.source.sourceMimeType)
         }
         assertEquals(EditFailure.SOURCE_CHANGED, engine.export(tile.copy(generationModified = tile.generationModified - 1),
-            EditRecipe(EditCrop(0, 0, 320, 240), tone = ToneColor(exposure = 5))).failure())
+            EditRecipe(EditCrop(0, 0, 320, 240), tone = ToneColor(exposure = 5)), EditMetadataPolicy.KEEP).failure())
         assertEquals(EditFailure.SOURCE_CHANGED, engine.export(tile.copy(size = tile.size + 1),
-            EditRecipe(EditCrop(0, 0, 320, 240), tone = ToneColor(exposure = 5))).failure())
+            EditRecipe(EditCrop(0, 0, 320, 240), tone = ToneColor(exposure = 5)), EditMetadataPolicy.KEEP).failure())
         assertEquals(emptyList<java.io.File>(), fixtures.stagedFiles())
 
-        val staged = engine.export(tile, EditRecipe(EditCrop(10, 20, 310, 220), EditOrientation(1))).value()
+        val staged = engine.export(tile, EditRecipe(EditCrop(10, 20, 310, 220), EditOrientation(1)), EditMetadataPolicy.KEEP).value()
         assertEquals(200 to 300, staged.width to staged.height)
         val exif = ExifInterface(staged.file)
         assertEquals(local, exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))

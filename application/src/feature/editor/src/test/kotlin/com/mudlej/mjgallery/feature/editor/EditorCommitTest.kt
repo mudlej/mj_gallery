@@ -131,14 +131,24 @@ class EditorCommitTest {
         assertTrue(engine.exports.isEmpty() && coordinator.requests.isEmpty())
     }
 
-    @Test fun `replace is refused for a converted format and a consent failure is reported`() {
+    @Test fun `another output format replaces by conversion, a locked folder offers no Replace, a consent failure is reported`() {
         engine.source = source(sameFormat = false)
         val model = edited()
         model.requestSave()
+        assertEquals(ReplaceOffer.Available(EditCommitMode.CONVERT), model.state.value.replace)
         model.chooseReplace()
         idle()
-        assertEquals(EditorCommitStage.Choosing, model.state.value.commit)
         assertTrue(coordinator.consents.isEmpty())
+        assertEquals(EditCommitMode.CONVERT, coordinator.requests.single().mode)
+        coordinator.offer = EditCommitFailure.FOLDER_LOCKED.left()
+        val locked = edited()
+        locked.requestSave()
+        locked.chooseReplace()
+        idle()
+        assertEquals(EditorCommitStage.Choosing, locked.state.value.commit)
+        assertEquals(ReplaceOffer.Unavailable(EditCommitFailure.FOLDER_LOCKED), locked.state.value.replace)
+        assertEquals(1, coordinator.requests.size)
+        coordinator.offer = null
         engine.source = source()
         val other = edited()
         coordinator.consent = EditCommitFailure.SOURCE_UNAVAILABLE.left()

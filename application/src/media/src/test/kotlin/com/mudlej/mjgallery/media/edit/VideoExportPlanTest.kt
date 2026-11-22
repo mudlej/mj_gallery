@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.media.edit
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -16,7 +17,7 @@ class VideoExportPlanTest {
     private val full = EditCrop(0, 0, 640, 360)
     private val orientations = (0..3).flatMap { listOf(EditOrientation(it, false), EditOrientation(it, true)) }
 
-    private enum class Audio { KEPT, MUTED, HALF, NONE }
+    private enum class Audio(val volume: Int = 100) { KEPT, MUTED, HALF(50), BOOSTED(150), MAX(200), NONE }
 
     private fun plan(recipe: EditRecipe, source: VideoFacts = facts) = VideoExportPlanner.plan(source, recipe).fold({ throw AssertionError("$it") }, { it })
 
@@ -31,7 +32,7 @@ class VideoExportPlanTest {
         for (crop in listOf(full, EditCrop(100, 40, 420, 280))) for (orientation in orientations) for (start in listOf(0L, 1050L))
             for (end in listOf(4000L, 3000L)) for (audio in Audio.entries) {
                 val source = if (audio == Audio.NONE) facts.copy(audioMimeType = null) else facts
-                val plan = plan(recipe(crop, orientation, start, end, audio == Audio.MUTED, if (audio == Audio.HALF) 50 else 100), source)
+                val plan = plan(recipe(crop, orientation, start, end, audio == Audio.MUTED, audio.volume), source)
                 val label = "$crop $orientation $start..$end $audio"
                 val cropped = crop != full
                 val transcode = cropped || orientation.mirrored || start > 0
@@ -39,10 +40,10 @@ class VideoExportPlanTest {
                 val mode = when (audio) {
                     Audio.KEPT -> VideoAudioMode.KEPT
                     Audio.MUTED, Audio.NONE -> VideoAudioMode.REMOVED
-                    Audio.HALF -> VideoAudioMode.TRANSCODED
+                    Audio.HALF, Audio.BOOSTED, Audio.MAX -> VideoAudioMode.TRANSCODED
                 }
                 assertEquals(mode, plan.audio, label)
-                assertEquals(if (audio == Audio.HALF) 0.5f else null, plan.gain, label)
+                assertEquals(if (mode == VideoAudioMode.TRANSCODED) audio.volume / 100f else null, plan.gain, label)
                 assertEquals(if (mode == VideoAudioMode.REMOVED) null else "audio/mp4a-latm", plan.audioMimeType, label)
                 val size = EditGeometry.displaySize(crop.width, crop.height, orientation)
                 assertEquals(size, PixelSize(plan.width, plan.height), label)
@@ -64,7 +65,29 @@ class VideoExportPlanTest {
                 assertEquals(identity, plan.isIdentity, label)
                 cases++
             }
-        assertEquals(2 * 8 * 2 * 2 * 4, cases)
+        assertEquals(2 * 8 * 2 * 2 * 6, cases)
+    }
+
+    @Test fun `every volume other than full re-encodes the audio with its own gain`() {
+        for (volume in listOf(0, 1, 35, 99, 101, 150, 199, 200)) {
+            val plan = plan(recipe(volume = volume))
+            assertEquals(VideoAudioMode.TRANSCODED, plan.audio, "$volume")
+            assertEquals(volume / 100f, plan.gain, "$volume")
+            assertFalse(plan.transcodeVideo, "$volume")
+            assertFalse(plan.isIdentity, "$volume")
+            assertEquals(emptySet<EditWarning>(), plan.warnings, "$volume")
+        }
+        plan(recipe(volume = 180), facts.copy(audioMimeType = "audio/ac3", audioMuxable = false, audioEncoderAvailable = false)).let {
+            assertEquals(1.8f, it.gain)
+            assertEquals("audio/mp4a-latm", it.audioMimeType)
+            assertEquals(setOf(EditWarning.FORMAT_CONVERSION), it.warnings)
+        }
+        assertEquals(VideoAudioMode.REMOVED, plan(recipe(volume = 200, muted = true)).audio)
+        assertNull(plan(recipe(volume = 200, muted = true)).gain)
+        assertTrue(plan(recipe(volume = 200, end = 4000), facts.copy(audioMimeType = null)).isIdentity)
+        assertThrows(IllegalArgumentException::class.java) { VideoEdit(0, 4000, volume = 201) }
+        assertThrows(IllegalArgumentException::class.java) { VideoEdit(0, 4000, volume = -1) }
+        assertEquals(200, VideoEdit(0, 4000, volume = VIDEO_MAX_VOLUME).volume)
     }
 
     @Test fun `a pure rotation keeps the video transmuxed with one counter-clockwise rotation`() {

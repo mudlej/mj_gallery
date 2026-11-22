@@ -21,6 +21,10 @@ class EditorBundleTest {
         assertEquals(copy, copy.toBundle().toEditorResult())
         val replaced = EditorResult(EditCommitMode.REPLACE, null)
         assertEquals(replaced, replaced.toBundle().toEditorResult())
+        val converted = EditorResult(EditCommitMode.CONVERT, deviceTile().key, originalRemoved = true)
+        assertEquals(converted, converted.toBundle().toEditorResult())
+        val kept = converted.copy(originalRemoved = false)
+        assertEquals(kept, kept.toBundle().toEditorResult())
         assertNull(Bundle().apply { putString("mode", "MERGE") }.toEditorResult())
         assertNull(copy.toBundle().apply { putByteArray("key", byteArrayOf(1)) }.toEditorResult())
     }

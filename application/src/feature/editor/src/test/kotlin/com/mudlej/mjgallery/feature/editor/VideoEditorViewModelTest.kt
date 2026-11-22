@@ -217,8 +217,10 @@ class VideoEditorViewModelTest {
 
     @Test fun `volume is ignored while muted and the audio preview follows`() {
         val model = opened()
+        model.setMuted(true)
         model.setVolume(140)
         assertEquals(100, model.trim.volume)
+        model.setMuted(false)
         model.setVolume(35)
         model.commitVolume()
         assertEquals(false to 35, session.audio.last())
@@ -227,6 +229,49 @@ class VideoEditorViewModelTest {
         assertEquals(35, model.trim.volume)
         assertEquals(true to 35, session.audio.last())
         assertTrue(model.state.value.changed)
+    }
+
+    @Test fun `volume goes up to twice full, clamps there and each drag is one history entry`() {
+        val model = opened()
+        model.setVolume(150); model.setVolume(170)
+        model.commitVolume()
+        assertEquals(170, model.trim.volume)
+        assertEquals(false to 170, session.audio.last())
+        model.setVolume(999)
+        model.commitVolume()
+        assertEquals(200, model.trim.volume)
+        assertEquals(false to 200, session.audio.last())
+        model.setVolume(-5)
+        model.commitVolume()
+        assertEquals(0, model.trim.volume)
+        model.undo()
+        assertEquals(200, model.trim.volume)
+        model.undo()
+        assertEquals(170, model.trim.volume)
+        assertEquals(false to 170, session.audio.last())
+        model.undo()
+        assertEquals(100, model.trim.volume)
+        assertFalse(model.state.value.changed)
+        model.redo()
+        assertEquals(170, model.trim.volume)
+        assertTrue(model.state.value.changed)
+    }
+
+    @Test fun `a boosted volume survives process death and an impossible one is refused`() {
+        val saved = SavedStateHandle()
+        val first = opened(saved)
+        first.setVolume(200); first.commitVolume()
+        val restored = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) })
+        val second = opened(restored)
+        assertEquals(200, second.trim.volume)
+        assertEquals(false to 200, engine.sessions.last().audio.single())
+        assertTrue(second.state.value.canUndo)
+        second.undo()
+        assertEquals(100, second.trim.volume)
+        val broken = SavedStateHandle(mapOf("video.recipe" to longArrayOf(0, 0, 1920, 1080, 0, 0, 0, 10_000, 0, 201, 0)))
+        assertEquals(EditRecipe(EditCrop(0, 0, 1920, 1080), video = VideoEdit(0, 10_000)), opened(broken).recipe)
+        val boosted = SavedStateHandle(mapOf("video.recipe" to longArrayOf(0, 0, 1920, 1080, 0, 0, 0, 10_000, 0, 200, 0)))
+        assertEquals(VideoEdit(0, 10_000, volume = 200), opened(boosted).trim)
     }
 
     @Test fun `crop sizes stay even through edges, nudges, drags, aspects and turns`() {

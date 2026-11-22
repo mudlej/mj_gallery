@@ -46,4 +46,35 @@ class EditCommitMigrationTest {
             }
         }
     }
+
+    @Test fun upgradeTo25KeepsMetadataAndTargetsCopiesAtTheEditAlbum() {
+        val upgraded = "library-v24-v25"
+        try {
+            helper.createDatabase(upgraded, 24).use { db ->
+                for ((id, mode) in listOf("copy" to "SAVE_COPY", "replace" to "REPLACE")) db.execSQL("""INSERT INTO edit_commit (operationId,
+                    mode, phase, sourceVolume, kind, sourceId, sourceName, sourceVersion, sourceGeneration, sourceSize, sourceDateTaken,
+                    mimeType, extension, stagedPath, stagedBytes, stagedSha256, backupPath, backupSha256, outputUri, outputId, failure,
+                    originalKept, acknowledged, createdAtMillis, observedGeneration)
+                    VALUES ('$id', '$mode', 'COPYING', 'external_primary', 'IMAGE', 5, 'a.jpg', 'v', 3, 10, 7, 'image/jpeg', 'jpg',
+                    '/s', 12, 'ab', NULL, NULL, NULL, NULL, NULL, 1, 0, 1, NULL)""")
+            }
+            helper.runMigrationsAndValidate(upgraded, 25, true, MIGRATION_24_25).use { db ->
+                db.query("SELECT operationId, metadataPolicy, targetVolume, targetPath, sourceDateTaken FROM edit_commit ORDER BY operationId").use {
+                    it.moveToFirst()
+                    assertEquals(listOf("copy", "KEEP", "external_primary", "Pictures/MJ Gallery/", "7"), (0..4).map(it::getString))
+                    it.moveToNext()
+                    assertEquals(listOf("replace", "KEEP", null, null), (0..3).map(it::getString))
+                }
+                db.execSQL("""INSERT INTO edit_commit (operationId, mode, phase, sourceVolume, kind, sourceId, sourceName, sourceVersion,
+                    sourceGeneration, sourceSize, mimeType, extension, stagedPath, stagedBytes, stagedSha256, originalKept, acknowledged,
+                    createdAtMillis, metadataPolicy, targetVolume, targetPath)
+                    VALUES ('convert', 'CONVERT', 'ACCEPTED', 'card', 'VIDEO', 6, 'b.mov', 'v', 3, 10, 'video/mp4', 'mp4', '/s', 12, 'ab',
+                    1, 0, 2, 'REMOVE', 'card', 'DCIM/Camera/')""")
+                db.query("SELECT metadataPolicy, targetVolume, targetPath FROM edit_commit WHERE operationId = 'convert'").use {
+                    it.moveToFirst()
+                    assertEquals(listOf("REMOVE", "card", "DCIM/Camera/"), (0..2).map(it::getString))
+                }
+            }
+        } finally { context.deleteDatabase(upgraded) }
+    }
 }

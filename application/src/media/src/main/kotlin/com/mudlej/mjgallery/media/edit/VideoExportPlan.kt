@@ -108,7 +108,7 @@ internal object VideoExportPlanner {
         val transcode = cropped || orientation.mirrored || edit.trimStartMs > 0 || !facts.videoMuxable
         val audio = when {
             facts.audioMimeType == null || edit.muted -> VideoAudioMode.REMOVED
-            edit.volume < VIDEO_FULL_VOLUME || !facts.audioMuxable -> VideoAudioMode.TRANSCODED
+            edit.volume != VIDEO_FULL_VOLUME || !facts.audioMuxable -> VideoAudioMode.TRANSCODED
             else -> VideoAudioMode.KEPT
         }
         val size = EditGeometry.displaySize(crop.width, crop.height, orientation)
@@ -146,12 +146,12 @@ internal object VideoExportPlanner {
         } else {
             (facts.sizeBytes * (rangeUs.toDouble() / (facts.durationMs * 1000)) * 1.1).roundToLong() + STAGING_MARGIN
         }
-        val audioChanged = facts.audioMimeType != null && (edit.muted || edit.volume < VIDEO_FULL_VOLUME)
+        val audioChanged = facts.audioMimeType != null && (edit.muted || edit.volume != VIDEO_FULL_VOLUME)
         val identity = !cropped && orientation.isIdentity && edit.trimStartMs == 0L && endUs == null && !audioChanged
         return VideoExportPlan(
             transcodeVideo = transcode,
             audio = audio,
-            gain = if (audio == VideoAudioMode.TRANSCODED && edit.volume < VIDEO_FULL_VOLUME) edit.volume / 100f else null,
+            gain = if (audio == VideoAudioMode.TRANSCODED && edit.volume != VIDEO_FULL_VOLUME) volumeGain(edit.volume) else null,
             effects = effects,
             width = size.width,
             height = size.height,

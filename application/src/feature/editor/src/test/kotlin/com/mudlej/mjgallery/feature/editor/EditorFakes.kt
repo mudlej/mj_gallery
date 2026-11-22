@@ -10,14 +10,17 @@ import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.diagnostics.OperationId
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommit
 import com.mudlej.mjgallery.library.EditCommitCoordinator
 import com.mudlej.mjgallery.library.EditCommitFailure
+import com.mudlej.mjgallery.library.EditCommitMode
 import com.mudlej.mjgallery.library.EditCommitPhase
 import com.mudlej.mjgallery.library.EditCommitRequest
+import com.mudlej.mjgallery.library.editReplaceMode
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.EditWarning
@@ -75,6 +78,7 @@ internal class FakeEngine : StillEditEngine {
     var exportIgnoresCancel = false
     var exportCancelledOutside = false
     val exports = mutableListOf<EditRecipe>()
+    val policies = mutableListOf<EditMetadataPolicy>()
     val discarded = mutableListOf<StagedEdit>()
 
     override fun supports(mimeType: String) = true
@@ -85,25 +89,28 @@ internal class FakeEngine : StillEditEngine {
         return FakeSession(source).also { sessions += it }.right()
     }
 
-    override suspend fun export(item: MediaTile, recipe: EditRecipe): Either<EditError, StagedEdit> {
+    override suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy): Either<EditError, StagedEdit> {
         exports += recipe
+        policies += metadata
         exportGate?.let { gate ->
             if (exportIgnoresCancel) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() }
             else gate.await()
         }
         if (exportCancelledOutside) throw kotlin.coroutines.cancellation.CancellationException("cancelled outside")
-        return exportResult
+        return exportResult.map { it.copy(metadata = metadata) }
     }
 
     override suspend fun discard(staged: StagedEdit) { discarded += staged }
 }
 
-internal fun staged() = StagedEdit(File("staged.jpg"), "image/jpeg", "jpg", 300, 300, 1234, "abc")
+internal fun staged(metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP) =
+    StagedEdit(File("staged.jpg"), "image/jpeg", "jpg", 300, 300, 1234, "abc", metadata)
 
 internal class FakeCoordinator : EditCommitCoordinator {
     var consent: Either<EditCommitFailure, IntentSender> = SENDER.right()
     var commitResult: Either<EditCommitFailure, OperationId> = operation().right()
     var restoreResult: Either<EditCommitFailure, Unit> = Unit.right()
+    var offer: Either<EditCommitFailure, EditCommitMode>? = null
     var commitGate: CompletableDeferred<Unit>? = null
     val requests = mutableListOf<EditCommitRequest>()
     val consents = mutableListOf<MediaKey>()
@@ -120,6 +127,9 @@ internal class FakeCoordinator : EditCommitCoordinator {
         consents += source
         return consent
     }
+
+    override suspend fun replaceMode(source: MediaTile, outputMimeType: String): Either<EditCommitFailure, EditCommitMode> =
+        offer ?: editReplaceMode(source.mimeType, outputMimeType).right()
 
     override suspend fun commit(request: EditCommitRequest): Either<EditCommitFailure, OperationId> {
         requests += request
@@ -154,8 +164,9 @@ internal class Models {
         return ViewModelProvider(store, factory)[type]
     }
 
-    fun editor(engine: FakeEngine, coordinator: FakeCoordinator, saved: SavedStateHandle = SavedStateHandle()) =
-        create(EditorViewModel::class.java) { EditorViewModel(saved, engine, coordinator) }
+    fun editor(engine: FakeEngine, coordinator: FakeCoordinator, saved: SavedStateHandle = SavedStateHandle(),
+        mutations: FakeMutations = FakeMutations()) =
+        create(EditorViewModel::class.java) { EditorViewModel(saved, engine, coordinator, mutations) }
 
     fun clear() = stores.forEach { it.clear() }
 }

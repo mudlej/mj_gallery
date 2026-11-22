@@ -14,10 +14,13 @@ import arrow.core.Either
 import com.mudlej.mjgallery.diagnostics.DiagnosticEvent
 import com.mudlej.mjgallery.diagnostics.DiagnosticSink
 import com.mudlej.mjgallery.domain.diagnostics.OperationId
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.library.db.CaptureDateEntity
 import com.mudlej.mjgallery.library.db.EditCommitEntity
+import com.mudlej.mjgallery.library.db.HiddenItemEntity
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -126,7 +129,8 @@ class EditCommitDeviceTest {
         .apply { parentFile!!.mkdirs(); writeBytes(bytes) }
 
     private fun request(tile: MediaTile, mode: EditCommitMode, bytes: ByteArray, mime: String = "image/jpeg", ext: String = "jpg",
-        sha: String = sha(bytes)) = EditCommitRequest(tile, mode, staged(bytes), mime, ext, bytes.size.toLong(), sha)
+        sha: String = sha(bytes), metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP) =
+        EditCommitRequest(tile, mode, staged(bytes), mime, ext, bytes.size.toLong(), sha, metadata)
 
     private suspend fun finished(coordinator: RoomEditCommitCoordinator, id: OperationId): EditCommit = withTimeout(30_000) {
         coordinator.observe(id).first { it != null && (it.terminal || it.phase == EditCommitPhase.NEEDS_RESTORE) }!!
@@ -269,6 +273,89 @@ class EditCommitDeviceTest {
         }
         assertArrayEquals(original, read(copy.shareUri()))
         assertTrue(File(context.noBackupFilesDir, "edit-commit").list().isNullOrEmpty())
+    }
+
+    @Test fun aConversionIsPublishedBesideTheSourceWithItsDateAndTheOriginalUntouched() = runBlocking {
+        val original = jpeg(0xff336699.toInt(), 64)
+        val uri = insert("mj-edit-conv-$token.heic", "image/heic", original, MediaKind.IMAGE, 1_593_824_400_000L)
+        val tile = source(uri, MediaKind.IMAGE)
+        val edited = jpeg(0xff996633.toInt(), 48)
+        val done = run(coordinator(), request(tile, EditCommitMode.CONVERT, edited))
+        assertEquals(done.failure?.name, EditCommitPhase.DONE, done.phase)
+        assertTrue(done.originalKept)
+        val converted = checkNotNull(done.result).also { owned += it.shareUri() }
+        assertEquals(tile.key.volumeName, converted.volumeName)
+        assertNew(converted, "mj-edit-conv-$token.jpg", folder, edited)
+        assertEquals(dateTaken(uri), dateTaken(converted.shareUri()))
+        assertArrayEquals(original, read(uri))
+        assertEquals(tile.generationModified, checkNotNull((media.queryExact(tile.key) as Either.Right).value).generationModified)
+        assertTrue(File(context.noBackupFilesDir, "edit-commit").list().isNullOrEmpty())
+    }
+
+    @Test fun aConversionOfAnItemHiddenOnItsOwnIsHiddenAndANameTakenInTheFolderIsNumbered() = runBlocking {
+        insert("mj-edit-coll-$token.jpg", "image/jpeg", jpeg(0xff112233.toInt(), 32), MediaKind.IMAGE)
+        val uri = insert("mj-edit-coll-$token.heic", "image/heic", jpeg(0xff336699.toInt(), 64), MediaKind.IMAGE, 1_593_824_400_000L)
+        val tile = source(uri, MediaKind.IMAGE)
+        fixture.database.hiddenDao().upsert(HiddenItemEntity(tile.key.volumeName, MediaKind.IMAGE, tile.key.mediaStoreId, tile.dateAdded, 1))
+        val edited = jpeg(0xff996633.toInt(), 48)
+        val done = run(coordinator(), request(tile, EditCommitMode.CONVERT, edited))
+        assertEquals(done.failure?.name, EditCommitPhase.DONE, done.phase)
+        val converted = checkNotNull(done.result).also { owned += it.shareUri() }
+        assertNew(converted, "mj-edit-coll-$token (1).jpg", folder, edited)
+        fixture.database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM hidden_item AS h JOIN media_item AS m " +
+            "ON m.volumeName = h.volumeName AND m.kind = h.kind AND m.mediaStoreId = h.mediaStoreId AND m.dateAdded = h.dateAdded " +
+            "WHERE m.volumeName = ? AND m.mediaStoreId = ?", arrayOf<Any?>(converted.volumeName, converted.mediaStoreId)).use {
+            assertTrue(it.moveToFirst())
+            assertEquals("the converted item is not hidden", 1, it.getInt(0))
+        }
+    }
+
+    @Test fun aCopyWithoutMetadataHasANeutralNameNoDateTakenAndNoCachedCaptureDate() = runBlocking {
+        val tile = source(insert("IMG_20200704_010000-$token.jpg", "image/jpeg", jpeg(0xff336699.toInt(), 64), MediaKind.IMAGE,
+            1_593_824_400_000L), MediaKind.IMAGE)
+        val edited = plain(0xff996633.toInt(), 48)
+        val done = run(coordinator(), request(tile, EditCommitMode.SAVE_COPY, edited, metadata = EditMetadataPolicy.REMOVE))
+        assertEquals(done.failure?.name, EditCommitPhase.DONE, done.phase)
+        val copy = checkNotNull(done.result).also { owned += it.shareUri() }
+        assertNew(copy, "MJ_edit_${done.id.value.take(8)}.jpg", EDIT_COPY_ALBUM_PATH, edited)
+        assertNull(dateTaken(copy.shareUri()))
+        assertNull(fixture.database.captureDateDao().find(copy.volumeName, MediaKind.IMAGE, copy.mediaStoreId))
+        assertEquals("REMOVE", checkNotNull(fixture.database.editDao().get(done.id.value)).metadataPolicy)
+    }
+
+    @Test fun aReplacementWithoutMetadataDropsTheCachedCaptureDateAndDoesNotPinTheDate() = runBlocking {
+        val uri = insert("mj-edit-plain-$token.jpg", "image/jpeg", jpeg(0xff336699.toInt(), 64), MediaKind.IMAGE)
+        val tile = source(uri, MediaKind.IMAGE)
+        val pinned = dateTaken(uri)
+        fixture.database.captureDateDao().upsert(listOf(CaptureDateEntity(tile.key.volumeName, MediaKind.IMAGE, tile.key.mediaStoreId,
+            1, tile.size, 1_593_824_400_000L, false, 10_800)))
+        val edited = plain(0xff119944.toInt(), 80)
+        val done = run(coordinator(), request(tile, EditCommitMode.REPLACE, edited, metadata = EditMetadataPolicy.REMOVE))
+        assertEquals(done.failure?.name, EditCommitPhase.DONE, done.phase)
+        assertArrayEquals(edited, read(uri))
+        assertNull(fixture.database.captureDateDao().find(tile.key.volumeName, MediaKind.IMAGE, tile.key.mediaStoreId))
+        android.util.Log.i("EditCommitDeviceTest", "DATE_TAKEN before $pinned after ${dateTaken(uri)}")
+        assertTrue("DATE_TAKEN was pinned again", pinned == null || dateTaken(uri) != pinned)
+    }
+
+    private fun plain(color: Int, size: Int): ByteArray {
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        return try {
+            bitmap.eraseColor(color)
+            java.io.ByteArrayOutputStream().also { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it)) }.toByteArray()
+        } finally { bitmap.recycle() }
+    }
+
+    private fun assertNew(key: MediaKey, name: String, path: String, bytes: ByteArray) {
+        resolver.query(key.shareUri(), arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.RELATIVE_PATH,
+            MediaStore.MediaColumns.IS_PENDING), null, null, null)!!.use {
+            assertTrue(it.moveToFirst())
+            assertEquals(name, it.getString(0))
+            assertEquals(path, it.getString(1))
+            assertEquals(0, it.getInt(2))
+        }
+        assertArrayEquals(bytes, read(key.shareUri()))
+        assertEquals(bytes.size.toLong(), projected(key).first)
     }
 
     private suspend fun diedWhileWriting(tile: MediaTile, edited: ByteArray, original: ByteArray): OperationId {
