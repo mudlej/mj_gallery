@@ -2,6 +2,11 @@ package com.mudlej.mjgallery.media.edit
 
 import android.content.ContentResolver
 import android.net.Uri
+import com.mudlej.mjgallery.media.privacy.EXIF_PREFIX
+import com.mudlej.mjgallery.media.privacy.JpegStrip
+import com.mudlej.mjgallery.media.privacy.UltraHdrJpeg
+import com.mudlej.mjgallery.media.privacy.copyRange
+import com.mudlej.mjgallery.media.privacy.startsWith
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
@@ -57,14 +62,16 @@ internal object EditMetadata {
         return SourceMetadata(exif, false, exif?.let(::xmp))
     }
 
-    fun warnings(resolver: ContentResolver, source: Uri, metadata: SourceMetadata): Set<EditWarning> {
+    fun warnings(resolver: ContentResolver, source: Uri, metadata: SourceMetadata, hdrKept: Boolean = false): Set<EditWarning> {
+        val head = head(resolver, source)
         val text = buildString {
             metadata.xmp?.let(::append)
-            append(head(resolver, source))
+            append(head)
         }
+        val xmp = metadata.xmp != null || text.contains("<x:xmpmeta") || text.contains("http://ns.adobe.com/xap/1.0/")
         return buildSet {
-            if (metadata.xmp != null || text.contains("<x:xmpmeta") || text.contains("http://ns.adobe.com/xap/1.0/")) add(EditWarning.EXTRA_METADATA_NOT_KEPT)
-            if (text.contains("hdrgm:")) add(EditWarning.HDR_NOT_KEPT)
+            if (if (hdrKept) !onlyGainMapXmp(resolver, source, head) else xmp) add(EditWarning.EXTRA_METADATA_NOT_KEPT)
+            if (!hdrKept && text.contains("hdrgm:")) add(EditWarning.HDR_NOT_KEPT)
             if (text.contains("MotionPhoto") || text.contains("MicroVideo")) add(EditWarning.MOTION_NOT_KEPT)
             if (!metadata.located) add(EditWarning.LOCATION_NOT_READABLE)
         }
@@ -88,6 +95,35 @@ internal object EditMetadata {
         out.setAttribute(X.TAG_PIXEL_Y_DIMENSION, height.toString())
         out.saveAttributes()
         RandomAccessFile(target, "rw").use { it.fd.sync() }
+    }
+
+    fun writeKeepingGainMap(target: File, metadata: SourceMetadata, width: Int, height: Int, offset: String?) {
+        val primary = File(target.parentFile, target.name + ".primary.jpg")
+        try {
+            RandomAccessFile(target, "r").use { input ->
+                val end = JpegStrip.segments(input.channel).last().end
+                RandomAccessFile(primary, "rw").use { input.channel.copyRange(it.channel, 0, end) }
+            }
+            write(primary, metadata, width, height, offset)
+            val exif = RandomAccessFile(primary, "r").use { file ->
+                JpegStrip.segments(file.channel).asSequence().filter { it.marker == 0xE1 }.map { JpegStrip.payload(file.channel, it) }
+                    .firstOrNull { it.startsWith(EXIF_PREFIX) }
+            } ?: throw IOException("No EXIF written")
+            UltraHdrJpeg.replaceExif(target, exif)
+            RandomAccessFile(target, "rw").use { it.fd.sync() }
+        } finally {
+            primary.delete()
+        }
+    }
+
+    private fun onlyGainMapXmp(resolver: ContentResolver, uri: Uri, head: String): Boolean = try {
+        resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+            FileInputStream(descriptor.fileDescriptor).channel.use { UltraHdrJpeg.onlyGainMapXmp(it, head) }
+        } == true
+    } catch (_: IOException) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
 
     private fun exif(resolver: ContentResolver, uri: Uri): X? = try {

@@ -87,6 +87,7 @@ import kotlinx.coroutines.launch
 fun EditorRoute(model: EditorViewModel, onClose: (EditorResult?) -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val preview by model.preview.collectAsStateWithLifecycle()
+    HdrWindowFor(preview?.original)
     val history = HistoryControls(state.canUndo, state.canRedo, state.changed, model::undo, model::redo, model::reset)
     EditorShell(state.exit, state.message, history, model::messageShown, model::back, onClose,
         Modifier.onSizeChanged { model.setViewport(it.width, it.height) }) { controls ->

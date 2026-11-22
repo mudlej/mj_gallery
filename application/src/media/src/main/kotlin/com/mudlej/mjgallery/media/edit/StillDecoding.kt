@@ -67,7 +67,7 @@ internal class StillFormat(val container: ImageContainer, val lossless: Boolean,
 }
 
 internal class DecodedStill(val bitmap: Bitmap, val colorSpace: ColorSpace, val depthReduced: Boolean, val gainMap: Boolean,
-    val uprightWidth: Int, val uprightHeight: Int)
+    val uprightWidth: Int, val uprightHeight: Int, val hdrTransfer: Boolean = false)
 
 internal object StillDecoder {
     private val srgb: ColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
@@ -84,9 +84,10 @@ internal object StillDecoder {
     }
 
     fun decode(resolver: ContentResolver, uri: Uri, maxWidth: Int = Int.MAX_VALUE, maxHeight: Int = Int.MAX_VALUE,
-        preflight: (width: Int, height: Int) -> Unit = { _, _ -> }): DecodedStill {
+        keepGainmap: Boolean = false, preflight: (width: Int, height: Int) -> Unit = { _, _ -> }): DecodedStill {
         var width = 0
         var height = 0
+        var hdrTransfer = false
         val decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
             if (info.isAnimated) throw Refusal(EditFailure.UNSUPPORTED)
             width = info.size.width
@@ -99,13 +100,14 @@ internal object StillDecoder {
             decoder.isMutableRequired = true
             if (targetWidth != width || targetHeight != height) decoder.setTargetSize(targetWidth, targetHeight)
             else decoder.isUnpremultipliedRequired = true
+            hdrTransfer = hdrTransfer(info.colorSpace)
             val working = workingSpace(info.colorSpace)
             if (working != info.colorSpace) decoder.setTargetColorSpace(working)
         }
         var gainMap = false
         if (Build.VERSION.SDK_INT >= 34 && decoded.hasGainmap()) {
             gainMap = true
-            decoded.gainmap = null
+            if (!keepGainmap) decoded.gainmap = null
         }
         val config = decoded.config
         val depthReduced = config == Bitmap.Config.RGBA_F16 || (Build.VERSION.SDK_INT >= 33 && config == Bitmap.Config.RGBA_1010102)
@@ -119,8 +121,11 @@ internal object StillDecoder {
             bitmap.recycle()
             throw Refusal(EditFailure.UNSUPPORTED)
         }
-        return DecodedStill(bitmap, space, depthReduced, gainMap, width, height)
+        return DecodedStill(bitmap, space, depthReduced, gainMap, width, height, hdrTransfer)
     }
+
+    private fun hdrTransfer(space: ColorSpace?): Boolean = Build.VERSION.SDK_INT >= 34 && space != null &&
+        (space == ColorSpace.get(ColorSpace.Named.BT2020_HLG) || space == ColorSpace.get(ColorSpace.Named.BT2020_PQ))
 
     fun relabel(bitmap: Bitmap, space: ColorSpace) {
         if (bitmap.colorSpace != space) bitmap.setColorSpace(space)

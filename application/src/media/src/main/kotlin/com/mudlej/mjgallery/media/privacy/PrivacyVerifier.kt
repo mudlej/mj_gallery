@@ -74,6 +74,22 @@ internal fun verifyCleanImage(output: File, container: ImageContainer): ExifInte
     return exif
 }
 
+internal fun verifyCleanUltraHdr(output: File): ExifInterface {
+    val xmp = RandomAccessFile(output, "r").use { file ->
+        try { UltraHdrJpeg.inspectClean(file.channel) } catch (failure: StripRejected) {
+            throw PrivacyRejected("Structure: ${failure.message}")
+        }
+    }
+    val exif = try { ExifInterface(output.path) } catch (failure: IOException) {
+        throw PrivacyRejected("Metadata unreadable: ${failure.message}")
+    }
+    descriptiveTags.firstOrNull { tag -> exif.getAttribute(tag)?.let { tag != ExifInterface.TAG_XMP || it != xmp } == true }
+        ?.let { throw PrivacyRejected("Tag $it remains") }
+    if (exif.hasThumbnail()) throw PrivacyRejected("Thumbnail remains")
+    if (exif.getLatLong(FloatArray(2))) throw PrivacyRejected("Location remains")
+    return exif
+}
+
 internal class PrivacyVerifier(private val context: Context) {
     fun image(source: Uri, output: File, container: ImageContainer) {
         val exif = verifyCleanImage(output, container)

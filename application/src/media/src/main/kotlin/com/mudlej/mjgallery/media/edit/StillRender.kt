@@ -4,6 +4,8 @@ import android.content.ContentResolver
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
+import androidx.annotation.RequiresApi
 import com.mudlej.mjgallery.media.privacy.ImageContainer
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -27,13 +29,16 @@ internal class StillProgress(private val output: StillOutput, private val report
     }
 }
 
+internal class StillRendered(val size: PixelSize, val map: CarriedGainMap?)
+
 internal class StillRender(
     private val resolver: ContentResolver,
     private val bandPixels: (available: Long, outputPixels: Long, output: StillOutput, decoder: Long, container: ImageContainer) -> Long =
         StillTilePlanner::bandPixels,
 ) {
     suspend fun render(uri: Uri, format: StillFormat, recipe: EditRecipe, output: StillOutput, available: Long,
-        admit: (required: Long, outputPixels: Long) -> Unit, progress: StillProgress, encode: (Bitmap) -> Unit): PixelSize {
+        admit: (required: Long, outputPixels: Long) -> Unit, progress: StillProgress, carryMap: Boolean = false,
+        encode: (Bitmap) -> Unit): StillRendered {
         val header = StillHeaders.read(ImageDecoder.createSource(resolver, uri))
         val crop = recipe.crop
         if (crop.left < 0 || crop.top < 0 || crop.right > header.width || crop.bottom > header.height || crop.width <= 0 || crop.height <= 0) {
@@ -56,7 +61,11 @@ internal class StillRender(
                 val decoder = StillTilePlanner.decoderMemory(container, format.lossless, sourcePixels)
                 StillSourceRead.Bands(bandPixels(available, outputPixels, output, decoder, container), decoder)
             } else StillSourceRead.Whole(sourcePixels, crop.isFull(header.width, header.height) && recipe.orientation.isIdentity)
-            admit(stillExportMemory(outputPixels, output, read), outputPixels)
+            val map = if (carryMap && Build.VERSION.SDK_INT >= 34) {
+                UltraHdrMaps.prepare(resolver, uri, header.width, header.height)
+            } else null
+            val mapMemory = if (Build.VERSION.SDK_INT >= 34 && map != null) mapMemory(map, header, recipe) else 0L
+            admit(stillExportMemory(outputPixels, output, read) + mapMemory, outputPixels)
             val source: StillTiles = regions ?: WholeTiles(StillDecoder.decode(resolver, uri) { width, height ->
                 if (width != header.width || height != header.height) throw Refusal(EditFailure.SOURCE_CHANGED)
             }).also { whole = it }
@@ -71,18 +80,35 @@ internal class StillRender(
                 whole = null
             }
             try {
+                val carried = if (Build.VERSION.SDK_INT >= 34 && map != null) carry(uri, map, header, recipe, out) else null
                 StillDecoder.relabel(out, source.colorSpace)
                 currentCoroutineContext().ensureActive()
                 encode(out)
                 progress.encoded()
+                return StillRendered(size, carried)
             } finally {
+                if (Build.VERSION.SDK_INT >= 34 && out.hasGainmap()) out.gainmap?.gainmapContents?.recycle()
                 out.recycle()
             }
-            return size
         } finally {
             regions?.close()
             whole?.close()
         }
+    }
+
+    @RequiresApi(34)
+    private fun mapMemory(map: GainMapSource, header: StillHeader, recipe: EditRecipe): Long {
+        val upright = map.upright
+        val carried = GainMapResampler.size(recipe.crop, header.width, header.height, upright.width, upright.height, recipe.orientation)
+        return UltraHdrMaps.readMemory(map.image) + UltraHdrMaps.carryMemory(carried.width.toLong() * carried.height, map.image.channels)
+    }
+
+    @RequiresApi(34)
+    private fun carry(uri: Uri, map: GainMapSource, header: StillHeader, recipe: EditRecipe, out: Bitmap): CarriedGainMap {
+        val source = UltraHdrMaps.read(resolver, uri, map) ?: throw Refusal(EditFailure.UNREADABLE)
+        val plane = GainMapResampler.carry(source, header.width, header.height, recipe.crop, recipe.orientation)
+        UltraHdrMaps.attach(out, plane, map.metadata)
+        return CarriedGainMap(plane, UltraHdrMaps.describe(map.metadata))
     }
 
     private suspend fun paint(source: StillTiles, bands: List<EditCrop>, recipe: EditRecipe, size: PixelSize, progress: StillProgress): Bitmap {

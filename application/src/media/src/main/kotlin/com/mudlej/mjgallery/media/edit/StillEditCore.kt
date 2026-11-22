@@ -5,12 +5,14 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.media.privacy.ImageContainer
 import com.mudlej.mjgallery.media.privacy.verifyCleanImage
+import com.mudlej.mjgallery.media.privacy.verifyCleanUltraHdr
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -46,8 +48,10 @@ internal class StillEditCore(private val context: Context) {
                 val (format, output) = format(uri)
                 val metadata = EditMetadata.read(resolver, uri, original)
                 currentCoroutineContext().ensureActive()
-                val decoded = StillDecoder.decode(resolver, uri, max(1, maxWidth), max(1, maxHeight))
-                session(decoded, inspect(format, output, metadata, decoded, uri))
+                val keep = carries(format, output, uri) && Build.VERSION.SDK_INT >= 34 &&
+                    StillHeaders.read(ImageDecoder.createSource(resolver, uri)).let { UltraHdrMaps.prepare(resolver, uri, it.width, it.height) } != null
+                val decoded = StillDecoder.decode(resolver, uri, max(1, maxWidth), max(1, maxHeight), keepGainmap = keep)
+                session(decoded, inspect(format, output, metadata, decoded, uri, keep && decoded.gainMap))
             }
         }
 
@@ -64,15 +68,22 @@ internal class StillEditCore(private val context: Context) {
                     val metadata = EditMetadata.read(resolver, uri, original)
                     val file = File(staging, "edit-${UUID.randomUUID()}.${output.extension}").also { target = it }
                     val progress = StillProgress(output, onProgress)
-                    val size = renderer.render(uri, format, recipe, output, availableMemory(), ::admit, progress) { bitmap ->
+                    val carry = carries(format, output, uri)
+                    val rendered = renderer.render(uri, format, recipe, output, availableMemory(), ::admit, progress, carry) { bitmap ->
                         phase(EditFailure.ENCODE_FAILED) { encode(bitmap, output, file) }
                     }
+                    val size = rendered.size
+                    val map = rendered.map
                     currentCoroutineContext().ensureActive()
                     if (policy == EditMetadataPolicy.KEEP) {
                         val offset = EditMetadata.inferredOffset(metadata, dateTaken)
-                        phase(EditFailure.ENCODE_FAILED) { EditMetadata.write(file, metadata, size.width, size.height, offset) }
+                        phase(EditFailure.ENCODE_FAILED) {
+                            if (map != null) EditMetadata.writeKeepingGainMap(file, metadata, size.width, size.height, offset)
+                            else EditMetadata.write(file, metadata, size.width, size.height, offset)
+                        }
                         phase(EditFailure.VERIFY_FAILED) { verify(file, output, size, metadata, offset?.let { dateTaken }) }
-                    } else phase(EditFailure.VERIFY_FAILED) { verifyClean(file, output, size) }
+                    } else phase(EditFailure.VERIFY_FAILED) { verifyClean(file, output, size, map != null) }
+                    phase(EditFailure.VERIFY_FAILED) { verifyMap(file, size, map) }
                     val staged = StagedEdit(file, output.mimeType, output.extension, size.width, size.height, file.length(),
                         phase(EditFailure.VERIFY_FAILED) { sha256(file) }, policy)
                     recheck()?.let { throw Refusal(it) }
@@ -94,10 +105,14 @@ internal class StillEditCore(private val context: Context) {
         return format to (format.output ?: throw Refusal(EditFailure.UNSUPPORTED))
     }
 
-    private fun inspect(format: StillFormat, output: StillOutput, metadata: SourceMetadata, decoded: DecodedStill, uri: Uri): StillSource {
-        val warnings = EditMetadata.warnings(resolver, uri, metadata).toMutableSet()
+    private fun carries(format: StillFormat, output: StillOutput, uri: Uri): Boolean =
+        UltraHdrMaps.carries(format.container, output) && UltraHdrMaps.locate(resolver, uri) != null
+
+    private fun inspect(format: StillFormat, output: StillOutput, metadata: SourceMetadata, decoded: DecodedStill, uri: Uri,
+        hdrKept: Boolean): StillSource {
+        val warnings = EditMetadata.warnings(resolver, uri, metadata, hdrKept).toMutableSet()
         if (format.converted) warnings += EditWarning.FORMAT_CONVERSION
-        if (decoded.gainMap) warnings += EditWarning.HDR_NOT_KEPT
+        if ((decoded.gainMap && !hdrKept) || decoded.hdrTransfer) warnings += EditWarning.HDR_NOT_KEPT
         if (decoded.depthReduced) warnings += EditWarning.DEPTH_REDUCED
         return StillSource(decoded.uprightWidth, decoded.uprightHeight, format.container.mimeType, output.mimeType, output.extension, warnings)
     }
@@ -113,6 +128,7 @@ internal class StillEditCore(private val context: Context) {
             val original = if (bitmap.isPremultiplied) bitmap else {
                 Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888, bitmap.hasAlpha(), StillDecoder.srgb()).also {
                     it.setPixels(pixels, 0, width, 0, 0, width, height)
+                    if (Build.VERSION.SDK_INT >= 34 && bitmap.hasGainmap()) it.gainmap = bitmap.gainmap
                     bitmap.recycle()
                 }
             }
@@ -162,11 +178,22 @@ internal class StillEditCore(private val context: Context) {
         }
     }
 
-    private fun verifyClean(file: File, output: StillOutput, size: PixelSize) {
+    private fun verifyClean(file: File, output: StillOutput, size: PixelSize, gainMap: Boolean) {
         decodes(file, output, size)
         val container = ImageContainer.entries.first { it.mimeType == output.mimeType }
-        val orientation = verifyCleanImage(file, container).getAttributeInt(X.TAG_ORIENTATION, X.ORIENTATION_UNDEFINED)
+        val exif = if (gainMap) verifyCleanUltraHdr(file) else verifyCleanImage(file, container)
+        val orientation = exif.getAttributeInt(X.TAG_ORIENTATION, X.ORIENTATION_UNDEFINED)
         if (orientation != X.ORIENTATION_UNDEFINED && orientation != X.ORIENTATION_NORMAL) throw Refusal(EditFailure.VERIFY_FAILED)
+    }
+
+    private fun verifyMap(file: File, size: PixelSize, expected: CarriedGainMap?) {
+        if (expected == null || Build.VERSION.SDK_INT < 34) return
+        fun fail(): Nothing = throw Refusal(EditFailure.VERIFY_FAILED)
+        val uri = Uri.fromFile(file)
+        val source = UltraHdrMaps.prepare(resolver, uri, size.width, size.height) ?: fail()
+        if (!UltraHdrMaps.sameMetadata(expected.metadata, UltraHdrMaps.describe(source.metadata))) fail()
+        val actual = UltraHdrMaps.read(resolver, uri, source) ?: fail()
+        if (!UltraHdrMaps.matches(expected.plane, actual)) fail()
     }
 
     private fun decodes(file: File, output: StillOutput, size: PixelSize) {

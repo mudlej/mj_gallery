@@ -2,6 +2,7 @@ package com.mudlej.mjgallery.media.edit
 
 import android.graphics.Bitmap
 import android.graphics.ColorSpace
+import android.os.Build
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -40,7 +41,10 @@ internal class StillPreviewSession(
                 val slot = next
                 next = (next + 1) % OUTPUTS
                 val target = outputs[slot] ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888, original.hasAlpha(),
-                    StillDecoder.srgb()).also { outputs[slot] = it }
+                    StillDecoder.srgb()).also {
+                        if (Build.VERSION.SDK_INT >= 34 && original.hasGainmap()) it.gainmap = original.gainmap
+                        outputs[slot] = it
+                    }
                 StillDecoder.relabel(target, StillDecoder.srgb())
                 target.setPixels(scratch, 0, width, 0, 0, width, height)
                 StillDecoder.relabel(target, colorSpace)
