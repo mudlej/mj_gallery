@@ -91,7 +91,7 @@ private fun mediaTarget(segments: List<String>): EditUriTarget {
 class ExternalEditResolver(
     private val ownAuthorities: Set<String>,
     private val source: ExternalEditSource,
-    private val editable: (MediaTile) -> Boolean,
+    private val editable: suspend (MediaTile) -> Boolean,
 ) {
     suspend fun resolve(uri: EditUri?): ExternalEditOutcome = try {
         resolveChecked(uri)

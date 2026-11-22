@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_animated_loading">جارٍ فتح الصورة المتحركة…</string>
+    <string name="editor_animated_failed_unreadable">تعذّرت قراءة صورة GIF هذه. قد تكون غير متاحة.</string>
+    <string name="editor_animated_failed_malformed">صورة GIF هذه تالفة، لذلك لا يمكن قصّ مدتها.</string>
+    <string name="editor_animated_failed_unsupported">تستخدم صورة GIF هذه ميزة لا يستطيع معرض إم جي قصّها.</string>
+    <string name="editor_animated_failed_too_large">صورة GIF هذه أكبر من أن تُقصّ. يقصّ معرض إم جي صور GIF حتى 32 ميغابايت ونحو 2 ميغابكسل لكل إطار.</string>
+    <string name="editor_animated_failed_not_animated">في صورة GIF هذه أقل من إطارين يُعرضان، لذلك لا يوجد ما يُقصّ.</string>
+    <string name="editor_animated_failed_memory">لا تتوفر ذاكرة كافية لفتح صورة GIF هذه.</string>
+    <string name="editor_animated_preview_description">معاينة الصورة المتحركة</string>
+    <string name="editor_animated_frame_position">الإطار %1$d من %2$d</string>
+    <string name="editor_animated_warning_colours">تحتاج بعض الإطارات إلى ألوان أكثر مما يتسع له إطار GIF واحد، لذلك تُقلَّل ألوانها قليلًا.</string>
+    <string name="editor_animated_warning_blocks">لا تُحفظ التعليقات والنصوص وبيانات التطبيقات المخزّنة في صورة GIF هذه.</string>
+</resources>

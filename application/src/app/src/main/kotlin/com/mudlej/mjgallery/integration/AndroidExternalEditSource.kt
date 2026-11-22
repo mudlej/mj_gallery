@@ -7,7 +7,7 @@ import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
-import com.mudlej.mjgallery.feature.editor.editable
+import com.mudlej.mjgallery.feature.editor.EditorEligibility
 import com.mudlej.mjgallery.library.MediaManagementGateway
 import com.mudlej.mjgallery.library.MediaPermissionGateway
 import com.mudlej.mjgallery.library.MediaStoreFailure
@@ -24,10 +24,11 @@ class ExternalEditSources @Inject constructor(
     private val permissions: MediaPermissionGateway,
     private val management: MediaManagementGateway,
     private val mounts: MountedVolumeGateway,
+    private val eligibility: EditorEligibility,
 ) {
     suspend fun resolve(uri: Uri?): ExternalEditOutcome {
         val own = ownEditAuthorities(context.packageName)
-        return ExternalEditResolver(own, Source(uri), ::editable).resolve(uri?.editUri())
+        return ExternalEditResolver(own, Source(uri), eligibility::canEdit).resolve(uri?.editUri())
     }
 
     private inner class Source(private val uri: Uri?) : ExternalEditSource {

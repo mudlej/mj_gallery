@@ -19,6 +19,9 @@ import com.mudlej.mjgallery.design.MjPalette
 import com.mudlej.mjgallery.design.MjThemeMode
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.feature.editor.AnimatedEditorRoute
+import com.mudlej.mjgallery.feature.editor.AnimatedEditorViewModel
+import com.mudlej.mjgallery.feature.editor.EditorEligibility
 import com.mudlej.mjgallery.feature.editor.EditorResult
 import com.mudlej.mjgallery.feature.editor.EditorRoute
 import com.mudlej.mjgallery.feature.editor.EditorViewModel
@@ -28,6 +31,7 @@ import com.mudlej.mjgallery.feature.editor.toBundle
 import com.mudlej.mjgallery.feature.editor.toEditorBundle
 import com.mudlej.mjgallery.feature.editor.toEditorItem
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -36,6 +40,8 @@ import kotlinx.coroutines.launch
 class EditorActivity : AppCompatActivity() {
     private val photo: EditorViewModel by viewModels()
     private val video: VideoEditorViewModel by viewModels()
+    private val animated: AnimatedEditorViewModel by viewModels()
+    @Inject lateinit var eligibility: EditorEligibility
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,8 +54,17 @@ class EditorActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = false
         }
         val isVideo = item.key.kind == MediaKind.VIDEO
-        if (isVideo) video.open(item) else photo.open(item)
-        val busy = if (isVideo) video.state.map { it.busy } else photo.state.map { it.busy }
+        val isAnimated = eligibility.animatedEditor(item)
+        when {
+            isVideo -> video.open(item)
+            isAnimated -> animated.open(item)
+            else -> photo.open(item)
+        }
+        val busy = when {
+            isVideo -> video.state.map { it.busy }
+            isAnimated -> animated.state.map { it.busy }
+            else -> photo.state.map { it.busy }
+        }
         lifecycleScope.launch {
             busy.distinctUntilChanged().collect { busy ->
                 if (busy) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -64,7 +79,11 @@ class EditorActivity : AppCompatActivity() {
                         else setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_RESULT, result.toBundle()))
                         finish()
                     }
-                    if (isVideo) VideoEditorRoute(video, close) else EditorRoute(photo, close)
+                    when {
+                        isVideo -> VideoEditorRoute(video, close)
+                        isAnimated -> AnimatedEditorRoute(animated, close)
+                        else -> EditorRoute(photo, close)
+                    }
                 }
             }
         }

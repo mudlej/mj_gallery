@@ -65,6 +65,7 @@ class ViewerActivity : AppCompatActivity() {
     @Inject lateinit var previews: com.mudlej.mjgallery.media.PreviewRenderer
     @Inject lateinit var hiddenAccess: HiddenAccess
     @Inject lateinit var hideTips: com.mudlej.mjgallery.feature.browse.HideTipRequests
+    @Inject lateinit var eligibility: com.mudlej.mjgallery.feature.editor.EditorEligibility
     private var handoff: ViewerFrame? = null
     private var firstDraw: ViewTreeObserver.OnPreDrawListener? = null
     private var presented: Pair<ViewerState, ViewerStillState>? = null
@@ -126,7 +127,8 @@ class ViewerActivity : AppCompatActivity() {
                                     onTransfer = { action, item -> transfers.begin(action, listOf(item)) },
                                     onDetails = details::show,
                                     onEdit = ::edit,
-                                    editable = ::editable)
+                                    editable = ::editable,
+                                    animatedEditable = eligibility::animatedEditable)
                                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                             }
                             com.mudlej.mjgallery.feature.browse.MediaTransferBar(transfers, destination = null)

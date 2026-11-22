@@ -44,7 +44,7 @@ class ExternalEditTest {
         override suspend fun row(key: MediaKey): EditRow = (rows[key] ?: EditRow.Missing).also { reads += "row ${key.volumeName} ${key.mediaStoreId}" }
     }
 
-    private fun resolve(text: String?, source: Fake, editable: (MediaTile) -> Boolean = { true }) =
+    private fun resolve(text: String?, source: Fake, editable: suspend (MediaTile) -> Boolean = { true }) =
         runBlocking { ExternalEditResolver(own, source, editable).resolve(text?.let(::uri)) }
 
     private fun refused(reason: ExternalEditRefusal) = ExternalEditOutcome.Refused(reason)
@@ -227,5 +227,20 @@ class ExternalEditTest {
         val clip = video()
         assertEquals(ExternalEditOutcome.Open(clip), resolve("content://media/external_primary/video/media/42",
             Fake(rows = mutableMapOf(clip.key to EditRow.Found(clip, true))), editable = ::editable))
+    }
+
+    @Test fun `a GIF opens only when the suspending file check finds it animated`() {
+        val gif = tile(mime = "image/gif")
+        val uri = "content://media/external_primary/images/media/42"
+        val checked = mutableListOf<MediaTile>()
+        val animated: suspend (MediaTile) -> Boolean = { item ->
+            checked += item
+            kotlinx.coroutines.yield()
+            true
+        }
+        assertEquals(ExternalEditOutcome.Open(gif), resolve(uri, Fake(rows = mutableMapOf(gif.key to EditRow.Found(gif, true))), animated))
+        assertEquals(listOf(gif), checked)
+        assertEquals(refused(ExternalEditRefusal.FORMAT), resolve(uri, Fake(rows = mutableMapOf(gif.key to EditRow.Found(gif, true))),
+            editable = { false }))
     }
 }

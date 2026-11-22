@@ -10,22 +10,24 @@ internal const val SAVED_HISTORY_LIMIT = 30
 
 internal data class EditorEntry(val recipe: EditRecipe, val aspect: EditorAspect = EditorAspect.FREE)
 
-internal class EditorHistory(
-    committed: EditorEntry,
-    undo: List<EditorEntry> = emptyList(),
-    redo: List<EditorEntry> = emptyList(),
+internal typealias EditorHistory = UndoHistory<EditorEntry>
+
+internal class UndoHistory<T>(
+    committed: T,
+    undo: List<T> = emptyList(),
+    redo: List<T> = emptyList(),
 ) {
-    var committed: EditorEntry = committed
+    var committed: T = committed
         private set
     private val undo = ArrayDeque(undo)
     private val redo = ArrayDeque(redo)
 
     val canUndo: Boolean get() = undo.isNotEmpty()
     val canRedo: Boolean get() = redo.isNotEmpty()
-    val undoEntries: List<EditorEntry> get() = undo.toList()
-    val redoEntries: List<EditorEntry> get() = redo.toList()
+    val undoEntries: List<T> get() = undo.toList()
+    val redoEntries: List<T> get() = redo.toList()
 
-    fun commit(entry: EditorEntry): Boolean {
+    fun commit(entry: T): Boolean {
         if (entry == committed) return false
         undo.addLast(committed)
         while (undo.size > HISTORY_LIMIT) undo.removeFirst()
@@ -34,14 +36,14 @@ internal class EditorHistory(
         return true
     }
 
-    fun undo(): EditorEntry? {
+    fun undo(): T? {
         val previous = undo.removeLastOrNull() ?: return null
         redo.addLast(committed)
         committed = previous
         return previous
     }
 
-    fun redo(): EditorEntry? {
+    fun redo(): T? {
         val next = redo.removeLastOrNull() ?: return null
         undo.addLast(committed)
         committed = next

@@ -20,6 +20,11 @@ internal class GifCanvas(private val bytes: GifBytes, private val facts: GifFact
         next = 0
     }
 
+    fun restore(frame: Int, state: IntArray) {
+        state.copyInto(pixels)
+        next = frame
+    }
+
     fun paint() {
         val frame = facts.frames[next]
         if (frame.disposal == GifDisposal.PREVIOUS) copyRect(frame, pixels, saved, toRect = true)
@@ -101,9 +106,13 @@ internal class GifCanvas(private val bytes: GifBytes, private val facts: GifFact
     }
 }
 
-class GifPictures(bytes: GifBytes, private val facts: GifFacts) {
+class GifPictures(bytes: GifBytes, private val facts: GifFacts, snapshotBytes: Long = 0) {
     private val canvas = GifCanvas(bytes, facts)
     private var painted = false
+    private val interval: Int = (snapshotBytes / (4L * facts.canvasPixels)).let { count ->
+        if (count <= 0) 0 else ((facts.frames.size + count - 1) / count).toInt().coerceAtLeast(1)
+    }
+    private val snapshots = HashMap<Int, IntArray>()
 
     val width: Int get() = facts.width
     val height: Int get() = facts.height
@@ -114,7 +123,13 @@ class GifPictures(bytes: GifBytes, private val facts: GifFacts) {
             try {
                 if (painted) canvas.dispose()
                 painted = false
-                canvas.advanceTo(frame)
+                resume(frame)
+                while (canvas.next < frame) {
+                    keep()
+                    canvas.paint()
+                    canvas.dispose()
+                }
+                keep()
                 canvas.paint()
                 painted = true
             } catch (failure: Exception) {
@@ -124,5 +139,18 @@ class GifPictures(bytes: GifBytes, private val facts: GifFacts) {
             }
         }
         canvas.pixels
+    }
+
+    private fun resume(frame: Int) {
+        val nearest = if (interval == 0) null else snapshots.keys.filter { it <= frame }.maxOrNull()
+        when {
+            nearest != null && (frame < canvas.next || nearest > canvas.next) -> canvas.restore(nearest, snapshots.getValue(nearest))
+            frame < canvas.next -> canvas.reset()
+        }
+    }
+
+    private fun keep() {
+        val at = canvas.next
+        if (interval > 0 && at > 0 && at % interval == 0 && at !in snapshots) snapshots[at] = canvas.pixels.copyOf()
     }
 }

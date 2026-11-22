@@ -37,6 +37,7 @@ internal class TrimControl(
     private val locked: () -> Boolean,
     private val live: (TrimSpan) -> Unit,
     private val commit: () -> Unit,
+    private val minimumSteps: Int = 0,
 ) : TrimActions {
     private val mutableThumbnails = MutableStateFlow<List<Bitmap>?>(null)
     val thumbnails: StateFlow<List<Bitmap>?> = mutableThumbnails.asStateFlow()
@@ -98,7 +99,8 @@ internal class TrimControl(
         val timeline = frames() ?: return
         val current = span() ?: return
         if (locked()) return
-        val start = ms.coerceIn(0L, (current.endMs - minimumMs()).coerceAtLeast(0L))
+        val latest = if (minimumSteps > 0) timeline.stepStart(current.endMs, -minimumSteps) else current.endMs - minimumMs()
+        val start = ms.coerceIn(0L, latest.coerceAtLeast(0L))
         if (start == current.startMs) return
         live(current.copy(startMs = start))
         preview()?.seekTo(timeline.startPreview(start))
@@ -109,7 +111,8 @@ internal class TrimControl(
         val current = span() ?: return
         if (locked()) return
         val duration = timeline.durationMs
-        val end = ms.coerceIn((current.startMs + minimumMs()).coerceAtMost(duration), duration)
+        val earliest = if (minimumSteps > 0) timeline.stepEnd(current.startMs, minimumSteps) else current.startMs + minimumMs()
+        val end = ms.coerceIn(earliest.coerceAtMost(duration), duration)
         if (end == current.endMs) return
         live(current.copy(endMs = end))
         preview()?.seekTo(timeline.endPreview(current.startMs, end))

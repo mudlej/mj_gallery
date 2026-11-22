@@ -113,6 +113,47 @@ class EditIntentInstalledTest {
         return uri
     }
 
+    private fun seedGif(frames: Int): Uri {
+        val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.getContentUri("external_primary"), ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "$token-$frames.gif")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/$token/")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/gif")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }))
+        created += uri
+        resolver.openOutputStream(uri)!!.use { it.write(gifFrames(frames)) }
+        check(resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null) == 1)
+        return uri
+    }
+
+    private fun gifFrames(frames: Int): ByteArray = java.io.ByteArrayOutputStream().apply {
+        fun raw(vararg bytes: Int) = bytes.forEach(::write)
+        write("GIF89a".toByteArray(Charsets.US_ASCII))
+        raw(1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 255, 64, 32)
+        repeat(frames) { index -> raw(0x21, 0xf9, 4, 0, 50, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, if (index % 2 == 0) 0x44 else 0x4c, 1, 0) }
+        raw(0x3b)
+    }.toByteArray()
+
+    private fun gifImages(bytes: ByteArray): Int {
+        var at = 13 + if (bytes[10].toInt() and 0x80 != 0) 3 shl ((bytes[10].toInt() and 7) + 1) else 0
+        var images = 0
+        fun skipBlocks() { while (bytes[at].toInt() != 0) at += (bytes[at].toInt() and 0xff) + 1; at++ }
+        while (bytes[at].toInt() and 0xff != 0x3b) {
+            when (bytes[at].toInt() and 0xff) {
+                0x21 -> { at += 2; skipBlocks() }
+                0x2c -> {
+                    val packed = bytes[at + 9].toInt()
+                    at += 10 + if (packed and 0x80 != 0) 3 shl ((packed and 7) + 1) else 0
+                    at++
+                    skipBlocks()
+                    images++
+                }
+                else -> error("Unexpected GIF block at $at")
+            }
+        }
+        return images
+    }
+
     private fun edit(uri: Uri, type: String = "image/png") = Intent(Intent.ACTION_EDIT).setDataAndType(uri, type)
 
     private class Call(val scenario: ActivityScenario<ComponentActivity>, private val compose: ComposeTestRule) : AutoCloseable {
@@ -238,6 +279,41 @@ class EditIntentInstalledTest {
                 try { setDataSource(context, output); extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() } finally { release() }
             }
             assertTrue("$duration", duration != null && duration in 1_500L..2_500L)
+        }
+    }
+
+    @Test fun anAnimatedGifOpensTheTrimEditorAndATrimmedCopyIsAGifWithoutTheFirstFrame() {
+        val source = seedGif(4)
+        launch(source, "image/gif").use { call ->
+            compose.waitUntil(20_000) { present("editor-animated-frame") }
+            compose.waitUntil(5_000) { present("editor-trim-start-slider") }
+            compose.onNodeWithTag("editor-trim-start-slider").performScrollTo()
+                .performSemanticsAction(SemanticsActions.SetProgress) { it(500f) }
+            compose.waitUntil(5_000) { compose.onAllNodes(hasTestTag("editor-save") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("editor-save").performClick()
+            compose.waitUntil(10_000) { present("editor-save-copy") }
+            compose.onNodeWithTag("editor-save-copy").performClick()
+            val result = call.result
+            assertEquals(Activity.RESULT_OK, result.resultCode)
+            val output = requireNotNull(result.data?.data)
+            created += output
+            assertNotEquals(source, output)
+            assertEquals(listOf("images", "media"), output.pathSegments.drop(1).take(2))
+            assertEquals("image/gif", resolver.getType(output))
+            val saved = resolver.openInputStream(output)!!.use { it.readBytes() }
+            assertEquals(3, gifImages(saved))
+            assertEquals(4, gifImages(resolver.openInputStream(source)!!.use { it.readBytes() }))
+        }
+    }
+
+    @Test fun aGifWithOneFrameIsRefusedByFormat() {
+        launch(seedGif(1), "image/gif").use { call ->
+            compose.waitUntil(10_000) { present("edit-entry-message") }
+            val shown = compose.onNodeWithTag("edit-entry-message", useUnmergedTree = true).fetchSemanticsNode()
+                .config[SemanticsProperties.Text].joinToString("")
+            assertEquals(context.getString(R.string.mj_edit_entry_format), shown)
+            compose.onNode(hasText("OK")).performClick()
+            assertEquals(Activity.RESULT_CANCELED, call.result.resultCode)
         }
     }
 

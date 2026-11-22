@@ -75,6 +75,8 @@ enum class EditWarning {
     DEPTH_REDUCED,
     EXTRA_METADATA_NOT_KEPT,
     LOCATION_NOT_READABLE,
+    COLOURS_REDUCED,
+    EXTRA_BLOCKS_NOT_KEPT,
 }
 
 data class StillSource(

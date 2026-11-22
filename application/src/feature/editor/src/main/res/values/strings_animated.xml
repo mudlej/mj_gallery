@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_animated_loading">Opening the animated image…</string>
+    <string name="editor_animated_failed_unreadable">This GIF could not be read. It may be unavailable.</string>
+    <string name="editor_animated_failed_malformed">This GIF is damaged, so it cannot be trimmed.</string>
+    <string name="editor_animated_failed_unsupported">This GIF uses a feature MJ Gallery cannot trim.</string>
+    <string name="editor_animated_failed_too_large">This GIF is too large to trim. MJ Gallery trims GIFs up to 32 MB and about 2 megapixels per frame.</string>
+    <string name="editor_animated_failed_not_animated">This GIF has fewer than two frames that are shown, so there is nothing to trim.</string>
+    <string name="editor_animated_failed_memory">Not enough memory to open this GIF.</string>
+    <string name="editor_animated_preview_description">Animated image preview</string>
+    <string name="editor_animated_frame_position">Frame %1$d of %2$d</string>
+    <string name="editor_animated_warning_colours">Some frames need more colours than one GIF frame can hold, so their colours are reduced slightly.</string>
+    <string name="editor_animated_warning_blocks">Comments, text and app data stored in this GIF are not kept.</string>
+</resources>

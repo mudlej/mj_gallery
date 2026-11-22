@@ -298,6 +298,8 @@ internal fun EditWarning.text(video: Boolean = false): Int = when (this) {
     EditWarning.DEPTH_REDUCED -> R.string.editor_warning_depth
     EditWarning.EXTRA_METADATA_NOT_KEPT -> R.string.editor_warning_metadata
     EditWarning.LOCATION_NOT_READABLE -> if (video) R.string.editor_video_warning_location else R.string.editor_warning_location
+    EditWarning.COLOURS_REDUCED -> R.string.editor_animated_warning_colours
+    EditWarning.EXTRA_BLOCKS_NOT_KEPT -> R.string.editor_animated_warning_blocks
 }
 
 private fun EditFailure.text(video: Boolean): Int = when (this) {
