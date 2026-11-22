@@ -22,14 +22,8 @@ internal object HeifAlpha {
         }.toSet()
         if (alpha.isEmpty()) return false
         return meta.associations.any { ipma ->
-            ipma.entries.any { (id, raw) -> id in auxiliaries && indices(raw, ipma.version, ipma.flags).any { it in alpha } }
+            ipma.entries.any { (id, raw) -> id in auxiliaries && propertyIndices(raw, ipma.version, ipma.flags).any { it in alpha } }
         }
-    }
-
-    private fun indices(raw: ByteArray, version: Int, flags: Int): List<Int> {
-        val cursor = raw.cursor()
-        if (version == 1) cursor.u32() else cursor.u16()
-        return List(cursor.u8()) { if (flags and 1 != 0) cursor.u16() and 0x7FFF else cursor.u8() and 0x7F }
     }
 
     private const val META_LIMIT = 16L shl 20

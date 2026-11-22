@@ -6,7 +6,9 @@ import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
+import com.mudlej.mjgallery.media.privacy.HeifDepth
 import com.mudlej.mjgallery.media.privacy.ImageContainer
+import com.mudlej.mjgallery.media.privacy.StripRejected
 import com.mudlej.mjgallery.media.privacy.readFully
 import java.io.FileInputStream
 import java.nio.channels.FileChannel
@@ -48,7 +50,7 @@ internal fun StillOutput.listedAs(mimeType: String?): StillOutput = when {
     else -> this
 }
 
-internal class StillFormat(val container: ImageContainer, val lossless: Boolean, val animated: Boolean) {
+internal class StillFormat(val container: ImageContainer, val lossless: Boolean, val animated: Boolean, val deep: Boolean = false) {
     val output: StillOutput? get() = when (container) {
         ImageContainer.JPEG -> StillOutput.JPEG
         ImageContainer.HEIC -> StillOutput.HEIC
@@ -67,7 +69,7 @@ internal class StillFormat(val container: ImageContainer, val lossless: Boolean,
 
         fun probe(channel: FileChannel): StillFormat? {
             val container = ImageContainer.sniff(channel) ?: return null
-            if (container != ImageContainer.WEBP) return StillFormat(container, container == ImageContainer.PNG, false)
+            if (container != ImageContainer.WEBP) return StillFormat(container, container == ImageContainer.PNG, false, deep(channel, container))
             var at = 12L
             var animated = false
             while (at + 8 <= channel.size()) {
@@ -84,6 +86,17 @@ internal class StillFormat(val container: ImageContainer, val lossless: Boolean,
                 at += 8 + size + (size and 1)
             }
             return null
+        }
+
+        private fun deep(channel: FileChannel, container: ImageContainer): Boolean = try {
+            when (container) {
+                ImageContainer.PNG -> String(channel.readFully(12, 4), Charsets.US_ASCII) == "IHDR" &&
+                    (channel.readFully(24, 1)[0].toInt() and 0xff) > 8
+                ImageContainer.HEIC, ImageContainer.HEIF, ImageContainer.AVIF -> HeifDepth.deep(channel)
+                else -> false
+            }
+        } catch (_: StripRejected) {
+            false
         }
     }
 }

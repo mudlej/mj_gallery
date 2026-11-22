@@ -138,7 +138,7 @@ internal class StillEditCore(private val context: Context) {
         warnings += plan.warnings
         if (plan.alpha && !decoded.bitmap.hasAlpha()) warnings += EditWarning.TRANSPARENCY_NOT_KEPT
         if ((decoded.gainMap && !hdrKept) || decoded.hdrTransfer) warnings += EditWarning.HDR_NOT_KEPT
-        if (decoded.depthReduced) warnings += EditWarning.DEPTH_REDUCED
+        if (decoded.depthReduced || format.deep) warnings += EditWarning.DEPTH_REDUCED
         val output = plan.output
         return StillSource(decoded.uprightWidth, decoded.uprightHeight, format.container.mimeType, output.mimeType, output.extension,
             warnings, plan.jpegOnFailure, plan.oddSizes, plan.maxSide)
