@@ -53,8 +53,8 @@ internal class VideoFixtures(private val context: Context) {
     fun stagedFiles(): List<File> = staging.listFiles()?.toList().orEmpty()
 
     fun clip(name: String, width: Int = 640, height: Int = 360, frames: Int = 120, fps: Int = 30, audio: Boolean = true,
-        rotation: Int = 0, location: Pair<Float, Float>? = null, createdUtcSeconds: Long? = null): File {
-        val video = encodeVideo(width, height, frames, fps)
+        rotation: Int = 0, location: Pair<Float, Float>? = null, createdUtcSeconds: Long? = null, encoding: Encoding = Encoding()): File {
+        val video = encodeVideo(width, height, frames, fps, encoding)
         val tone = if (audio) encodeAudio(frames * 1_000_000L / fps) else null
         val target = file(name)
         val muxer = MediaMuxer(target.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -125,14 +125,25 @@ internal class VideoFixtures(private val context: Context) {
 
     private class Encoded(val format: MediaFormat, val samples: List<Sample>)
 
-    private fun encodeVideo(width: Int, height: Int, frames: Int, fps: Int): Encoded {
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+    class Encoding(val mime: String = MediaFormat.MIMETYPE_VIDEO_AVC, val profile: Int? = null, val colour: Boolean = false,
+        val keySeconds: Int = 1)
+
+    private fun encodeVideo(width: Int, height: Int, frames: Int, fps: Int, encoding: Encoding): Encoded {
+        val format = MediaFormat.createVideoFormat(encoding.mime, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
             setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, encoding.keySeconds)
         }
-        val name = checkNotNull(MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format)) { "no AVC encoder" }
+        val codecs = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+        val name = checkNotNull(codecs.findEncoderForFormat(format)
+            ?: codecs.codecInfos.firstOrNull { it.isEncoder && encoding.mime in it.supportedTypes }?.name) { "no ${encoding.mime} encoder" }
+        encoding.profile?.let { format.setInteger(MediaFormat.KEY_PROFILE, it) }
+        if (encoding.colour) {
+            format.setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+            format.setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+            format.setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+        }
         val codec = MediaCodec.createByCodecName(name)
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         codec.start()

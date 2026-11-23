@@ -40,6 +40,8 @@ data class VideoSource(
     val warnings: Set<EditWarning>,
 )
 
+enum class VideoPictures { COPIED, JOINED, REENCODED }
+
 data class VideoSavePlan(val warnings: Set<EditWarning>, val mimeType: String, val videoMimeType: String, val audioMimeType: String?)
 
 fun videoFormatName(mimeType: String): String = when (mimeType.lowercase()) {

@@ -129,6 +129,7 @@ data class StagedEdit(
     val bytes: Long,
     val sha256: String,
     val metadata: EditMetadataPolicy,
+    val pictures: VideoPictures? = null,
 )
 
 interface StillEditSession : AutoCloseable {

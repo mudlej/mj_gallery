@@ -17,6 +17,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.container.Mp4LocationData
 import androidx.media3.container.Mp4OrientationData
@@ -60,8 +61,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-@OptIn(UnstableApi::class)
-internal class VideoEditCore(private val context: Context) {
+@OptIn(UnstableApi::class, ExperimentalApi::class)
+internal class VideoEditCore(private val context: Context, private val fastStart: Boolean = true) {
     private val exports = Mutex()
     private val staging: File by lazy {
         File(context.noBackupFilesDir, STAGING).apply {
@@ -86,14 +87,22 @@ internal class VideoEditCore(private val context: Context) {
 
     private fun resolve(probed: ProbedVideo, recipe: EditRecipe): Either<EditError, Pair<VideoExportPlan, VideoEncoderChoice?>> {
         val unavailable = HashSet<String>()
+        val cut = cut(probed, recipe)
         while (true) {
-            val plan = VideoExportPlanner.plan(probed.facts, recipe, unavailable).getOrElse { return it.left() }
+            val plan = VideoExportPlanner.plan(probed.facts, recipe, unavailable, cut).getOrElse { return it.left() }
             if (!plan.transcodeVideo) return (plan to null).right()
             val encoder = VideoEncoders.choose(plan.videoMimeType, plan.width, plan.height,
                 probed.hdrColor.takeIf { plan.hdr == VideoHdrMode.KEEP }, plan.portrait)
             if (encoder != null) return (VideoExportPlanner.forEncoder(plan, encoder.bitrates) to encoder).right()
             if (!unavailable.add(plan.videoMimeType)) return EditError(EditFailure.UNSUPPORTED).left()
         }
+    }
+
+    private fun cut(probed: ProbedVideo, recipe: EditRecipe): VideoCut? {
+        val startMs = recipe.video?.trimStartMs ?: 0L
+        if ((startMs <= 0 && !probed.facts.videoHidden) || probed.facts.containerMimeType in VideoSources.SEARCHED) return null
+        val cut = VideoSourceProbe.cut(context, probed.read, startMs * 1000) ?: return null
+        return if (fastStart) cut else cut.copy(firstKeptClean = false, nextKeyUs = null)
     }
 
     suspend fun export(uri: Uri, original: Uri?, recipe: EditRecipe, onProgress: (Int?) -> Unit = {},
@@ -115,15 +124,15 @@ internal class VideoEditCore(private val context: Context) {
                 target = file
                 onProgress(null)
                 val result = transform(probed, plan, encoder, file, onProgress, policy)
-                val sha = withContext(Dispatchers.IO) {
+                val (ran, sha) = withContext(Dispatchers.IO) {
                     phase(EditFailure.VERIFY_FAILED) {
-                        VideoExportVerifier.verify(file, probed, plan, result, policy)
-                        sha256(file)
+                        VideoExportVerifier.verify(file, probed, plan, result, policy) to sha256(file)
                     }
                 }
+                Log.i(TAG, "pictures planned ${plan.pictures}, written $ran, trim optimisation ${result.optimizationResult}")
                 recheck()?.let { throw Refusal(it) }
                 kept = true
-                StagedEdit(file, plan.format.mimeType, plan.format.extension, plan.width, plan.height, file.length(), sha, policy)
+                StagedEdit(file, plan.format.mimeType, plan.format.extension, plan.width, plan.height, file.length(), sha, policy, ran)
             }
         } finally {
             if (!kept) target?.let { withContext(NonCancellable + Dispatchers.IO) { it.delete() } }
@@ -143,7 +152,7 @@ internal class VideoEditCore(private val context: Context) {
         Codec.EncoderFactory by delegate {
         @Volatile var video: Format? = null
 
-        override fun videoNeedsEncoding(): Boolean = transcode || delegate.videoNeedsEncoding()
+        override fun videoNeedsEncoding(): Boolean = transcode
 
         override fun createForVideoEncoding(format: Format, logSessionId: LogSessionId?): Codec =
             delegate.createForVideoEncoding(format, logSessionId).also { video = it.configurationFormat }
@@ -151,7 +160,7 @@ internal class VideoEditCore(private val context: Context) {
 
     private suspend fun transform(probed: ProbedVideo, plan: VideoExportPlan, encoder: VideoEncoderChoice?, file: File,
         onProgress: (Int?) -> Unit, policy: EditMetadataPolicy): ExportResult {
-        val encoders = Capturing(encoders(plan, encoder), plan.transcodeVideo)
+        val encoders = Capturing(encoders(plan, encoder), plan.pictures == VideoPictures.REENCODED)
         val thread = HandlerThread("mj-video-export").apply { start() }
         val handler = Handler(thread.looper)
         val outcome = CompletableDeferred<Outcome>()
@@ -261,7 +270,8 @@ internal class VideoEditCore(private val context: Context) {
             .setEncoderFactory(encoders)
             .setMuxerFactory(VideoMuxers.factory(plan.format, mp4))
             .setPortraitEncodingEnabled(plan.portrait)
-            .setEnsureFileStartsOnVideoFrameEnabled(plan.clipStartUs > 0)
+            .setEnsureFileStartsOnVideoFrameEnabled(plan.dropsEarlySound)
+            .experimentalSetTrimOptimizationEnabled(plan.pictures == VideoPictures.JOINED)
             .setUsePlatformDiagnostics(false)
             .addListener(listener)
             .apply {
@@ -279,6 +289,7 @@ internal class VideoEditCore(private val context: Context) {
         val clipping = MediaItem.ClippingConfiguration.Builder()
             .setStartPositionUs(plan.clipStartUs)
             .setAllowUnseekableMedia(!probed.seekable || fromStart(probed, plan))
+            .setStartsAtKeyFrame(plan.startsAtKeyFrame)
             .apply { plan.clipEndUs?.let(::setEndPositionUs) }
             .build()
         val item = MediaItem.Builder().setUri(probed.read).setClippingConfiguration(clipping).build()

@@ -26,11 +26,10 @@ internal object VideoExportVerifier {
     private const val FRAME_PROBE_SIZE = 320
     private val CONFIGURED = setOf(VideoCodecs.AAC, VideoCodecs.OPUS, VideoCodecs.VORBIS)
 
-    fun verify(file: File, probed: ProbedVideo, plan: VideoExportPlan, result: ExportResult, policy: EditMetadataPolicy) {
+    fun verify(file: File, probed: ProbedVideo, plan: VideoExportPlan, result: ExportResult, policy: EditMetadataPolicy): VideoPictures {
         val head = FileInputStream(file).use { input -> ByteArray(64).let { it.copyOf(input.read(it).coerceAtLeast(0)) } }
         check(VideoContainers.sniff(head) == plan.format.mimeType) { "container ${VideoContainers.sniff(head)}" }
-        val videoProcess = if (plan.transcodeVideo) ExportResult.CONVERSION_PROCESS_TRANSCODED else ExportResult.CONVERSION_PROCESS_TRANSMUXED
-        check(result.videoConversionProcess == videoProcess) { "video process ${result.videoConversionProcess}" }
+        val ran = pictures(plan, result)
         val audioProcess = when (plan.audio) {
             VideoAudioMode.REMOVED -> ExportResult.CONVERSION_PROCESS_NA
             VideoAudioMode.KEPT -> ExportResult.CONVERSION_PROCESS_TRANSMUXED
@@ -39,9 +38,30 @@ internal object VideoExportVerifier {
         check(result.audioConversionProcess == audioProcess) { "audio process ${result.audioConversionProcess}" }
         tracks(file, probed, plan)
         timeline(file, probed, plan)
+        VideoSampleCheck.check(file, plan, ran)
         if (plan.format == VideoOutputFormat.WEBM) structure(file)
         frames(file, probed, plan, policy)
         if (policy == EditMetadataPolicy.REMOVE) clean(file, plan.format)
+        return ran
+    }
+
+    private fun pictures(plan: VideoExportPlan, result: ExportResult): VideoPictures {
+        val video = result.videoConversionProcess
+        val optimisation = result.optimizationResult
+        val ran = when {
+            optimisation == ExportResult.OPTIMIZATION_SUCCEEDED && video == ExportResult.CONVERSION_PROCESS_TRANSMUXED_AND_TRANSCODED ->
+                VideoPictures.JOINED
+            optimisation == ExportResult.OPTIMIZATION_NONE && video == ExportResult.CONVERSION_PROCESS_TRANSMUXED -> VideoPictures.COPIED
+            optimisation != ExportResult.OPTIMIZATION_SUCCEEDED && video == ExportResult.CONVERSION_PROCESS_TRANSCODED -> VideoPictures.REENCODED
+            else -> null
+        }
+        val abandoned = plan.pictures == VideoPictures.JOINED && ran == VideoPictures.REENCODED
+        val planned = ran == plan.pictures && (ran == VideoPictures.JOINED || optimisation == ExportResult.OPTIMIZATION_NONE)
+        check(planned || abandoned) {
+            "pictures planned ${plan.pictures}, video process $video, trim optimisation $optimisation"
+        }
+        if (abandoned) Log.i(TAG, "join abandoned by Media3 ($optimisation), every picture re-encoded")
+        return checkNotNull(ran)
     }
 
     private fun structure(file: File) = try {

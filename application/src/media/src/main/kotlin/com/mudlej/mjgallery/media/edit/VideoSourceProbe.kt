@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.media.edit
 import android.content.Context
 import android.media.MediaFormat
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
@@ -90,6 +91,8 @@ internal object VideoContainers {
 
 @OptIn(UnstableApi::class)
 internal object VideoSourceProbe {
+    private const val TAG = "VideoSourceProbe"
+    private const val PRIMING_US = 100_000L
     private val VIDEO_TARGETS = VideoOutputFormat.entries.flatMap { it.video }.toSet()
     private val AUDIO_TARGETS = VideoOutputFormat.entries.flatMap { it.audio }.toSet()
 
@@ -104,6 +107,16 @@ internal object VideoSourceProbe {
             throw Refusal(EditFailure.UNREADABLE)
         }
         return descriptor.use { FileInputStream(it.fileDescriptor).channel.use { channel -> probe(channel, read, located) } }
+    }
+
+    fun cut(context: Context, uri: Uri, startUs: Long): VideoCut? = try {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+            FileInputStream(descriptor.fileDescriptor).channel.use { VideoExtraction.cut(it, startUs) }
+        }.also { if (it == null) Log.i(TAG, "no sample table around $startUs, every picture is re-encoded") }
+    } catch (failure: IOException) {
+        null.also { Log.w(TAG, "sample table unreadable, every picture is re-encoded", failure) }
+    } catch (failure: RuntimeException) {
+        null.also { Log.w(TAG, "sample table unreadable, every picture is re-encoded", failure) }
     }
 
     private fun probe(channel: FileChannel, read: Uri, located: Boolean): ProbedVideo {
@@ -173,6 +186,9 @@ internal object VideoSourceProbe {
             videoStartUs = video.sampleTimesUs.minOrNull()?.coerceAtLeast(0) ?: 0,
             audioDurationUs = audio?.durationUs?.takeIf { it != C.TIME_UNSET && it > 0 } ?: if (audio != null) durationUs else 0,
             durationEstimated = media.container in VideoSources.SEARCHED,
+            audioSampleRate = audio?.format?.sampleRate?.takeIf { it > 0 } ?: 0,
+            videoHidden = (video.earliestUs ?: 0) < 0,
+            audioHidden = (audio?.earliestUs ?: 0) < -PRIMING_US,
         )
         return ProbedVideo(facts, metadata, audio?.format?.sampleRate?.takeIf { it > 0 }, audio?.format?.channelCount?.takeIf { it > 0 },
             read, hdrColor, media.seekable)
