@@ -61,6 +61,7 @@ internal class StillEditCore(private val context: Context) {
         policy: EditMetadataPolicy = EditMetadataPolicy.KEEP, choice: StillOutputChoice = StillOutputChoice.PLANNED,
         onProgress: (Int?) -> Unit = {}, recheck: suspend () -> EditError? = { null }): Either<EditError, StagedEdit> =
         withContext(exports) {
+            stillRecipeRefusal(recipe)?.let { return@withContext it.left() }
             recheck()?.let { return@withContext it.left() }
             var target: File? = null
             var kept = false

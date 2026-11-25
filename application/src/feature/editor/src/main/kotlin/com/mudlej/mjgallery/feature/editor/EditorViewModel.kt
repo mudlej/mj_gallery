@@ -10,6 +10,7 @@ import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommitCoordinator
 import com.mudlej.mjgallery.library.MutationCoordinator
+import com.mudlej.mjgallery.media.edit.ContentHash
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EDIT_ADJUSTMENT_LIMIT
 import com.mudlej.mjgallery.media.edit.EditCrop
@@ -21,6 +22,7 @@ import com.mudlej.mjgallery.media.edit.StillEditEngine
 import com.mudlej.mjgallery.media.edit.StillEditSession
 import com.mudlej.mjgallery.media.edit.StillOutputChoice
 import com.mudlej.mjgallery.media.edit.ToneColor
+import com.mudlej.mjgallery.media.edit.session.EditSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
@@ -41,10 +43,11 @@ class EditorViewModel @Inject constructor(
     private val engine: StillEditEngine,
     private val coordinator: EditCommitCoordinator,
     private val mutations: MutationCoordinator,
+    sessions: EditSessionStore? = null,
 ) : ViewModel(), CropActions, CommitActions {
     private val mutableState = MutableStateFlow(EditorState(
         item = editorItem { saved["$ITEM.$it"] },
-        tool = EditorTool.entries.firstOrNull { it.name == saved.get<String>(TOOL) } ?: EditorTool.CROP,
+        tool = saved.get<String>(TOOL)?.let(::EditorTool) ?: EditorTool.CROP,
         aspect = EditorAspect.entries.firstOrNull { it.name == saved.get<String>(ASPECT) } ?: EditorAspect.FREE,
         output = StillOutputChoice.entries.firstOrNull { it.name == saved.get<String>(OUTPUT) } ?: StillOutputChoice.PLANNED,
     ))
@@ -57,7 +60,7 @@ class EditorViewModel @Inject constructor(
     private val renders = MutableStateFlow<RenderRequest?>(null)
     private var session: StillEditSession? = null
     private val retiring = mutableListOf<StillEditSession>()
-    private var history: EditorHistory? = null
+    private val edits = PhotoEditSession(saved, sessions)
     private var viewport: Int? = null
     private var opening: Job? = null
     private var generation = 0L
@@ -72,7 +75,7 @@ class EditorViewModel @Inject constructor(
         } },
         export = { metadata, onProgress ->
             val item = state.value.item
-            val recipe = history?.committed?.recipe
+            val recipe = edits.history?.committed?.recipe
             if (item == null || recipe == null) EditError(EditFailure.UNREADABLE).left()
             else engine.export(item, recipe, metadata, state.value.output, onProgress)
         },
@@ -120,22 +123,15 @@ class EditorViewModel @Inject constructor(
                 if (previous != null) retire(previous)
                 session = opened
                 val source = opened.source
-                val restored = history ?: restoredHistory(source.width, source.height)
-                history = restored
+                val kept = edits.open(source.width, source.height)
+                val restored = checkNotNull(edits.history)
                 val recipe = state.value.recipe?.takeIf { previous != null } ?: restored.committed.recipe
                 mutableState.update { it.copy(load = EditorLoad.Ready, source = source, recipe = recipe,
-                    canUndo = restored.canUndo, canRedo = restored.canRedo) }
+                    canUndo = restored.canUndo, canRedo = restored.canRedo,
+                    message = if (kept) it.message else EditorMessage.EDITS_NOT_RESTORED) }
                 renders.value = RenderRequest(opened, recipe.tone)
             })
         }
-    }
-
-    private fun restoredHistory(width: Int, height: Int): EditorHistory {
-        val full = EditorEntry(EditRecipe(EditCrop(0, 0, width, height)))
-        val recipe = saved.get<IntArray>(RECIPE)?.toRecipe(width, height) ?: return EditorHistory(full)
-        val undo = saved.get<IntArray>(UNDO)?.toRecipes(width, height).orEmpty()
-        val redo = saved.get<IntArray>(REDO)?.toRecipes(width, height).orEmpty()
-        return EditorHistory(recipe, undo, redo)
     }
 
     private suspend fun render(request: RenderRequest) {
@@ -160,7 +156,7 @@ class EditorViewModel @Inject constructor(
     }
 
     fun selectTool(tool: EditorTool) {
-        saved[TOOL] = tool.name
+        saved[TOOL] = tool.id
         mutableState.update { it.copy(tool = tool) }
     }
 
@@ -172,6 +168,18 @@ class EditorViewModel @Inject constructor(
     }
 
     fun commitTone() = commit()
+
+    fun change(transform: (EditRecipe) -> EditRecipe) {
+        val recipe = state.value.recipe ?: return
+        val changed = transform(recipe)
+        if (changed != recipe) live(changed)
+    }
+
+    fun finishChange() = commit()
+
+    fun keepContent(bytes: ByteArray, onKept: (ContentHash?) -> Unit) {
+        viewModelScope.launch { onKept(edits.keep(bytes)) }
+    }
 
     override fun rotateLeft() = crop.rotateLeft()
 
@@ -196,9 +204,9 @@ class EditorViewModel @Inject constructor(
         mutableState.update { it.copy(aspect = aspect) }
     }
 
-    fun undo() = travel { it.undo() }
+    fun undo() = travel(edits::undo)
 
-    fun redo() = travel { it.redo() }
+    fun redo() = travel(edits::redo)
 
     fun reset() {
         val source = state.value.source ?: return
@@ -209,13 +217,13 @@ class EditorViewModel @Inject constructor(
         commit()
     }
 
-    private fun travel(step: (EditorHistory) -> EditorEntry?) {
-        val history = history ?: return
+    private fun travel(step: () -> EditorEntry?) {
+        if (edits.history == null) return
         crop.cancelDrag()
-        val entry = step(history) ?: return
+        val entry = step() ?: return
         setAspectChoice(entry.aspect)
         live(entry.recipe)
-        persist()
+        publishHistory()
     }
 
     private fun live(recipe: EditRecipe) {
@@ -226,16 +234,12 @@ class EditorViewModel @Inject constructor(
     }
 
     private fun commit() {
-        val history = history ?: return
         val recipe = state.value.recipe ?: return
-        if (history.commit(EditorEntry(recipe, state.value.aspect))) persist()
+        if (edits.commit(EditorEntry(recipe, state.value.aspect))) publishHistory()
     }
 
-    private fun persist() {
-        val history = history ?: return
-        saved[RECIPE] = history.committed.toInts()
-        saved[UNDO] = history.undoEntries.takeLast(SAVED_HISTORY_LIMIT).toInts()
-        saved[REDO] = history.redoEntries.takeLast(SAVED_HISTORY_LIMIT).toInts()
+    private fun publishHistory() {
+        val history = edits.history ?: return
         mutableState.update { it.copy(canUndo = history.canUndo, canRedo = history.canRedo) }
     }
 
@@ -306,6 +310,7 @@ class EditorViewModel @Inject constructor(
     override fun keepEditing() = mutableState.update { it.copy(confirmingDiscard = false) }
 
     override fun onCleared() {
+        edits.close(discard = state.value.exit != null)
         session?.close()
         retiring.forEach { it.close() }
         session = null
@@ -316,9 +321,6 @@ class EditorViewModel @Inject constructor(
         const val ITEM = "editor.item"
         const val TOOL = "editor.tool"
         const val ASPECT = "editor.aspect"
-        const val RECIPE = "editor.recipe"
-        const val UNDO = "editor.undo"
-        const val REDO = "editor.redo"
         const val OUTPUT = "editor.output"
         const val MAX_PREVIEW = 2048
         const val RETIRE_DELAY_MS = 1_000L

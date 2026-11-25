@@ -17,7 +17,14 @@ import com.mudlej.mjgallery.media.edit.StillOutputPlan
 import com.mudlej.mjgallery.media.edit.StillSource
 import com.mudlej.mjgallery.media.edit.ToneColor
 
-enum class EditorTool { CROP, LIGHT, COLOUR }
+@JvmInline
+value class EditorTool(val id: String) {
+    companion object {
+        val CROP = EditorTool("crop")
+        val LIGHT = EditorTool("light")
+        val COLOUR = EditorTool("colour")
+    }
+}
 
 enum class EditorAspect(val width: Int, val height: Int) {
     FREE(0, 0), ORIGINAL(0, 0), SQUARE(1, 1), R4_3(4, 3), R3_4(3, 4), R3_2(3, 2), R2_3(2, 3), R16_9(16, 9), R9_16(9, 16);
@@ -103,7 +110,7 @@ sealed interface ReplaceOffer {
 
 enum class ReplaceLocation { NONE, REQUESTED, WAITING, DENIED }
 
-enum class EditorMessage { CONSENT_DENIED, CONSENT_UNAVAILABLE, EXPORT_CANCELLED }
+enum class EditorMessage { CONSENT_DENIED, CONSENT_UNAVAILABLE, EXPORT_CANCELLED, EDITS_NOT_RESTORED }
 
 data class EditorState(
     val item: EditSubject? = null,

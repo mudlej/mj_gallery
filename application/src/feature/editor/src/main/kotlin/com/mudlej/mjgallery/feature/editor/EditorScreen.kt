@@ -25,9 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.Crop
-import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,6 +32,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.LeadingIconTab
@@ -80,7 +78,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.design.MjOverflowItem
 import com.mudlej.mjgallery.design.MjOverflowMenu
 import com.mudlej.mjgallery.design.MjTooltip
-import com.mudlej.mjgallery.media.edit.CropEdge
 import kotlinx.coroutines.launch
 
 @Composable
@@ -134,8 +131,10 @@ internal fun EditorShell(exit: EditorExit?, message: EditorMessage?, history: Hi
             EditorMessage.CONSENT_DENIED -> R.string.editor_consent_denied
             EditorMessage.CONSENT_UNAVAILABLE -> R.string.editor_consent_unavailable
             EditorMessage.EXPORT_CANCELLED -> R.string.editor_export_cancelled
+            EditorMessage.EDITS_NOT_RESTORED -> R.string.editor_edits_not_restored
         })
-        messages.launch { snackbar.showSnackbar(text) }
+        val duration = if (shown == EditorMessage.EDITS_NOT_RESTORED) SnackbarDuration.Long else SnackbarDuration.Short
+        messages.launch { snackbar.showSnackbar(text, duration = duration) }
         onMessageShown()
     }
     var announcement by remember { mutableStateOf("") }
@@ -178,10 +177,12 @@ internal fun EditorMessageScreen(onClose: () -> Unit, content: @Composable Colum
 @Composable
 private fun EditorWorkspace(state: EditorState, preview: EditorPreview?, model: EditorViewModel, controls: HistoryControls) {
     var showOriginal by rememberSaveable { mutableStateOf(false) }
-    var activeEdge by rememberSaveable { mutableStateOf(CropEdge.LEFT) }
-    var lightField by rememberSaveable { mutableStateOf(ToneField.EXPOSURE) }
-    var colourField by rememberSaveable { mutableStateOf(ToneField.SATURATION) }
-    val stage = CropStage(activeEdge, { activeEdge = it }, model)
+    val controllers = photoTools.map { tool -> key(tool.tool.id) { tool.controller(state, model) } }
+    val selected = photoTools.indexOfFirst { it.tool == state.tool }.coerceAtLeast(0)
+    val active = controllers[selected]
+    val tabs: @Composable () -> Unit = {
+        PhotoToolRow(photoTools.map { ToolTab(stringResource(it.label), it.icon) }, selected) { model.selectTool(photoTools[it].tool) }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > maxHeight
         val panelHeight = maxHeight * PANEL_SHARE
@@ -190,27 +191,22 @@ private fun EditorWorkspace(state: EditorState, preview: EditorPreview?, model: 
             EditorTopBar(controls, state.changed && state.commit == EditorCommitStage.None, model::requestClose,
                 model::requestSave, showOriginal) { showOriginal = it }
             val previewPane: @Composable (Modifier) -> Unit = { modifier ->
-                EditorPreviewPane(state, preview, showOriginal, stage, modifier)
+                EditorPreviewPane(state, preview, showOriginal, active.wholePicture, { display, crop -> active.Overlay(display, crop) },
+                    modifier)
             }
             val panel: @Composable (Modifier) -> Unit = { modifier ->
-                EditorPanel(state.tool, modifier) {
-                    when (state.tool) {
-                        EditorTool.CROP -> state.displayCrop?.let { EditorCropPanel(state.aspect, it, stage) }
-                        EditorTool.LIGHT -> EditorAdjustPanel(state, light = true, lightField, { lightField = it }, model)
-                        EditorTool.COLOUR -> EditorAdjustPanel(state, light = false, colourField, { colourField = it }, model)
-                    }
-                }
+                EditorPanel(state.tool, modifier) { active.Panel() }
             }
             if (wide) Row(Modifier.weight(1f)) {
                 previewPane(Modifier.weight(1f).fillMaxHeight())
                 Column(Modifier.width(sideWidth).fillMaxHeight()) {
                     panel(Modifier.weight(1f))
-                    EditorTabs(state.tool, model::selectTool)
+                    tabs()
                 }
             } else {
                 previewPane(Modifier.weight(1f).fillMaxWidth())
                 panel(Modifier.heightIn(max = panelHeight))
-                EditorTabs(state.tool, model::selectTool)
+                tabs()
             }
         }
     }
@@ -262,21 +258,6 @@ private fun BarAction(icon: ImageVector, label: String, enabled: Boolean, onClic
     MjTooltip(label) {
         IconButton(onClick = onClick, enabled = enabled) { Icon(icon, label) }
     }
-}
-
-@Composable
-private fun EditorTabs(tool: EditorTool, onSelect: (EditorTool) -> Unit) {
-    EditorToolTabs(EditorTool.entries.map { entry ->
-        ToolTab(stringResource(when (entry) {
-            EditorTool.CROP -> R.string.editor_tool_crop
-            EditorTool.LIGHT -> R.string.editor_tool_light
-            EditorTool.COLOUR -> R.string.editor_tool_colour
-        }), when (entry) {
-            EditorTool.CROP -> Icons.Outlined.Crop
-            EditorTool.LIGHT -> Icons.Outlined.LightMode
-            EditorTool.COLOUR -> Icons.Outlined.Palette
-        })
-    }, tool.ordinal) { onSelect(EditorTool.entries[it]) }
 }
 
 internal class ToolTab(val label: String, val icon: ImageVector)

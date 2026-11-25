@@ -3,13 +3,18 @@ package com.mudlej.mjgallery.feature.editor
 import androidx.lifecycle.SavedStateHandle
 import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.media.edit.ContentHash
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditOrientation
 import com.mudlej.mjgallery.media.edit.EditRecipe
+import com.mudlej.mjgallery.media.edit.ImageRect
+import com.mudlej.mjgallery.media.edit.MarkItem
+import com.mudlej.mjgallery.media.edit.StrokeMark
 import com.mudlej.mjgallery.media.edit.ToneColor
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -266,19 +271,145 @@ class EditorViewModelTest {
         assertEquals(30, engine.sessions.last().tones.last().shadows)
     }
 
-    @Test fun `saved history is capped at 30 entries and malformed saved state is ignored`() {
+    @Test fun `the whole undo history up to its limit survives process death and saved state holds only its place`() {
         val saved = SavedStateHandle()
         val first = opened(saved)
-        (1..45).forEach { first.setTone(ToneField.TINT, it); first.commitTone() }
-        assertEquals(30 * 17, saved.get<IntArray>("editor.undo")?.size)
-        val second = opened(SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+        (1..100).forEach { first.setTone(ToneField.TINT, it); first.commitTone() }
+        (1..20).forEach { first.setTone(ToneField.WARMTH, it); first.commitTone() }
+        first.undo()
+        idle()
+        assertEquals(setOf("editor.session", "editor.format", "editor.position", "editor.aspect"),
+            saved.keys().filterNot { it.startsWith("editor.item.") }.toSet())
+        assertEquals(119, saved.get<Int>("editor.position"))
+        val second = opened(saved.copied())
+        assertNull(second.state.value.message)
+        assertEquals(first.recipe, second.recipe)
+        assertTrue(second.state.value.canRedo)
         var undos = 0
         while (second.state.value.canUndo) { second.undo(); undos++ }
-        assertEquals(30, undos)
-        assertEquals(15, second.recipe.tone.tint)
-        val broken = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) } + ("editor.recipe" to intArrayOf(1, 2)))
-        assertEquals(EditRecipe(EditCrop(0, 0, 400, 300)), opened(broken).recipe)
+        assertEquals(99, undos)
+        assertEquals(ToneColor(tint = 20), second.recipe.tone)
     }
+
+    @Test fun `a history step only queues its write, which the session log then holds`() {
+        val saved = SavedStateHandle()
+        val model = opened(saved)
+        model.setTone(ToneField.SHADOWS, 10); model.commitTone()
+        idle()
+        val log = File(models.sessionRoot, "${saved.get<String>("editor.session")}/history.log")
+        val before = log.length()
+        model.setTone(ToneField.SHADOWS, 20); model.commitTone()
+        assertEquals(before, log.length())
+        idle()
+        assertTrue(log.length() > before)
+    }
+
+    @Test fun `saved edits that cannot be read back say so and open the photo unedited`() {
+        val saved = SavedStateHandle()
+        val first = opened(saved)
+        first.setTone(ToneField.CONTRAST, 40); first.commitTone()
+        first.cropEdge(CropEdge.TOP, 40); first.commitCrop()
+        idle()
+        val id = checkNotNull(saved.get<String>("editor.session"))
+        val log = File(models.sessionRoot, "$id/history.log")
+        val bytes = log.readBytes()
+        val damaged = listOf<(SavedStateHandle) -> Unit>(
+            { it["editor.position"] = 9 },
+            { it["editor.format"] = 99 },
+            { it.remove<Int>("editor.position") },
+            { it["editor.session"] = "not-a-session" },
+            { log.writeBytes(bytes.copyOf().also { b -> b[12] = (b[12] + 1).toByte() }) },
+            { log.delete() },
+        )
+        damaged.forEach { damage ->
+            checkNotNull(log.parentFile).mkdirs()
+            log.writeBytes(bytes)
+            val copy = saved.copied().also(damage)
+            val restored = opened(copy)
+            assertEquals(EditorMessage.EDITS_NOT_RESTORED, restored.state.value.message)
+            assertEquals(EditRecipe(EditCrop(0, 0, 400, 300)), restored.recipe)
+            assertFalse(restored.state.value.canUndo)
+            assertNull(copy.get<String>("editor.session"))
+            restored.messageShown()
+            assertNull(restored.state.value.message)
+        }
+    }
+
+    @Test fun `a torn last write is dropped, and the position it held is reported as not restored`() {
+        val saved = SavedStateHandle()
+        val first = opened(saved)
+        first.setTone(ToneField.CONTRAST, 40); first.commitTone()
+        first.setTone(ToneField.CONTRAST, 50); first.commitTone()
+        idle()
+        val log = File(models.sessionRoot, "${saved.get<String>("editor.session")}/history.log")
+        java.io.RandomAccessFile(log, "rw").use { it.setLength(log.length() - 2) }
+        val earlier = saved.copied().apply { set("editor.position", 1) }
+        val restored = opened(earlier)
+        assertNull(restored.state.value.message)
+        assertEquals(40, restored.recipe.tone.contrast)
+        assertFalse(restored.state.value.canRedo)
+        java.io.RandomAccessFile(log, "rw").use { it.setLength(log.length() - 2) }
+        val lost = opened(saved.copied())
+        assertEquals(EditorMessage.EDITS_NOT_RESTORED, lost.state.value.message)
+    }
+
+    @Test fun `a large item is named only once it is stored, survives process death, and its loss is reported`() {
+        val saved = SavedStateHandle()
+        val first = opened(saved)
+        var kept: ContentHash? = null
+        first.keepContent(ByteArray(4096) { it.toByte() }) { kept = it }
+        assertNull(kept)
+        idle()
+        val hash = checkNotNull(kept)
+        val stroke = StrokeMark(1, false, hash, ImageRect(1f, 2f, 30f, 40f), 0.01f, -1)
+        first.change { it.copy(marks = it.marks + stroke) }
+        first.finishChange()
+        idle()
+        val second = opened(saved.copied())
+        assertEquals(listOf<MarkItem>(stroke), second.recipe.marks)
+        assertTrue(second.state.value.changed)
+        File(models.sessionRoot, "${saved.get<String>("editor.session")}/items/${hash.hex}").delete()
+        val third = opened(saved.copied())
+        assertEquals(EditorMessage.EDITS_NOT_RESTORED, third.state.value.message)
+        assertTrue(third.recipe.marks.isEmpty())
+    }
+
+    @Test fun `closing the editor discards its session, and a model cleared without closing keeps it`() {
+        val saved = SavedStateHandle()
+        val first = opened(saved)
+        first.setTone(ToneField.CONTRAST, 40); first.commitTone()
+        idle()
+        val folder = File(models.sessionRoot, checkNotNull(saved.get<String>("editor.session")))
+        models.clear()
+        idle()
+        assertTrue(folder.exists())
+        val second = opened(saved.copied())
+        assertEquals(40, second.recipe.tone.contrast)
+        second.requestClose()
+        second.confirmDiscard()
+        models.clear()
+        idle()
+        assertFalse(folder.exists())
+    }
+
+    @Test fun `history steps compare list items by id and skip a change that changes nothing`() {
+        val model = opened()
+        val hash = ContentHash("a".repeat(64))
+        val marks = (1L..500L).map { StrokeMark(it, false, hash, ImageRect(0f, 0f, 1f, 1f), 0.01f, -1) }
+        model.change { it.copy(marks = marks) }
+        model.finishChange()
+        model.change { it.copy(marks = marks.toList()) }
+        model.finishChange()
+        model.undo()
+        assertTrue(model.recipe.marks.isEmpty())
+        model.redo()
+        model.change { it.copy(marks = marks.dropLast(1) + marks.last().copy(width = 0.02f)) }
+        model.finishChange()
+        model.undo()
+        assertEquals(marks, model.recipe.marks)
+    }
+
+    private fun SavedStateHandle.copied() = SavedStateHandle(keys().associateWith { get<Any>(it) })
 
     @Test fun `the saved item fields round trip and malformed ones are refused`() {
         val item = tile(42)

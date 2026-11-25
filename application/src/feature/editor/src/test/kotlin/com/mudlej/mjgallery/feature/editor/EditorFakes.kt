@@ -31,7 +31,11 @@ import com.mudlej.mjgallery.media.edit.StillEditSession
 import com.mudlej.mjgallery.media.edit.StillOutputChoice
 import com.mudlej.mjgallery.media.edit.StillSource
 import com.mudlej.mjgallery.media.edit.ToneColor
+import com.mudlej.mjgallery.media.edit.session.EditSessionStore
+import com.mudlej.mjgallery.media.edit.session.FileEditSessionStore
 import java.io.File
+import java.nio.file.Files
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -169,6 +173,9 @@ internal class FakeCoordinator : EditCommitCoordinator {
 
 internal class Models {
     private val stores = mutableListOf<ViewModelStore>()
+    val sessionRoot: File by lazy { Files.createTempDirectory("edit-session").toFile().apply { deleteOnExit() } }
+
+    fun sessions(): EditSessionStore = FileEditSessionStore(sessionRoot, Dispatchers.Main)
 
     fun <T : ViewModel> create(type: Class<T>, build: () -> T): T {
         val store = ViewModelStore().also { stores += it }
@@ -180,8 +187,8 @@ internal class Models {
     }
 
     fun editor(engine: FakeEngine, coordinator: FakeCoordinator, saved: SavedStateHandle = SavedStateHandle(),
-        mutations: FakeMutations = FakeMutations()) =
-        create(EditorViewModel::class.java) { EditorViewModel(saved, engine, coordinator, mutations) }
+        mutations: FakeMutations = FakeMutations(), sessions: EditSessionStore = sessions()) =
+        create(EditorViewModel::class.java) { EditorViewModel(saved, engine, coordinator, mutations, sessions) }
 
     fun clear() = stores.forEach { it.clear() }
 }

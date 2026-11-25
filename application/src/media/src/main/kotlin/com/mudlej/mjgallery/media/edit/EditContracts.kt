@@ -57,9 +57,27 @@ data class EditRecipe(
     val tone: ToneColor = ToneColor.IDENTITY,
     val version: Int = EDIT_RECIPE_VERSION,
     val video: VideoEdit? = null,
+    val warp: EditWarp = EditWarp.NONE,
+    val detail: EditDetail = EditDetail.NONE,
+    val finish: EditFinish = EditFinish.NONE,
+    val hides: List<HideArea> = emptyList(),
+    val marks: List<MarkItem> = emptyList(),
+    val patches: List<ErasePatch> = emptyList(),
 ) {
+    val parts: Set<EditPart> get() = buildSet {
+        if (!warp.isIdentity) add(EditPart.WARP)
+        if (!detail.isIdentity) add(EditPart.DETAIL)
+        if (!finish.isIdentity) add(EditPart.FINISH)
+        if (hides.isNotEmpty()) add(EditPart.HIDES)
+        if (marks.isNotEmpty()) add(EditPart.MARKS)
+        if (patches.isNotEmpty()) add(EditPart.PATCHES)
+    }
+
+    private val partsIdentity: Boolean get() = warp.isIdentity && detail.isIdentity && finish.isIdentity &&
+        hides.isEmpty() && marks.isEmpty() && patches.isEmpty()
+
     fun isIdentity(sourceWidth: Int, sourceHeight: Int) =
-        crop.isFull(sourceWidth, sourceHeight) && orientation.isIdentity && tone.isIdentity
+        crop.isFull(sourceWidth, sourceHeight) && orientation.isIdentity && tone.isIdentity && partsIdentity
 
     fun isIdentity(source: VideoSource) =
         isIdentity(source.width, source.height) && (video == null || video.isIdentity(source.durationMs))

@@ -125,14 +125,15 @@ internal fun EditorPreviewPane(
     state: EditorState,
     preview: EditorPreview?,
     showOriginal: Boolean,
-    stage: CropStage,
+    wholePicture: Boolean,
+    overlay: @Composable (display: PixelSize, crop: EditCrop) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val source = state.source ?: return
     val recipe = state.recipe ?: return
     val display = state.displaySize ?: return
     val crop = state.displayCrop ?: return
-    val cropTool = state.tool == EditorTool.CROP
+    val cropTool = wholePicture
     var holding by remember { mutableStateOf(false) }
     val original = showOriginal || holding && !cropTool
     val description = stringResource(R.string.editor_preview_description, cropSizeText(crop.width, crop.height))
@@ -156,10 +157,7 @@ internal fun EditorPreviewPane(
                     drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, matrix, BITMAP_PAINT) }
                 }
             }
-            if (cropTool && preview != null) {
-                CropOverlay(display, crop, stage)
-                CropRulers(display, crop, stage)
-            }
+            if (preview != null) overlay(display, crop)
             if (preview == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
     }
