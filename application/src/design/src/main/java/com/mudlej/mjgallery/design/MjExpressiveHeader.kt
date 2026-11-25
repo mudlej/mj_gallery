@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,7 +44,7 @@ import kotlinx.coroutines.flow.collectLatest
 
 const val MJ_LARGE_HEADER_TAG = "mj-large-header"
 
-private val HeaderTitleSize = 40.sp
+private val HeaderTitleSizes = listOf(40.sp, 34.sp, 28.sp, 24.sp)
 private val HeaderTitleLine = 48.sp
 private val HeaderSupportingLine = 20.sp
 private val HeaderTop = 4.dp
@@ -157,13 +157,18 @@ fun MjLargeHeader(
             .padding(start = 20.dp, end = 56.dp, top = HeaderTop, bottom = HeaderBottom),
         verticalArrangement = Arrangement.spacedBy(HeaderGap, Alignment.Bottom),
     ) {
+        var step by remember(title) { mutableIntStateOf(0) }
         Text(
             text = title,
-            style = MaterialTheme.typography.displaySmallEmphasized.copy(lineHeight = HeaderTitleLine),
+            style = MaterialTheme.typography.displaySmallEmphasized.copy(
+                fontSize = HeaderTitleSizes[step],
+                lineHeight = HeaderTitleLine,
+            ),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             softWrap = false,
-            autoSize = TextAutoSize.StepBased(minFontSize = 22.sp, maxFontSize = HeaderTitleSize, stepSize = 2.sp),
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (it.hasVisualOverflow && step < HeaderTitleSizes.lastIndex) step++ },
         )
         Text(
             text = supporting.orEmpty(),
