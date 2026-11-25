@@ -21,7 +21,7 @@ import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.StillEditEngine
 import com.mudlej.mjgallery.media.edit.StillEditSession
 import com.mudlej.mjgallery.media.edit.StillOutputChoice
-import com.mudlej.mjgallery.media.edit.ToneColor
+import com.mudlej.mjgallery.media.edit.stillPreviewKey
 import com.mudlej.mjgallery.media.edit.session.EditSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -55,7 +55,9 @@ class EditorViewModel @Inject constructor(
     private val mutablePreview = MutableStateFlow<EditorPreview?>(null)
     val preview = mutablePreview.asStateFlow()
 
-    private class RenderRequest(val session: StillEditSession, val tone: ToneColor)
+    private class RenderRequest(val session: StillEditSession, val recipe: EditRecipe, val finish: Boolean, val area: EditorAreaRequest?) {
+        val key: Any = stillPreviewKey(recipe, finish)
+    }
 
     private val renders = MutableStateFlow<RenderRequest?>(null)
     private var session: StillEditSession? = null
@@ -64,6 +66,10 @@ class EditorViewModel @Inject constructor(
     private var viewport: Int? = null
     private var opening: Job? = null
     private var generation = 0L
+    private var area: EditorAreaRequest? = null
+    private var cropMoving = false
+    private var holdsArea = false
+    private var requested: Any? = null
     private val crop = CropControl(1, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
         { state.value.aspect }, ::setAspectChoice, ::live, ::commit)
     private val commits = EditCommitFlow(viewModelScope, saved, coordinator, mutations, { state.value.item },
@@ -129,21 +135,51 @@ class EditorViewModel @Inject constructor(
                 mutableState.update { it.copy(load = EditorLoad.Ready, source = source, recipe = recipe,
                     canUndo = restored.canUndo, canRedo = restored.canRedo,
                     message = if (kept) it.message else EditorMessage.EDITS_NOT_RESTORED) }
-                renders.value = RenderRequest(opened, recipe.tone)
+                request(force = true)
             })
         }
     }
 
     private suspend fun render(request: RenderRequest) {
-        if (request.session !== session) return
-        val bitmap = try {
-            request.session.render(request.tone)
+        val current = request.session
+        if (current !== session) return
+        val shown = mutablePreview.value?.takeIf { it.original === current.original && it.key == request.key }
+        val view = try {
+            val bitmap = shown?.bitmap ?: current.render(request.recipe, request.finish)
+            val zoomed = request.area?.let {
+                holdsArea = true
+                current.renderArea(request.recipe, it.area, it.width, it.height, request.finish)
+            }
+            if (request.area == null && holdsArea) {
+                holdsArea = false
+                current.leaveArea()
+            }
+            bitmap to zoomed
         } catch (cancelled: CancellationException) {
             currentCoroutineContext().ensureActive()
             return
         }
-        if (request.session !== session) return
-        mutablePreview.value = EditorPreview(bitmap, request.session.original, request.tone, ++generation)
+        if (current !== session) return
+        mutablePreview.value = EditorPreview(view.first, current.original, request.recipe, request.key, ++generation, view.second)
+    }
+
+    private fun request(force: Boolean = false) {
+        val current = session ?: return
+        val recipe = state.value.recipe ?: return
+        val next = RenderRequest(current, recipe, finishShown(), area)
+        val key = listOf(next.key, area)
+        if (!force && key == requested) return
+        requested = key
+        renders.value = next
+    }
+
+    private fun finishShown(): Boolean = !(cropMoving && state.value.tool == EditorTool.CROP)
+
+    fun viewArea(area: EditCrop?, width: Int, height: Int) {
+        val next = area?.let { EditorAreaRequest(it, width.coerceAtLeast(1), height.coerceAtLeast(1)) }
+        if (next == this.area) return
+        this.area = next
+        request()
     }
 
     private fun retire(old: StillEditSession) {
@@ -158,6 +194,7 @@ class EditorViewModel @Inject constructor(
     fun selectTool(tool: EditorTool) {
         saved[TOOL] = tool.id
         mutableState.update { it.copy(tool = tool) }
+        request()
     }
 
     fun setTone(field: ToneField, value: Int) {
@@ -191,13 +228,22 @@ class EditorViewModel @Inject constructor(
 
     override fun setAspect(aspect: EditorAspect) = crop.setAspect(aspect)
 
-    override fun cropEdge(edge: CropEdge, displayValue: Int) = crop.cropEdge(edge, displayValue)
+    override fun cropEdge(edge: CropEdge, displayValue: Int) = moving { crop.cropEdge(edge, displayValue) }
 
-    override fun nudgeEdge(edge: CropEdge, deltaPx: Int) = crop.nudgeEdge(edge, deltaPx)
+    override fun nudgeEdge(edge: CropEdge, deltaPx: Int) = moving { crop.nudgeEdge(edge, deltaPx) }
 
-    override fun cropDrag(handle: CropHandle, dx: Float, dy: Float) = crop.cropDrag(handle, dx, dy)
+    override fun cropDrag(handle: CropHandle, dx: Float, dy: Float) = moving { crop.cropDrag(handle, dx, dy) }
 
-    override fun commitCrop() = crop.commitCrop()
+    override fun commitCrop() {
+        cropMoving = false
+        crop.commitCrop()
+        request()
+    }
+
+    private fun moving(change: () -> Unit) {
+        cropMoving = true
+        change()
+    }
 
     private fun setAspectChoice(aspect: EditorAspect) {
         saved[ASPECT] = aspect.name
@@ -212,6 +258,7 @@ class EditorViewModel @Inject constructor(
         val source = state.value.source ?: return
         val recipe = state.value.recipe ?: return
         crop.cancelDrag()
+        cropMoving = false
         setAspectChoice(EditorAspect.FREE)
         live(EditRecipe(EditCrop(0, 0, source.width, source.height), version = recipe.version))
         commit()
@@ -220,6 +267,7 @@ class EditorViewModel @Inject constructor(
     private fun travel(step: () -> EditorEntry?) {
         if (edits.history == null) return
         crop.cancelDrag()
+        cropMoving = false
         val entry = step() ?: return
         setAspectChoice(entry.aspect)
         live(entry.recipe)
@@ -227,10 +275,8 @@ class EditorViewModel @Inject constructor(
     }
 
     private fun live(recipe: EditRecipe) {
-        val previous = state.value.recipe
         mutableState.update { it.copy(recipe = recipe) }
-        val current = session
-        if (current != null && previous?.tone != recipe.tone) renders.value = RenderRequest(current, recipe.tone)
+        request()
     }
 
     private fun commit() {
@@ -247,6 +293,7 @@ class EditorViewModel @Inject constructor(
         val current = state.value
         if (!current.changed || current.load != EditorLoad.Ready || current.commit != EditorCommitStage.None) return
         commit()
+        viewArea(null, 0, 0)
         commits.choose()
     }
 

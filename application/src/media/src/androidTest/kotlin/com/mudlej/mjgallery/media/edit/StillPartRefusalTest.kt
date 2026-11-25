@@ -29,7 +29,6 @@ class StillPartRefusalTest {
         listOf(
             base.copy(warp = EditWarp(straighten = 5)),
             base.copy(detail = EditDetail(sharpness = 5)),
-            base.copy(finish = EditFinish(vignette = 5)),
             base.copy(hides = listOf(HideArea(1, EditShape.RECTANGLE, frame, HideStyle.REDACT))),
             base.copy(marks = listOf(ShapeMark(1, EditShape.ELLIPSE, frame, 0.01f, -1))),
             base.copy(patches = listOf(ErasePatch(1, EditCrop(0, 0, 4, 4), hash))),
@@ -39,5 +38,6 @@ class StillPartRefusalTest {
             assertTrue(fixtures.staging.listFiles().orEmpty().none { it.name.startsWith("edit-") })
         }
         assertTrue(core.export(fixtures.uri(file), fixtures.uri(file), base).isRight())
+        assertTrue(core.export(fixtures.uri(file), fixtures.uri(file), base.copy(finish = EditFinish(vignette = 5, grain = 3, grainSeed = 9))).isRight())
     }
 }

@@ -192,7 +192,7 @@ private fun EditorWorkspace(state: EditorState, preview: EditorPreview?, model: 
                 model::requestSave, showOriginal) { showOriginal = it }
             val previewPane: @Composable (Modifier) -> Unit = { modifier ->
                 EditorPreviewPane(state, preview, showOriginal, active.wholePicture, { display, crop -> active.Overlay(display, crop) },
-                    modifier)
+                    modifier) { model.viewArea(it?.area, it?.width ?: 0, it?.height ?: 0) }
             }
             val panel: @Composable (Modifier) -> Unit = { modifier ->
                 EditorPanel(state.tool, modifier) { active.Panel() }

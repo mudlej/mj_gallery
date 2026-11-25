@@ -27,4 +27,5 @@ internal val photoTools: List<PhotoTool> = listOf(
     cropTool,
     lightTool,
     colourTool,
+    detailTool,
 )

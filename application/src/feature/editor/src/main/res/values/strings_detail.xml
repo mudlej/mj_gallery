@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_tool_detail">Detail</string>
+    <string name="editor_vignette">Vignette</string>
+    <string name="editor_grain">Grain</string>
+</resources>

@@ -50,10 +50,13 @@ internal class StillEditCore(private val context: Context) {
                 val (format, plan) = format(uri)
                 val metadata = EditMetadata.read(resolver, uri, original)
                 currentCoroutineContext().ensureActive()
+                val header = StillHeaders.read(ImageDecoder.createSource(resolver, uri))
                 val keep = carries(format, plan.output, uri) && Build.VERSION.SDK_INT >= 34 &&
-                    StillHeaders.read(ImageDecoder.createSource(resolver, uri)).let { UltraHdrMaps.prepare(resolver, uri, it.width, it.height) } != null
-                val decoded = StillDecoder.decode(resolver, uri, max(1, maxWidth), max(1, maxHeight), keepGainmap = keep)
-                session(decoded, inspect(format, plan, metadata, decoded, uri, keep && decoded.gainMap))
+                    UltraHdrMaps.prepare(resolver, uri, header.width, header.height) != null
+                val box = StillPreviewBudget.box(header.width, header.height, max(1, maxWidth), max(1, maxHeight))
+                val decoded = StillDecoder.decode(resolver, uri, box.width, box.height, keepGainmap = keep)
+                session(decoded, inspect(format, plan, metadata, decoded, uri, keep && decoded.gainMap),
+                    StillAreaReader(resolver, uri, format.container, header))
             }
         }
 
@@ -145,7 +148,7 @@ internal class StillEditCore(private val context: Context) {
             warnings, plan.jpegOnFailure, plan.oddSizes, plan.maxSide)
     }
 
-    private fun session(decoded: DecodedStill, source: StillSource): StillEditSession {
+    private fun session(decoded: DecodedStill, source: StillSource, areas: StillAreaRead): StillEditSession {
         val bitmap = decoded.bitmap
         val width = bitmap.width
         val height = bitmap.height
@@ -161,7 +164,7 @@ internal class StillEditCore(private val context: Context) {
                 }
             }
             StillDecoder.relabel(original, decoded.colorSpace)
-            return StillPreviewSession(source, original, pixels, width, height, decoded.colorSpace)
+            return StillPreviewSession(source, original, pixels, width, height, decoded.colorSpace, areas)
         } catch (failure: Throwable) {
             bitmap.recycle()
             throw failure

@@ -73,12 +73,13 @@ internal fun stillEncoderMemory(output: StillOutput, pixels: Long): Long = when 
 
 private const val HEIF_WRITER_FIXED = 48L shl 20
 
-internal fun stillExportMemory(outputPixels: Long, output: StillOutput, read: StillSourceRead): Long {
+internal fun stillExportMemory(outputPixels: Long, output: StillOutput, read: StillSourceRead, stages: StageMemory = StageMemory.NONE,
+    outputWidth: Int = 0): Long {
     val inPlace = read is StillSourceRead.Whole && read.inPlace
     val target = if (inPlace) 4 * (read as StillSourceRead.Whole).sourcePixels else 4 * outputPixels
     val reading = when (read) {
         is StillSourceRead.Bands -> 4 * read.bandPixels + read.decoderBytes
         is StillSourceRead.Whole -> if (read.inPlace) 0L else 4 * read.sourcePixels
     }
-    return target + max(reading, stillEncoderMemory(output, outputPixels)) + STILL_FIXED_MEMORY
+    return target + max(reading, stillEncoderMemory(output, outputPixels)) + STILL_FIXED_MEMORY + stages.bytes(outputWidth)
 }

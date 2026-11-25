@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_zoom_in">تكبير</string>
+    <string name="editor_zoom_out">تصغير</string>
+    <string name="editor_zoom_fit">ملاءمة للشاشة</string>
+    <string name="editor_zoom_level">التكبير %1$s</string>
+</resources>

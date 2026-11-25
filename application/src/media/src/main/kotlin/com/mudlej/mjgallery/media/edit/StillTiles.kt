@@ -26,12 +26,10 @@ internal interface StillTiles : AutoCloseable {
     fun region(rect: EditCrop): StillRegion
 }
 
-internal interface StillRegion : AutoCloseable {
+internal interface StillRegion : SweepRegion {
     val rect: EditCrop
     val alpha: Boolean
     val premultiplied: Boolean
-
-    fun read(part: EditCrop, into: IntArray)
 }
 
 internal class StillHeader(val width: Int, val height: Int, val mimeType: String, val colorSpace: ColorSpace)
@@ -116,6 +114,19 @@ internal class RegionTiles private constructor(
             throw Refusal(EditFailure.UNREADABLE)
         }
         return Region(rect, area, bitmap)
+    }
+
+    fun sampled(rect: EditCrop, sample: Int): AreaPixels {
+        require(rect.left >= 0 && rect.top >= 0 && rect.right <= width && rect.bottom <= height && rect.width > 0 && rect.height > 0)
+        val bitmap = decode(EditGeometry.toSource(rect, storedWidth, storedHeight, layout), sample)
+        try {
+            val raw = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(raw, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            val size = EditGeometry.displaySize(bitmap.width, bitmap.height, layout)
+            return AreaPixels(rect, size.width, size.height, if (layout.isIdentity) raw else EditGeometry.orient(raw, bitmap.width, bitmap.height, layout))
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     private fun aligned(start: Int): Int = max(0, start) / policy.align * policy.align

@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -111,7 +112,7 @@ internal fun RangeRuler(
                 }
             }
         }) {
-        Canvas(Modifier.matchParentSize()) {
+        Canvas(Modifier.matchParentSize().clipToBounds()) {
             val cross = (if (vertical) size.width else size.height) / 2
             fun point(along: Float) = if (vertical) Offset(cross, along) else Offset(along, cross)
             drawLine(rail, point(trackStart), point(trackStart + length), TRACK.toPx(), StrokeCap.Round)

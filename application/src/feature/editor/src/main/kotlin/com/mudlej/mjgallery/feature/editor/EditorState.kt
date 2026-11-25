@@ -12,6 +12,7 @@ import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditGeometry
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.PixelSize
+import com.mudlej.mjgallery.media.edit.StillAreaView
 import com.mudlej.mjgallery.media.edit.StillOutputChoice
 import com.mudlej.mjgallery.media.edit.StillOutputPlan
 import com.mudlej.mjgallery.media.edit.StillSource
@@ -152,4 +153,9 @@ data class EditorState(
 
 data class EditorExit(val result: EditorResult?)
 
-class EditorPreview(val bitmap: Bitmap, val original: Bitmap, val tone: ToneColor, val generation: Long)
+class EditorPreview(val bitmap: Bitmap, val original: Bitmap, val recipe: EditRecipe, val key: Any, val generation: Long,
+    val area: StillAreaView? = null) {
+    val tone: ToneColor get() = recipe.tone
+}
+
+data class EditorAreaRequest(val area: EditCrop, val width: Int, val height: Int)

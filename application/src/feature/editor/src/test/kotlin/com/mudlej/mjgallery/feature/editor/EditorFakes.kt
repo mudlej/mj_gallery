@@ -27,6 +27,8 @@ import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.EditWarning
 import com.mudlej.mjgallery.media.edit.StagedEdit
 import com.mudlej.mjgallery.media.edit.StillEditEngine
+import com.mudlej.mjgallery.media.edit.EditCrop
+import com.mudlej.mjgallery.media.edit.StillAreaView
 import com.mudlej.mjgallery.media.edit.StillEditSession
 import com.mudlej.mjgallery.media.edit.StillOutputChoice
 import com.mudlej.mjgallery.media.edit.StillSource
@@ -61,14 +63,27 @@ internal fun source(width: Int = 400, height: Int = 300, sameFormat: Boolean = t
 internal class FakeSession(override val source: StillSource) : StillEditSession {
     override val original: Bitmap = placeholder(Bitmap::class.java)
     val rendered: Bitmap = placeholder(Bitmap::class.java)
-    val tones = mutableListOf<ToneColor>()
+    val recipes = mutableListOf<Pair<EditRecipe, Boolean>>()
+    val tones: List<ToneColor> get() = recipes.map { it.first.tone }
+    val areas = mutableListOf<EditCrop>()
+    var area: StillAreaView? = null
+    var left = 0
     var gate: CompletableDeferred<Unit>? = null
     var closed = false
 
-    override suspend fun render(tone: ToneColor): Bitmap {
-        tones += tone
+    override suspend fun render(recipe: EditRecipe, finish: Boolean): Bitmap {
+        recipes += recipe to finish
         gate?.await()
         return rendered
+    }
+
+    override suspend fun renderArea(recipe: EditRecipe, area: EditCrop, width: Int, height: Int, finish: Boolean): StillAreaView? {
+        areas += area
+        return this.area
+    }
+
+    override fun leaveArea() {
+        left++
     }
 
     override fun close() { closed = true }

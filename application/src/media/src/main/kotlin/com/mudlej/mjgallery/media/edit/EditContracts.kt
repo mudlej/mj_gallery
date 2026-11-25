@@ -154,8 +154,16 @@ interface StillEditSession : AutoCloseable {
     val source: StillSource
     val original: Bitmap
 
-    suspend fun render(tone: ToneColor): Bitmap
+    suspend fun render(recipe: EditRecipe, finish: Boolean = true): Bitmap
+
+    suspend fun renderArea(recipe: EditRecipe, area: EditCrop, width: Int, height: Int, finish: Boolean = true): StillAreaView? = null
+
+    fun leaveArea() = Unit
 }
+
+class StillAreaView(val area: EditCrop, val bitmap: Bitmap, val original: Bitmap)
+
+fun stillPreviewKey(recipe: EditRecipe, finish: Boolean): Any = StillPipeline.key(recipe, finish)
 
 interface StillEditEngine {
     fun supports(mimeType: String): Boolean

@@ -67,34 +67,43 @@ internal fun EditorAdjustPanel(state: EditorState, light: Boolean, selected: Ton
 }
 
 @Composable
+private fun ToneChip(field: ToneField, value: Int, selected: Boolean, onClick: () -> Unit) =
+    AdjustChip(field.label(), value, selected, "editor-tone-${field.name}", onClick)
+
+@Composable
+private fun ToneSlider(field: ToneField, value: Int, actions: EditorViewModel) = AdjustSlider(field.label(), value,
+    -EDIT_ADJUSTMENT_LIMIT..EDIT_ADJUSTMENT_LIMIT, "editor-tone", "editor-tone-${field.name}-slider",
+    { actions.setTone(field, it) }, actions::commitTone)
+
+@Composable
 @OptIn(ExperimentalFoundationApi::class)
-private fun ToneChip(field: ToneField, value: Int, selected: Boolean, onClick: () -> Unit) {
+internal fun AdjustChip(label: String, value: Int, selected: Boolean, tag: String, onClick: () -> Unit, signed: Boolean = true) {
     val view = remember { BringIntoViewRequester() }
     LaunchedEffect(selected) { if (selected) view.bringIntoView() }
     FilterChip(selected = selected, onClick = onClick, modifier = Modifier.bringIntoViewRequester(view)
-        .semantics { role = Role.RadioButton }.testTag("editor-tone-${field.name}"),
+        .semantics { role = Role.RadioButton }.testTag(tag),
         label = {
-            Text(field.label(), maxLines = 1)
-            if (value != 0) Text(signedValue(value), Modifier.padding(start = 6.dp), maxLines = 1,
+            Text(label, maxLines = 1)
+            if (value != 0) Text(adjustValue(value, signed), Modifier.padding(start = 6.dp), maxLines = 1,
                 color = MaterialTheme.colorScheme.primary, style = numberStyle())
         })
 }
 
 @Composable
-private fun ToneSlider(field: ToneField, value: Int, actions: EditorViewModel) {
-    val label = field.label()
-    val signed = signedValue(value)
+internal fun AdjustSlider(label: String, value: Int, range: IntRange, tag: String, sliderTag: String, onChange: (Int) -> Unit,
+    onDone: () -> Unit, signs: Boolean = true) {
+    val signed = adjustValue(value, signs)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val current by rememberUpdatedState(value)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(signed, Modifier.widthIn(min = 48.dp).testTag("editor-tone-value"), textAlign = TextAlign.Center, style = numberStyle(), maxLines = 1)
+        Text(signed, Modifier.widthIn(min = 48.dp).testTag("$tag-value"), textAlign = TextAlign.Center, style = numberStyle(), maxLines = 1)
         EditorSlider(
             value = value.toFloat(),
-            range = -EDIT_ADJUSTMENT_LIMIT.toFloat()..EDIT_ADJUSTMENT_LIMIT.toFloat(),
-            onChange = { actions.setTone(field, it.roundToInt()) },
-            onDone = actions::commitTone,
+            range = range.first.toFloat()..range.last.toFloat(),
+            onChange = { onChange(it.roundToInt()) },
+            onDone = onDone,
             origin = 0f,
-            modifier = Modifier.weight(1f).testTag("editor-tone-${field.name}-slider")
+            modifier = Modifier.weight(1f).testTag(sliderTag)
                 .semantics { contentDescription = label; stateDescription = signed }
                 .onPreviewKeyEvent { event ->
                     val delta = when (event.key) {
@@ -103,8 +112,8 @@ private fun ToneSlider(field: ToneField, value: Int, actions: EditorViewModel) {
                         else -> return@onPreviewKeyEvent false
                     }
                     when (event.type) {
-                        KeyEventType.KeyDown -> actions.setTone(field, current + delta)
-                        KeyEventType.KeyUp -> actions.commitTone()
+                        KeyEventType.KeyDown -> onChange((current + delta).coerceIn(range))
+                        KeyEventType.KeyUp -> onDone()
                     }
                     true
                 },
@@ -113,7 +122,7 @@ private fun ToneSlider(field: ToneField, value: Int, actions: EditorViewModel) {
             if (value != 0) {
                 val reset = stringResource(R.string.editor_reset_value, label)
                 MjTooltip(reset) {
-                    IconButton(onClick = { actions.setTone(field, 0); actions.commitTone() }, modifier = Modifier.testTag("editor-tone-reset")) {
+                    IconButton(onClick = { onChange(0); onDone() }, modifier = Modifier.testTag("$tag-reset")) {
                         Icon(Icons.Outlined.RestartAlt, reset)
                     }
                 }
@@ -121,6 +130,10 @@ private fun ToneSlider(field: ToneField, value: Int, actions: EditorViewModel) {
         }
     }
 }
+
+@Composable
+private fun adjustValue(value: Int, signed: Boolean): String =
+    if (signed) signedValue(value) else ltrIsolated(integerFormat().format(value))
 
 @Composable
 private fun signedValue(value: Int): String {
