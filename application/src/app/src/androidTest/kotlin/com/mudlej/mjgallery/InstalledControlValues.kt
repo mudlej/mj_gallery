@@ -185,36 +185,32 @@ internal data class AppearancePixels(
 internal data class AppearanceGeometry(val navigation: Rect, val rootItems: Map<String, Rect>)
 internal data class AppearanceRoleColors(val navigation: Int, val selectedIndicator: Int, val surface: Int)
 
-internal fun navigationRoleColors(primary: Int, lowest: Int, high: Int, surface: Int, dark: Boolean): AppearanceRoleColors {
-    val navigation = if (dark) high else lowest
-    val alpha = Math.round((if (dark) 0.18f else 0.11f) * 255) / 255f
-    fun mix(shift: Int) = Math.round(((primary shr shift) and 0xff) * alpha + ((navigation shr shift) and 0xff) * (1 - alpha))
-    return AppearanceRoleColors(navigation, (0xff shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0), surface)
-}
+internal fun navigationRoleColors(primary: Int, high: Int, surface: Int): AppearanceRoleColors =
+    AppearanceRoleColors(high, primary, surface)
 
 internal val NAMED_APPEARANCE_ROLES = mapOf(
-    "Violet/Light" to AppearanceRoleColors(0xffffffff.toInt(), 0xffeeecf3.toInt(), 0xfffdf7ff.toInt()),
-    "Violet/Dark" to AppearanceRoleColors(0xff2b292f.toInt(), 0xff494454.toInt(), 0xff141218.toInt()),
-    "Indigo/Light" to AppearanceRoleColors(0xffffffff.toInt(), 0xffecedf3.toInt(), 0xfffbf8ff.toInt()),
-    "Indigo/Dark" to AppearanceRoleColors(0xff29292f.toInt(), 0xff434555.toInt(), 0xff121318.toInt()),
-    "Blue/Light" to AppearanceRoleColors(0xffffffff.toInt(), 0xffeaedf3.toInt(), 0xfff9f9ff.toInt()),
-    "Blue/Dark" to AppearanceRoleColors(0xff282a2f.toInt(), 0xff404655.toInt(), 0xff111318.toInt()),
-    "Ocean/Light" to AppearanceRoleColors(0xffffffff.toInt(), 0xffe3eef0.toInt(), 0xfff5fafb.toInt()),
-    "Ocean/Dark" to AppearanceRoleColors(0xff252b2c.toInt(), 0xff36494d.toInt(), 0xff0e1415.toInt()),
-    "Teal/Light" to AppearanceRoleColors(0xffffffff.toInt(), 0xffe3efed.toInt(), 0xfff4fbf8.toInt()),
-    "Teal/Dark" to AppearanceRoleColors(0xff252b2a.toInt(), 0xff364a46.toInt(), 0xff0e1513.toInt()),
-    "Forest/Light" to AppearanceRoleColors(0xffffffff.toInt(), 0xffeaeee8.toInt(), 0xfff8faf0.toInt()),
-    "Forest/Dark" to AppearanceRoleColors(0xff282b24.toInt(), 0xff3f4938.toInt(), 0xff11140f.toInt()),
-    "Lime/Light" to AppearanceRoleColors(0xffffffff.toInt(), 0xffedeee6.toInt(), 0xfffbfaed.toInt()),
-    "Lime/Dark" to AppearanceRoleColors(0xff2a2b22.toInt(), 0xff454832.toInt(), 0xff13140d.toInt()),
-    "Amber/Light" to AppearanceRoleColors(0xffffffff.toInt(), 0xfff1ede4.toInt(), 0xfffff8f3.toInt()),
-    "Amber/Dark" to AppearanceRoleColors(0xff2f2921.toInt(), 0xff52442f.toInt(), 0xff17130b.toInt()),
-    "Orange/Light" to AppearanceRoleColors(0xffffffff.toInt(), 0xfff2ece6.toInt(), 0xfffff8f5.toInt()),
-    "Orange/Dark" to AppearanceRoleColors(0xff312822.toInt(), 0xff564233.toInt(), 0xff19120c.toInt()),
-    "Red/Light" to AppearanceRoleColors(0xffffffff.toInt(), 0xfff3ebea.toInt(), 0xfffff8f7.toInt()),
-    "Red/Dark" to AppearanceRoleColors(0xff322826.toInt(), 0xff57413e.toInt(), 0xff1a1110.toInt()),
-    "Rose/Light" to AppearanceRoleColors(0xffffffff.toInt(), 0xfff2ebee.toInt(), 0xfffff8f8.toInt()),
-    "Rose/Dark" to AppearanceRoleColors(0xff31282a.toInt(), 0xff564147.toInt(), 0xff191113.toInt()),
+    "Violet/Light" to AppearanceRoleColors(0xffefdbff.toInt(), 0xff6935d9.toInt(), 0xfffdf3ff.toInt()),
+    "Violet/Dark" to AppearanceRoleColors(0xff2b1344.toInt(), 0xffb99fff.toInt(), 0xff16052a.toInt()),
+    "Indigo/Light" to AppearanceRoleColors(0xffe3dfff.toInt(), 0xff2647e5.toInt(), 0xfff9f5ff.toInt()),
+    "Indigo/Dark" to AppearanceRoleColors(0xff1c184b.toInt(), 0xff9aa8ff.toInt(), 0xff0b082f.toInt()),
+    "Blue/Light" to AppearanceRoleColors(0xffdde1ff.toInt(), 0xff0058ba.toInt(), 0xfff7f5ff.toInt()),
+    "Blue/Dark" to AppearanceRoleColors(0xff0d1b4c.toInt(), 0xff84adff.toInt(), 0xff020a2f.toInt()),
+    "Ocean/Light" to AppearanceRoleColors(0xffb2ebff.toInt(), 0xff006571.toInt(), 0xffeaf9ff.toInt()),
+    "Ocean/Dark" to AppearanceRoleColors(0xff00232c.toInt(), 0xff8ceeff.toInt(), 0xff001016.toInt()),
+    "Teal/Light" to AppearanceRoleColors(0xffa2f0ed.toInt(), 0xff00675c.toInt(), 0xffd3fffc.toInt()),
+    "Teal/Dark" to AppearanceRoleColors(0xff002423.toInt(), 0xffb5fff0.toInt(), 0xff001110.toInt()),
+    "Forest/Light" to AppearanceRoleColors(0xffe3f6aa.toInt(), 0xff2a7300.toInt(), 0xfffaffe3.toInt()),
+    "Forest/Dark" to AppearanceRoleColors(0xff192300.toInt(), 0xff9afe69.toInt(), 0xff0a1000.toInt()),
+    "Lime/Light" to AppearanceRoleColors(0xfffbf09a.toInt(), 0xff5d6b00.toInt(), 0xfffffbff.toInt()),
+    "Lime/Dark" to AppearanceRoleColors(0xff242000.toInt(), 0xffddf92f.toInt(), 0xff110e00.toInt()),
+    "Amber/Light" to AppearanceRoleColors(0xffffdf91.toInt(), 0xff7a5500.toInt(), 0xfffff5e6.toInt()),
+    "Amber/Dark" to AppearanceRoleColors(0xff291e00.toInt(), 0xffffc55e.toInt(), 0xff140d00.toInt()),
+    "Orange/Light" to AppearanceRoleColors(0xffffddbb.toInt(), 0xff8c4a00.toInt(), 0xfffff5ed.toInt()),
+    "Orange/Dark" to AppearanceRoleColors(0xff311a00.toInt(), 0xffff9f4b.toInt(), 0xff190b00.toInt()),
+    "Red/Light" to AppearanceRoleColors(0xffffdadc.toInt(), 0xffae271e.toInt(), 0xfffff4f4.toInt()),
+    "Red/Dark" to AppearanceRoleColors(0xff3f0d17.toInt(), 0xffff8e80.toInt(), 0xff240208.toInt()),
+    "Rose/Light" to AppearanceRoleColors(0xffffd8eb.toInt(), 0xffad1c60.toInt(), 0xfffff4f7.toInt()),
+    "Rose/Dark" to AppearanceRoleColors(0xff3b0d2d.toInt(), 0xffff88b2.toInt(), 0xff210218.toInt()),
 )
 
 internal class RenderedColorBucket {

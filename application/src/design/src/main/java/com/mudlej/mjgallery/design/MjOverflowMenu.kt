@@ -4,10 +4,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -30,14 +31,22 @@ fun MjOverflowMenu(items: List<MjOverflowItem>, modifier: Modifier = Modifier, i
     Box(modifier) {
         val label = stringResource(R.string.design_more_options)
         MjTooltip(label) {
-            IconButton(onClick = { expanded = true },
-                modifier = if (inTopAppBar) Modifier.padding(horizontal = 2.dp) else Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp),
-                colors = if (inTopAppBar) IconButtonDefaults.iconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
-                    else IconButtonDefaults.iconButtonColors()) {
-                Icon(Icons.Default.MoreVert, label)
+            if (inTopAppBar) FilledTonalIconButton(
+                onClick = { expanded = true },
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.padding(horizontal = 2.dp),
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+            ) { Icon(Icons.Rounded.MoreVert, label) }
+            else IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)) {
+                Icon(Icons.Rounded.MoreVert, label)
             }
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
+            shape = MaterialTheme.shapes.large, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
             items.forEach { item ->
                 DropdownMenuItem(
                     text = { Text(item.label) },
@@ -62,7 +71,8 @@ fun MjAnchoredMenu(
 ) {
     Box(modifier) {
         content()
-        DropdownMenu(expanded = expanded && items.isNotEmpty(), onDismissRequest = onDismiss) {
+        DropdownMenu(expanded = expanded && items.isNotEmpty(), onDismissRequest = onDismiss,
+            shape = MaterialTheme.shapes.large, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
             items.forEach { item ->
                 DropdownMenuItem(
                     text = { Text(item.label) },

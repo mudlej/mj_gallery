@@ -47,14 +47,18 @@ val LocalMjActionBarObstruction = staticCompositionLocalOf { MjActionBarObstruct
 fun MjActionBar(actions: List<MjBarAction>, modifier: Modifier = Modifier) {
     val obstruction = LocalMjActionBarObstruction.current
     DisposableEffect(obstruction) { onDispose { obstruction.heightPx = 0 } }
-    Surface(modifier.fillMaxWidth().onSizeChanged { obstruction.heightPx = it.height },
-        color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Surface(
+        modifier.fillMaxWidth().onSizeChanged { obstruction.heightPx = it.height }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.extraLarge,
+    ) {
+        Row(Modifier.padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             actions.forEach { action ->
                 val base = if (action.destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
                 val color = if (action.enabled) base else base.copy(alpha = 0.38f)
                 Column(
-                    Modifier.weight(1f).heightIn(min = 56.dp).clip(MaterialTheme.shapes.medium)
+                    Modifier.weight(1f).heightIn(min = 56.dp).clip(MaterialTheme.shapes.large)
                         .then(action.testTag?.let { Modifier.testTag(it) } ?: Modifier)
                         .clickable(enabled = action.enabled, role = Role.Button, onClick = action.onClick)
                         .padding(horizontal = 4.dp, vertical = 6.dp),

@@ -170,15 +170,15 @@ private fun PaletteSwatch(palette: AppPalette) {
 
 internal fun palettePreviewArgb(palette: AppPalette): Long? = when (palette) {
     AppPalette.DYNAMIC -> null
-    AppPalette.VIOLET -> 0xFF6750A4
-    AppPalette.INDIGO -> 0xFF3F51B5
-    AppPalette.BLUE -> 0xFF1A73E8
-    AppPalette.OCEAN -> 0xFF006874
-    AppPalette.TEAL -> 0xFF006B5F
-    AppPalette.FOREST -> 0xFF386A20
-    AppPalette.LIME -> 0xFF586500
-    AppPalette.AMBER -> 0xFF7D5700
+    AppPalette.VIOLET -> 0xFF6935D9
+    AppPalette.INDIGO -> 0xFF2647E5
+    AppPalette.BLUE -> 0xFF0058BA
+    AppPalette.OCEAN -> 0xFF006571
+    AppPalette.TEAL -> 0xFF00675C
+    AppPalette.FOREST -> 0xFF2A7300
+    AppPalette.LIME -> 0xFF5D6B00
+    AppPalette.AMBER -> 0xFF7A5500
     AppPalette.ORANGE -> 0xFF8C4A00
-    AppPalette.RED -> 0xFFB3261E
-    AppPalette.ROSE -> 0xFF984061
+    AppPalette.RED -> 0xFFAE271E
+    AppPalette.ROSE -> 0xFFAD1C60
 }

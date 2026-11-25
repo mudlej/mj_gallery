@@ -104,6 +104,7 @@ private val NavigationIndicatorShape = RoundedCornerShape(percent = 50)
 private val IndicatorLeadSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 900f)
 private val IndicatorTrailSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 340f)
 private val PressSpring = spring<Float>(dampingRatio = 0.6f, stiffness = 1200f)
+private val SelectSpring = spring<Float>(dampingRatio = 0.42f, stiffness = 520f)
 
 @Immutable
 internal data class RootIndicatorBounds(
@@ -240,7 +241,7 @@ fun AdaptiveRootNavigation(
                 }
                 .selectableGroup()
                 .focusGroup(),
-            color = if (light) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = containerShape,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (light) 0.45f else 0.3f)),
             tonalElevation = 0.dp,
@@ -288,7 +289,7 @@ fun AdaptiveRootNavigation(
                                 height = with(density) { animatedBounds.height.toDp() },
                             )
                             .clip(NavigationIndicatorShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = if (light) 0.11f else 0.18f)),
+                            .background(MaterialTheme.colorScheme.primary),
                     )
                 }
                 when (decision.layout) {
@@ -417,8 +418,9 @@ private fun RootNavigationItem(
     val active = destination == highlighted
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(if (pressed) 0.9f else 1f, PressSpring, label = "press")
+    val iconScale by animateFloatAsState(if (active) 1.08f else 1f, SelectSpring, label = "select")
     val contentColor by animateColorAsState(
-        if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
         label = "content",
     )
     Column(
@@ -452,11 +454,14 @@ private fun RootNavigationItem(
             imageVector = if (active) destination.selectedIcon else destination.icon,
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(MjSizes.navigationIcon),
+            modifier = Modifier.size(MjSizes.navigationIcon).graphicsLayer {
+                scaleX = iconScale
+                scaleY = iconScale
+            },
         )
         Text(
             text = label,
-            style = navigationLabelStyle().copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
+            style = navigationLabelStyle().copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
             color = contentColor,
             textAlign = TextAlign.Center,
             maxLines = 1,

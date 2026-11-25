@@ -1,9 +1,10 @@
 package com.mudlej.mjgallery.design
 
+import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ErrorOutline
-import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.PermMedia
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.PermMedia
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -15,8 +16,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -40,6 +43,7 @@ import androidx.compose.ui.unit.dp
 
 internal const val MJ_LOADING_REVEAL_DELAY_MS = 400L
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MjLoadingState(
     status: String,
@@ -63,13 +67,13 @@ fun MjLoadingState(
         symbol = null,
         body = {
             if (progress == null) {
-                CircularProgressIndicator(
+                ContainedLoadingIndicator(
                     modifier = Modifier
-                        .size(MjSizes.preferredTouchTarget)
+                        .size(72.dp)
                         .semantics { progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo.Indeterminate },
                 )
             } else {
-                LinearProgressIndicator(
+                LinearWavyProgressIndicator(
                     progress = { progress.coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -155,10 +159,10 @@ private fun MjStateSurface(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(MjSpacing.md, Alignment.CenterVertically),
         ) {
-            symbol?.let { StateSymbol(it) }
+            symbol?.let { StateArt(it) }
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineSmallEmphasized,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() },
@@ -172,12 +176,21 @@ private fun MjStateSurface(
             body?.invoke()
             if (actionLabel != null && onAction != null) {
                 if (primaryAction) {
-                    Button(onClick = onAction, modifier = Modifier.heightIn(min = MjSizes.minimumTouchTarget)) {
-                        Text(actionLabel)
+                    Button(
+                        onClick = onAction,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.heightIn(min = MjSizes.preferredTouchTarget),
+                        contentPadding = ButtonDefaults.contentPaddingFor(MjSizes.preferredTouchTarget),
+                    ) {
+                        Text(actionLabel, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
                     }
                 } else {
-                    OutlinedButton(onClick = onAction, modifier = Modifier.heightIn(min = MjSizes.minimumTouchTarget)) {
-                        Text(actionLabel)
+                    OutlinedButton(
+                        onClick = onAction,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.heightIn(min = MjSizes.minimumTouchTarget),
+                    ) {
+                        Text(actionLabel, textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -186,15 +199,35 @@ private fun MjStateSurface(
 }
 
 @Composable
-private fun StateSymbol(symbol: MjStateSymbol) {
-    Icon(
-        imageVector = when (symbol) {
-            MjStateSymbol.EMPTY -> Icons.Outlined.Inbox
-            MjStateSymbol.PERMISSION -> Icons.Outlined.PermMedia
-            MjStateSymbol.ERROR -> Icons.Outlined.ErrorOutline
-        },
-        contentDescription = null,
-        modifier = Modifier.size(MjSpacing.xxl),
-        tint = MaterialTheme.colorScheme.primary,
-    )
+private fun StateArt(symbol: MjStateSymbol) {
+    val scheme = MaterialTheme.colorScheme
+    val error = symbol == MjStateSymbol.ERROR
+    val base = when (symbol) {
+        MjStateSymbol.EMPTY -> MjShape.COOKIE12
+        MjStateSymbol.PERMISSION -> MjShape.CLOVER8
+        MjStateSymbol.ERROR -> MjShape.SOFT_BURST
+    }
+    val accent = when (symbol) {
+        MjStateSymbol.EMPTY -> MjShape.FLOWER
+        MjStateSymbol.PERMISSION -> MjShape.GEM
+        MjStateSymbol.ERROR -> MjShape.COOKIE4
+    }
+    Box(Modifier.size(168.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(148.dp).background(if (error) scheme.errorContainer else scheme.primaryContainer, base.asShape()))
+        Box(
+            Modifier.align(Alignment.TopEnd).size(52.dp)
+                .background(if (error) scheme.error else scheme.tertiaryContainer, accent.asShape()),
+        )
+        Box(Modifier.align(Alignment.BottomStart).padding(8.dp).size(28.dp).background(scheme.secondaryContainer, MjShape.CIRCLE.asShape()))
+        Icon(
+            imageVector = when (symbol) {
+                MjStateSymbol.EMPTY -> Icons.Rounded.PhotoLibrary
+                MjStateSymbol.PERMISSION -> Icons.Rounded.PermMedia
+                MjStateSymbol.ERROR -> Icons.Rounded.ErrorOutline
+            },
+            contentDescription = null,
+            modifier = Modifier.size(60.dp),
+            tint = if (error) scheme.onErrorContainer else scheme.onPrimaryContainer,
+        )
+    }
 }

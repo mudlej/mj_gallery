@@ -63,7 +63,7 @@ fun MjDetailsSheet(
         modifier = modifier,
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge,
+            Text(title, style = MaterialTheme.typography.headlineSmallEmphasized,
                 modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp).semantics { heading() })
             content()
         }
@@ -73,7 +73,7 @@ fun MjDetailsSheet(
 @Composable
 fun MjDetailsSection(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth().padding(top = 12.dp)) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+        Text(title, style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp).semantics { heading() })
         content()
     }

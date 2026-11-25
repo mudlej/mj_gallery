@@ -2,8 +2,10 @@ package com.mudlej.mjgallery.design
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -18,6 +20,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 enum class MjPalette { DYNAMIC, VIOLET, INDIGO, BLUE, OCEAN, TEAL, FOREST, LIME, AMBER, ORANGE, RED, ROSE }
@@ -41,51 +44,105 @@ internal fun resolveNamedColorScheme(palette: MjPalette, dark: Boolean): ColorSc
         "Dynamic does not have a static named scheme"
     }.resolve(dark)
 
-
 @OptIn(ExperimentalTextApi::class)
 private val Rubik = FontFamily(
-    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { weight ->
+    listOf(
+        FontWeight.Normal,
+        FontWeight.Medium,
+        FontWeight.SemiBold,
+        FontWeight.Bold,
+        FontWeight.ExtraBold,
+    ).map { weight ->
         Font(R.font.rubik, weight, variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)))
     },
 )
 
-private fun TextStyle.rubik() = copy(fontFamily = Rubik)
+private fun TextStyle.rubik(weight: FontWeight) = copy(fontFamily = Rubik, fontWeight = weight)
 
 private val DefaultTypography = Typography().let { base ->
     base.copy(
-        displayLarge = base.displayLarge.rubik(),
-        displayMedium = base.displayMedium.rubik(),
-        displaySmall = base.displaySmall.rubik(),
-        headlineLarge = base.headlineLarge.rubik(),
-        headlineMedium = base.headlineMedium.rubik(),
-        headlineSmall = base.headlineSmall.rubik(),
-        titleLarge = base.titleLarge.rubik(),
-        titleMedium = base.titleMedium.rubik(),
-        titleSmall = base.titleSmall.rubik(),
+        displayLarge = base.displayLarge.rubik(FontWeight.SemiBold),
+        displayMedium = base.displayMedium.rubik(FontWeight.SemiBold),
+        displaySmall = base.displaySmall.rubik(FontWeight.SemiBold),
+        headlineLarge = base.headlineLarge.rubik(FontWeight.SemiBold),
+        headlineMedium = base.headlineMedium.rubik(FontWeight.SemiBold),
+        headlineSmall = base.headlineSmall.rubik(FontWeight.SemiBold),
+        titleLarge = base.titleLarge.rubik(FontWeight.SemiBold),
+        titleMedium = base.titleMedium.rubik(FontWeight.Medium),
+        titleSmall = base.titleSmall.rubik(FontWeight.Medium),
+        bodyLarge = base.bodyLarge.rubik(FontWeight.Normal),
+        bodyMedium = base.bodyMedium.rubik(FontWeight.Normal),
+        bodySmall = base.bodySmall.rubik(FontWeight.Normal),
+        labelLarge = base.labelLarge.rubik(FontWeight.Medium),
+        labelMedium = base.labelMedium.rubik(FontWeight.Medium),
+        labelSmall = base.labelSmall.rubik(FontWeight.Medium),
+        displayLargeEmphasized = base.displayLargeEmphasized.rubik(FontWeight.ExtraBold),
+        displayMediumEmphasized = base.displayMediumEmphasized.rubik(FontWeight.ExtraBold),
+        displaySmallEmphasized = base.displaySmallEmphasized.rubik(FontWeight.ExtraBold),
+        headlineLargeEmphasized = base.headlineLargeEmphasized.rubik(FontWeight.Bold),
+        headlineMediumEmphasized = base.headlineMediumEmphasized.rubik(FontWeight.Bold),
+        headlineSmallEmphasized = base.headlineSmallEmphasized.rubik(FontWeight.Bold),
+        titleLargeEmphasized = base.titleLargeEmphasized.rubik(FontWeight.Bold),
+        titleMediumEmphasized = base.titleMediumEmphasized.rubik(FontWeight.SemiBold),
+        titleSmallEmphasized = base.titleSmallEmphasized.rubik(FontWeight.SemiBold),
+        bodyLargeEmphasized = base.bodyLargeEmphasized.rubik(FontWeight.Medium),
+        bodyMediumEmphasized = base.bodyMediumEmphasized.rubik(FontWeight.Medium),
+        bodySmallEmphasized = base.bodySmallEmphasized.rubik(FontWeight.Medium),
+        labelLargeEmphasized = base.labelLargeEmphasized.rubik(FontWeight.SemiBold),
+        labelMediumEmphasized = base.labelMediumEmphasized.rubik(FontWeight.SemiBold),
+        labelSmallEmphasized = base.labelSmallEmphasized.rubik(FontWeight.SemiBold),
     )
 }
-private val ArabicTypography = Typography(
-    displayLarge = DefaultTypography.displayLarge.copy(letterSpacing = 0.sp),
-    displayMedium = DefaultTypography.displayMedium.copy(letterSpacing = 0.sp),
-    displaySmall = DefaultTypography.displaySmall.copy(letterSpacing = 0.sp),
-    headlineLarge = DefaultTypography.headlineLarge.copy(letterSpacing = 0.sp),
-    headlineMedium = DefaultTypography.headlineMedium.copy(letterSpacing = 0.sp),
-    headlineSmall = DefaultTypography.headlineSmall.copy(letterSpacing = 0.sp),
-    titleLarge = DefaultTypography.titleLarge.copy(letterSpacing = 0.sp),
-    titleMedium = DefaultTypography.titleMedium.copy(letterSpacing = 0.sp),
-    titleSmall = DefaultTypography.titleSmall.copy(letterSpacing = 0.sp),
-    bodyLarge = DefaultTypography.bodyLarge.copy(letterSpacing = 0.sp),
-    bodyMedium = DefaultTypography.bodyMedium.copy(letterSpacing = 0.sp),
-    bodySmall = DefaultTypography.bodySmall.copy(letterSpacing = 0.sp),
-    labelLarge = DefaultTypography.labelLarge.copy(letterSpacing = 0.sp),
-    labelMedium = DefaultTypography.labelMedium.copy(letterSpacing = 0.sp),
-    labelSmall = DefaultTypography.labelSmall.copy(letterSpacing = 0.sp),
-)
+
+private fun TextStyle.unspaced() = copy(letterSpacing = 0.sp)
+
+private val ArabicTypography = DefaultTypography.let { base ->
+    base.copy(
+        displayLarge = base.displayLarge.unspaced(),
+        displayMedium = base.displayMedium.unspaced(),
+        displaySmall = base.displaySmall.unspaced(),
+        headlineLarge = base.headlineLarge.unspaced(),
+        headlineMedium = base.headlineMedium.unspaced(),
+        headlineSmall = base.headlineSmall.unspaced(),
+        titleLarge = base.titleLarge.unspaced(),
+        titleMedium = base.titleMedium.unspaced(),
+        titleSmall = base.titleSmall.unspaced(),
+        bodyLarge = base.bodyLarge.unspaced(),
+        bodyMedium = base.bodyMedium.unspaced(),
+        bodySmall = base.bodySmall.unspaced(),
+        labelLarge = base.labelLarge.unspaced(),
+        labelMedium = base.labelMedium.unspaced(),
+        labelSmall = base.labelSmall.unspaced(),
+        displayLargeEmphasized = base.displayLargeEmphasized.unspaced(),
+        displayMediumEmphasized = base.displayMediumEmphasized.unspaced(),
+        displaySmallEmphasized = base.displaySmallEmphasized.unspaced(),
+        headlineLargeEmphasized = base.headlineLargeEmphasized.unspaced(),
+        headlineMediumEmphasized = base.headlineMediumEmphasized.unspaced(),
+        headlineSmallEmphasized = base.headlineSmallEmphasized.unspaced(),
+        titleLargeEmphasized = base.titleLargeEmphasized.unspaced(),
+        titleMediumEmphasized = base.titleMediumEmphasized.unspaced(),
+        titleSmallEmphasized = base.titleSmallEmphasized.unspaced(),
+        bodyLargeEmphasized = base.bodyLargeEmphasized.unspaced(),
+        bodyMediumEmphasized = base.bodyMediumEmphasized.unspaced(),
+        bodySmallEmphasized = base.bodySmallEmphasized.unspaced(),
+        labelLargeEmphasized = base.labelLargeEmphasized.unspaced(),
+        labelMediumEmphasized = base.labelMediumEmphasized.unspaced(),
+        labelSmallEmphasized = base.labelSmallEmphasized.unspaced(),
+    )
+}
+
 internal fun resolveTypography(language: String): Typography =
     if (language == "ar") ArabicTypography else DefaultTypography
 
 internal val MjDisplayFont: FontFamily get() = Rubik
-private val StandardShapes = Shapes()
+
+internal val MjExpressiveShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(32.dp),
+)
 
 @Composable
 fun MjGalleryTheme(
@@ -96,10 +153,11 @@ fun MjGalleryTheme(
     val dark = resolveDarkTheme(themeMode, isSystemInDarkTheme())
     val colors = resolveColorScheme(palette, dark)
     val typography = resolveTypography(LocalConfiguration.current.locales[0].language)
-    MaterialTheme(
+    MaterialExpressiveTheme(
         colorScheme = colors,
+        motionScheme = MotionScheme.expressive(),
+        shapes = MjExpressiveShapes,
         typography = typography,
-        shapes = StandardShapes,
         content = content,
     )
 }
