@@ -1,15 +1,8 @@
-package com.mudlej.mjgallery.media.edit.gif
+package com.mudlej.mjgallery.media.edit
 
 import android.graphics.Bitmap
 import android.os.Looper
 import android.os.SystemClock
-import com.mudlej.mjgallery.media.edit.AnimatedClock
-import com.mudlej.mjgallery.media.edit.AnimatedEditSession
-import com.mudlej.mjgallery.media.edit.AnimatedFrame
-import com.mudlej.mjgallery.media.edit.AnimatedPlayhead
-import com.mudlej.mjgallery.media.edit.AnimatedSource
-import com.mudlej.mjgallery.media.edit.ListedFrames
-import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import java.io.Closeable
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
@@ -32,18 +25,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal fun interface AnimatedPictures {
+    fun picture(index: Int): IntArray?
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class GifPreviewSession(
-    private val bytes: GifBytes,
-    private val facts: GifFacts,
+internal class AnimatedPreviewSession(
+    private val width: Int,
+    private val height: Int,
+    private val pictures: AnimatedPictures,
+    private val strip: () -> AnimatedPictures,
     override val frames: ListedFrames,
     override val source: AnimatedSource,
     private val file: Closeable,
-    snapshotBytes: Long,
 ) : AnimatedEditSession {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val worker: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
-    private val pictures = GifPictures(bytes, facts, snapshotBytes)
     private val playhead = AnimatedPlayhead(AnimatedClock(frames), SystemClock::elapsedRealtime)
     private val state = MutableStateFlow(PreviewPlayback())
     override val playback: StateFlow<PreviewPlayback> = state.asStateFlow()
@@ -62,9 +59,9 @@ internal class GifPreviewSession(
 
     private suspend fun render(index: Int) {
         if (closed) return
-        val pixels = pictures.picture(index).getOrNull() ?: return
-        val bitmap = buffers[turn] ?: Bitmap.createBitmap(facts.width, facts.height, Bitmap.Config.ARGB_8888).also { buffers[turn] = it }
-        bitmap.setPixels(pixels, 0, facts.width, 0, 0, facts.width, facts.height)
+        val pixels = pictures.picture(index) ?: return
+        val bitmap = buffers[turn] ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { buffers[turn] = it }
+        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
         turn = (turn + 1) % buffers.size
         currentCoroutineContext().ensureActive()
         shown.value = AnimatedFrame(bitmap, index)
@@ -111,16 +108,16 @@ internal class GifPreviewSession(
         if (timesUs.isEmpty() || heightPx <= 0 || closed) return emptyList()
         return withContext(Dispatchers.Default) {
             val clock = AnimatedClock(frames)
-            val strip = GifPictures(bytes, facts)
-            val width = max(1, (heightPx.toDouble() * facts.width / facts.height).roundToInt())
-            val full = Bitmap.createBitmap(facts.width, facts.height, Bitmap.Config.ARGB_8888)
+            val strip = strip()
+            val thumbWidth = max(1, (heightPx.toDouble() * width / height).roundToInt())
+            val full = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val made = ArrayList<Bitmap>(timesUs.size)
             try {
                 for (time in timesUs) {
                     currentCoroutineContext().ensureActive()
-                    val pixels = strip.picture(clock.frameAt(time / 1000)).getOrNull() ?: break
-                    full.setPixels(pixels, 0, facts.width, 0, 0, facts.width, facts.height)
-                    made += Bitmap.createScaledBitmap(full, width, heightPx, true)
+                    val pixels = strip.picture(clock.frameAt(time / 1000)) ?: break
+                    full.setPixels(pixels, 0, width, 0, 0, width, height)
+                    made += Bitmap.createScaledBitmap(full, thumbWidth, heightPx, true)
                 }
                 made
             } catch (failure: Throwable) {

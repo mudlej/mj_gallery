@@ -1,13 +1,7 @@
 package com.mudlej.mjgallery.media
 
 import android.content.Context
-import android.content.res.AssetFileDescriptor
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.os.SystemClock
-import android.os.ParcelFileDescriptor
 import android.view.Choreographer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -18,12 +12,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -40,12 +30,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaTile
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.Closeable
-import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.ceil
-import kotlin.math.max
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -65,9 +51,6 @@ import me.saket.telephoto.zoomable.DoubleClickToZoomListener
 import me.saket.telephoto.zoomable.ZoomSpec
 import me.saket.telephoto.zoomable.rememberZoomableState
 import me.saket.telephoto.zoomable.zoomable
-import pl.droidsonroids.gif.GifDecoder
-import pl.droidsonroids.gif.GifOptions
-import pl.droidsonroids.gif.InputSource
 
 data class ViewerGifState(
     val key: MediaKey? = null,
@@ -85,6 +68,11 @@ data class ViewerGifState(
 fun MediaTile.isGif(): Boolean = key.kind == com.mudlej.mjgallery.domain.media.MediaKind.IMAGE &&
     mimeType.equals("image/gif", ignoreCase = true)
 
+fun MediaTile.isWebp(): Boolean = key.kind == com.mudlej.mjgallery.domain.media.MediaKind.IMAGE &&
+    mimeType.equals("image/webp", ignoreCase = true)
+
+fun MediaTile.mayAnimate(): Boolean = isGif() || isWebp()
+
 @Singleton
 internal class ViewerGifFactory @Inject constructor(@ApplicationContext private val context: Context) : AnimatedMediaEngineFactory {
     private val decoderDispatcher = Dispatchers.IO.limitedParallelism(1)
@@ -101,7 +89,7 @@ internal class ViewerGif(
     override val state = mutableState.asStateFlow()
     private var selected: MediaTile? = null
     private var viewport = 0 to 0
-    private var prepared: Prepared? = null
+    private var prepared: ViewerAnimationFrames? = null
     private var prepareJob: Job? = null
     private var playbackJob: Job? = null
     private var seekJob: Job? = null
@@ -130,7 +118,7 @@ internal class ViewerGif(
         if (viewport == (width to height) && prepareJob?.isActive == true) return
         val previous = prepared
         viewport = width to height
-        if (previous != null && sampleSize(previous.timeline, width, height) == previous.sample) {
+        if (previous != null && previous.fits(width, height)) {
             if (prepareJob?.isActive == true) { callbacks.advance(); prepareJob?.cancel() }
             resumeIfEligible()
             return
@@ -143,7 +131,7 @@ internal class ViewerGif(
         val request = callbacks.generation
         val position = state.value.positionMs
         prepareJob = scope.launch {
-            var produced: Prepared? = null
+            var produced: ViewerAnimationFrames? = null
             var accepted = false
             try {
                 withContext(NonCancellable) { previousPreparation?.join() }
@@ -405,135 +393,15 @@ internal class ViewerGif(
         seekJob?.cancel(); seekJob = null
     }
 
-    private fun prepare(source: MediaTile, width: Int, height: Int, position: Long, reservedBytes: Long): PrepareOutcome {
-        var decoder: GifDecoder? = null
-        val buffers = ArrayList<Bitmap>(3)
-        var accepted = false
-        return try {
-            val asset = context.contentResolver.openAssetFileDescriptor(source.viewerUri(), "r")
-                ?: return PrepareOutcome.Failed(GifFailure.UNAVAILABLE)
-            val outcome = asset.use {
-                asset.createInputStream().use { input ->
-                    val timeline = GifTimeline.read(input)
-                    val parsed = timeline.getOrNull() ?: return PrepareOutcome.Failed(timeline.leftOrNull()!!)
-                    if (!parsed.animated) return PrepareOutcome.Static
-                    val sample = sampleSize(parsed, width, height)
-                    val pixels = max(1, parsed.width / sample).toLong() * max(1, parsed.height / sample)
-                    if (reservedBytes + pixels * 16 + parsed.maxFramePixels > MAX_GIF_ALLOCATION_BYTES)
-                        return PrepareOutcome.Failed(GifFailure.TOO_LARGE)
-                    AssetFileDescriptor(ParcelFileDescriptor.dup(asset.fileDescriptor), asset.startOffset,
-                        asset.declaredLength).use { nativeSource ->
-                        decoder = GifDecoder(InputSource.AssetFileDescriptorSource(nativeSource),
-                            GifOptions().apply { setInSampleSize(sample) })
-                    }
-                    val opened = checkNotNull(decoder)
-                    if (opened.numberOfFrames != parsed.durationsMs.size ||
-                        opened.width != max(1, parsed.width / sample) || opened.height != max(1, parsed.height / sample))
-                        return PrepareOutcome.Failed(GifFailure.UNSUPPORTED)
-                    val allocation = maxOf(opened.allocationByteCount, parsed.maxFramePixels + pixels * 4) + pixels * 12
-                    if (reservedBytes + allocation > MAX_GIF_ALLOCATION_BYTES)
-                        return PrepareOutcome.Failed(GifFailure.TOO_LARGE)
-                    repeat(3) { buffers += Bitmap.createBitmap(opened.width, opened.height, Bitmap.Config.ARGB_8888) }
-                    val value = Prepared(parsed, sample, allocation, opened, buffers[0], arrayOf(buffers[1], buffers[2]))
-                    value.seek(parsed.frameAt(position))
-                    PrepareOutcome.Ready(value)
-                }
-            }
-            accepted = outcome is PrepareOutcome.Ready
-            outcome
-        } catch (_: IOException) {
-            PrepareOutcome.Failed(GifFailure.UNAVAILABLE)
-        } catch (_: SecurityException) {
-            PrepareOutcome.Failed(GifFailure.UNAVAILABLE)
-        } finally {
-            if (!accepted) {
-                decoder?.recycle()
-                buffers.forEach(Bitmap::recycle)
-            }
-        }
-    }
+    private fun prepare(source: MediaTile, width: Int, height: Int, position: Long, reservedBytes: Long): PrepareOutcome =
+        if (source.isGif()) prepareGif(context, source, width, height, position, reservedBytes)
+        else prepareWebp(context, source, position, reservedBytes)
 
     private fun draw(scope: DrawScope) {
         prepared?.draw(scope)
     }
 
-    private class Prepared(
-        val timeline: GifTimeline,
-        val sample: Int,
-        val allocationBytes: Long,
-        private val decoder: GifDecoder,
-        private val decodeBuffer: Bitmap,
-        private val displayBuffers: Array<Bitmap>,
-    ) : Closeable {
-        private val lock = Any()
-        private var displayIndex = 0
-        var currentFrame = -1
-            private set
-        private var closed = false
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private val canvases = displayBuffers.map(::Canvas)
-        private val images = displayBuffers.map(Bitmap::asImageBitmap)
-
-        fun decode(frame: Int) {
-            if (closed || frame == currentFrame) return
-            decoder.seekToFrame(frame, decodeBuffer)
-            publish(frame)
-        }
-
-        fun seek(frame: Int) {
-            if (closed) return
-            decoder.seekToFrame(0, decodeBuffer)
-            if (frame > 0) decoder.seekToFrame(frame, decodeBuffer)
-            publish(frame)
-        }
-
-        private fun publish(frame: Int) {
-            val next = 1 - displayIndex
-            canvases[next].apply {
-                drawColor(Color.TRANSPARENT, android.graphics.PorterDuff.Mode.CLEAR)
-                drawBitmap(decodeBuffer, 0f, 0f, paint)
-            }
-            synchronized(lock) {
-                if (closed) return
-                displayIndex = next
-                currentFrame = frame
-            }
-        }
-
-        fun draw(scope: DrawScope) = synchronized(lock) {
-            val width = scope.size.width.toInt()
-            val height = scope.size.height.toInt()
-            if (closed || width <= 0 || height <= 0) return@synchronized
-            val bitmap = displayBuffers[displayIndex]
-            val scale = minOf(width.toFloat() / bitmap.width, height.toFloat() / bitmap.height)
-            val drawWidth = (bitmap.width * scale).toInt()
-            val drawHeight = (bitmap.height * scale).toInt()
-            val left = (width - drawWidth) / 2
-            val top = (height - drawHeight) / 2
-            scope.drawImage(images[displayIndex], dstOffset = IntOffset(left, top),
-                dstSize = IntSize(drawWidth, drawHeight), filterQuality = FilterQuality.Medium)
-        }
-
-        override fun close() = synchronized(lock) {
-            if (closed) return@synchronized
-            closed = true
-            decoder.recycle()
-            decodeBuffer.recycle()
-            displayBuffers.forEach(Bitmap::recycle)
-        }
-    }
-
-    private sealed interface PrepareOutcome {
-        data object Static : PrepareOutcome
-        data class Ready(val value: Prepared) : PrepareOutcome
-        data class Failed(val reason: GifFailure) : PrepareOutcome
-    }
-
     private companion object {
-        const val MAX_GIF_ALLOCATION_BYTES = 64L * 1024 * 1024
-        fun sampleSize(timeline: GifTimeline, width: Int, height: Int): Int = max(1,
-            max(ceil(timeline.width.toDouble() / width).toInt(), ceil(timeline.height.toDouble() / height).toInt()))
-            .coerceAtMost(Character.MAX_VALUE.code)
         fun sameSource(left: MediaTile?, right: MediaTile?): Boolean = left?.key == right?.key &&
             left?.generationModified == right?.generationModified && left?.size == right?.size
     }

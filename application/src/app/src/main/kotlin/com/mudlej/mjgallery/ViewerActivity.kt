@@ -128,7 +128,7 @@ class ViewerActivity : AppCompatActivity() {
                                     onDetails = details::show,
                                     onEdit = ::edit,
                                     editable = ::editable,
-                                    animatedEditable = eligibility::animatedEditable)
+                                    animatedEditable = eligibility::canEdit)
                                 SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                             }
                             com.mudlej.mjgallery.feature.browse.MediaTransferBar(transfers, destination = null)

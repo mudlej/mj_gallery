@@ -95,6 +95,7 @@ def run_strict_lifecycle(project_root: Path) -> subprocess.CompletedProcess[str]
             "-p",
             str(project_root),
             *DEPENDENCY_INPUT_TASKS,
+            f"-Pmj.libwebp.inputs={ROOT.parent / 'source-inputs'}",
             "--dependency-verification",
             "strict",
             "--no-daemon",
@@ -130,7 +131,7 @@ def require_process_failed(
 
 
 def copy_project_for_resolution(destination: Path) -> None:
-    ignored = shutil.ignore_patterns(".git", ".gradle", "build", "archived", "__pycache__")
+    ignored = shutil.ignore_patterns(".git", ".gradle", ".cxx", "build", "archived", "__pycache__")
     shutil.copytree(ROOT, destination, ignore=ignored)
 
 
@@ -294,6 +295,90 @@ def check_toolchain_manifest_mutations(root: Path) -> None:
             os.environ["ANDROID_HOME"] = old_home
 
 
+LIBWEBP_ADMISSION_FILES = (
+    "supply-chain", "LICENSES", "fdroid/source-inputs.yml", "src/media/build.gradle.kts", "src/media/src/main/cpp",
+    "src/media/src/main/kotlin/com/mudlej/mjgallery/media/webp/WebpNative.kt",
+)
+
+
+def check_libwebp_admission_mutations(temporary: Path) -> None:
+    def fresh(name: str) -> Path:
+        target = temporary / f"libwebp-{name}"
+        for relative in LIBWEBP_ADMISSION_FILES:
+            source = ROOT / relative
+            destination = target / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if source.is_dir():
+                shutil.copytree(source, destination, ignore=shutil.ignore_patterns(".cxx", "build"))
+            else:
+                shutil.copy2(source, destination)
+        return target
+
+    def component(policy_root: Path) -> dict:
+        manifest = json.loads((policy_root / "supply-chain/native-sources.json").read_text(encoding="utf-8"))
+        return next(item for item in manifest["components"] if item["name"] == "libwebp")
+
+    def edit(path: Path, old: str, new: str) -> None:
+        text = path.read_text(encoding="utf-8")
+        if old not in text:
+            raise AssertionError(f"mutation anchor missing in {path}: {old}")
+        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+    def edit_manifest(policy_root: Path, change) -> None:
+        path = policy_root / "supply-chain/native-sources.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        change(next(item for item in manifest["components"] if item["name"] == "libwebp"))
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    reviewed = fresh("reviewed")
+    supply.check_libwebp_source(reviewed, component(reviewed))
+    supply.check_native_source(reviewed, require_generated=False)
+    abi_path = "lib/x86_64/libmjwebp.so"
+    mutations = (
+        ("changed COPYING", lambda r: edit(r / "supply-chain/libwebp/COPYING", "Google Inc.", "Google LLC"), "differ from upstream"),
+        ("notice without PATENTS", lambda r: edit(r / "LICENSES/libwebp.txt", "Additional IP Rights Grant", "Grant"), "carry COPYING and PATENTS"),
+        ("version script exports everything", lambda r: edit(r / "src/media/src/main/cpp/mjwebp.map", "local:", "global2:"), "version script"),
+        ("extra JNI export", lambda r: edit(r / "src/media/src/main/cpp/mj_webp_jni.cpp", 'extern "C" JNIEXPORT void JNICALL\n',
+            'extern "C" JNIEXPORT void JNICALL\nJava_com_mudlej_mjgallery_media_webp_WebpNative_peek(JNIEnv*, jclass) {}\nextern "C" JNIEXPORT void JNICALL\n'),
+            "bridge exports differ"),
+        ("private libwebp header", lambda r: edit(r / "src/media/src/main/cpp/mj_webp_jni.cpp", '#include "webp/encode.h"',
+            '#include "webp/encode.h"\n#include "src/dec/vp8i_dec.h"'), "non-public headers"),
+        ("no 16 KiB pages", lambda r: edit(r / "src/media/src/main/cpp/CMakeLists.txt", "-Wl,-z,max-page-size=16384", "-Wl,-z,max-page-size=4096"),
+            "CMake build lost"),
+        ("CMake download", lambda r: edit(r / "src/media/src/main/cpp/CMakeLists.txt", "add_library(mjwebp", "include(FetchContent)\nadd_library(mjwebp"),
+            "must not use FetchContent"),
+        ("debug information in release", lambda r: edit(r / "src/media/src/main/cpp/CMakeLists.txt", '"$<$<NOT:$<CONFIG:Debug>>:-g0>"', ""),
+            "CMake build lost"),
+        ("unverified source tree", lambda r: (r / "src/media/build.gradle.kts").write_text(
+            (r / "src/media/build.gradle.kts").read_text(encoding="utf-8").replace("verifyLibwebpSource", "skipLibwebpSource"), encoding="utf-8"),
+            "media native build lost"),
+        ("other NDK", lambda r: edit(r / "src/media/build.gradle.kts", 'ndkVersion = "28.2.13676358"', 'ndkVersion = "29.0.14206865"'),
+            "media native build lost"),
+        ("changed library bytes", lambda r: edit(r / "supply-chain/native-runtime-allowlist.txt", component(r)["nativeLibraries"][abi_path],
+            "f" * 64), "allowlist/provenance mismatch"),
+        ("missing ABI", lambda r: edit_manifest(r, lambda c: c["nativeLibraries"].pop(abi_path)), "native ABI inventory mismatch"),
+        ("not declared as source-built", lambda r: edit_manifest(r, lambda c: c.update(packagedFromSource=False)), "packaged from source"),
+        ("a patch", lambda r: edit_manifest(r, lambda c: c.update(patches=["0001.patch"])), "patches must be empty"),
+        ("patch series entry", lambda r: (r / "supply-chain/libwebp/patches/series").write_text("0001.patch\n", encoding="utf-8"),
+            "patch series is not empty"),
+        ("mux library compiled", lambda r: edit_manifest(r, lambda c: c["compiledLibraries"].append("libwebpmux")), "compiled library set changed"),
+        ("extra needed library", lambda r: edit_manifest(r, lambda c: c["jni"]["needed"].append("liblog.so")), "JNI boundary changed"),
+        ("other archive", lambda r: edit_manifest(r, lambda c: c.update(sha256="0" * 64)), "source checksum mismatch"),
+        ("other NDK pin", lambda r: edit_manifest(r, lambda c: c["android"].update(ndk="29.0.14206865")), "native tool pins mismatch"),
+        ("F-Droid build-time network", lambda r: edit(r / "fdroid/source-inputs.yml", "buildTimeNetwork: false", "buildTimeNetwork: true"),
+            "F-Droid libwebp declaration lost"),
+        ("missing rebuild contract", lambda r: (r / "supply-chain/libwebp/BUILDING.md").unlink(), "build recipe missing"),
+    )
+    for label, mutate, message in mutations:
+        mutated = fresh(label.replace(" ", "-"))
+        mutate(mutated)
+        must_fail(f"libwebp admission: {label}", lambda r=mutated: supply.check_libwebp_source(r, component(r)), supply.PolicyError, message)
+    archive = fresh("committed-static-archive")
+    (archive / "src/media/libwebp.a").write_bytes(b"!<arch>\n")
+    must_fail("libwebp admission: committed static archive", lambda: supply.check_native_source(archive, require_generated=False),
+        supply.PolicyError, "unreviewed source/binary archive committed")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Exercise controlled supply-chain policy mutations")
     parser.add_argument("--python-only", action="store_true", help="Run Python policy controls without embedded Gradle builds")
@@ -315,6 +400,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="mj-policy-mutations-") as temporary:
         root = Path(temporary)
         check_toolchain_manifest_mutations(root)
+        check_libwebp_admission_mutations(root)
         native_header = "entry\tsha256\tcompressedBytes\tuncompressedBytes\n"
         native_row = "lib/arm64-v8a/libfixture.so\t" + ("a" * 64) + "\t128\t128\n"
         expected_native = root / "release-native.tsv"
@@ -907,14 +993,34 @@ def main() -> None:
         ):
             bom["dependencies"] = edges
             sbom.write_text(json.dumps(bom), encoding="utf-8")
-            must_fail(label, lambda: apk_policy.check_reconciliation(dependency, licenses, sbom, set()), apk_policy.ApkPolicyError)
+            must_fail(label, lambda: apk_policy.check_reconciliation(dependency, licenses, sbom, set(), set()), apk_policy.ApkPolicyError)
         bom["dependencies"] = [{"ref": app_ref, "dependsOn": [component_ref]}, {"ref": component_ref, "dependsOn": []}]
         sbom.write_text(json.dumps(bom), encoding="utf-8")
-        apk_policy.check_reconciliation(dependency, licenses, sbom, set())
+        apk_policy.check_reconciliation(dependency, licenses, sbom, set(), set())
+        must_fail("packaged native source component missing from licenses",
+            lambda: apk_policy.check_reconciliation(dependency, licenses, sbom, set(), {"w:webp:1"}),
+            apk_policy.ApkPolicyError, "native source components missing from license inventory")
+        licenses.write_text("coordinate\tlicense\tcopyright\tsource\tlicenseText\ng:n:1\tMIT\tc\ts\tt\nw:webp:1\tBSD-3-Clause\tc\ts\tt\n", encoding="utf-8")
+        must_fail("packaged native source component missing from SBOM",
+            lambda: apk_policy.check_reconciliation(dependency, licenses, sbom, set(), {"w:webp:1"}),
+            apk_policy.ApkPolicyError, "dependency/SBOM mismatch")
+        must_fail("native source licensed as a Maven dependency",
+            lambda: apk_policy.check_reconciliation(dependency, licenses, sbom, set(), set()),
+            apk_policy.ApkPolicyError, "dependency/license inventory mismatch")
+        native_ref = "pkg:generic/webp@1?download_url=s"
+        native_bom = json.loads(json.dumps(bom))
+        native_bom["components"].insert(0, {"type": "library", "bom-ref": native_ref, "group": "w", "name": "webp", "version": "1"})
+        native_bom["dependencies"] = [{"ref": app_ref, "dependsOn": [native_ref, component_ref]}, {"ref": native_ref, "dependsOn": []},
+            {"ref": component_ref, "dependsOn": []}]
+        sbom.write_text(json.dumps(native_bom), encoding="utf-8")
+        apk_policy.check_reconciliation(dependency, licenses, sbom, set(), {"w:webp:1"})
+        if apk_policy.native_source_coordinates() != {"org.webmproject:libwebp:1.6.0"}:
+            raise AssertionError("reviewed native source coordinates changed")
+        sbom.write_text(json.dumps(bom), encoding="utf-8")
         licenses.write_text("coordinate\tlicense\tcopyright\tsource\tlicenseText\nf:font:1\tOFL-1.1\tc\ts\tt\ng:n:1\tMIT\tc\ts\tt\n", encoding="utf-8")
-        must_fail("bundled asset missing from SBOM", lambda: apk_policy.check_reconciliation(dependency, licenses, sbom, {"f:font:1"}),
+        must_fail("bundled asset missing from SBOM", lambda: apk_policy.check_reconciliation(dependency, licenses, sbom, {"f:font:1"}, set()),
             apk_policy.ApkPolicyError, "bundled asset/SBOM mismatch")
-        must_fail("bundled asset missing from licenses", lambda: apk_policy.check_reconciliation(dependency, licenses, sbom, {"f:font:2"}),
+        must_fail("bundled asset missing from licenses", lambda: apk_policy.check_reconciliation(dependency, licenses, sbom, {"f:font:2"}, set()),
             apk_policy.ApkPolicyError, "bundled assets missing from license inventory")
 
         profile_root = root / "profile"

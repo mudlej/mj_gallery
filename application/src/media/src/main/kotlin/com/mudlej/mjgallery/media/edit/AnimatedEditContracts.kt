@@ -8,6 +8,7 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import kotlinx.coroutines.flow.StateFlow
 
 const val GIF_MIME_TYPE = "image/gif"
+const val WEBP_MIME_TYPE = "image/webp"
 
 enum class AnimatedFailure { UNREADABLE, MALFORMED, UNSUPPORTED, TOO_LARGE, NOT_ANIMATED, NO_MEMORY }
 
@@ -27,6 +28,9 @@ interface AnimatedEditSession : TrimPreview, AutoCloseable {
 
 interface AnimatedEditEngine {
     fun supports(mimeType: String): Boolean
+
+    suspend fun opens(subject: EditSubject): Boolean = subject.kind == com.mudlej.mjgallery.domain.media.MediaKind.IMAGE &&
+        supports(subject.mimeType)
 
     suspend fun probe(subject: EditSubject): Either<AnimatedFailure, AnimatedSource>
 

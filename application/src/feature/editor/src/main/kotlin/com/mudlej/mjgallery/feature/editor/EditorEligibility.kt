@@ -11,30 +11,40 @@ import javax.inject.Singleton
 class EditorEligibility @Inject constructor(private val animated: AnimatedEditEngine) {
     private data class Version(val source: Any, val generation: Long, val size: Long)
 
-    private val known = object : LinkedHashMap<Version, Boolean>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Version, Boolean>) = size > REMEMBERED
-    }
+    private val opens = remembered()
+    private val known = remembered()
 
     suspend fun canEdit(item: MediaTile): Boolean = canEdit(EditSubject.Library(item))
 
-    suspend fun canEdit(subject: EditSubject): Boolean = editable(subject) || animatedEditable(subject)
+    suspend fun canEdit(subject: EditSubject): Boolean = if (animatedEditor(subject)) animatedEditable(subject) else editable(subject)
 
-    fun animatedEditor(item: MediaTile): Boolean = animatedEditor(EditSubject.Library(item))
+    suspend fun animatedEditor(item: MediaTile): Boolean = animatedEditor(EditSubject.Library(item))
 
-    fun animatedEditor(subject: EditSubject): Boolean = subject.kind == MediaKind.IMAGE && animated.supports(subject.mimeType)
+    suspend fun animatedEditor(subject: EditSubject): Boolean {
+        if (subject.kind != MediaKind.IMAGE || !animated.supports(subject.mimeType)) return false
+        return answer(opens, subject) { animated.opens(subject) }
+    }
 
     suspend fun animatedEditable(item: MediaTile): Boolean = animatedEditable(EditSubject.Library(item))
 
     suspend fun animatedEditable(subject: EditSubject): Boolean {
         if (!animatedEditor(subject)) return false
+        return answer(known, subject) { animated.probe(subject).isRight() }
+    }
+
+    private suspend fun answer(cache: LinkedHashMap<Version, Boolean>, subject: EditSubject, compute: suspend () -> Boolean): Boolean {
         val version = when (subject) {
             is EditSubject.Library -> Version(subject.tile.key, subject.tile.generationModified, subject.tile.size)
             is EditSubject.Imported -> Version(subject.path, subject.modifiedMillis, subject.size)
         }
-        synchronized(known) { known[version] }?.let { return it }
-        val answer = animated.probe(subject).isRight()
-        synchronized(known) { known[version] = answer }
+        synchronized(cache) { cache[version] }?.let { return it }
+        val answer = compute()
+        synchronized(cache) { cache[version] = answer }
         return answer
+    }
+
+    private fun remembered() = object : LinkedHashMap<Version, Boolean>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Version, Boolean>) = size > REMEMBERED
     }
 
     private companion object {

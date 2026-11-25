@@ -13,6 +13,8 @@ import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.media.edit.AnimatedEditEngine
 import com.mudlej.mjgallery.media.edit.AnimatedEditSession
 import com.mudlej.mjgallery.media.edit.AnimatedFailure
+import com.mudlej.mjgallery.media.edit.AnimatedPictures
+import com.mudlej.mjgallery.media.edit.AnimatedPreviewSession
 import com.mudlej.mjgallery.media.edit.AnimatedSource
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditFailure
@@ -23,11 +25,7 @@ import com.mudlej.mjgallery.media.edit.ListedFrames
 import com.mudlej.mjgallery.media.edit.StagedEdit
 import com.mudlej.mjgallery.media.privacy.ImageContainer
 import com.mudlej.mjgallery.media.privacy.verifyCleanImage
-import dagger.Binds
-import dagger.Module
-import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
-import dagger.hilt.components.SingletonComponent
 import java.io.BufferedOutputStream
 import java.io.Closeable
 import java.io.File
@@ -82,7 +80,10 @@ internal class AndroidGifEditEngine @Inject constructor(
         val opened = opened(subject) ?: return@withContext AnimatedFailure.UNREADABLE.left()
         val session = try {
             facts(opened.bytes).map { (facts, frames) ->
-                GifPreviewSession(opened.bytes, facts, frames, describe(facts, frames), opened, snapshotBudget())
+                val pictures = GifPictures(opened.bytes, facts, snapshotBudget())
+                AnimatedPreviewSession(facts.width, facts.height, { pictures.picture(it).getOrNull() },
+                    { GifPictures(opened.bytes, facts).let { strip -> AnimatedPictures { strip.picture(it).getOrNull() } } },
+                    frames, describe(facts, frames), opened)
             }
         } catch (_: OutOfMemoryError) {
             AnimatedFailure.NO_MEMORY.left()
@@ -271,10 +272,4 @@ internal fun GifError.toEditFailure(): EditFailure = when (problem) {
     GifProblem.UNSUPPORTED, GifProblem.TOO_LARGE, GifProblem.NOT_ANIMATED -> EditFailure.UNSUPPORTED
     GifProblem.MISMATCH -> EditFailure.VERIFY_FAILED
     else -> EditFailure.UNREADABLE
-}
-
-@Module
-@InstallIn(SingletonComponent::class)
-internal abstract class AnimatedEditModule {
-    @Binds abstract fun bindAnimatedEditEngine(engine: AndroidGifEditEngine): AnimatedEditEngine
 }

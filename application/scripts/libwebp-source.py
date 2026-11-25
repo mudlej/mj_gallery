@@ -115,7 +115,7 @@ def verify(archive_path: Path, source_tree: Path) -> None:
     series = Path(__file__).resolve().parents[1] / "supply-chain/libwebp/patches/series"
     active = [line for line in series.read_text(encoding="utf-8").splitlines() if line.strip() and not line.lstrip().startswith("#")]
     if active:
-        raise SystemExit(f"Stage 0 libwebp patch series must be empty: {active}")
+        raise SystemExit(f"libwebp patch series must be empty: {active}")
     print(f"verified unmodified libwebp 1.6.0 source tree: {source_tree}")
 
 
@@ -128,7 +128,7 @@ def fetch(destination: Path) -> None:
     temporary = destination.with_name(f".{destination.name}.tmp")
     temporary.unlink(missing_ok=True)
     try:
-        request = urllib.request.Request(URL, headers={"User-Agent": "MJ-Gallery-source-input/1"})
+        request = urllib.request.Request(URL, headers={"User-Agent": "source-input-fetch/1"})
         with urllib.request.urlopen(request, timeout=120) as response, temporary.open("wb") as output:
             shutil.copyfileobj(response, output, 1024 * 1024)
         check_archive(temporary)

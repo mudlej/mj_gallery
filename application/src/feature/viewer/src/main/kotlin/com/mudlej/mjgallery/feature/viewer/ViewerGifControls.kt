@@ -15,6 +15,7 @@ internal fun ViewerGifControls(
     gif: AnimatedMediaEngine,
     visible: Boolean,
     modifier: Modifier = Modifier,
+    webp: Boolean = false,
 ) {
     val state by gif.state.collectAsStateWithLifecycle()
     ViewerPlaybackControls(
@@ -32,7 +33,7 @@ internal fun ViewerGifControls(
         modifier = modifier,
     ) {
         Text(
-            text = stringResource(R.string.viewer_gif_label),
+            text = stringResource(if (webp) R.string.viewer_webp_label else R.string.viewer_gif_label),
             color = Color.White,
             style = MaterialTheme.typography.labelLarge,
         )

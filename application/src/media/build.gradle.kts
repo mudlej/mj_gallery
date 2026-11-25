@@ -5,17 +5,58 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+val libwebpInputs: File = file(providers.gradleProperty("mj.libwebp.inputs").orElse(rootDir.resolve("../source-inputs").path).get())
+val libwebpArchive: File = libwebpInputs.resolve("libwebp-1.6.0.tar.gz")
+val libwebpTree: File = libwebpInputs.resolve("libwebp-1.6.0")
+val libwebpVerified = layout.buildDirectory.file("libwebp/verified-libwebp-1.6.0.txt")
+val verifyLibwebpSource by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Proves the libwebp source tree is the unmodified, checksum-verified 1.6.0 archive before CMake reads it."
+    val archive = libwebpArchive
+    val tree = libwebpTree
+    val stamp = libwebpVerified
+    inputs.files(archive).withPropertyName("archive")
+    inputs.files(fileTree(tree)).withPropertyName("tree")
+    outputs.file(stamp)
+    commandLine("python3", rootDir.resolve("scripts/libwebp-source.py").path, "verify", archive.path, tree.path)
+    doFirst {
+        if (!archive.isFile || !tree.isDirectory) {
+            throw GradleException("Missing libwebp 1.6.0 source input under ${archive.parent}; run `just libwebp-prepare` first")
+        }
+    }
+    doLast { stamp.get().asFile.writeText("verified ${archive.name} ${tree.name}\n") }
+}
+tasks.configureEach {
+    if (name.startsWith("configureCMake") || name.startsWith("buildCMake") || name.startsWith("externalNativeBuild")) {
+        dependsOn(verifyLibwebpSource)
+    }
+}
+
 android {
     namespace = "com.mudlej.mjgallery.media"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
     resourcePrefix = "media_"
 
+    ndkVersion = "28.2.13676358"
+
     defaultConfig {
         minSdk = 30
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+        }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DMJ_LIBWEBP_SOURCE=${libwebpTree.path}", "-DANDROID_STL=none")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 

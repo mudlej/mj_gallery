@@ -452,27 +452,86 @@ def check_native_source(root: Path, require_generated: bool = True) -> None:
         "invalid native source manifest",
     )
     check_gif_source(root, next(item for item in components if item["name"] == "android-gif-drawable"), require_generated)
-    component = next(item for item in components if item["name"] == "libwebp")
-    require(component["name"] == "libwebp" and component["version"] == "1.6.0", "libwebp must be pinned to 1.6.0")
-    require(component["sha256"] == LIBWEBP_SHA256, "libwebp source checksum mismatch")
-    require(component["sourceUrl"] == "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz", "libwebp official URL mismatch")
-    android = component["android"]
-    require(android["ndk"] == "28.2.13676358" and android["cmake"] == "3.22.1" and android["cppStandard"] == "17", "native tool pins mismatch")
-    require(android["abis"] == ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"], "native ABI order/set mismatch")
-    require(android["buildAtStage0"] is False and android["packagedAtStage0"] is False, "Stage 0 must not build/package libwebp JNI")
-    require(component["patches"] == [], "Stage 0 libwebp patches must be empty")
-    series = root / component["patchSeries"]
-    require(not [line for line in series.read_text(encoding="utf-8").splitlines() if line.strip() and not line.lstrip().startswith("#")], "libwebp patch series is not empty")
-    require((root / component["copying"]).is_file() and (root / component["patents"]).is_file(), "libwebp COPYING/PATENTS are missing")
+    check_libwebp_source(root, next(item for item in components if item["name"] == "libwebp"))
     forbidden = []
     for path in root.rglob("*"):
-        if not path.is_file() or "archived" in path.parts or "build" in path.parts or ".gradle" in path.parts:
+        if not path.is_file() or "archived" in path.parts or "build" in path.parts or ".gradle" in path.parts or ".cxx" in path.parts:
             continue
-        if path.suffix.lower() in {".so", ".aar", ".zip", ".tgz", ".gz"}:
+        if path.suffix.lower() in {".so", ".aar", ".zip", ".tgz", ".gz", ".a"}:
             forbidden.append(path.relative_to(root).as_posix())
         if path.suffix.lower() == ".jar" and path != root / "gradle/wrapper/gradle-wrapper.jar":
             forbidden.append(path.relative_to(root).as_posix())
     require(not forbidden, f"unreviewed source/binary archive committed: {forbidden}")
+
+
+LIBWEBP_COPYING_SHA256 = "5aec868f669e384a22372a4e8a1a6cd7d44c64cd451f960ca69cc170d1e13acf"
+LIBWEBP_PATENTS_SHA256 = "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c"
+LIBWEBP_EXPORTS = [
+    f"Java_com_mudlej_mjgallery_media_webp_WebpNative_{name}" for name in ("close", "decode", "encodeLossless", "frames", "open")
+]
+
+
+def check_libwebp_source(root: Path, component: dict) -> None:
+    require(component["version"] == "1.6.0" and component["coordinate"] == "org.webmproject:libwebp:1.6.0", "libwebp must be pinned to 1.6.0")
+    require(component["sha256"] == LIBWEBP_SHA256, "libwebp source checksum mismatch")
+    require(component["sourceUrl"] == "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz", "libwebp official URL mismatch")
+    require(component["archiveRoot"] == "libwebp-1.6.0" and component["spdxLicenseExpression"] == "BSD-3-Clause", "libwebp archive/license pin mismatch")
+    android = component["android"]
+    require(android == {
+        "ndk": "28.2.13676358", "cmake": "3.22.1", "cppStandard": "17", "stl": "none", "minSdk": 30,
+        "abis": ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"], "maxPageSize": 16384,
+    }, "native tool pins mismatch")
+    require(component["patches"] == [], "libwebp patches must be empty")
+    series = root / component["patchSeries"]
+    require(not [line for line in series.read_text(encoding="utf-8").splitlines() if line.strip() and not line.lstrip().startswith("#")], "libwebp patch series is not empty")
+    copying = root / component["copying"]
+    patents = root / component["patents"]
+    require(copying.is_file() and patents.is_file(), "libwebp COPYING/PATENTS are missing")
+    require(sha256(copying) == LIBWEBP_COPYING_SHA256 and sha256(patents) == LIBWEBP_PATENTS_SHA256, "libwebp COPYING/PATENTS differ from upstream")
+    notice = root / component["licenseText"]
+    require(component["licenseText"] == "LICENSES/libwebp.txt" and notice.is_file(), "libwebp packaged notice is missing")
+    notice_text = notice.read_text(encoding="utf-8")
+    require(copying.read_text(encoding="utf-8") in notice_text and patents.read_text(encoding="utf-8") in notice_text,
+            "libwebp packaged notice must carry COPYING and PATENTS in full")
+    require(bool(component.get("copyright")) and bool(component.get("updateOwner")) and (root / component["buildRecipe"]).is_file(),
+            "libwebp copyright/update owner/build recipe missing")
+    require(component["packagedFromSource"] is True, "libwebp must be declared as packaged from source")
+    require(component["compiledLibraries"] == ["sharpyuv", "webp", "webpdemux"], "libwebp compiled library set changed")
+    jni = component["jni"]
+    require(jni["library"] == "libmjwebp.so" and jni["needed"] == ["libc.so", "libm.so"] and jni["exports"] == LIBWEBP_EXPORTS,
+            "libwebp JNI boundary changed")
+    cmake = (root / jni["cmake"]).read_text(encoding="utf-8")
+    for needle in (
+        'add_subdirectory("${MJ_LIBWEBP_SOURCE}"', "EXCLUDE_FROM_ALL", "target_link_libraries(mjwebp PRIVATE webpdemux webp)",
+        "-Wl,-z,max-page-size=16384", "-Wl,--version-script=", "-Wl,--exclude-libs,ALL", '"-ffile-prefix-map=${MJ_LIBWEBP_SOURCE}=',
+        '"$<$<NOT:$<CONFIG:Debug>>:-g0>"', "WEBP_BUILD_LIBWEBPMUX", "WEBP_BUILD_EXTRAS",
+    ):
+        require(needle in cmake, f"libwebp CMake build lost: {needle}")
+    for forbidden_text in ("FetchContent", "ExternalProject", "file(DOWNLOAD", "patch", "find_package"):
+        require(forbidden_text not in cmake, f"libwebp CMake build must not use {forbidden_text}")
+    version_script = (root / jni["versionScript"]).read_text(encoding="utf-8").split()
+    require(version_script == ["{", "global:", "Java_com_mudlej_mjgallery_media_webp_WebpNative_*;", "local:", "*;", "};"],
+            "libwebp version script must export only the MJ JNI functions")
+    bridge = (root / jni["bridge"]).read_text(encoding="utf-8")
+    require(sorted(set(re.findall(r"\b(Java_com_mudlej_mjgallery_media_webp_WebpNative_\w+)\(", bridge))) == LIBWEBP_EXPORTS,
+            "libwebp JNI bridge exports differ from the declared boundary")
+    require(not re.search(r'#include\s*"(?!webp/(decode|demux|encode)\.h)', bridge), "libwebp JNI bridge includes non-public headers")
+    kotlin = (root / jni["kotlin"]).read_text(encoding="utf-8")
+    require('System.loadLibrary("mjwebp")' in kotlin and kotlin.count("external fun") == len(LIBWEBP_EXPORTS), "libwebp Kotlin boundary changed")
+    gradle = (root / "src/media/build.gradle.kts").read_text(encoding="utf-8")
+    for needle in ('ndkVersion = "28.2.13676358"', 'version = "3.22.1"', "verifyLibwebpSource", "-DANDROID_STL=none", "scripts/libwebp-source.py"):
+        require(needle in gradle, f"media native build lost: {needle}")
+    libraries = component["nativeLibraries"]
+    require(set(libraries) == {f"lib/{abi}/libmjwebp.so" for abi in android["abis"]}, "libwebp native ABI inventory mismatch")
+    allowlist = dict(
+        line.split("\t") for line in (root / "supply-chain/native-runtime-allowlist.txt").read_text().splitlines()
+        if line and not line.startswith("#")
+    )
+    require(all(re.fullmatch(r"[0-9a-f]{64}", digest) and allowlist.get(path) == digest for path, digest in libraries.items()),
+            "libwebp native allowlist/provenance mismatch")
+    fdroid = (root / "fdroid/source-inputs.yml").read_text(encoding="utf-8")
+    for needle in (f"sha256: {LIBWEBP_SHA256}", "packagedFromSource: true", "buildTimeNetwork: false", "ndk: 28.2.13676358", "cmake: 3.22.1"):
+        require(needle in fdroid, f"F-Droid libwebp declaration lost: {needle}")
 
 
 def check_gif_source(root: Path, component: dict, require_generated: bool = True) -> None:

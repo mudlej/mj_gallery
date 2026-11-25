@@ -60,8 +60,14 @@ class EditorActivity : AppCompatActivity() {
             inbox.touch(item)
             inbox.sweep(keep = item)
         }
+        lifecycleScope.launch {
+            val isAnimated = item.kind == MediaKind.IMAGE && eligibility.animatedEditor(item)
+            show(item, isAnimated)
+        }
+    }
+
+    private fun show(item: EditSubject, isAnimated: Boolean) {
         val isVideo = item.kind == MediaKind.VIDEO
-        val isAnimated = eligibility.animatedEditor(item)
         when {
             isVideo -> video.open(item)
             isAnimated -> animated.open(item)

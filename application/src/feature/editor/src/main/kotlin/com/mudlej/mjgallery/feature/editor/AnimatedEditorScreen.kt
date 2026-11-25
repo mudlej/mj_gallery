@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.media.edit.AnimatedClock
 import com.mudlej.mjgallery.media.edit.AnimatedEditSession
 import com.mudlej.mjgallery.media.edit.AnimatedFailure
+import com.mudlej.mjgallery.media.edit.WEBP_MIME_TYPE
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import kotlin.math.min
@@ -67,13 +68,24 @@ fun AnimatedEditorRoute(model: AnimatedEditorViewModel, onClose: (EditorResult?)
                 Text(stringResource(R.string.editor_animated_loading), textAlign = TextAlign.Center)
             }
             is AnimatedLoad.Failed -> EditorMessageScreen(model::requestClose) {
-                Text(stringResource(load.failure.text()), textAlign = TextAlign.Center, modifier = Modifier.testTag("editor-load-failure"))
+                val webp = state.item?.mimeType.equals(WEBP_MIME_TYPE, ignoreCase = true)
+                Text(stringResource(if (webp) load.failure.webpText() else load.failure.text()), textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("editor-load-failure"))
             }
             AnimatedLoad.Ready -> AnimatedWorkspace(state, model, controls)
         }
     }
     EditorCommitUi(state.commit, state.source?.let { SaveFacts(state.warnings, state.replace, video = false, state.replaceLocation, state.metadata) },
         state.confirmingDiscard, model)
+}
+
+private fun AnimatedFailure.webpText(): Int = when (this) {
+    AnimatedFailure.UNREADABLE -> R.string.editor_animated_webp_failed_unreadable
+    AnimatedFailure.MALFORMED -> R.string.editor_animated_webp_failed_malformed
+    AnimatedFailure.UNSUPPORTED -> R.string.editor_animated_webp_failed_unsupported
+    AnimatedFailure.TOO_LARGE -> R.string.editor_animated_webp_failed_too_large
+    AnimatedFailure.NOT_ANIMATED -> R.string.editor_animated_webp_failed_not_animated
+    AnimatedFailure.NO_MEMORY -> R.string.editor_animated_webp_failed_memory
 }
 
 private fun AnimatedFailure.text(): Int = when (this) {

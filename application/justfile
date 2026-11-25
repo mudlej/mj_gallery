@@ -196,6 +196,15 @@ timeline-perf-verify report:
 timeline-perf-parser-test:
     @python3 "{{ root }}/scripts/test-timeline-performance-verifier.py"
 
+# Fetch, extract and verify the libwebp source input where the build reads it ({{ root }}/../source-inputs); never called by Gradle/CMake.
+libwebp-prepare:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    inputs="{{ root }}/../source-inputs"
+    "{{ root }}/scripts/fetch-libwebp-source.sh" "$inputs/libwebp-1.6.0.tar.gz"
+    [[ -d "$inputs/libwebp-1.6.0" ]] || "{{ root }}/scripts/extract-libwebp-source.sh" "$inputs/libwebp-1.6.0.tar.gz" "$inputs/libwebp-1.6.0"
+    "{{ root }}/scripts/verify-libwebp-source.sh" "$inputs/libwebp-1.6.0.tar.gz" "$inputs/libwebp-1.6.0"
+
 # Fetch the reviewed libwebp source input; never called by Gradle/CMake.
 libwebp-fetch destination:
     @"{{ root }}/scripts/fetch-libwebp-source.sh" "{{ destination }}"

@@ -112,7 +112,7 @@ class EditInbox @Inject constructor(@ApplicationContext private val context: Con
         when (kind) {
             MediaKind.IMAGE -> {
                 val container = ImageContainer.sniff(channel) ?: return@use null
-                if (container == ImageContainer.WEBP && StillFormat.probe(channel)?.animated != false) return@use null
+                if (container == ImageContainer.WEBP && StillFormat.probe(channel) == null) return@use null
                 container.mimeType to container.extension
             }
             MediaKind.VIDEO -> {

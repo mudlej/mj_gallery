@@ -11,4 +11,10 @@
     <string name="editor_animated_frame_position">Frame %1$d of %2$d</string>
     <string name="editor_animated_warning_colours">Some frames need more colours than one GIF frame can hold, so their colours are reduced slightly.</string>
     <string name="editor_animated_warning_blocks">Comments, text and app data stored in this GIF are not kept.</string>
+    <string name="editor_animated_webp_failed_unreadable">This WebP could not be read. It may be unavailable.</string>
+    <string name="editor_animated_webp_failed_malformed">This WebP is damaged, so it cannot be trimmed.</string>
+    <string name="editor_animated_webp_failed_unsupported">This WebP uses a feature MJ Gallery cannot trim.</string>
+    <string name="editor_animated_webp_failed_too_large">This WebP is too large to trim. MJ Gallery trims animated WebP up to 32 MB, 10,000 frames and about 2 megapixels per frame.</string>
+    <string name="editor_animated_webp_failed_not_animated">This WebP has fewer than two frames that are shown, so there is nothing to trim.</string>
+    <string name="editor_animated_webp_failed_memory">Not enough memory to open this WebP.</string>
 </resources>

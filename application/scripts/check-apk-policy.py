@@ -438,13 +438,25 @@ def check_bundled_assets(apk: Path) -> None:
                 raise ApkPolicyError(f"reviewed bundled asset checksum mismatch: {coordinate} ({packaged_path})")
 
 
-def check_reconciliation(dependencies: Path, licenses: Path, sbom_path: Path, assets: set[str] | None = None) -> None:
+def native_source_coordinates(path: Path = ROOT / "supply-chain/native-sources.json") -> set[str]:
+    components = json.loads(path.read_text(encoding="utf-8")).get("components", [])
+    result = {component["coordinate"] for component in components if component.get("packagedFromSource") is True}
+    if any(not re.fullmatch(r"[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+", coordinate) for coordinate in result):
+        raise ApkPolicyError(f"invalid native source coordinate: {sorted(result)}")
+    return result
+
+
+def check_reconciliation(dependencies: Path, licenses: Path, sbom_path: Path, assets: set[str] | None = None,
+                         natives: set[str] | None = None) -> None:
     dependency_coordinates = inventory_coordinates(dependencies)
     assets = bundled_asset_coordinates() if assets is None else assets
+    natives = native_source_coordinates() if natives is None else natives
     license_coordinates = inventory_coordinates(licenses)
     if not assets.issubset(license_coordinates):
         raise ApkPolicyError(f"bundled assets missing from license inventory: {sorted(assets - license_coordinates)}")
-    license_coordinates -= assets
+    if not natives.issubset(license_coordinates):
+        raise ApkPolicyError(f"native source components missing from license inventory: {sorted(natives - license_coordinates)}")
+    license_coordinates -= assets | natives
     if dependency_coordinates != license_coordinates:
         raise ApkPolicyError(
             f"dependency/license inventory mismatch: missing licenses={sorted(dependency_coordinates - license_coordinates)}, extra={sorted(license_coordinates - dependency_coordinates)}"
@@ -460,9 +472,10 @@ def check_reconciliation(dependencies: Path, licenses: Path, sbom_path: Path, as
         for component in bom.get("components", [])
         if component.get("type") == "library"
     }
-    if dependency_coordinates != sbom_coordinates:
+    if dependency_coordinates | natives != sbom_coordinates:
+        expected_sbom = dependency_coordinates | natives
         raise ApkPolicyError(
-            f"dependency/SBOM mismatch: missing SBOM={sorted(dependency_coordinates - sbom_coordinates)}, extra={sorted(sbom_coordinates - dependency_coordinates)}"
+            f"dependency/SBOM mismatch: missing SBOM={sorted(expected_sbom - sbom_coordinates)}, extra={sorted(sbom_coordinates - expected_sbom)}"
         )
     sbom_files = {
         f"{component['group']}:{component['name']}:{component['version']}"

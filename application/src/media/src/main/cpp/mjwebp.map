@@ -1,0 +1,6 @@
+{
+  global:
+    Java_com_mudlej_mjgallery_media_webp_WebpNative_*;
+  local:
+    *;
+};

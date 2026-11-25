@@ -71,6 +71,7 @@ import com.mudlej.mjgallery.media.ViewerGifState
 import com.mudlej.mjgallery.media.ViewerVideoState
 import com.mudlej.mjgallery.media.ViewerPreviewSession
 import com.mudlej.mjgallery.media.isGif
+import com.mudlej.mjgallery.media.mayAnimate
 import kotlin.math.abs
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -175,7 +176,7 @@ fun ViewerScreen(
                 Key.PageDown -> { move(1); true }
                 Key.PageUp -> { move(-1); true }
                 Key.Spacebar -> {
-                    if (request.item.isGif()) model.gif?.togglePlayback() else model.video?.togglePlayback()
+                    if (request.item.mayAnimate()) model.gif?.togglePlayback() else model.video?.togglePlayback()
                     true
                 }
                 Key.Escape -> { close(); true }
@@ -230,14 +231,16 @@ fun ViewerScreen(
                         page.media.key.kind == MediaKind.IMAGE && ready == null && (retainedStill || !previewState.failed) ->
                             Text(stringResource(R.string.viewer_loading), Modifier.align(Alignment.Center))
                         page.media.key.kind == MediaKind.IMAGE && ready == null -> ViewerFailure { retry++; model.retry() }
-                        page.media.isGif() -> {
+                        page.media.mayAnimate() -> {
                             val gif = model.gif
                             val playback = gif?.state?.collectAsStateWithLifecycle()?.value ?: ViewerGifState()
                             val duration = if (playback.durationMs > 0) DateUtils.formatElapsedTime(playback.durationMs / 1000)
                                 else stringResource(R.string.viewer_duration_unknown)
-                            val description = stringResource(R.string.viewer_gif_description,
-                                BidiFormatter.getInstance().unicodeWrap(page.media.displayName),
-                                shown.firstOrdinal + index + 1, shown.count, duration, stringResource(when {
+                            val name = BidiFormatter.getInstance().unicodeWrap(page.media.displayName)
+                            val description = if (!page.media.isGif() && playback.animated != true) {
+                                stringResource(R.string.viewer_image_description, name, shown.firstOrdinal + index + 1, shown.count)
+                            } else stringResource(if (page.media.isGif()) R.string.viewer_gif_description else R.string.viewer_webp_description,
+                                name, shown.firstOrdinal + index + 1, shown.count, duration, stringResource(when {
                                     playback.ended -> R.string.viewer_finished
                                     playback.playing -> R.string.viewer_playing
                                     else -> R.string.viewer_paused
@@ -255,7 +258,7 @@ fun ViewerScreen(
                                         Modifier.align(Alignment.Center))
                                     if (playback.animated == true && playback.failure == null && !pager.isScrollInProgress) {
                                         ViewerGifControls(gif, chrome,
-                                            Modifier.fillMaxSize().windowInsetsPadding(chromeInsets))
+                                            Modifier.fillMaxSize().windowInsetsPadding(chromeInsets), webp = !page.media.isGif())
                                     }
                                 }
                             }
@@ -312,20 +315,20 @@ fun ViewerScreen(
             val key = request.item.key
             when {
                 video != null && key.kind == MediaKind.VIDEO -> video.state.map { it.plays(key) }
-                gif != null && request.item.isGif() -> gif.state.map { it.controls(key) }
+                gif != null && request.item.mayAnimate() -> gif.state.map { it.controls(key) }
                 else -> flowOf(false)
             }.distinctUntilChanged()
         }.collectAsStateWithLifecycle(video.plays(request.item.key) || gif.controls(request.item.key))
         val subject = request.item
         val trimmable by produceState(false, subject.key, subject.generationModified, subject.size, onEdit != null) {
-            value = onEdit != null && subject.isGif() && animatedEditable(subject)
+            value = onEdit != null && subject.mayAnimate() && animatedEditable(subject)
         }
         if (chrome) {
             val position = stringResource(R.string.viewer_position,
                 (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count)
             ViewerChrome(request.item.displayName, position,
                 viewerCommands(request.collection.membership, onDetails != null, onTransfer != null, playing,
-                    edit = onEdit != null && (editable(request.item) || trimmable)),
+                    edit = onEdit != null && (if (request.item.mayAnimate()) trimmable else editable(request.item))),
                 actionable, chromeInsets, onClose = close) { command ->
                 val item = request.item
                 when (command) {
