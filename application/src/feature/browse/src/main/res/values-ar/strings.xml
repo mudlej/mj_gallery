@@ -84,6 +84,23 @@
     <string name="browse_albums_page_unavailable">تعذر تحميل الألبومات. لا تظهر أي مجموعة لم يتم التحقق منها.</string>
     <string name="browse_album_description">%1$s، %2$s، %3$s</string>
     <string name="browse_album_title_description">%1$s، %2$s</string>
+    <string name="browse_folders_supporting">تصفّح حسب مكان حفظ الملفات</string>
+    <plurals name="browse_albums_count">
+        <item quantity="zero">%1$s ألبوم</item>
+        <item quantity="one">ألبوم واحد</item>
+        <item quantity="two">ألبومان</item>
+        <item quantity="few">%1$s ألبومات</item>
+        <item quantity="many">%1$s ألبومًا</item>
+        <item quantity="other">%1$s ألبوم</item>
+    </plurals>
+    <plurals name="browse_folders_count">
+        <item quantity="zero">%1$s مجلد</item>
+        <item quantity="one">مجلد واحد</item>
+        <item quantity="two">مجلدان</item>
+        <item quantity="few">%1$s مجلدات</item>
+        <item quantity="many">%1$s مجلدًا</item>
+        <item quantity="other">%1$s مجلد</item>
+    </plurals>
     <plurals name="browse_album_item_count">
         <item quantity="zero">%1$s عنصر</item>
         <item quantity="one">عنصر واحد</item>

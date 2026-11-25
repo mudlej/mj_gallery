@@ -72,6 +72,13 @@ import java.time.ZoneId
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import com.mudlej.mjgallery.design.rememberMjHeaderScroll
+import com.mudlej.mjgallery.design.mjLargeHeaderHeight
+import com.mudlej.mjgallery.design.MjLargeHeader
+import com.mudlej.mjgallery.design.MjHeaderScroll
+import com.mudlej.mjgallery.design.MjCorners
+import com.mudlej.mjgallery.design.mjUnderHeader
+import com.mudlej.mjgallery.design.MjHeaderSettle
 
 @Composable
 internal fun FoldersScreen(
@@ -106,10 +113,13 @@ internal fun FoldersScreen(
         items.loadState.refresh is LoadState.Error
     val retry = if (pageRefreshFailed) items::retry else onRetry
     val bidi = BidiFormatter.getInstance(LocalConfiguration.current.locales[0])
+    val headerScroll = if (folder == null) rememberMjHeaderScroll() else null
+    val headerHeight = if (headerScroll == null) 0.dp else mjLargeHeaderHeight()
+    val rootTitle = stringResource(R.string.browse_title_folders)
     MjRegionAwareRootLayout(layoutRegions, ready = false, header = {
         if (selectionBar != null) selectionBar() else Column {
-            MjTopAppBar(title = folder?.let { bidi.unicodeWrap(it.name) }
-                ?: stringResource(R.string.browse_title_folders), navigation = {
+            MjTopAppBar(title = folder?.let { bidi.unicodeWrap(it.name) } ?: rootTitle,
+                collapsed = headerScroll?.let { it::collapsed }, navigation = {
                 if (folder != null) MjTopAppBarIconButton(MjIconGlyph.BACK,
                     stringResource(R.string.browse_folder_back), onBack)
             }, actions = {
@@ -137,19 +147,22 @@ internal fun FoldersScreen(
         }
     }) { _, _, bottom, regionModifier ->
         BrowseRefreshOverlay(content?.refreshing == true, regionModifier) { modifier ->
+            if (headerScroll != null) MjLargeHeader(rootTitle, stringResource(R.string.browse_folders_supporting), headerScroll)
+            val below = modifier.padding(top = headerHeight)
             when (state) {
                 FoldersState.Opening -> Box(modifier)
-                is FoldersState.Redirect -> MjLoadingState(stringResource(R.string.browse_folders_loading), modifier = modifier)
-                FoldersState.Loading -> MjLoadingState(stringResource(R.string.browse_folders_loading), modifier = modifier)
-                is FoldersState.PermissionRequired -> MjPermissionState(MjPermissionScope.IMAGES_AND_VIDEOS, onRequestAccess, modifier)
+                is FoldersState.Redirect -> MjLoadingState(stringResource(R.string.browse_folders_loading), modifier = below)
+                FoldersState.Loading -> MjLoadingState(stringResource(R.string.browse_folders_loading), modifier = below)
+                is FoldersState.PermissionRequired -> MjPermissionState(MjPermissionScope.IMAGES_AND_VIDEOS, onRequestAccess, below)
                 is FoldersState.Empty -> MjEmptyState(stringResource(if (state.scope.isPartial)
                     R.string.browse_empty_selection_title else R.string.browse_folders_empty),
-                    stringResource(R.string.browse_folders_empty_message), modifier)
-                FoldersState.Unavailable -> MjErrorState(stringResource(R.string.browse_folders_unavailable), onRetry, modifier)
+                    stringResource(R.string.browse_folders_empty_message), below)
+                FoldersState.Unavailable -> MjErrorState(stringResource(R.string.browse_folders_unavailable), onRetry, below)
                 is FoldersState.Content -> key(state.identity.query) {
                     FolderGrid(state, items, pagingIdentity, preview, onOpenFolder, onAnchorChanged,
                         bottom, pageRefreshFailed, modifier, mediaGridConfiguration,
-                        onMediaGridDensityChanged, onPlacement, coverPreview, prefetch, returning, returnedKey)
+                        onMediaGridDensityChanged, onPlacement, coverPreview, prefetch, returning, returnedKey,
+                        headerScroll)
                 }
             }
         }
@@ -186,6 +199,7 @@ private fun FolderGrid(
     prefetch: com.mudlej.mjgallery.media.PreviewPrefetchLifecycle?,
     returning: Boolean,
     returnedKey: MediaKey?,
+    headerScroll: MjHeaderScroll?,
 ) {
     val lastViewed = LocalLastViewedMedia.current.value
     val usingSeed = pagingIdentity != content.identity || items.itemSnapshotList.items.isEmpty()
@@ -211,6 +225,7 @@ private fun FolderGrid(
     }
     val initial = origin ?: (slots.indexOfFirst { it.key == targetKey }.coerceAtLeast(0) to content.anchor.pixelOffset)
     val grid = rememberLazyGridState(initial.first, initial.second.folderScrollOffset())
+    MjHeaderSettle(headerScroll, grid)
     var placed by remember(content.identity) { mutableStateOf(false) }
     LaunchedEffect(content.identity, pagingIdentity, slots) {
         if (placed) return@LaunchedEffect
@@ -282,7 +297,7 @@ private fun FolderGrid(
         )
         val mediaColumns = densityLayout.columns
         val edge = resolveTimelineTileEdgePx(constraints.maxWidth, mediaColumns, with(density) { 8.dp.roundToPx() },
-            with(density) { 4.dp.roundToPx() })
+            with(density) { TIMELINE_GRID_ITEM_GAP_DP.dp.roundToPx() })
         CollectionViewportDemandEffect(grid, slots.map { slot ->
             val entry = slot.value.item.entry
             PreviewCell(slot.key, when {
@@ -295,10 +310,11 @@ private fun FolderGrid(
         }, content.identity.sequence, "folder:${content.identity.query.folder}", mediaColumns,
             placed && !content.outdated && !densityLayout.interacting, prefetch)
         LazyVerticalGrid(columns = GridCells.Fixed(mediaColumns), state = grid,
-            modifier = Modifier.fillMaxSize().then(densityLayout.inputModifier)
+            modifier = Modifier.fillMaxSize().mjUnderHeader(headerScroll).then(densityLayout.inputModifier)
                 .testTag("folders-list"),
             contentPadding = PaddingValues(start = 4.dp, top = 4.dp, end = 4.dp, bottom = maxOf(4f, bottom).dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(TIMELINE_GRID_ITEM_GAP_DP.dp),
+            verticalArrangement = Arrangement.spacedBy(TIMELINE_GRID_ITEM_GAP_DP.dp)) {
             items(slots.size, key = { slots[it].key }, span = {
                 val slot = slots[it]
                 GridItemSpan(when {
@@ -311,7 +327,7 @@ private fun FolderGrid(
                 val value = if (usingSeed || content.outdated || pageRefreshFailed) slot.value
                     else items.liveOr(slot.pageIndex, slot.value) { it.item.entry.stableKey == slot.value.item.entry.stableKey } ?: slot.value
                 if (value.identity == content.identity) when (val entry = value.item.entry) {
-                    is FolderEntry.Volume -> Text(volumeLabel(entry.volumeName), style = MaterialTheme.typography.titleSmall,
+                    is FolderEntry.Volume -> Text(volumeLabel(entry.volumeName), style = MaterialTheme.typography.titleSmallEmphasized,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 4.dp)
                             .semantics { heading() })
@@ -372,7 +388,7 @@ internal fun CollectionRow(
 ) {
     val edge = folderCoverEdgePx(LocalDensity.current.density)
     Row(Modifier.fillMaxWidth().padding(horizontal = inset).clip(position.shape())
-        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+        .background(MaterialTheme.colorScheme.surfaceContainer)
         .combinedClickable(role = Role.Button, onLongClickLabel = onLongClickLabel, onLongClick = onLongClick, onClick = onOpen)
         .semantics(mergeDescendants = true) { contentDescription = description }
         .heightIn(min = 72.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -388,7 +404,7 @@ internal fun CollectionRow(
             )
         }
         Column(Modifier.weight(1f).clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(count, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (path != null) Text(path, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -397,7 +413,7 @@ internal fun CollectionRow(
     }
 }
 
-private val CollectionRowCoverShape = RoundedCornerShape(14.dp)
+private val CollectionRowCoverShape = RoundedCornerShape(MjCorners.thumbnail)
 
 @Composable
 internal fun volumeLabel(volume: String): String = if (volume == "external_primary")

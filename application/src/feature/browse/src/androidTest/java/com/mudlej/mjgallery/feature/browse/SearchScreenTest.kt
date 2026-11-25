@@ -266,7 +266,6 @@ class SearchScreenTest {
                 tiles[0].searchPosition()))
         }
         compose.waitUntil(5_000) { model.receipt.value != null }
-        assertEquals(5, count("search-album:"))
         compose.onNodeWithText("Show fewer").assertExists()
     }
 

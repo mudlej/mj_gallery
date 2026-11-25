@@ -59,6 +59,8 @@ import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.preferences.MediaGridDensity
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import java.text.NumberFormat
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Arrangement
 
 internal data class SearchCallbacks(
     val onQuery: (String) -> Unit = {},
@@ -147,7 +149,7 @@ private fun SearchBar(field: TextFieldValue, onEdit: (TextFieldValue) -> Unit, l
         }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         MjTopAppBarIconButton(MjIconGlyph.BACK, stringResource(R.string.browse_hidden_back), callbacks.onBack,
             Modifier.testTag("library-search-back"))
         TextField(field, onEdit, placeholder = { Text(stringResource(R.string.browse_search_field_hint), maxLines = 1) },
@@ -162,7 +164,13 @@ private fun SearchBar(field: TextFieldValue, onEdit: (TextFieldValue) -> Unit, l
                 { MjTopAppBarIconButton(MjIconGlyph.CLEAR, stringResource(R.string.browse_clear_search),
                     { onEdit(TextFieldValue()); focus.requestFocus() }, Modifier.testTag("library-search-clear")) }
             },
-            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent))
+            shape = CircleShape,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ))
         if (limited) MjTopAppBarIconButton(MjIconGlyph.MANAGE_ACCESS, stringResource(R.string.browse_albums_change_access),
             callbacks.onRequestAccess)
     }

@@ -46,6 +46,10 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
+import com.mudlej.mjgallery.design.MjHeaderScroll
+import com.mudlej.mjgallery.design.MjLargeHeader
+import com.mudlej.mjgallery.design.mjLargeHeaderHeight
+import com.mudlej.mjgallery.design.rememberMjHeaderScroll
 import com.mudlej.mjgallery.design.MjAnchoredMenu
 import com.mudlej.mjgallery.design.MjEmptyState
 import com.mudlej.mjgallery.design.MjErrorState
@@ -66,6 +70,15 @@ import java.text.NumberFormat
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import com.mudlej.mjgallery.design.MjCorners
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.animation.core.animateFloatAsState
+import com.mudlej.mjgallery.design.mjUnderHeader
+import com.mudlej.mjgallery.design.MjHeaderSettle
+import kotlin.math.roundToInt
 
 @Composable
 internal fun AlbumsScreen(
@@ -95,13 +108,17 @@ internal fun AlbumsScreen(
     val pageRefreshFailed = content != null && !content.catalogOutdated && pagingIdentity == content.identity &&
         items.loadState.refresh is LoadState.Error
     val retry = if (pageRefreshFailed) items::retry else onRetry
+    val headerScroll = rememberMjHeaderScroll()
+    val headerHeight = mjLargeHeaderHeight()
+    val title = stringResource(R.string.browse_title_albums)
     MjRegionAwareRootLayout(
         layoutRegions = layoutRegions,
         ready = false,
         header = {
             Column {
                 MjTopAppBar(
-                    title = stringResource(R.string.browse_title_albums),
+                    title = title,
+                    collapsed = headerScroll::collapsed,
                     actions = {
                         onOpenSearch?.let { SearchOpenButton(it) }
                         if (content?.scope?.isPartial == true) {
@@ -141,32 +158,37 @@ internal fun AlbumsScreen(
         },
     ) { _, _, bottomClearance, regionModifier ->
         BrowseRefreshOverlay(content?.refreshing == true && !pageRefreshFailed, regionModifier) { modifier ->
+            MjLargeHeader(title, content?.let {
+                pluralStringResource(R.plurals.browse_albums_count, it.itemCount,
+                    NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(it.itemCount))
+            }, headerScroll)
+            val below = modifier.padding(top = headerHeight)
             when (state) {
                 AlbumsScreenState.Opening -> Box(modifier)
                 AlbumsScreenState.Bootstrapping -> MjLoadingState(
                     stringResource(R.string.browse_albums_loading),
-                    modifier = modifier,
+                    modifier = below,
                 )
                 is AlbumsScreenState.PermissionRequired -> MjPermissionState(
                     MjPermissionScope.IMAGES_AND_VIDEOS,
                     onRequestAccess,
-                    modifier,
+                    below,
                 )
                 is AlbumsScreenState.Empty -> MjEmptyState(
                     stringResource(R.string.browse_albums_empty_title),
                     stringResource(R.string.browse_albums_empty_message),
-                    modifier,
+                    below,
                 )
                 AlbumsScreenState.Unavailable -> MjErrorState(
                     message = stringResource(R.string.browse_albums_unavailable),
                     onRetry = onRetry,
-                    modifier = modifier,
+                    modifier = below,
                 )
                 is AlbumsScreenState.Content -> if (pageRefreshFailed && items.itemCount == 0 && state.initialItems.isEmpty()) {
                     MjErrorState(
                         message = stringResource(R.string.browse_albums_page_unavailable),
                         onRetry = items::retry,
-                        modifier = modifier,
+                        modifier = below,
                     )
                 } else {
                     AlbumsGrid(
@@ -186,6 +208,7 @@ internal fun AlbumsScreen(
                         onWarmupAlbumPage,
                         onAlbumDetails,
                         onHideAlbum,
+                        headerScroll,
                     )
                 }
             }
@@ -211,6 +234,7 @@ private fun AlbumsGrid(
     onWarmupAlbumPage: (suspend (AlbumId, Long) -> List<com.mudlej.mjgallery.domain.media.MediaTile>)?,
     onAlbumDetails: (AlbumId, String) -> Unit,
     onHideAlbum: ((AlbumId, String, Int) -> Unit)?,
+    headerScroll: MjHeaderScroll,
 ) {
     val pagedValues = items.itemSnapshotList.items
     val usingSeed = pagingIdentity != content.identity || pagedValues.isEmpty()
@@ -221,6 +245,7 @@ private fun AlbumsGrid(
         }.coerceAtLeast(0),
         initialFirstVisibleItemScrollOffset = content.resolvedAnchor.pixelOffset.toScrollOffset(),
     )
+    MjHeaderSettle(headerScroll, gridState)
     var placementAcknowledged by remember(content.identity) { mutableStateOf(false) }
     LaunchedEffect(content.identity, pagingIdentity, pageValues) {
         if (placementAcknowledged || pagingIdentity != content.identity) return@LaunchedEffect
@@ -284,7 +309,8 @@ private fun AlbumsGrid(
                     pageValues.getOrNull(info.index)?.takeIf { it.item.summary.id.stableKey() == info.key }?.let {
                         val dx = info.offset.x + info.size.width / 2f - centroid.x
                         val dy = info.offset.y + info.size.height / 2f - centroid.y
-                        GridDensityAnchor(info.key as String, info.index, info.offset.y) to (dx * dx + dy * dy)
+                        GridDensityAnchor(info.key as String, info.index,
+                            info.offset.y + (headerScroll.heightPx - headerScroll.collapsedPx).roundToInt()) to (dx * dx + dy * dy)
                     }
                 }.minByOrNull { it.second }?.first
             },
@@ -314,7 +340,7 @@ private fun AlbumsGrid(
                 placementAcknowledged && !content.catalogOutdated, prefetch, onWarmupAlbumPage)
         }
         val names = resolvedAlbumDisplayNames(content.nameCollisions)
-        val nameStyle = MaterialTheme.typography.titleSmall
+        val nameStyle = albumNameStyle()
         val textMeasurer = rememberTextMeasurer()
         val bidi = BidiFormatter.getInstance(LocalConfiguration.current.locales[0])
         val labelWidthPx = with(density) {
@@ -325,7 +351,7 @@ private fun AlbumsGrid(
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
-            modifier = Modifier.fillMaxSize().then(densityLayout.inputModifier).testTag("albums-grid"),
+            modifier = Modifier.fillMaxSize().mjUnderHeader(headerScroll).then(densityLayout.inputModifier).testTag("albums-grid"),
             contentPadding = PaddingValues(
                 start = ALBUM_GRID_SIDE_PADDING_DP.dp,
                 top = 4.dp,
@@ -437,12 +463,20 @@ private fun AlbumCard(
         }
         return
     }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val press by animateFloatAsState(if (pressed) 0.96f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "press")
     MjAnchoredMenu(options, { options = false }, optionItems) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = press
+                    scaleY = press
+                }
                 .clip(AlbumCoverShape)
-                .combinedClickable(role = Role.Button, onLongClickLabel = optionsLabel, onLongClick = showOptions) {
+                .combinedClickable(interaction, LocalIndication.current, role = Role.Button, onLongClickLabel = optionsLabel,
+                    onLongClick = showOptions) {
                     onOpenAlbum(item.summary.id)
                 }
                 .focusable()
@@ -464,16 +498,19 @@ private fun AlbumCard(
     }
 }
 
-private val AlbumCoverShape = RoundedCornerShape(18.dp)
-private val AlbumLabelGap = 8.dp
-private val AlbumLabelInset = 4.dp
+private val AlbumCoverShape = RoundedCornerShape(MjCorners.cover)
+private val AlbumLabelGap = 10.dp
+private val AlbumLabelInset = 6.dp
+
+@Composable
+private fun albumNameStyle() = MaterialTheme.typography.titleMediumEmphasized
 
 @Composable
 private fun AlbumCardLabel(name: String, countText: String, nameLines: Int, onNameLines: (Int) -> Unit = {}) {
     Column(Modifier.padding(start = AlbumLabelInset, end = AlbumLabelInset, bottom = 4.dp)) {
-        Text(name, style = MaterialTheme.typography.titleSmall, minLines = nameLines, maxLines = 2,
+        Text(name, style = albumNameStyle(), minLines = nameLines, maxLines = 2,
             overflow = TextOverflow.Ellipsis, onTextLayout = { onNameLines(it.lineCount) })
-        Text(countText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(countText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

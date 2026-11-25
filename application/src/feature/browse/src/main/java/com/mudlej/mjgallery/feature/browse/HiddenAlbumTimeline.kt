@@ -113,15 +113,15 @@ internal fun HiddenAlbumGrid(
         val gutter = resolveTimelineGutter(LocalMjVerticalHinge.current, constraints.maxWidth, columnCount, padding, gap,
             density.density, layoutDirection)
         val edge = gutter?.tileEdgePx ?: resolveTimelineTileEdgePx(constraints.maxWidth, columnCount, padding, gap)
-        val header = with(density) { 40.dp.roundToPx() }
+        val header = with(density) { TIMELINE_DAY_HEADER_HEIGHT.roundToPx() }
         val textMeasurer = rememberTextMeasurer(cacheSize = 0)
-        val headerStyle = MaterialTheme.typography.titleSmall
+        val headerStyle = timelineDayHeaderStyle()
         val today = stringResource(R.string.browse_timeline_today)
         val yesterday = stringResource(R.string.browse_timeline_yesterday)
         var prepared by remember { mutableStateOf<HiddenAlbumLayout?>(null) }
         LaunchedEffect(items, columnCount, edge, constraints.maxHeight, density, locale, headerStyle, gutter) {
             if (items.isEmpty()) return@LaunchedEffect
-            val width = ((gutter?.startWidthPx ?: (constraints.maxWidth - 2 * padding)) - with(density) { 16.dp.roundToPx() })
+            val width = ((gutter?.startWidthPx ?: (constraints.maxWidth - 2 * padding)) - with(density) { (TIMELINE_DAY_HEADER_INSET * 2).roundToPx() })
                 .coerceAtLeast(1)
             prepared = withContext(Dispatchers.Default) {
                 val pages = hiddenAlbumPages(items)

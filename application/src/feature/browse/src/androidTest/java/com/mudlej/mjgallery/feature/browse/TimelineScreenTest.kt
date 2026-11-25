@@ -144,7 +144,7 @@ class TimelineScreenTest {
     }
 
     @Test
-    fun fixedFiveRetainsFourDpGapsSquareCropsAndSafeEdges() = with(fixture) {
+    fun fixedFiveKeepsTwoDpGapsSquareCropsAndSafeEdges() = with(fixture) {
         setTimeline(
             content(itemCount = 20),
             (1L..20L).mapIndexed { index, id -> item(id, index, startsDay = index == 0) },
@@ -162,7 +162,7 @@ class TimelineScreenTest {
             .fetchSemanticsNode().boundsInRoot
         assertTrue(first.width >= 48f)
         assertEquals(first.width, first.height, 1f)
-        assertEquals(4f, second.left - first.right, 1f)
+        assertEquals(2f, second.left - first.right, 0.5f)
     }
 
     @Test

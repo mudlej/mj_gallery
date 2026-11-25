@@ -84,6 +84,15 @@
     <string name="browse_albums_page_unavailable">Albums could not be loaded. No unverified collection is shown.</string>
     <string name="browse_album_description">%1$s, %2$s, %3$s</string>
     <string name="browse_album_title_description">%1$s, %2$s</string>
+    <string name="browse_folders_supporting">Browse by where files are stored</string>
+    <plurals name="browse_albums_count">
+        <item quantity="one">%1$s album</item>
+        <item quantity="other">%1$s albums</item>
+    </plurals>
+    <plurals name="browse_folders_count">
+        <item quantity="one">%1$s folder</item>
+        <item quantity="other">%1$s folders</item>
+    </plurals>
     <plurals name="browse_album_item_count">
         <item quantity="one">%1$s item</item>
         <item quantity="other">%1$s items</item>

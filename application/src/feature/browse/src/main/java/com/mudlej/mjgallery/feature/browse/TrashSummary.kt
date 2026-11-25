@@ -2,7 +2,6 @@ package com.mudlej.mjgallery.feature.browse
 
 import android.text.format.Formatter
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -105,22 +104,23 @@ internal fun TrashSummaryStrip(snapshot: TrashSnapshot, searching: Boolean, nowS
             TrashRetention.Unit.DAYS -> pluralStringResource(R.plurals.browse_trash_next_days, days, integer(days))
         }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 16.dp, end = 12.dp, top = 2.dp, bottom = 6.dp)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp)
+        .background(MaterialTheme.colorScheme.surfaceContainer, MaterialTheme.shapes.large)
+        .heightIn(min = 64.dp).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
         .testTag("trash-summary"), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f).clearAndSetSemantics { contentDescription = listOfNotNull(spoken, next).joinToString(". ") }) {
-            Text(totals, style = MaterialTheme.typography.titleSmall)
+            Text(totals, style = MaterialTheme.typography.titleSmallEmphasized)
             if (next != null) Text(next, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        val error = MaterialTheme.colorScheme.error
         val label = stringResource(if (searching) R.string.browse_trash_delete_matches else R.string.browse_trash_empty_action)
         val description = stringResource(if (searching) R.string.browse_trash_delete_matches_description
             else R.string.browse_trash_empty_trash)
-        OutlinedButton(onEmpty, modifier = Modifier.heightIn(min = 48.dp).testTag("trash-empty")
+        FilledTonalButton(onEmpty, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp).testTag("trash-empty")
             .semantics { contentDescription = description },
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = error),
-            border = BorderStroke(1.dp, error.copy(alpha = .6f))) { Text(label, maxLines = 1) }
+            colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer)) { Text(label, maxLines = 1) }
     }
 }
 

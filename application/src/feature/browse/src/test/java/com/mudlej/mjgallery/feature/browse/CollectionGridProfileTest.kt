@@ -50,9 +50,9 @@ class CollectionGridProfileTest {
         val preferences = AppPreferences()
         val columns = resolveTimelineColumnCount(1_080 / 2.625f,
             TimelineGridConfiguration(TimelineGridProfile.COMPACT, preferences.timelineGridColumns(TimelineGridProfile.COMPACT)))
-        val edge = resolveTimelineTileEdgePx(1_080, columns, 11, 11)
+        val edge = resolveTimelineTileEdgePx(1_080, columns, 11, 5)
         assertEquals(edge, timelineTileEdgePx(1_080, 2.625f, preferences))
-        assertEquals(columns * 2 * ((2_000 + edge + 10) / (edge + 11)), timelineStartTileCount(1_080, 2_000, 2.625f, preferences))
+        assertEquals(columns * 2 * ((2_000 + edge + 4) / (edge + 5)), timelineStartTileCount(1_080, 2_000, 2.625f, preferences))
     }
 
     @Test
@@ -91,10 +91,10 @@ class CollectionGridProfileTest {
     }
 
     @Test
-    fun `Timeline and Folder media retain their original four dp geometry`() {
+    fun `Timeline and Folder media share the two dp grid geometry`() {
         val preferences = AppPreferences(folderMediaGridDensity = MediaGridDensity.TEN,
             expandedFolderMediaGridDensity = MediaGridDensity.TEN)
-        for ((width, expected) in listOf(320f to 6, 360f to 6, 411f to 7, 600f to 10)) {
+        for ((width, expected) in listOf(320f to 6, 360f to 7, 411f to 8, 600f to 10)) {
             assertEquals(expected, resolveMediaGridColumnCount(width,
                 preferences.collectionGridConfiguration(MediaGridSurface.FOLDER_MEDIA, width)), "Folder width=$width")
             val profile = resolveTimelineGridProfile(width)
