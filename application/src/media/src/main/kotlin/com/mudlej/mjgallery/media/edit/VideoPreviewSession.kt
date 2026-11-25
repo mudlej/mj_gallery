@@ -51,13 +51,14 @@ internal class VideoPreviewSession(
     private val state = MutableStateFlow(PreviewPlayback())
     override val playback: StateFlow<PreviewPlayback> = state.asStateFlow()
     private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
-    private var rangeStart = 0L
-    private var rangeEnd = source.durationMs
+    private var parts = listOf(VideoRange(0, source.durationMs))
+    private val rangeStart get() = parts.first().startMs
+    private val rangeEnd get() = parts.last().endMs
     private var muted = false
     private var volume = VIDEO_FULL_VOLUME
     private var parked = 0L
     private var pinned: Long? = null
-    private var message: PlayerMessage? = null
+    private var messages: List<PlayerMessage> = emptyList()
     private var closed = false
     var volumeProcessor: VolumeProcessor? = null
         private set
@@ -102,14 +103,23 @@ internal class VideoPreviewSession(
     }
 
     private fun arm(player: ExoPlayer) {
-        message?.cancel()
-        message = if (rangeEnd < source.durationMs) {
-            player.createMessage { _, _ -> atRangeEnd() }
+        messages.forEach(PlayerMessage::cancel)
+        messages = parts.mapIndexedNotNull { index, part ->
+            val next = parts.getOrNull(index + 1)
+            if (next == null && part.endMs >= source.durationMs) return@mapIndexedNotNull null
+            player.createMessage { _, _ -> if (next == null) atRangeEnd() else atPartEnd(next) }
                 .setLooper(Looper.getMainLooper())
-                .setPosition(rangeEnd)
+                .setPosition(part.endMs)
                 .setDeleteAfterDelivery(false)
                 .send()
-        } else null
+        }
+    }
+
+    private fun atPartEnd(next: VideoRange) {
+        val player = players.value ?: return
+        if (closed || !player.playWhenReady) return
+        player.seekTo(next.startMs)
+        sample()
     }
 
     private fun atRangeEnd() {
@@ -122,10 +132,16 @@ internal class VideoPreviewSession(
         state.value = state.value.copy(positionMs = last, playing = false)
     }
 
-    private fun position(player: ExoPlayer): Long =
-        pinned?.takeUnless { player.isPlaying } ?: player.currentPosition.coerceIn(0, source.durationMs)
+    private fun position(player: ExoPlayer): Long {
+        pinned?.takeUnless { player.isPlaying }?.let { return it }
+        val position = player.currentPosition.coerceIn(0, source.durationMs)
+        if (!player.isPlaying || parts.any { position in it.startMs until it.endMs }) return position
+        return parts.firstOrNull { it.startMs > position }?.startMs ?: position
+    }
 
-    private fun lastRetained() = max(rangeStart, rangeEnd - ceil(source.frameDurationMs).toLong())
+    internal val playerPositionMs: Long? get() = players.value?.currentPosition
+
+    private fun lastRetained() = max(parts.last().startMs, rangeEnd - ceil(source.frameDurationMs).toLong())
 
     private fun sample() {
         val player = players.value ?: return
@@ -136,10 +152,13 @@ internal class VideoPreviewSession(
         )
     }
 
-    override fun setRange(startMs: Long, endMs: Long) = onMain {
-        val end = endMs.coerceIn(1, source.durationMs)
-        rangeStart = startMs.coerceIn(0, end - 1)
-        rangeEnd = end
+    override fun setParts(parts: List<VideoRange>) = onMain {
+        val kept = keptRanges(parts.mapNotNull { part ->
+            val end = part.endMs.coerceIn(1, source.durationMs)
+            VideoRange(part.startMs.coerceIn(0, end - 1), end)
+        })
+        if (kept.isEmpty()) return@onMain
+        this.parts = kept
         players.value?.let(::arm)
     }
 
@@ -154,10 +173,16 @@ internal class VideoPreviewSession(
     override fun play() = onMain {
         val player = players.value ?: return@onMain
         val position = player.currentPosition
-        if (player.playbackState == Player.STATE_ENDED || position < rangeStart || position >= lastRetained()) {
-            player.seekTo(rangeStart)
-            pinned = rangeStart
-            state.value = state.value.copy(positionMs = rangeStart)
+        val inside = parts.any { position >= it.startMs && position < it.endMs }
+        val from = when {
+            player.playbackState == Player.STATE_ENDED || position < rangeStart || position >= lastRetained() -> rangeStart
+            !inside -> parts.first { it.startMs > position }.startMs
+            else -> null
+        }
+        if (from != null) {
+            player.seekTo(from)
+            pinned = from
+            state.value = state.value.copy(positionMs = from)
         }
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
@@ -235,8 +260,8 @@ internal class VideoPreviewSession(
         main.removeCallbacks(ticker)
         player.pause()
         parked = position(player)
-        message?.cancel()
-        message = null
+        messages.forEach(PlayerMessage::cancel)
+        messages = emptyList()
         player.removeListener(listener)
         players.value = null
         volumeProcessor = null

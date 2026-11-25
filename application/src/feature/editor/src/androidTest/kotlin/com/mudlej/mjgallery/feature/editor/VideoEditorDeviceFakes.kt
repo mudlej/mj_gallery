@@ -37,7 +37,7 @@ internal class DeviceVideoSession(override val source: VideoSource) : VideoEditS
     override val playback = MutableStateFlow(PreviewPlayback(ready = true))
     val seeks: MutableList<Long> = Collections.synchronizedList(mutableListOf())
 
-    override fun setRange(startMs: Long, endMs: Long) = Unit
+    override fun setParts(parts: List<com.mudlej.mjgallery.media.edit.VideoRange>) = Unit
 
     override fun seekTo(positionMs: Long) {
         seeks += positionMs

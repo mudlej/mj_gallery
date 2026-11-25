@@ -269,9 +269,9 @@ class VideoEditorViewModelTest {
         assertTrue(second.state.value.canUndo)
         second.undo()
         assertEquals(100, second.trim.volume)
-        val broken = SavedStateHandle(mapOf("video.recipe" to longArrayOf(0, 0, 1920, 1080, 0, 0, 0, 10_000, 0, 201, 0)))
+        val broken = SavedStateHandle(mapOf("video.edit" to savedEntry(volume = 201)))
         assertEquals(EditRecipe(EditCrop(0, 0, 1920, 1080), video = VideoEdit(0, 10_000)), opened(broken).recipe)
-        val boosted = SavedStateHandle(mapOf("video.recipe" to longArrayOf(0, 0, 1920, 1080, 0, 0, 0, 10_000, 0, 200, 0)))
+        val boosted = SavedStateHandle(mapOf("video.edit" to savedEntry(volume = 200)))
         assertEquals(VideoEdit(0, 10_000, volume = 200), opened(boosted).trim)
     }
 
@@ -324,9 +324,9 @@ class VideoEditorViewModelTest {
         second.redo()
         assertEquals(EditOrientation(3), second.recipe.orientation)
         (1..45).forEach { second.setStart(it * 10L); second.commitTrim() }
-        assertEquals(30 * 11, restored.get<LongArray>("video.undo")?.size)
+        assertEquals(30, VideoEditorSaved.read(checkNotNull(restored.get<ByteArray>("video.edit.undo")), engine.source)?.size)
         val broken = SavedStateHandle(restored.keys().associateWith { restored.get<Any>(it) } +
-            ("video.recipe" to longArrayOf(0, 0, 1920, 1080, 0, 0, 9_990, 10_000, 0, 100, 0)))
+            ("video.edit" to savedEntry(parts = listOf(9_990L to 10_000L))))
         assertEquals(EditRecipe(EditCrop(0, 0, 1920, 1080), video = VideoEdit(0, 10_000)), opened(broken).recipe)
     }
 

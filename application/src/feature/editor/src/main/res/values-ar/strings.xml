@@ -192,4 +192,9 @@
     <string name="editor_failure_jpeg_offer">يمكنك حفظها بصيغة JPEG بدلًا من ذلك.</string>
     <string name="editor_save_as_jpeg">الحفظ بصيغة JPEG</string>
     <string name="editor_copy_only">هذا الملف من تطبيق آخر، لذا لا يستطيع معرض إم جي إلا حفظه كنسخة. يبقى ملف ذلك التطبيق دون تغيير.</string>
+    <string name="editor_split">تقسيم عند المؤشر</string>
+    <string name="editor_part_previous">الجزء السابق</string>
+    <string name="editor_part_next">الجزء التالي</string>
+    <string name="editor_part_count">الجزء %1$s من %2$s</string>
+    <string name="editor_part_remove">حذف الجزء</string>
 </resources>

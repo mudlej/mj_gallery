@@ -25,9 +25,9 @@ internal object VideoSampleCheck {
     private const val LEADING_FRAMES = 4
     private const val TIMEOUT_US = 10_000L
 
-    fun check(file: File, plan: VideoExportPlan, ran: VideoPictures) {
+    fun check(file: File, plan: VideoExportPlan, ran: VideoPictures): List<WrittenSample> {
         val samples = structure(file, plan.format)
-        val cut = plan.cut ?: return
+        val cut = plan.cut ?: return samples
         val endUs = minOf(cut.completeUs, plan.clipEndUs ?: Long.MAX_VALUE) - cut.firstKeptUs
         val joinUs = cut.nextKeyUs?.minus(cut.firstKeptUs)
         val expected = cut.timesUs.map { it - cut.firstKeptUs }.filter { it < endUs }
@@ -36,9 +36,10 @@ internal object VideoSampleCheck {
         check(written.size >= expected.size && expected.indices.all { abs(written[it] - expected[it]) <= TIME_TOLERANCE_US }) {
             "first times ${written.take(8)}, expected ${expected.take(8)}"
         }
-        if (expected.isEmpty()) return
+        if (expected.isEmpty()) return samples
         val join = joinUs?.takeIf { ran == VideoPictures.JOINED }?.let { at -> expected.indexOfFirst { it >= at } }?.takeIf { it >= 0 } ?: 0
         decode(file, samples, expected[minOf(expected.lastIndex, join + LEADING_FRAMES)])
+        return samples
     }
 
     fun structure(file: File, format: VideoOutputFormat): List<WrittenSample> {

@@ -61,6 +61,7 @@ internal class RulerActions(
 internal fun RangeRuler(
     vertical: Boolean, range: Float, start: Float, end: Float, trackStart: Float, trackLength: Float,
     startThumb: RulerThumb, endThumb: RulerThumb, selectedEnd: Boolean?, actions: RulerActions, modifier: Modifier = Modifier,
+    marks: List<Pair<Float, Float>> = emptyList(),
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val rail = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.26f)
@@ -114,6 +115,10 @@ internal fun RangeRuler(
             val cross = (if (vertical) size.width else size.height) / 2
             fun point(along: Float) = if (vertical) Offset(cross, along) else Offset(along, cross)
             drawLine(rail, point(trackStart), point(trackStart + length), TRACK.toPx(), StrokeCap.Round)
+            marks.forEach { (from, to) ->
+                drawLine(accent.copy(alpha = 0.45f), point(trackStart + length * (from / range).coerceIn(0f, 1f)),
+                    point(trackStart + length * (to / range).coerceIn(0f, 1f)), TRACK.toPx())
+            }
             drawLine(accent, point(startAt), point(endAt), TRACK.toPx())
             listOf(false to startAt, true to endAt).forEach { (isEnd, along) ->
                 drawRulerThumb(point(along), vertical, if (selectedEnd == isEnd) accent else Color.White,

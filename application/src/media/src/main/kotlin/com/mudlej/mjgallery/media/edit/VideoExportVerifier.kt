@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.media.edit
 
+import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
@@ -26,7 +27,8 @@ internal object VideoExportVerifier {
     private const val FRAME_PROBE_SIZE = 320
     private val CONFIGURED = setOf(VideoCodecs.AAC, VideoCodecs.OPUS, VideoCodecs.VORBIS)
 
-    fun verify(file: File, probed: ProbedVideo, plan: VideoExportPlan, result: ExportResult, policy: EditMetadataPolicy): VideoPictures {
+    fun verify(context: Context, file: File, probed: ProbedVideo, plan: VideoExportPlan, recipe: EditRecipe, result: ExportResult,
+        policy: EditMetadataPolicy): VideoPictures {
         val head = FileInputStream(file).use { input -> ByteArray(64).let { it.copyOf(input.read(it).coerceAtLeast(0)) } }
         check(VideoContainers.sniff(head) == plan.format.mimeType) { "container ${VideoContainers.sniff(head)}" }
         val ran = pictures(plan, result)
@@ -38,7 +40,10 @@ internal object VideoExportVerifier {
         check(result.audioConversionProcess == audioProcess) { "audio process ${result.audioConversionProcess}" }
         tracks(file, probed, plan)
         timeline(file, probed, plan)
-        VideoSampleCheck.check(file, plan, ran)
+        val samples = VideoSampleCheck.check(file, plan, ran)
+        if (plan.clips.isNotEmpty()) {
+            VideoJoinCheck.check(context, file, probed.read, plan, recipe, samples)
+        }
         if (plan.format == VideoOutputFormat.WEBM) structure(file)
         frames(file, probed, plan, policy)
         if (policy == EditMetadataPolicy.REMOVE) clean(file, plan.format)
@@ -134,7 +139,8 @@ internal object VideoExportVerifier {
                 "first sound at ${audio.firstUs}, first picture at ${video.firstUs}"
             }
             check(audio.endUs <= plan.firstVideoUs + plan.rangeUs + tolerance + packet) { "sound ends at ${audio.endUs}, kept ${plan.rangeUs}" }
-            val available = probed.facts.audioDurationUs.takeIf { it > 0 }?.let { it - plan.clipStartUs } ?: plan.rangeUs
+            val available = if (plan.clips.isNotEmpty()) plan.rangeUs
+                else probed.facts.audioDurationUs.takeIf { it > 0 }?.let { it - plan.clipStartUs } ?: plan.rangeUs
             check(audio.endUs >= minOf(plan.rangeUs, available) - tolerance - 3 * packet) { "sound ends at ${audio.endUs}, kept ${plan.rangeUs}" }
         }
         val longest = maxOf(video.endUs, audio?.endUs ?: 0)

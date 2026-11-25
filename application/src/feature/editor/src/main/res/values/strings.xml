@@ -188,4 +188,9 @@
     <string name="editor_failure_jpeg_offer">You can save it as JPEG instead.</string>
     <string name="editor_save_as_jpeg">Save as JPEG</string>
     <string name="editor_copy_only">This file comes from another app, so MJ Gallery can only save it as a copy. That app\'s file stays unchanged.</string>
+    <string name="editor_split">Split at playhead</string>
+    <string name="editor_part_previous">Previous part</string>
+    <string name="editor_part_next">Next part</string>
+    <string name="editor_part_count">Part %1$s of %2$s</string>
+    <string name="editor_part_remove">Remove part</string>
 </resources>

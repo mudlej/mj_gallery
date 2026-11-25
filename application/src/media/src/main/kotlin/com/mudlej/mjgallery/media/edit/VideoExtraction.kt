@@ -34,6 +34,8 @@ import kotlin.math.min
 internal class ExtractedTrack(val type: Int, val format: Format, val durationUs: Long, val sampleTimesUs: List<Long>, val sampledBytes: Long = 0,
     val earliestUs: Long? = sampleTimesUs.minOrNull())
 
+internal class SampleTimes(val pictures: LongArray, val sounds: LongArray)
+
 internal class ExtractedMedia(
     val container: String,
     val tracks: List<ExtractedTrack>,
@@ -154,6 +156,40 @@ internal object VideoExtraction {
         }
     }
 
+    fun sampleTimes(channel: FileChannel): SampleTimes? {
+        val size = channel.size()
+        val budget = Budget()
+        val candidates = extractors()
+        val extractor = candidates.firstOrNull { sniffs(it, channel, size, budget) }
+        candidates.filter { it !== extractor }.forEach { runCatching { it.release() } }
+        extractor ?: return null
+        try {
+            val collected = ArrayList<CutSample>()
+            val sounds = ArrayList<CutSample>()
+            val output = Output(collected, sounds)
+            extractor.init(output)
+            val holder = PositionHolder()
+            var input = DefaultExtractorInput(ChannelReader(channel, 0, budget), 0, size)
+            val mp4 = extractor.underlyingImplementation as? Mp4Extractor
+            while (true) {
+                if (mp4 != null && output.prepared()) {
+                    val id = output.tracks.entries.firstOrNull { it.value.type == C.TRACK_TYPE_VIDEO }?.key ?: return null
+                    val sound = output.tracks.entries.firstOrNull { it.value.type == C.TRACK_TYPE_AUDIO }?.key
+                    val pictures = mp4.getSampleTimestampsUs(id).copyOf().apply { sort() }.takeIf { it.isNotEmpty() } ?: return null
+                    return SampleTimes(pictures, sound?.let { mp4.getSampleTimestampsUs(it).copyOf().apply { sort() } } ?: LongArray(0))
+                }
+                when (extractor.read(input, holder)) {
+                    Extractor.RESULT_SEEK -> input = DefaultExtractorInput(ChannelReader(channel, holder.position, budget), holder.position, size)
+                    Extractor.RESULT_END_OF_INPUT -> break
+                }
+            }
+            val pictures = LongArray(collected.size) { collected[it].timeUs }.apply { sort() }.takeIf { it.isNotEmpty() } ?: return null
+            return SampleTimes(pictures, LongArray(sounds.size) { sounds[it].timeUs }.apply { sort() })
+        } finally {
+            runCatching { extractor.release() }
+        }
+    }
+
     fun head(channel: FileChannel): ByteArray {
         val buffer = ByteBuffer.allocate(HEAD_BYTES)
         while (buffer.hasRemaining()) {
@@ -195,13 +231,19 @@ internal object VideoExtraction {
         }
     }
 
-    private class Output : ExtractorOutput {
+    private class Output(private val pictures: MutableList<CutSample>? = null, private val sounds: MutableList<CutSample>? = null) :
+        ExtractorOutput {
         val tracks = LinkedHashMap<Int, Track>()
         var ended = false
         var seekMap: SeekMap? = null
         private val scratch = ByteArray(1 shl 16)
 
-        override fun track(id: Int, type: Int): TrackOutput = tracks.getOrPut(id) { Track(type, scratch) }
+        override fun track(id: Int, type: Int): TrackOutput = tracks.getOrPut(id) {
+            Track(type, scratch).also { track ->
+                if (type == C.TRACK_TYPE_VIDEO && tracks.values.none { it.type == C.TRACK_TYPE_VIDEO }) track.collected = pictures
+                if (type == C.TRACK_TYPE_AUDIO && tracks.values.none { it.type == C.TRACK_TYPE_AUDIO }) track.collected = sounds
+            }
+        }
 
         override fun endTracks() {
             ended = true

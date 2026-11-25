@@ -12,20 +12,45 @@ import kotlin.math.max
 const val VIDEO_FULL_VOLUME = 100
 const val VIDEO_MAX_VOLUME = 200
 
+const val VIDEO_MAX_PARTS = 20
+
+data class VideoRange(val startMs: Long, val endMs: Long) {
+    init {
+        require(startMs >= 0 && endMs > startMs)
+    }
+
+    val lengthMs: Long get() = endMs - startMs
+}
+
 data class VideoEdit(
-    val trimStartMs: Long,
-    val trimEndMs: Long,
+    val parts: List<VideoRange>,
     val muted: Boolean = false,
     val volume: Int = VIDEO_FULL_VOLUME,
 ) {
+    constructor(trimStartMs: Long, trimEndMs: Long, muted: Boolean = false, volume: Int = VIDEO_FULL_VOLUME) :
+        this(listOf(VideoRange(trimStartMs, trimEndMs)), muted, volume)
+
     init {
-        require(trimStartMs >= 0 && trimEndMs > trimStartMs && volume in 0..VIDEO_MAX_VOLUME)
+        require(parts.size in 1..VIDEO_MAX_PARTS && parts.zipWithNext().all { (a, b) -> a.endMs <= b.startMs } &&
+            volume in 0..VIDEO_MAX_VOLUME)
     }
 
-    val lengthMs: Long get() = trimEndMs - trimStartMs
+    val trimStartMs: Long get() = parts.first().startMs
+    val trimEndMs: Long get() = parts.last().endMs
+
+    val lengthMs: Long get() = parts.sumOf { it.lengthMs }
+
+    val kept: List<VideoRange> get() = keptRanges(parts)
 
     fun isIdentity(durationMs: Long) =
-        trimStartMs == 0L && trimEndMs == durationMs && !muted && volume == VIDEO_FULL_VOLUME
+        kept.singleOrNull() == VideoRange(0, durationMs) && !muted && volume == VIDEO_FULL_VOLUME
+}
+
+fun keptRanges(parts: List<VideoRange>): List<VideoRange> = buildList {
+    for (part in parts) {
+        val last = lastOrNull()
+        if (last != null && last.endMs >= part.startMs) set(lastIndex, VideoRange(last.startMs, maxOf(last.endMs, part.endMs))) else add(part)
+    }
 }
 
 fun minimumTrimMs(frameDurationMs: Double): Long = max(100L, ceil(2 * frameDurationMs).toLong())
@@ -66,7 +91,9 @@ interface VideoEditSession : TrimPreview, AutoCloseable {
     val source: VideoSource
     override val durationMs: Long get() = source.durationMs
 
-    fun setRange(startMs: Long, endMs: Long)
+    fun setParts(parts: List<VideoRange>)
+
+    fun setRange(startMs: Long, endMs: Long) = setParts(listOf(VideoRange(startMs, endMs)))
 
     fun setAudio(muted: Boolean, volume: Int)
 

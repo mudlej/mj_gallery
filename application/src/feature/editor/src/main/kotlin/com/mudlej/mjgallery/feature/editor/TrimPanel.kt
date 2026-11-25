@@ -72,7 +72,7 @@ import kotlin.math.roundToLong
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 internal fun TrimPanel(durationMs: Long, frameSize: PixelSize, trim: TrimSpan, playback: PreviewPlayback, thumbnails: List<Bitmap>?,
-    endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: TrimActions) {
+    endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: TrimActions, parts: TrimPartsUi? = null) {
     val times = rememberTrimTimeFormat()
     val duration = durationMs
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -88,12 +88,17 @@ internal fun TrimPanel(durationMs: Long, frameSize: PixelSize, trim: TrimSpan, p
                         ltrIsolated(times.format(duration)))), Modifier.testTag("editor-trim-position"), style = numberStyle(),
                         maxLines = 1, softWrap = false)
                 }
-                Text(ltrIsolated(stringResource(R.string.editor_trim_length, ltrIsolated(times.format(trim.lengthMs)))),
-                    Modifier.padding(horizontal = 8.dp).testTag("editor-trim-length"), style = numberStyle(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val length = parts?.let { TrimParts.lengthMs(it.parts) } ?: trim.lengthMs
+                    Text(ltrIsolated(stringResource(R.string.editor_trim_length, ltrIsolated(times.format(length)))),
+                        Modifier.padding(horizontal = 8.dp).testTag("editor-trim-length"), style = numberStyle(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
+                    if (parts != null) SplitButton(parts.actions.canSplitAt(playback.positionMs), parts.actions::split)
+                }
             }
-            TrimTimeline(durationMs, frameSize, trim, playback.positionMs, thumbnails, times, endSelected, onSelectEnd, model)
+            TrimTimeline(durationMs, frameSize, trim, playback.positionMs, thumbnails, times, endSelected, onSelectEnd, model, parts)
             TrimSteps(trim, times, endSelected, onSelectEnd, model)
+            if (parts != null && (parts.many || parts.shown)) PartsRow(parts)
         }
     }
 }
@@ -132,7 +137,7 @@ private fun TrimSteps(trim: TrimSpan, times: TrimTimeFormat, endSelected: Boolea
 
 @Composable
 private fun TrimTimeline(durationMs: Long, frameSize: PixelSize, trim: TrimSpan, positionMs: Long, thumbnails: List<Bitmap>?,
-    times: TrimTimeFormat, endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: TrimActions) {
+    times: TrimTimeFormat, endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: TrimActions, parts: TrimPartsUi?) {
     val duration = durationMs
     val placeholder = MaterialTheme.colorScheme.surfaceVariant
     val accent = MaterialTheme.colorScheme.primary
@@ -145,6 +150,7 @@ private fun TrimTimeline(durationMs: Long, frameSize: PixelSize, trim: TrimSpan,
         val stripHeightPx = with(density) { STRIP_HEIGHT.roundToPx() }
         val currentStrip by rememberUpdatedState(stripPx)
         val currentDuration by rememberUpdatedState(duration)
+        val currentParts by rememberUpdatedState(parts)
         LaunchedEffect(Unit) {
             val frameWidth = stripHeightPx * frameSize.width.toFloat() / frameSize.height
             model.loadThumbnails(ceil(stripPx / frameWidth).toInt().coerceIn(1, MAX_THUMBNAILS), stripHeightPx)
@@ -159,19 +165,27 @@ private fun TrimTimeline(durationMs: Long, frameSize: PixelSize, trim: TrimSpan,
                     progressBarRangeInfo = ProgressBarRangeInfo(positionMs.toFloat(), 0f..duration.toFloat())
                     setProgress { target -> model.scrub(target.roundToLong()); true }
                 }
-                .pointerInput(Unit) { detectTapGestures(onTap = { model.scrub(msAt(it.x)) }) }
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { point ->
+                        val at = msAt(point.x)
+                        model.scrub(at)
+                        currentParts?.actions?.choosePartAt(at)
+                    })
+                }
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures { change, _ -> change.consume(); model.scrub(msAt(change.position.x)) }
                 }) {
                 drawThumbnails(thumbnails, placeholder)
-                val xs = size.width * trim.startMs / duration
-                val xe = size.width * trim.endMs / duration
-                val dim = Color.Black.copy(alpha = 0.62f)
-                drawRect(dim, Offset.Zero, Size(xs, size.height))
-                drawRect(dim, Offset(xe, 0f), Size(size.width - xe, size.height))
-                val edge = 2.dp.toPx()
-                drawRect(accent, Offset(xs, 0f), Size(xe - xs, edge))
-                drawRect(accent, Offset(xs, size.height - edge), Size(xe - xs, edge))
+                if (parts != null && parts.many) drawParts(parts, duration, accent) else {
+                    val xs = size.width * trim.startMs / duration
+                    val xe = size.width * trim.endMs / duration
+                    val dim = Color.Black.copy(alpha = 0.62f)
+                    drawRect(dim, Offset.Zero, Size(xs, size.height))
+                    drawRect(dim, Offset(xe, 0f), Size(size.width - xe, size.height))
+                    val edge = 2.dp.toPx()
+                    drawRect(accent, Offset(xs, 0f), Size(xe - xs, edge))
+                    drawRect(accent, Offset(xs, size.height - edge), Size(xe - xs, edge))
+                }
                 val xp = size.width * positionMs.coerceIn(0, duration) / duration
                 drawLine(Color.White, Offset(xp, 0f), Offset(xp, size.height), 2.dp.toPx())
             }
@@ -184,6 +198,9 @@ private fun TrimTimeline(durationMs: Long, frameSize: PixelSize, trim: TrimSpan,
         }
         RangeRuler(vertical = false, range = duration.toFloat(), start = trim.startMs.toFloat(), end = trim.endMs.toFloat(),
             trackStart = reachPx, trackLength = stripPx,
+            marks = parts?.takeIf { it.many }?.let { ui ->
+                ui.parts.filterIndexed { index, _ -> index != ui.chosen }.map { it.startMs.toFloat() to it.endMs.toFloat() }
+            }.orEmpty(),
             startThumb = RulerThumb(stringResource(R.string.editor_trim_start), ltrIsolated(times.format(trim.startMs)),
                 "editor-trim-start-slider"),
             endThumb = RulerThumb(stringResource(R.string.editor_trim_end), ltrIsolated(times.format(trim.endMs)),

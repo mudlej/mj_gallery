@@ -139,12 +139,14 @@ private fun VideoPanel(state: VideoEditorState, playback: PreviewPlayback, model
     trimEnd: Boolean, onTrimEnd: (Boolean) -> Unit, modifier: Modifier) {
     val source = state.source ?: return
     val trim = state.trim ?: return
+    val parts = state.parts ?: return
+    val chosen = state.chosen ?: return
     EditorPanel(state.tool, modifier) {
         when (state.tool) {
             VideoEditorTool.TRIM -> {
                 val thumbnails by model.thumbnails.collectAsStateWithLifecycle()
-                TrimPanel(source.durationMs, PixelSize(source.width, source.height), TrimSpan(trim.trimStartMs, trim.trimEndMs), playback,
-                    thumbnails, trimEnd, onTrimEnd, model)
+                TrimPanel(source.durationMs, PixelSize(source.width, source.height), chosen, playback, thumbnails, trimEnd, onTrimEnd, model,
+                    TrimPartsUi(parts, state.part.coerceIn(0, parts.lastIndex), state.parted, model))
             }
             VideoEditorTool.CROP -> state.displayCrop?.let { EditorCropPanel(state.aspect, it, stage) }
             VideoEditorTool.AUDIO -> VideoAudioPanel(source.hasAudio, trim.muted, trim.volume, model)

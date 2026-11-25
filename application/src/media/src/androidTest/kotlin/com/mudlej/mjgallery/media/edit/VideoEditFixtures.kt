@@ -53,9 +53,10 @@ internal class VideoFixtures(private val context: Context) {
     fun stagedFiles(): List<File> = staging.listFiles()?.toList().orEmpty()
 
     fun clip(name: String, width: Int = 640, height: Int = 360, frames: Int = 120, fps: Int = 30, audio: Boolean = true,
-        rotation: Int = 0, location: Pair<Float, Float>? = null, createdUtcSeconds: Long? = null, encoding: Encoding = Encoding()): File {
+        rotation: Int = 0, location: Pair<Float, Float>? = null, createdUtcSeconds: Long? = null, encoding: Encoding = Encoding(),
+        pulseEvery: Int = 0): File {
         val video = encodeVideo(width, height, frames, fps, encoding)
-        val tone = if (audio) encodeAudio(frames * 1_000_000L / fps) else null
+        val tone = if (audio) encodeAudio(frames * 1_000_000L / fps, pulseEvery, fps) else null
         val target = file(name)
         val muxer = MediaMuxer(target.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         val videoTrack = muxer.addTrack(video.format)
@@ -235,7 +236,7 @@ internal class VideoFixtures(private val context: Context) {
 
     private fun bit(frame: Int, x: Int, width: Int): Boolean = (frame shr (7 - x * 8 / width)) and 1 == 1
 
-    private fun encodeAudio(durationUs: Long): Encoded {
+    private fun encodeAudio(durationUs: Long, pulseEvery: Int = 0, fps: Int = 30): Encoded {
         val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, SAMPLE_RATE, CHANNELS).apply {
             setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
@@ -265,7 +266,9 @@ internal class VideoFixtures(private val context: Context) {
                             val buffer = checkNotNull(codec.getInputBuffer(input)).order(ByteOrder.LITTLE_ENDIAN)
                             buffer.clear()
                             for (i in 0 until count) {
-                                val value = (TONE_AMPLITUDE * Short.MAX_VALUE * sin(2 * PI * TONE_HZ * (written + i) / SAMPLE_RATE)).toInt()
+                                val sample = written + i
+                                val on = pulseEvery <= 0 || (sample * fps / SAMPLE_RATE) % pulseEvery == 0L
+                                val value = if (!on) 0 else (TONE_AMPLITUDE * Short.MAX_VALUE * sin(2 * PI * TONE_HZ * sample / SAMPLE_RATE)).toInt()
                                 repeat(CHANNELS) { buffer.putShort(value.toShort()) }
                             }
                             codec.queueInputBuffer(input, 0, count * CHANNELS * 2, time, 0)

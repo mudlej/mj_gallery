@@ -21,6 +21,7 @@ import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import com.mudlej.mjgallery.media.edit.VIDEO_MAX_VOLUME
 import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import com.mudlej.mjgallery.media.edit.VideoEditSession
+import com.mudlej.mjgallery.media.edit.VideoRange
 import com.mudlej.mjgallery.media.edit.VideoSource
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -43,11 +44,13 @@ class VideoEditorViewModel @Inject constructor(
     private val engine: VideoEditEngine,
     private val coordinator: EditCommitCoordinator,
     private val mutations: MutationCoordinator,
-) : ViewModel(), CropActions, CommitActions, TrimActions {
+) : ViewModel(), CropActions, CommitActions, TrimActions, PartActions {
     private val mutableState = MutableStateFlow(VideoEditorState(
         item = editorItem { saved["$ITEM.$it"] },
         tool = VideoEditorTool.entries.firstOrNull { it.name == saved.get<String>(TOOL) } ?: VideoEditorTool.TRIM,
         aspect = EditorAspect.entries.firstOrNull { it.name == saved.get<String>(ASPECT) } ?: EditorAspect.FREE,
+        part = saved.get<Int>(PART) ?: 0,
+        parted = saved.get<Boolean>(PARTED) ?: false,
     ))
     val state = mutableState.asStateFlow()
     private val sessions = MutableStateFlow<VideoEditSession?>(null)
@@ -64,11 +67,13 @@ class VideoEditorViewModel @Inject constructor(
     private val locked: Boolean get() = state.value.busy
     private val crop = CropControl(2, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
         { state.value.aspect }, ::setAspectChoice, ::live, ::commit)
-    private val trimming = TrimControl(viewModelScope, { session },
-        frames = { state.value.source?.let { ConstantRateFrames(it.frameDurationMs, it.durationMs) } },
-        minimumMs = { state.value.source?.minimumLengthMs() ?: 0L },
-        span = { state.value.trim?.let { TrimSpan(it.trimStartMs, it.trimEndMs) } },
-        locked = { locked }, live = ::liveTrim, commit = ::commit)
+    private val frames = { state.value.source?.let { ConstantRateFrames(it.frameDurationMs, it.durationMs) } }
+    private val minimumMs = { state.value.source?.minimumLengthMs() ?: 0L }
+    private val trimming = TrimControl(viewModelScope, { session }, frames = frames, minimumMs = minimumMs,
+        span = { state.value.chosen }, locked = { locked }, live = ::liveTrim, commit = ::commit,
+        limits = { state.value.let { s -> s.parts?.let { TrimParts.limits(it, s.part, s.source?.durationMs ?: 0L) } } })
+    private val cutting = PartsControl({ session }, frames, minimumMs, parts = { state.value.parts }, chosen = { state.value.part },
+        locked = { locked }, apply = ::liveParts, choose = ::choosePart, commit = ::commit)
     val thumbnails: StateFlow<List<Bitmap>?> = trimming.thumbnails
     private val commits = EditCommitFlow(viewModelScope, saved, coordinator, mutations, { state.value.item },
         outputMimeType = { state.value.output?.mimeType },
@@ -125,8 +130,9 @@ class VideoEditorViewModel @Inject constructor(
                 history = restored
                 val recipe = restored.committed.recipe
                 sessions.value = opened
+                val parts = checkNotNull(recipe.video).parts
                 mutableState.update { it.copy(load = EditorLoad.Ready, source = source, recipe = recipe,
-                    canUndo = restored.canUndo, canRedo = restored.canRedo) }
+                    canUndo = restored.canUndo, canRedo = restored.canRedo, part = it.part.coerceIn(0, parts.lastIndex)) }
                 sync(null, recipe)
                 val video = checkNotNull(recipe.video)
                 if (video.trimStartMs > 0) opened.seekTo(video.trimStartMs)
@@ -135,9 +141,10 @@ class VideoEditorViewModel @Inject constructor(
     }
 
     private fun restoredHistory(source: VideoSource): EditorHistory {
-        val recipe = saved.get<LongArray>(RECIPE)?.toVideoRecipe(source) ?: return EditorHistory(EditorEntry(source.fullRecipe()))
-        val undo = saved.get<LongArray>(UNDO)?.toVideoRecipes(source).orEmpty()
-        val redo = saved.get<LongArray>(REDO)?.toVideoRecipes(source).orEmpty()
+        val recipe = saved.get<ByteArray>(RECIPE)?.let { VideoEditorSaved.readOne(it, source) }
+            ?: return EditorHistory(EditorEntry(source.fullRecipe()))
+        val undo = saved.get<ByteArray>(UNDO)?.let { VideoEditorSaved.read(it, source) }.orEmpty()
+        val redo = saved.get<ByteArray>(REDO)?.let { VideoEditorSaved.read(it, source) }.orEmpty()
         return EditorHistory(recipe, undo, redo)
     }
 
@@ -170,10 +177,39 @@ class VideoEditorViewModel @Inject constructor(
 
     override fun commitTrim() = trimming.commitTrim()
 
+    override fun split() = cutting.split()
+
+    override fun removePart() = cutting.removePart()
+
+    override fun previousPart() = cutting.previousPart()
+
+    override fun nextPart() = cutting.nextPart()
+
+    override fun choosePartAt(ms: Long) = cutting.choosePartAt(ms)
+
+    override fun canSplitAt(positionMs: Long) = cutting.canSplitAt(positionMs)
+
     private fun liveTrim(span: TrimSpan) {
+        val parts = state.value.parts ?: return
+        liveParts(TrimParts.replace(parts, state.value.part.coerceIn(0, parts.lastIndex), span), state.value.part)
+    }
+
+    private fun liveParts(parts: List<TrimSpan>, chosen: Int) {
         val recipe = state.value.recipe ?: return
         val video = recipe.video ?: return
-        live(recipe.copy(video = video.copy(trimStartMs = span.startMs, trimEndMs = span.endMs)))
+        choosePart(chosen)
+        if (parts.size > 1 && !state.value.parted) markParted(true)
+        live(recipe.copy(video = video.copy(parts = parts.map { VideoRange(it.startMs, it.endMs) })))
+    }
+
+    private fun markParted(parted: Boolean) {
+        saved[PARTED] = parted
+        mutableState.update { it.copy(parted = parted) }
+    }
+
+    private fun choosePart(index: Int) {
+        saved[PART] = index
+        mutableState.update { it.copy(part = index) }
     }
 
     fun setMuted(muted: Boolean) {
@@ -230,6 +266,8 @@ class VideoEditorViewModel @Inject constructor(
         if (locked) return
         crop.cancelDrag()
         setAspectChoice(EditorAspect.FREE)
+        choosePart(0)
+        markParted(false)
         live(source.fullRecipe())
         commit()
     }
@@ -238,8 +276,11 @@ class VideoEditorViewModel @Inject constructor(
         val history = history ?: return
         if (locked) return
         crop.cancelDrag()
+        val before = state.value.parts.orEmpty()
         val entry = step(history) ?: return
         setAspectChoice(entry.aspect)
+        val after = checkNotNull(entry.recipe.video).parts.map { TrimSpan(it.startMs, it.endMs) }
+        choosePart(TrimParts.chosenAfter(before, after, state.value.part))
         live(entry.recipe)
         persist()
     }
@@ -254,9 +295,7 @@ class VideoEditorViewModel @Inject constructor(
         val current = session ?: return
         val video = recipe.video ?: return
         val before = previous?.video
-        if (before?.trimStartMs != video.trimStartMs || before.trimEndMs != video.trimEndMs) {
-            current.setRange(video.trimStartMs, video.trimEndMs)
-        }
+        if (before?.kept != video.kept) current.setParts(video.kept)
         if (before?.muted != video.muted || before.volume != video.volume) current.setAudio(video.muted, video.volume)
     }
 
@@ -268,9 +307,9 @@ class VideoEditorViewModel @Inject constructor(
 
     private fun persist() {
         val history = history ?: return
-        saved[RECIPE] = history.committed.toVideoLongs()
-        saved[UNDO] = history.undoEntries.takeLast(SAVED_HISTORY_LIMIT).toVideoLongs()
-        saved[REDO] = history.redoEntries.takeLast(SAVED_HISTORY_LIMIT).toVideoLongs()
+        saved[RECIPE] = VideoEditorSaved.write(history.committed)
+        saved[UNDO] = VideoEditorSaved.write(history.undoEntries.takeLast(SAVED_HISTORY_LIMIT))
+        saved[REDO] = VideoEditorSaved.write(history.redoEntries.takeLast(SAVED_HISTORY_LIMIT))
         mutableState.update { it.copy(canUndo = history.canUndo, canRedo = history.canRedo) }
     }
 
@@ -377,9 +416,11 @@ class VideoEditorViewModel @Inject constructor(
         const val ITEM = "editor.item"
         const val TOOL = "video.tool"
         const val ASPECT = "video.aspect"
-        const val RECIPE = "video.recipe"
-        const val UNDO = "video.undo"
-        const val REDO = "video.redo"
+        const val RECIPE = "video.edit"
+        const val UNDO = "video.edit.undo"
+        const val REDO = "video.edit.redo"
+        const val PART = "video.part"
+        const val PARTED = "video.parted"
     }
 }
 

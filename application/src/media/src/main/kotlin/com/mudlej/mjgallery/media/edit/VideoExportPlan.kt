@@ -31,6 +31,9 @@ internal data class VideoExportPlan(
     val portrait: Boolean = false,
     val cut: VideoCut? = null,
     val dropsEarlySound: Boolean = false,
+    val clips: List<VideoClip> = emptyList(),
+    val sourcePictures: Int = 0,
+    val sourceFirstUs: Long = 0,
 ) {
     val transcodeVideo: Boolean get() = pictures != VideoPictures.COPIED
 
@@ -55,34 +58,33 @@ internal object VideoExportPlanner {
     private class Route(val format: VideoOutputFormat, val pictures: VideoPictures, val videoMimeType: String, val audio: VideoAudioMode,
         val audioMimeType: String?)
 
-    fun plan(facts: VideoFacts, recipe: EditRecipe, unavailable: Set<String> = emptySet(), cut: VideoCut? = null):
-        Either<EditError, VideoExportPlan> {
+    fun plan(facts: VideoFacts, recipe: EditRecipe, unavailable: Set<String> = emptySet(), cut: VideoCut? = null,
+        pictures: LongArray? = null, sounds: LongArray? = null): Either<EditError, VideoExportPlan> {
         if (!recipe.tone.isIdentity) return EditError(EditFailure.UNSUPPORTED).left()
         if (!facts.videoDecodable) return EditError(EditFailure.UNDECODABLE).left()
         val edit = recipe.video ?: VideoEdit(0, facts.durationMs)
         if (edit.trimEndMs > facts.durationMs) return EditError(EditFailure.SOURCE_CHANGED).left()
-        if (edit.lengthMs < minimumTrimMs(facts.frameDurationMs)) return EditError(EditFailure.UNSUPPORTED).left()
+        val kept = edit.kept
+        if (kept.size > 1) return VideoPartsPlanner.plan(facts, recipe, kept, unavailable, cut, pictures, sounds)
+        val range = kept.single()
+        if (range.lengthMs < minimumTrimMs(facts.frameDurationMs)) return EditError(EditFailure.UNSUPPORTED).left()
         val crop = recipe.crop
-        if (crop.left < 0 || crop.top < 0 || crop.right > facts.width || crop.bottom > facts.height || crop.width <= 0 ||
-            crop.height <= 0) {
-            return EditError(EditFailure.SOURCE_CHANGED).left()
-        }
+        geometryError(facts, crop)?.let { return it.left() }
         val cropped = !crop.isFull(facts.width, facts.height)
-        if (cropped && (crop.width % 2 != 0 || crop.height % 2 != 0)) return EditError(EditFailure.UNSUPPORTED).left()
 
         val orientation = recipe.orientation
         val reshaped = cropped || orientation.mirrored
-        val startTrim = edit.trimStartMs > 0
+        val startTrim = range.startMs > 0
         val hidden = facts.videoHidden
         val cutStart = startTrim || hidden
         val audioChanged = facts.audioMimeType != null && !edit.muted && edit.volume != VIDEO_FULL_VOLUME
         val encoders = facts.encoders - unavailable
-        val endUs = edit.trimEndMs.takeIf { it < facts.durationMs || facts.durationEstimated }?.let { it * 1000 }
+        val endUs = range.endMs.takeIf { it < facts.durationMs || facts.durationEstimated }?.let { it * 1000 }
         val known = cut?.takeIf {
-            cutStart && facts.containerMimeType !in VideoSources.SEARCHED && it.firstKeptUs >= edit.trimStartMs * 1000 &&
+            cutStart && facts.containerMimeType !in VideoSources.SEARCHED && it.firstKeptUs >= range.startMs * 1000 &&
                 it.firstKeptUs < (endUs ?: Long.MAX_VALUE)
         }
-        val startUs = if (cutStart) known?.firstKeptUs ?: (edit.trimStartMs * 1000) else 0L
+        val startUs = if (cutStart) known?.firstKeptUs ?: (range.startMs * 1000) else 0L
         var audioBlocked = false
         val route = VideoOutputFormat.candidates(facts.containerMimeType).firstNotNullOfOrNull { format ->
             val audioMime = facts.audioMimeType?.takeUnless { edit.muted }
@@ -152,7 +154,7 @@ internal object VideoExportPlanner {
             VideoPictures.JOINED -> max(copied, transcodeStaging(checkNotNull(bitrate), rangeUs))
             VideoPictures.REENCODED -> transcodeStaging(checkNotNull(bitrate), rangeUs)
         }
-        val identity = !cropped && orientation.isIdentity && edit.trimStartMs == 0L && edit.trimEndMs >= facts.durationMs &&
+        val identity = !cropped && orientation.isIdentity && range.startMs == 0L && range.endMs >= facts.durationMs &&
             !(facts.audioMimeType != null && (edit.muted || edit.volume != VIDEO_FULL_VOLUME))
         return VideoExportPlan(
             pictures = pictures,
@@ -181,6 +183,15 @@ internal object VideoExportPlanner {
         ).right()
     }
 
+    fun geometryError(facts: VideoFacts, crop: EditCrop): EditError? {
+        if (crop.left < 0 || crop.top < 0 || crop.right > facts.width || crop.bottom > facts.height || crop.width <= 0 ||
+            crop.height <= 0) {
+            return EditError(EditFailure.SOURCE_CHANGED)
+        }
+        val cropped = !crop.isFull(facts.width, facts.height)
+        return if (cropped && (crop.width % 2 != 0 || crop.height % 2 != 0)) EditError(EditFailure.UNSUPPORTED) else null
+    }
+
     private fun joinable(facts: VideoFacts, cut: VideoCut?, format: VideoOutputFormat, audio: VideoAudioMode, orientation: EditOrientation,
         encoders: Set<String>, endUs: Long?): Boolean {
         cut ?: return false
@@ -192,7 +203,7 @@ internal object VideoExportPlanner {
             facts.videoMimeType in encoders && (!facts.hdr || facts.hdrEncoderAvailable)
     }
 
-    private fun target(source: String, allowed: Set<String>, fallbacks: List<String>, encoders: Set<String>): String? =
+    fun target(source: String, allowed: Set<String>, fallbacks: List<String>, encoders: Set<String>): String? =
         (listOf(source) + fallbacks).firstOrNull { it in allowed && it in encoders }
 
     fun forEncoder(plan: VideoExportPlan, supported: IntRange): VideoExportPlan {
@@ -203,7 +214,7 @@ internal object VideoExportPlanner {
             stagingBytes = if (plan.pictures == VideoPictures.JOINED) max(plan.stagingBytes, staging) else staging)
     }
 
-    private fun transcodeStaging(bitrate: Int, rangeUs: Long) =
+    fun transcodeStaging(bitrate: Int, rangeUs: Long) =
         ((bitrate + AUDIO_ALLOWANCE_BPS) * (rangeUs / 1e6) / 8 * 1.2).roundToLong() + STAGING_MARGIN
 
     fun bitrate(facts: VideoFacts, width: Int, height: Int): Int {

@@ -108,6 +108,8 @@ class AnimatedEditorScreenTest {
         assertEquals("Frame 1 of 6", state("editor-preview"))
         assertEquals("0:00.550", state("editor-trim-end"))
         compose.onNodeWithTag("editor-save").assertIsNotEnabled()
+        compose.onNodeWithTag("editor-trim-split").assertDoesNotExist()
+        compose.onNodeWithTag("editor-part-count", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test fun theStepButtonsMoveByOneShownFrameAndTheFramePositionIsSpoken() {
