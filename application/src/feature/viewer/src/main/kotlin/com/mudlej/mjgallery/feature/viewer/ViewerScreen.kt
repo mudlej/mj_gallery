@@ -7,9 +7,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,7 +24,13 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -55,13 +64,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mudlej.mjgallery.design.MjOverlayPill
+import com.mudlej.mjgallery.design.MjShape
+import com.mudlej.mjgallery.design.MjShapeIcon
+import com.mudlej.mjgallery.design.MjSizes
+import com.mudlej.mjgallery.design.MjSpacing
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.media.ViewerFrame
@@ -224,12 +240,11 @@ fun ViewerScreen(
                         }
                     }
                     when {
-                        selected && state.resolvingRemoval ->
-                            Text(stringResource(R.string.viewer_loading), Modifier.align(Alignment.Center))
+                        selected && state.resolvingRemoval -> ViewerLoading()
                         !page.available -> ViewerFailure { retry++; model.retry() }
                         retainedStill && stillState.failed -> ViewerFailure { retry++; model.retry() }
                         page.media.key.kind == MediaKind.IMAGE && ready == null && (retainedStill || !previewState.failed) ->
-                            Text(stringResource(R.string.viewer_loading), Modifier.align(Alignment.Center))
+                            ViewerLoading()
                         page.media.key.kind == MediaKind.IMAGE && ready == null -> ViewerFailure { retry++; model.retry() }
                         page.media.mayAnimate() -> {
                             val gif = model.gif
@@ -254,11 +269,11 @@ fun ViewerScreen(
                                 if (selected && state.confirmed && gif != null) {
                                     gif.Frame(page.media, width, height, toggleLabel, description,
                                         Modifier.fillMaxSize()) { chrome = !chrome }
-                                    if (playback.failure != null) Text(stringResource(R.string.viewer_animation_unavailable),
+                                    if (playback.failure != null) MjOverlayPill(stringResource(R.string.viewer_animation_unavailable),
                                         Modifier.align(Alignment.Center))
                                     if (playback.animated == true && playback.failure == null && !pager.isScrollInProgress) {
-                                        ViewerGifControls(gif, chrome,
-                                            Modifier.fillMaxSize().windowInsetsPadding(chromeInsets), webp = !page.media.isGif())
+                                        ViewerGifControls(gif, chrome, chromeInsets, Modifier.fillMaxSize(),
+                                            webp = !page.media.isGif())
                                     }
                                 }
                             }
@@ -294,12 +309,14 @@ fun ViewerScreen(
                                 onClickLabel = toggleLabel) { chrome = !chrome }
                                 .semantics { contentDescription = description })
                             if (selected && state.confirmed && video != null && !pager.isScrollInProgress) {
-                                ViewerVideoControls(video, chrome, onShowControls = { chrome = true },
-                                    modifier = Modifier.fillMaxSize().windowInsetsPadding(chromeInsets))
+                                ViewerVideoControls(video, chrome, chromeInsets, onShowControls = { chrome = true },
+                                    modifier = Modifier.fillMaxSize())
                             }
                             if (previewState.failed && !playback.playbackRequested) {
                                 Text(stringResource(R.string.viewer_poster_unavailable), color = Color.White,
-                                    modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(24.dp)
+                                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                                    modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding()
+                                        .padding(horizontal = 24.dp).padding(bottom = ISLAND_CLEARANCE + 8.dp)
                                         .testTag("viewer-poster-failure"))
                             }
                         }
@@ -364,11 +381,32 @@ private fun com.mudlej.mjgallery.media.VideoSessionEngine?.plays(key: com.mudlej
     this?.state?.value?.plays(key) == true
 
 @Composable
+private fun BoxScope.ViewerLoading() {
+    Text(stringResource(R.string.viewer_loading), Modifier.align(Alignment.Center).padding(MjSpacing.xl),
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+        textAlign = TextAlign.Center)
+}
+
+@Composable
 private fun ViewerFailure(onRetry: () -> Unit) {
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(stringResource(R.string.viewer_load_failed))
-        Button(onClick = onRetry) { Text(stringResource(R.string.viewer_retry)) }
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(MjSpacing.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(MjSpacing.md, Alignment.CenterVertically)) {
+            MjShapeIcon(Icons.Rounded.BrokenImage, MjShape.SOFT_BURST,
+                container = MaterialTheme.colorScheme.errorContainer, content = MaterialTheme.colorScheme.onErrorContainer,
+                size = 96.dp, iconSize = 40.dp)
+            Text(stringResource(R.string.viewer_load_failed_title), color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() })
+            Text(stringResource(R.string.viewer_load_failed), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            Button(onClick = onRetry, shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.heightIn(min = MjSizes.preferredTouchTarget),
+                contentPadding = ButtonDefaults.contentPaddingFor(MjSizes.preferredTouchTarget)) {
+                Text(stringResource(R.string.viewer_retry), style = MaterialTheme.typography.titleMedium)
+            }
+        }
     }
 }
 

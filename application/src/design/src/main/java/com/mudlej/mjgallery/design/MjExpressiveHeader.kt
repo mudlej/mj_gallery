@@ -75,9 +75,9 @@ class MjHeaderScroll internal constructor(private val titlePx: Float) : NestedSc
         bodyAtTop = { true }
     }
 
-    internal suspend fun settle(atTop: Boolean) {
+    internal suspend fun settle(atTop: Boolean, scrollable: Boolean) {
         if (!atTop) taken = heightPx
-        else if (taken >= heightPx) animate(heightPx, 0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { value, _ ->
+        else if (taken >= heightPx && scrollable) animate(heightPx, 0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { value, _ ->
             taken = value
         }
     }
@@ -115,23 +115,27 @@ fun Modifier.mjUnderHeader(scroll: MjHeaderScroll?): Modifier = if (scroll == nu
 
 @Composable
 fun MjHeaderSettle(scroll: MjHeaderScroll?, state: LazyListState) {
-    HeaderSettle(scroll, state, { state.isScrollInProgress }) { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }
+    HeaderSettle(scroll, state, { state.isScrollInProgress }, { state.canScrollForward }) {
+        state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
+    }
 }
 
 @Composable
 fun MjHeaderSettle(scroll: MjHeaderScroll?, state: LazyGridState) {
-    HeaderSettle(scroll, state, { state.isScrollInProgress }) { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 }
+    HeaderSettle(scroll, state, { state.isScrollInProgress }, { state.canScrollForward }) {
+        state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
+    }
 }
 
 @Composable
-private fun HeaderSettle(scroll: MjHeaderScroll?, body: Any, busy: () -> Boolean, atTop: () -> Boolean) {
+private fun HeaderSettle(scroll: MjHeaderScroll?, body: Any, busy: () -> Boolean, scrollable: () -> Boolean, atTop: () -> Boolean) {
     if (scroll == null) return
     DisposableEffect(scroll, body) {
         scroll.bind(atTop)
         onDispose { scroll.unbind() }
     }
     LaunchedEffect(scroll, body) {
-        snapshotFlow { if (busy()) null else atTop() }.collectLatest { top -> if (top != null) scroll.settle(top) }
+        snapshotFlow { if (busy()) null else atTop() }.collectLatest { top -> if (top != null) scroll.settle(top, scrollable()) }
     }
 }
 

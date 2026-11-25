@@ -1,19 +1,14 @@
 package com.mudlej.mjgallery.feature.viewer
 
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -26,6 +21,7 @@ import kotlinx.coroutines.isActive
 internal fun ViewerVideoControls(
     video: VideoSessionEngine,
     visible: Boolean,
+    insets: WindowInsets,
     onShowControls: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -51,16 +47,15 @@ internal fun ViewerVideoControls(
             initialPlay = !state.playbackRequested,
         ),
         visible = visible,
+        insets = insets,
         onTogglePlayback = { video.togglePlayback(); onShowControls() },
         onSeek = video::seek,
         modifier = modifier,
     ) {
-        IconButton(onClick = video::toggleMute,
-            colors = IconButtonDefaults.iconButtonColors(
-                contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = 0.38f)),
-            modifier = Modifier.size(48.dp)) {
-            Icon(if (state.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                stringResource(if (state.muted) R.string.viewer_unmute else R.string.viewer_mute))
-        }
+        ViewerControlButton(
+            if (state.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+            stringResource(if (state.muted) R.string.viewer_unmute else R.string.viewer_mute),
+            onClick = video::toggleMute,
+        )
     }
 }

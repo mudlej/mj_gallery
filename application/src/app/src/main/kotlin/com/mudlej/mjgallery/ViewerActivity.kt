@@ -20,7 +20,6 @@ import com.mudlej.mjgallery.feature.editor.R as EditorR
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -28,6 +27,15 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.mudlej.mjgallery.design.MjGalleryTheme
+import com.mudlej.mjgallery.design.MjPalette
+import com.mudlej.mjgallery.design.MjThemeMode
+import com.mudlej.mjgallery.integration.toMjPalette
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -66,6 +74,8 @@ class ViewerActivity : AppCompatActivity() {
     @Inject lateinit var hiddenAccess: HiddenAccess
     @Inject lateinit var hideTips: com.mudlej.mjgallery.feature.browse.HideTipRequests
     @Inject lateinit var eligibility: com.mudlej.mjgallery.feature.editor.EditorEligibility
+    @Inject lateinit var preferenceStore: PreferenceStore
+    private var palette by mutableStateOf(MjPalette.DYNAMIC)
     private var handoff: ViewerFrame? = null
     private var firstDraw: ViewTreeObserver.OnPreDrawListener? = null
     private var presented: Pair<ViewerState, ViewerStillState>? = null
@@ -113,8 +123,12 @@ class ViewerActivity : AppCompatActivity() {
         handoff = images.takeOpening(intent.getStringExtra(EXTRA_HANDOFF), selected.item)
         val transferred = handoff
         onBackPressedDispatcher.addCallback(this) { closeViewer(checkNotNull(model.state.value.request)) }
+        lifecycleScope.launch {
+            val loaded = preferenceStore.state.first { it !is PreferenceLoadState.Loading }
+            if (loaded is PreferenceLoadState.Ready) palette = loaded.preferences.palette.toMjPalette()
+        }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = palette) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                     com.mudlej.mjgallery.feature.browse.MediaManagementGate(mediaManagement,
                         contentRegion = { w, h -> com.mudlej.mjgallery.integration.hingeSafeContentRegion(this@ViewerActivity, w, h) }) {

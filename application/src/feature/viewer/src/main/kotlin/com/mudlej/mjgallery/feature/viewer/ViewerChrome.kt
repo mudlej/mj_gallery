@@ -1,33 +1,31 @@
 package com.mudlej.mjgallery.feature.viewer
 
 import android.text.BidiFormatter
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,8 +40,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mudlej.mjgallery.design.MjFloatingToolbar
 import com.mudlej.mjgallery.design.MjOverflowItem
 import com.mudlej.mjgallery.design.MjOverflowMenu
+import com.mudlej.mjgallery.design.MjSizes
+import com.mudlej.mjgallery.design.MjToolbarAction
 import com.mudlej.mjgallery.design.MjTooltip
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 
@@ -90,25 +91,30 @@ internal fun BoxScope.ViewerChrome(
             .windowInsetsPadding(insets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
             .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = TITLE_FADE),
             verticalAlignment = Alignment.CenterVertically) {
-            ViewerAction(Icons.AutoMirrored.Default.ArrowBack, stringResource(R.string.viewer_close), onClick = onClose)
+            val close = stringResource(R.string.viewer_close)
+            MjTooltip(close) {
+                IconButton(onClick = onClose, shapes = IconButtonDefaults.shapes(),
+                    modifier = Modifier.size(MjSizes.minimumTouchTarget)) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, close)
+                }
+            }
             Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                 Text(BidiFormatter.getInstance().unicodeWrap(title), color = Color.White,
-                    style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(position, color = Color.White.copy(alpha = SECONDARY_TEXT_ALPHA), style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(position, color = Color.White.copy(alpha = SECONDARY_TEXT_ALPHA),
+                    style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             MjOverflowMenu(menu)
         }
     }
-    if (commands.island.isNotEmpty()) ViewerActionIsland(Modifier.align(Alignment.BottomCenter)
+    if (commands.island.isNotEmpty()) MjFloatingToolbar(Modifier.align(Alignment.BottomCenter)
         .windowInsetsPadding(insets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-        .padding(bottom = 16.dp)) {
+        .padding(bottom = ISLAND_MARGIN).testTag("viewer-actions")) {
         commands.island.forEach { command ->
             val icon = command.icon() ?: return@forEach
-            ViewerAction(icon, command.label(), actionable,
-                tint = if (command == ViewerCommand.DELETE_FOREVER) MaterialTheme.colorScheme.error else Color.Unspecified) {
-                onCommand(command)
-            }
+            if (command == ViewerCommand.DELETE_FOREVER) DestructiveAction(icon, command.label(), actionable) { onCommand(command) }
+            else MjToolbarAction(icon, command.label(), { onCommand(command) },
+                Modifier.padding(horizontal = ISLAND_ACTION_GAP), enabled = actionable)
         }
     }
 }
@@ -133,37 +139,32 @@ private fun ViewerCommand.label(): String = stringResource(when (this) {
 })
 
 private fun ViewerCommand.icon(): ImageVector? = when (this) {
-    ViewerCommand.SHARE -> Icons.Default.Share
-    ViewerCommand.EDIT -> Icons.Outlined.Edit
-    ViewerCommand.DETAILS -> Icons.Outlined.Info
-    ViewerCommand.TRASH -> Icons.Default.Delete
-    ViewerCommand.RESTORE -> Icons.Outlined.Restore
-    ViewerCommand.DELETE_FOREVER -> Icons.Default.DeleteForever
-    ViewerCommand.UNHIDE -> Icons.Default.Visibility
+    ViewerCommand.SHARE -> Icons.Rounded.Share
+    ViewerCommand.EDIT -> Icons.Rounded.Edit
+    ViewerCommand.DETAILS -> Icons.Rounded.Info
+    ViewerCommand.TRASH -> Icons.Rounded.DeleteOutline
+    ViewerCommand.RESTORE -> Icons.Rounded.Restore
+    ViewerCommand.DELETE_FOREVER -> Icons.Rounded.DeleteForever
+    ViewerCommand.UNHIDE -> Icons.Rounded.Visibility
     ViewerCommand.COPY, ViewerCommand.MOVE, ViewerCommand.HIDE -> null
 }
 
 @Composable
-private fun ViewerAction(icon: ImageVector, label: String, enabled: Boolean = true,
-    tint: Color = Color.Unspecified, onClick: () -> Unit) {
+private fun DestructiveAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
     MjTooltip(label) {
-        IconButton(onClick = onClick, enabled = enabled) {
-            Icon(icon, label, tint = if (tint == Color.Unspecified || !enabled) LocalContentColor.current else tint)
+        FilledTonalIconButton(onClick = onClick, shapes = IconButtonDefaults.shapes(), enabled = enabled,
+            modifier = Modifier.padding(horizontal = ISLAND_ACTION_GAP).size(MjSizes.minimumTouchTarget),
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer)) {
+            Icon(icon, label)
         }
     }
 }
 
-@Composable
-private fun ViewerActionIsland(modifier: Modifier, content: @Composable RowScope.() -> Unit) {
-    Surface(modifier.testTag("viewer-actions"), shape = CircleShape,
-        color = Color.Black.copy(alpha = 0.72f), contentColor = Color.White,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))) {
-        Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(20.dp),
-            verticalAlignment = Alignment.CenterVertically, content = content)
-    }
-}
-
-internal val ISLAND_CLEARANCE = 88.dp
+internal val ISLAND_CLEARANCE = 96.dp
+private val ISLAND_MARGIN = 16.dp
+private val ISLAND_ACTION_GAP = 4.dp
 private val TITLE_FADE = 28.dp
 private val TITLE_SCRIM = Color.Black.copy(alpha = 0.72f)
 private const val SECONDARY_TEXT_ALPHA = 0.72f
