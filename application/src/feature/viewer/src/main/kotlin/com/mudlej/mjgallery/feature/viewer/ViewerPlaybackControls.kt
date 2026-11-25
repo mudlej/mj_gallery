@@ -24,6 +24,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -86,11 +87,13 @@ internal fun ViewerPlaybackControls(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(elapsed, color = Color.White, style = timeStyle)
+                    val span = state.durationMs.coerceAtLeast(1)
+                    val slider = remember(span) { SliderState(trackRange = 0f..span.toFloat()) }
+                    slider.value = (scrub ?: state.positionMs).coerceIn(0, span).toFloat()
                     Slider(
-                        value = (scrub ?: state.positionMs).coerceIn(0, state.durationMs.coerceAtLeast(1)).toFloat(),
+                        state = slider,
                         onValueChange = { scrub = it.toLong() },
                         onValueChangeFinished = { scrub?.let(onSeek); scrub = null },
-                        valueRange = 0f..state.durationMs.coerceAtLeast(1).toFloat(),
                         enabled = seekable,
                         colors = sliderColors,
                         interactionSource = sliderInteraction,

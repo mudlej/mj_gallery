@@ -200,14 +200,14 @@ find_sdkmanager() {
 ensure_android_packages() {
   local packages=(
     "platform-tools"
-    "platforms;android-36"
+    "platforms;android-37.0"
     "build-tools;36.0.0"
     "ndk;28.2.13676358"
     "cmake;3.22.1"
   )
   local paths=(
     "$SDK_DIR/platform-tools/adb"
-    "$SDK_DIR/platforms/android-36"
+    "$SDK_DIR/platforms/android-37.0"
     "$SDK_DIR/build-tools/36.0.0"
     "$SDK_DIR/ndk/28.2.13676358"
     "$SDK_DIR/cmake/3.22.1"

@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +62,9 @@ internal fun EditorSlider(value: Float, range: ClosedFloatingPointRange<Float>, 
     val accent = if (enabled) MaterialTheme.colorScheme.primary else surface.copy(alpha = 0.38f)
     val rail = surface.copy(alpha = if (enabled) 0.26f else 0.12f)
     val span = range.endInclusive - range.start
-    Slider(value = value, onValueChange = onChange, modifier = modifier, enabled = enabled, valueRange = range,
+    val slider = remember(range) { SliderState(trackRange = range) }
+    slider.value = value
+    Slider(state = slider, onValueChange = onChange, modifier = modifier, enabled = enabled,
         onValueChangeFinished = onDone, interactionSource = interaction,
         thumb = {
             Canvas(Modifier.size(SLIDER_THUMB, SLIDER_HEIGHT)) {

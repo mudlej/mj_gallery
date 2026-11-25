@@ -35,7 +35,7 @@ MAX_LOG_BYTES = 48 * 1024
 EXPECTED_SDK_PATHS = (
     "platform-tools/adb",
     "cmdline-tools/latest/bin/apkanalyzer",
-    "platforms/android-36/android.jar",
+    "platforms/android-37.0/android.jar",
     "build-tools/36.0.0/apksigner",
     "build-tools/36.0.0/aapt2",
     "build-tools/36.0.0/source.properties",

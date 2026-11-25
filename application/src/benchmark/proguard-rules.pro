@@ -5,3 +5,5 @@
 -dontwarn androidx.startup.Initializer
 -dontwarn com.google.errorprone.annotations.CanIgnoreReturnValue
 -dontwarn com.google.errorprone.annotations.MustBeClosed
+
+-dontwarn android.hardware.fingerprint.**

@@ -34,7 +34,7 @@ tasks.configureEach {
 
 android {
     namespace = "com.mudlej.mjgallery.media"
-    compileSdk = 36
+    compileSdk = 37
     buildToolsVersion = "36.0.0"
     resourcePrefix = "media_"
 
