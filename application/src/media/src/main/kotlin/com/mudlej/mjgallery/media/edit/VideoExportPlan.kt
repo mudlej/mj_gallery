@@ -60,7 +60,7 @@ internal object VideoExportPlanner {
 
     fun plan(facts: VideoFacts, recipe: EditRecipe, unavailable: Set<String> = emptySet(), cut: VideoCut? = null,
         pictures: LongArray? = null, sounds: LongArray? = null): Either<EditError, VideoExportPlan> {
-        if (!recipe.tone.isIdentity) return EditError(EditFailure.UNSUPPORTED).left()
+        videoRecipeRefusal(recipe)?.let { return it.left() }
         if (!facts.videoDecodable) return EditError(EditFailure.UNDECODABLE).left()
         val edit = recipe.video ?: VideoEdit(0, facts.durationMs)
         if (edit.trimEndMs > facts.durationMs) return EditError(EditFailure.SOURCE_CHANGED).left()

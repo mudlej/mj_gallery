@@ -6,7 +6,6 @@ import java.nio.ByteBuffer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -124,10 +123,6 @@ class EditStateFormatTest {
         assertEquals(EditShape.RECTANGLE.ordinal, bytes[shapeAt].toInt())
         assertTrue(EditStateFormat.decode(bytes) != null)
         assertNull(EditStateFormat.decode(bytes.copyOf().also { it[shapeAt] = 9 }))
-    }
-
-    @Test fun `a video recipe is not written in this format yet`() {
-        assertThrows(IllegalArgumentException::class.java) { EditStateFormat.encode(EditRecipe(crop, video = VideoEdit(0, 10))) }
     }
 
     private fun core(version: Int = EDIT_RECIPE_VERSION, turns: Int = 0, extra: Int? = null): ByteArray = bytes {

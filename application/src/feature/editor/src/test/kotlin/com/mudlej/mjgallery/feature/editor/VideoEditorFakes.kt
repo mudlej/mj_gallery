@@ -21,6 +21,7 @@ import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import com.mudlej.mjgallery.media.edit.VideoSavePlan
 import com.mudlej.mjgallery.media.edit.VideoSource
 import com.mudlej.mjgallery.media.edit.VideoRange
+import com.mudlej.mjgallery.media.edit.session.EditSessionStore
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -144,15 +145,5 @@ internal class FakeVideoEngine : VideoEditEngine {
 }
 
 internal fun Models.video(engine: FakeVideoEngine, coordinator: FakeCoordinator, saved: SavedStateHandle = SavedStateHandle(),
-    mutations: FakeMutations = FakeMutations()) =
-    create(VideoEditorViewModel::class.java) { VideoEditorViewModel(saved, engine, coordinator, mutations) }
-
-internal fun savedEntry(parts: List<Pair<Long, Long>> = listOf(0L to 10_000L), volume: Int = 100, extra: Map<Int, ByteArray> = emptyMap()) =
-    SavedSections.write(listOf(mapOf(
-        1 to java.nio.ByteBuffer.allocate(16).putInt(0).putInt(0).putInt(1920).putInt(1080).array(),
-        3 to java.nio.ByteBuffer.allocate(2 + 16 * parts.size).apply {
-            putShort(parts.size.toShort())
-            parts.forEach { (start, end) -> putLong(start); putLong(end) }
-        }.array(),
-        4 to java.nio.ByteBuffer.allocate(3).put(0).putShort(volume.toShort()).array(),
-    ) + extra))
+    mutations: FakeMutations = FakeMutations(), sessions: EditSessionStore = sessions()) =
+    create(VideoEditorViewModel::class.java) { VideoEditorViewModel(saved, engine, coordinator, mutations, sessions) }

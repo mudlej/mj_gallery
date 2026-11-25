@@ -22,10 +22,23 @@ data class VideoRange(val startMs: Long, val endMs: Long) {
     val lengthMs: Long get() = endMs - startMs
 }
 
+@JvmInline
+value class VideoSpeed(val hundredths: Int) {
+    init {
+        require(hundredths in STEPS)
+    }
+
+    companion object {
+        val STEPS = listOf(25, 50, 75, 100, 125, 150, 200, 300, 400)
+        val NORMAL = VideoSpeed(100)
+    }
+}
+
 data class VideoEdit(
     val parts: List<VideoRange>,
     val muted: Boolean = false,
     val volume: Int = VIDEO_FULL_VOLUME,
+    val speed: VideoSpeed = VideoSpeed.NORMAL,
 ) {
     constructor(trimStartMs: Long, trimEndMs: Long, muted: Boolean = false, volume: Int = VIDEO_FULL_VOLUME) :
         this(listOf(VideoRange(trimStartMs, trimEndMs)), muted, volume)
@@ -43,7 +56,13 @@ data class VideoEdit(
     val kept: List<VideoRange> get() = keptRanges(parts)
 
     fun isIdentity(durationMs: Long) =
-        kept.singleOrNull() == VideoRange(0, durationMs) && !muted && volume == VIDEO_FULL_VOLUME
+        kept.singleOrNull() == VideoRange(0, durationMs) && !muted && volume == VIDEO_FULL_VOLUME && speed == VideoSpeed.NORMAL
+}
+
+internal fun videoRecipeRefusal(recipe: EditRecipe): EditError? {
+    val speed = recipe.video?.speed ?: VideoSpeed.NORMAL
+    return if (speed != VideoSpeed.NORMAL || !recipe.tone.isIdentity || recipe.parts.isNotEmpty()) EditError(EditFailure.UNSUPPORTED)
+    else null
 }
 
 fun keptRanges(parts: List<VideoRange>): List<VideoRange> = buildList {

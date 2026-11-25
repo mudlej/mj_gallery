@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_tool_trim">Trim</string>
+    <string name="editor_trim_start">Start</string>
+    <string name="editor_trim_end">End</string>
+    <string name="editor_trim_length">Length %1$s</string>
+    <string name="editor_start_back_frame">Move start back one frame</string>
+    <string name="editor_start_forward_frame">Move start forward one frame</string>
+    <string name="editor_end_back_frame">Move end back one frame</string>
+    <string name="editor_end_forward_frame">Move end forward one frame</string>
+    <string name="editor_start_at_position">Set start to the current position</string>
+    <string name="editor_end_at_position">Set end to the current position</string>
+    <string name="editor_timeline">Timeline</string>
+    <string name="editor_start_handle">Start handle</string>
+    <string name="editor_end_handle">End handle</string>
+    <string name="editor_split">Split at playhead</string>
+    <string name="editor_part_previous">Previous part</string>
+    <string name="editor_part_next">Next part</string>
+    <string name="editor_part_count">Part %1$s of %2$s</string>
+    <string name="editor_part_remove">Remove part</string>
+</resources>

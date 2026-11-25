@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -45,6 +46,7 @@ class VideoEditorViewModelTest {
     }
 
     private val VideoEditorViewModel.trim get() = checkNotNull(state.value.trim)
+    private fun SavedStateHandle.copied() = SavedStateHandle(keys().associateWith { get<Any>(it) })
     private val VideoEditorViewModel.recipe get() = checkNotNull(state.value.recipe)
     private val session get() = engine.sessions.last()
 
@@ -258,21 +260,22 @@ class VideoEditorViewModelTest {
         assertTrue(model.state.value.changed)
     }
 
-    @Test fun `a boosted volume survives process death and an impossible one is refused`() {
+    @Test fun `a boosted volume survives process death and edits that no longer fit the video are refused`() {
         val saved = SavedStateHandle()
         val first = opened(saved)
         first.setVolume(200); first.commitVolume()
-        val restored = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) })
-        val second = opened(restored)
+        val second = opened(saved.copied())
         assertEquals(200, second.trim.volume)
         assertEquals(false to 200, engine.sessions.last().audio.single())
         assertTrue(second.state.value.canUndo)
         second.undo()
         assertEquals(100, second.trim.volume)
-        val broken = SavedStateHandle(mapOf("video.edit" to savedEntry(volume = 201)))
-        assertEquals(EditRecipe(EditCrop(0, 0, 1920, 1080), video = VideoEdit(0, 10_000)), opened(broken).recipe)
-        val boosted = SavedStateHandle(mapOf("video.edit" to savedEntry(volume = 200)))
-        assertEquals(VideoEdit(0, 10_000, volume = 200), opened(boosted).trim)
+        assertNull(second.state.value.message)
+        engine.source = videoSource(durationMs = 9_000)
+        val shorter = opened(saved.copied())
+        assertEquals(EditRecipe(EditCrop(0, 0, 1920, 1080), video = VideoEdit(0, 9_000)), shorter.recipe)
+        assertEquals(EditorMessage.EDITS_NOT_RESTORED, shorter.state.value.message)
+        assertFalse(shorter.state.value.canUndo)
     }
 
     @Test fun `crop sizes stay even through edges, nudges, drags, aspects and turns`() {
@@ -302,7 +305,7 @@ class VideoEditorViewModelTest {
         assertEquals(12, model.thumbnails.value?.size)
     }
 
-    @Test fun `recipe, tool, aspect and capped history survive process death`() {
+    @Test fun `recipe, tool, aspect and the whole history survive process death`() {
         val saved = SavedStateHandle()
         val first = opened(saved)
         first.selectTool(VideoEditorTool.AUDIO)
@@ -312,7 +315,7 @@ class VideoEditorViewModelTest {
         first.setMuted(true)
         first.rotateLeft()
         first.undo()
-        val restored = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) })
+        val restored = saved.copied()
         val second = opened(restored)
         assertEquals(first.recipe, second.recipe)
         assertEquals(VideoEditorTool.AUDIO, second.state.value.tool)
@@ -323,11 +326,14 @@ class VideoEditorViewModelTest {
         assertEquals(1_250L, engine.sessions.last().seeks.single())
         second.redo()
         assertEquals(EditOrientation(3), second.recipe.orientation)
-        (1..45).forEach { second.setStart(it * 10L); second.commitTrim() }
-        assertEquals(30, VideoEditorSaved.read(checkNotNull(restored.get<ByteArray>("video.edit.undo")), engine.source)?.size)
-        val broken = SavedStateHandle(restored.keys().associateWith { restored.get<Any>(it) } +
-            ("video.edit" to savedEntry(parts = listOf(9_990L to 10_000L))))
-        assertEquals(EditRecipe(EditCrop(0, 0, 1920, 1080), video = VideoEdit(0, 10_000)), opened(broken).recipe)
+        (1..120).forEach { second.setStart(it * 10L); second.commitTrim() }
+        val third = opened(restored.copied())
+        assertEquals(second.recipe, third.recipe)
+        repeat(HISTORY_LIMIT) { third.undo() }
+        assertEquals(VideoEdit(200, 10_000, muted = true, volume = 60), third.trim)
+        assertFalse(third.state.value.canUndo)
+        assertTrue(restored.keys().containsAll(listOf("editor.session", "editor.format", "editor.position")))
+        assertTrue(restored.keys().none { it.startsWith("video.edit") })
     }
 
     @Test fun `clearing the model closes the session`() {

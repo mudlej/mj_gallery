@@ -13,7 +13,14 @@ import com.mudlej.mjgallery.media.edit.VideoSource
 import com.mudlej.mjgallery.media.edit.minimumTrimMs
 import kotlin.math.min
 
-enum class VideoEditorTool { TRIM, CROP, AUDIO }
+@JvmInline
+value class VideoEditorTool(val id: String) {
+    companion object {
+        val TRIM = VideoEditorTool("trim")
+        val CROP = VideoEditorTool("crop")
+        val AUDIO = VideoEditorTool("audio")
+    }
+}
 
 data class VideoEditorState(
     val item: EditSubject? = null,

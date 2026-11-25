@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -171,10 +172,21 @@ class AnimatedEditorViewModelTest {
         assertEquals(listOf(150L), engine.sessions.last().seeks)
         restored.redo()
         assertEquals(TrimSpan(150, 450), restored.trim)
-        val stale = SavedStateHandle().apply { set("animated.span", longArrayOf(500, 520)) }
-        assertEquals(TrimSpan(0, 550), opened(stale).trim)
-        val odd = SavedStateHandle().apply { set("animated.span", longArrayOf(100)) }
-        assertEquals(TrimSpan(0, 550), opened(odd).trim)
+        (1..120).forEach { restored.setStart(if (it % 2 == 0) 150 else 100); restored.commitTrim() }
+        val again = models.animated(engine, coordinator, SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+        again.open(gifTile())
+        idle()
+        assertEquals(restored.trim, again.trim)
+        repeat(HISTORY_LIMIT) { again.undo() }
+        assertFalse(again.state.value.canUndo)
+        assertNull(again.state.value.message)
+        engine.frames = gifFrames(longArrayOf(100, 50, 0, 200))
+        val stale = models.animated(engine, coordinator, SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+        stale.open(gifTile())
+        idle()
+        assertEquals(TrimSpan(0, 350), stale.trim)
+        assertEquals(EditorMessage.EDITS_NOT_RESTORED, stale.state.value.message)
+        assertTrue(saved.keys().none { it.startsWith("animated.") })
     }
 
     @Test fun `play, scrub and the playhead cut drive the session`() {

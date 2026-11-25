@@ -31,12 +31,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.LeadingIconTab
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -262,25 +259,7 @@ private fun BarAction(icon: ImageVector, label: String, enabled: Boolean, onClic
 
 internal class ToolTab(val label: String, val icon: ImageVector)
 
-@Composable
-internal fun EditorToolTabs(tabs: List<ToolTab>, selected: Int, onSelect: (Int) -> Unit) {
-    PrimaryTabRow(selectedTabIndex = selected, containerColor = Color.Black, divider = {}, modifier = Modifier.testTag("editor-tools")) {
-        val stacked = LocalDensity.current.fontScale > STACKED_TABS_FONT
-        tabs.forEachIndexed { index, tab ->
-            val text: @Composable () -> Unit = { Text(tab.label, textAlign = TextAlign.Center, maxLines = 1, softWrap = false) }
-            val icon: @Composable () -> Unit = { Icon(tab.icon, null) }
-            val active = MaterialTheme.colorScheme.primary
-            val idle = MaterialTheme.colorScheme.onSurfaceVariant
-            if (stacked) Tab(selected = index == selected, onClick = { onSelect(index) }, selectedContentColor = active,
-                unselectedContentColor = idle, text = text, icon = icon)
-            else LeadingIconTab(selected = index == selected, onClick = { onSelect(index) }, selectedContentColor = active,
-                unselectedContentColor = idle, text = text, icon = icon)
-        }
-    }
-}
-
 private const val PANEL_SHARE = 0.4f
 private const val LARGE_FONT = 1.5f
-private const val STACKED_TABS_FONT = 1.3f
 
 private const val ANNOUNCEMENT_TOGGLE = "\u200B"

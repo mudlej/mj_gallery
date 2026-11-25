@@ -22,7 +22,7 @@ import com.mudlej.mjgallery.media.edit.VIDEO_MAX_VOLUME
 import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import com.mudlej.mjgallery.media.edit.VideoEditSession
 import com.mudlej.mjgallery.media.edit.VideoRange
-import com.mudlej.mjgallery.media.edit.VideoSource
+import com.mudlej.mjgallery.media.edit.session.EditSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,10 +44,11 @@ class VideoEditorViewModel @Inject constructor(
     private val engine: VideoEditEngine,
     private val coordinator: EditCommitCoordinator,
     private val mutations: MutationCoordinator,
+    store: EditSessionStore? = null,
 ) : ViewModel(), CropActions, CommitActions, TrimActions, PartActions {
     private val mutableState = MutableStateFlow(VideoEditorState(
         item = editorItem { saved["$ITEM.$it"] },
-        tool = VideoEditorTool.entries.firstOrNull { it.name == saved.get<String>(TOOL) } ?: VideoEditorTool.TRIM,
+        tool = saved.get<String>(TOOL)?.let(::VideoEditorTool) ?: VideoEditorTool.TRIM,
         aspect = EditorAspect.entries.firstOrNull { it.name == saved.get<String>(ASPECT) } ?: EditorAspect.FREE,
         part = saved.get<Int>(PART) ?: 0,
         parted = saved.get<Boolean>(PARTED) ?: false,
@@ -59,7 +60,7 @@ class VideoEditorViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, PreviewPlayback())
 
     private val session: VideoEditSession? get() = sessions.value
-    private var history: EditorHistory? = null
+    private val edits = EditSession(saved, store, VideoEntryFormat::encode, EditorEntry::sameAs)
     private var opening: Job? = null
     private var warningsLoad: Job? = null
     private var suspended = false
@@ -126,13 +127,15 @@ class VideoEditorViewModel @Inject constructor(
                     mutableState.update { it.copy(load = EditorLoad.Failed(EditorLoadFailure.UNREADABLE)) }
                     return@fold
                 }
-                val restored = history ?: restoredHistory(source)
-                history = restored
-                val recipe = restored.committed.recipe
                 sessions.value = opened
+                val kept = edits.open(EditorEntry(source.fullRecipe())) { VideoEntryFormat.decode(it, source) }
+                val restored = checkNotNull(edits.history)
+                val recipe = restored.committed.recipe
                 val parts = checkNotNull(recipe.video).parts
+                if (!kept) forgetScreen()
                 mutableState.update { it.copy(load = EditorLoad.Ready, source = source, recipe = recipe,
-                    canUndo = restored.canUndo, canRedo = restored.canRedo, part = it.part.coerceIn(0, parts.lastIndex)) }
+                    canUndo = restored.canUndo, canRedo = restored.canRedo, part = it.part.coerceIn(0, parts.lastIndex),
+                    message = if (kept) it.message else EditorMessage.EDITS_NOT_RESTORED) }
                 sync(null, recipe)
                 val video = checkNotNull(recipe.video)
                 if (video.trimStartMs > 0) opened.seekTo(video.trimStartMs)
@@ -140,12 +143,10 @@ class VideoEditorViewModel @Inject constructor(
         }
     }
 
-    private fun restoredHistory(source: VideoSource): EditorHistory {
-        val recipe = saved.get<ByteArray>(RECIPE)?.let { VideoEditorSaved.readOne(it, source) }
-            ?: return EditorHistory(EditorEntry(source.fullRecipe()))
-        val undo = saved.get<ByteArray>(UNDO)?.let { VideoEditorSaved.read(it, source) }.orEmpty()
-        val redo = saved.get<ByteArray>(REDO)?.let { VideoEditorSaved.read(it, source) }.orEmpty()
-        return EditorHistory(recipe, undo, redo)
+    private fun forgetScreen() {
+        setAspectChoice(EditorAspect.FREE)
+        choosePart(0)
+        markParted(false)
     }
 
     override fun loadThumbnails(count: Int, heightPx: Int) = trimming.loadThumbnails(count, heightPx)
@@ -155,7 +156,7 @@ class VideoEditorViewModel @Inject constructor(
     }
 
     fun selectTool(tool: VideoEditorTool) {
-        saved[TOOL] = tool.name
+        saved[TOOL] = tool.id
         mutableState.update { it.copy(tool = tool) }
     }
 
@@ -257,9 +258,9 @@ class VideoEditorViewModel @Inject constructor(
         mutableState.update { it.copy(aspect = aspect) }
     }
 
-    fun undo() = travel { it.undo() }
+    fun undo() = travel(edits::undo)
 
-    fun redo() = travel { it.redo() }
+    fun redo() = travel(edits::redo)
 
     fun reset() {
         val source = state.value.source ?: return
@@ -272,17 +273,16 @@ class VideoEditorViewModel @Inject constructor(
         commit()
     }
 
-    private fun travel(step: (EditorHistory) -> EditorEntry?) {
-        val history = history ?: return
-        if (locked) return
+    private fun travel(step: () -> EditorEntry?) {
+        if (edits.history == null || locked) return
         crop.cancelDrag()
         val before = state.value.parts.orEmpty()
-        val entry = step(history) ?: return
+        val entry = step() ?: return
         setAspectChoice(entry.aspect)
         val after = checkNotNull(entry.recipe.video).parts.map { TrimSpan(it.startMs, it.endMs) }
         choosePart(TrimParts.chosenAfter(before, after, state.value.part))
         live(entry.recipe)
-        persist()
+        publishHistory()
     }
 
     private fun live(recipe: EditRecipe) {
@@ -300,16 +300,12 @@ class VideoEditorViewModel @Inject constructor(
     }
 
     private fun commit() {
-        val history = history ?: return
         val recipe = state.value.recipe ?: return
-        if (history.commit(EditorEntry(recipe, state.value.aspect))) persist()
+        if (edits.commit(EditorEntry(recipe, state.value.aspect))) publishHistory()
     }
 
-    private fun persist() {
-        val history = history ?: return
-        saved[RECIPE] = VideoEditorSaved.write(history.committed)
-        saved[UNDO] = VideoEditorSaved.write(history.undoEntries.takeLast(SAVED_HISTORY_LIMIT))
-        saved[REDO] = VideoEditorSaved.write(history.redoEntries.takeLast(SAVED_HISTORY_LIMIT))
+    private fun publishHistory() {
+        val history = edits.history ?: return
         mutableState.update { it.copy(canUndo = history.canUndo, canRedo = history.canRedo) }
     }
 
@@ -327,7 +323,7 @@ class VideoEditorViewModel @Inject constructor(
 
     private suspend fun loadWarnings(open: Boolean) {
         val item = state.value.item
-        val recipe = if (open) history?.committed?.recipe else planned
+        val recipe = if (open) edits.history?.committed?.recipe else planned
         val source = state.value.source
         if (item == null || recipe == null || source == null) {
             mutableState.update { it.copy(preparingSave = false) }
@@ -407,6 +403,7 @@ class VideoEditorViewModel @Inject constructor(
     override fun keepEditing() = mutableState.update { it.copy(confirmingDiscard = false) }
 
     override fun onCleared() {
+        edits.close(discard = state.value.exit != null)
         val current = session
         sessions.value = null
         current?.close()
@@ -416,9 +413,6 @@ class VideoEditorViewModel @Inject constructor(
         const val ITEM = "editor.item"
         const val TOOL = "video.tool"
         const val ASPECT = "video.aspect"
-        const val RECIPE = "video.edit"
-        const val UNDO = "video.edit.undo"
-        const val REDO = "video.edit.redo"
         const val PART = "video.part"
         const val PARTED = "video.parted"
     }

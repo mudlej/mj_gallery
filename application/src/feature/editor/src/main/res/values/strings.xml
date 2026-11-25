@@ -105,8 +105,6 @@
     <string name="editor_retry">Try again</string>
     <string name="editor_nudge_decrease_two">%1$s minus 2 pixels</string>
     <string name="editor_nudge_increase_two">%1$s plus 2 pixels</string>
-    <string name="editor_tool_trim">Trim</string>
-    <string name="editor_tool_audio">Audio</string>
     <string name="editor_video_loading">Opening the video…</string>
     <string name="editor_video_failed_unsupported">This video format cannot be edited.</string>
     <string name="editor_video_failed_unreadable">This video could not be read. It may be unavailable or damaged.</string>
@@ -117,24 +115,6 @@
     <string name="editor_pause">Pause</string>
     <string name="editor_position">Position</string>
     <string name="editor_position_value">%1$s / %2$s</string>
-    <string name="editor_trim_start">Start</string>
-    <string name="editor_trim_end">End</string>
-    <string name="editor_trim_length">Length %1$s</string>
-    <string name="editor_start_back_frame">Move start back one frame</string>
-    <string name="editor_start_forward_frame">Move start forward one frame</string>
-    <string name="editor_end_back_frame">Move end back one frame</string>
-    <string name="editor_end_forward_frame">Move end forward one frame</string>
-    <string name="editor_start_at_position">Set start to the current position</string>
-    <string name="editor_end_at_position">Set end to the current position</string>
-    <string name="editor_timeline">Timeline</string>
-    <string name="editor_start_handle">Start handle</string>
-    <string name="editor_end_handle">End handle</string>
-    <string name="editor_mute">Mute</string>
-    <string name="editor_mute_detail">Removes the sound from the saved video.</string>
-    <string name="editor_volume">Volume</string>
-    <string name="editor_volume_limited">Loud parts limited</string>
-    <string name="editor_volume_limited_spoken">Loud parts are limited to avoid distortion.</string>
-    <string name="editor_no_audio">This video has no sound.</string>
     <string name="editor_video_discard_message">Your edits to this video will be lost.</string>
     <string name="editor_video_save_copy_detail">Adds a new video to the MJ Gallery album. The original stays unchanged.</string>
     <string name="editor_video_exporting">Preparing the edited video…</string>
@@ -188,9 +168,4 @@
     <string name="editor_failure_jpeg_offer">You can save it as JPEG instead.</string>
     <string name="editor_save_as_jpeg">Save as JPEG</string>
     <string name="editor_copy_only">This file comes from another app, so MJ Gallery can only save it as a copy. That app\'s file stays unchanged.</string>
-    <string name="editor_split">Split at playhead</string>
-    <string name="editor_part_previous">Previous part</string>
-    <string name="editor_part_next">Next part</string>
-    <string name="editor_part_count">Part %1$s of %2$s</string>
-    <string name="editor_part_remove">Remove part</string>
 </resources>

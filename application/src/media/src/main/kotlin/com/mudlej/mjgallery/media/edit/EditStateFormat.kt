@@ -12,7 +12,6 @@ object EditStateFormat {
     private const val MAGIC = 0x4D4A4553
 
     fun encode(recipe: EditRecipe, extra: EditStateWriter.() -> Unit = {}): ByteArray {
-        require(recipe.video == null)
         val out = ByteArrayOutputStream()
         val data = DataOutputStream(out)
         data.writeInt(MAGIC)

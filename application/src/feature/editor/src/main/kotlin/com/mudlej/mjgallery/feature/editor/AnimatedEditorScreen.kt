@@ -142,7 +142,7 @@ private fun AnimatedTrimPanel(state: AnimatedEditorState, playback: PreviewPlayb
 
 @Composable
 private fun AnimatedTabs() {
-    EditorToolTabs(listOf(ToolTab(stringResource(R.string.editor_tool_trim), Icons.Outlined.ContentCut)), 0) {}
+    PhotoToolRow(listOf(ToolTab(stringResource(R.string.editor_tool_trim), Icons.Outlined.ContentCut)), 0) {}
 }
 
 @Composable

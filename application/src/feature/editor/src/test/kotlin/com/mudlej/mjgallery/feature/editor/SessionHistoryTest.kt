@@ -21,8 +21,8 @@ class SessionHistoryTest {
     @Test fun `random commits, undos and redos behave as the old history did, and the log replay gives the same line`() {
         val random = Random(9)
         repeat(20) {
-            val old = UndoHistory(entry(0))
-            val new = SessionHistory(entry(0))
+            val old = ReferenceHistory(entry(0))
+            val new = SessionHistory(entry(0), EditorEntry::sameAs)
             val log = mutableListOf<Pair<Int, EditorEntry>>(0 to entry(0))
             repeat(600) {
                 when (random.nextInt(10)) {
@@ -81,5 +81,27 @@ class SessionHistoryTest {
             section(com.mudlej.mjgallery.media.edit.EditStateTags.EDITOR_FIRST) { string("R5_4") }
         }
         assertNull(EditorEntryFormat.decode(unknownAspect, 10, 10))
+        val video = EditorEntry(EditRecipe(EditCrop(0, 0, 10, 10), video = com.mudlej.mjgallery.media.edit.VideoEdit(0, 1000)))
+        assertNull(EditorEntryFormat.decode(EditorEntryFormat.encode(video), 10, 10))
     }
+}
+
+private class ReferenceHistory<T>(var committed: T) {
+    private val undo = ArrayDeque<T>()
+    private val redo = ArrayDeque<T>()
+    val canUndo: Boolean get() = undo.isNotEmpty()
+    val canRedo: Boolean get() = redo.isNotEmpty()
+
+    fun commit(entry: T): Boolean {
+        if (entry == committed) return false
+        undo.addLast(committed)
+        while (undo.size > HISTORY_LIMIT) undo.removeFirst()
+        redo.clear()
+        committed = entry
+        return true
+    }
+
+    fun undo(): T? = undo.removeLastOrNull()?.also { redo.addLast(committed); committed = it }
+
+    fun redo(): T? = redo.removeLastOrNull()?.also { undo.addLast(committed); committed = it }
 }
