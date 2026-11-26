@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.browse
 
+import kotlin.math.roundToInt
 import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.preferences.CollectionLayout
 import com.mudlej.mjgallery.preferences.MediaGridDensity
@@ -35,13 +36,13 @@ class CollectionGridProfileTest {
     @Test
     fun `startup album cover edge matches the grid columns padding and layout`() {
         val phone = AppPreferences()
-        assertEquals(resolveTimelineTileEdgePx(1_080, 2, 42, 32), albumsCoverEdgePx(1_080, 2.625f, phone))
-        assertEquals(resolveTimelineTileEdgePx(1_080, 3, 42, 32),
+        assertEquals(coverEdge(resolveTimelineTileEdgePx(1_080, 2, 42, 32)), albumsCoverEdgePx(1_080, 2.625f, phone))
+        assertEquals(coverEdge(resolveTimelineTileEdgePx(1_080, 3, 42, 32)),
             albumsCoverEdgePx(1_080, 2.625f, AppPreferences(albumsGridDensity = MediaGridDensity.THREE)))
         assertEquals(168, albumsCoverEdgePx(1_080, 2.625f, AppPreferences(albumsLayout = CollectionLayout.LIST)))
         assertEquals(168, folderCoverEdgePx(2.625f))
-        assertEquals(resolveTimelineTileEdgePx(2_400, 5, 32, 24), albumsCoverEdgePx(2_400, 2f, phone))
-        assertEquals(resolveTimelineTileEdgePx(2_400, 7, 32, 24),
+        assertEquals(coverEdge(resolveTimelineTileEdgePx(2_400, 5, 32, 24)), albumsCoverEdgePx(2_400, 2f, phone))
+        assertEquals(coverEdge(resolveTimelineTileEdgePx(2_400, 7, 32, 24)),
             albumsCoverEdgePx(2_400, 2f, AppPreferences(expandedAlbumsGridDensity = MediaGridDensity.SEVEN)))
     }
 
@@ -85,7 +86,7 @@ class CollectionGridProfileTest {
         val preferences = AppPreferences(albumsGridDensity = MediaGridDensity.TEN,
             expandedAlbumsGridDensity = MediaGridDensity.TEN)
         for ((width, columns) in listOf(320 to 5, 360 to 5, 411 to 6, 600 to 9, 620 to 10)) {
-            assertEquals(resolveTimelineTileEdgePx(width, columns, ALBUM_GRID_SIDE_PADDING_DP, ALBUM_GRID_GAP_DP),
+            assertEquals(coverEdge(resolveTimelineTileEdgePx(width, columns, ALBUM_GRID_SIDE_PADDING_DP, ALBUM_GRID_GAP_DP)),
                 albumsCoverEdgePx(width, 1f, preferences), "width=$width")
         }
     }
@@ -106,4 +107,6 @@ class CollectionGridProfileTest {
             assertEquals(expected, resolveMediaGridColumnCount(width, MediaGridConfiguration(MediaGridDensity.AUTOMATIC)))
         }
     }
+
+    private fun coverEdge(tileWidth: Int) = (tileWidth / ALBUM_COVER_ASPECT_RATIO).roundToInt()
 }
