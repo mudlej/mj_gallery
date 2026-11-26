@@ -136,6 +136,7 @@
     <string name="browse_dates_refresh">Sort now</string>
     <string name="browse_sort">Sort</string>
     <string name="browse_sort_by">Sort by</string>
+    <string name="browse_sort_order">Order</string>
     <string name="browse_sort_date_taken">Date taken</string>
     <string name="browse_sort_newest_first">Newest first</string>
     <string name="browse_sort_oldest_first">Oldest first</string>

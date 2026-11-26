@@ -152,7 +152,7 @@ internal fun TrashSortMenu(field: TrashSortField, direction: TimelineDirection, 
                     if (option != field) onSort(option, TimelineDirection.NEWEST_FIRST)
                 }
             }),
-            MjChoiceGroup(null, listOf(
+            MjChoiceGroup(stringResource(R.string.browse_sort_order), listOf(
                 MjChoice(stringResource(first), direction == TimelineDirection.NEWEST_FIRST) {
                     onSort(field, TimelineDirection.NEWEST_FIRST)
                 },
