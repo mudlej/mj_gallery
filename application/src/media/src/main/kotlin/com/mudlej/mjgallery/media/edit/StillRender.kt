@@ -58,27 +58,39 @@ internal class StillRender(
                 regions = null
             }
             currentCoroutineContext().ensureActive()
-            val pipeline = StillPipeline(recipe, PictureGeometry.Exact.picture(header.width, header.height))
-            val sweep = StillSweep(pipeline, crop)
+            val geometry = PictureGeometry.of(recipe, header.width, header.height)
+            val warp = geometry.warp
+            if (warp != null && !warp.edges.all { plane -> corners(crop).all { plane.slack(it.x, it.y) >= -QUAD_TOLERANCE } }) {
+                throw Refusal(EditFailure.UNSUPPORTED)
+            }
+            val pipeline = StillPipeline(recipe, geometry.picture(header.width, header.height))
+            val sweep = StillSweep(pipeline, crop, geometry)
             val read = if (regions != null) {
                 val decoder = StillTilePlanner.decoderMemory(container, format.lossless, sourcePixels)
                 StillSourceRead.Bands(bandPixels(available, outputPixels, output, decoder, container), decoder)
-            } else StillSourceRead.Whole(sourcePixels, inPlace(crop, header, recipe, pipeline))
+            } else StillSourceRead.Whole(sourcePixels, warp == null && inPlace(crop, header, recipe, pipeline))
+            val layout = regions?.layout ?: EditOrientation()
+            val split = { area: EditCrop, halo: Int ->
+                when {
+                    read !is StillSourceRead.Bands -> listOf(area)
+                    warp != null -> StillTilePlanner.warpBands(area, geometry, header.width, header.height, layout, read.bandPixels, halo,
+                        checkNotNull(policy).margin, container != ImageContainer.HEIC && container != ImageContainer.HEIF)
+                    else -> StillTilePlanner.bands(area, header.width, header.height, layout, read.bandPixels, checkNotNull(policy).margin + halo)
+                }
+            }
+            val bands = split(crop, sweep.halo)
+            val chunks = { band: EditCrop -> if (warp != null) StillTilePlanner.warpChunks(band) else StillTilePlanner.chunks(band) }
+            val taps = if (warp == null) 0L else bands.maxOf { band -> chunks(band).maxOf(sweep::tapPixels) }
             val map = if (carryMap && Build.VERSION.SDK_INT >= 34) {
                 UltraHdrMaps.prepare(resolver, uri, header.width, header.height)
             } else null
             val mapMemory = if (Build.VERSION.SDK_INT >= 34 && map != null) mapMemory(map, header, recipe) else 0L
-            admit(stillExportMemory(outputPixels, output, read, pipeline.memory, size.width) + mapMemory, outputPixels)
+            admit(stillExportMemory(outputPixels, output, read, pipeline.memory, size.width, taps) + mapMemory, outputPixels)
             val source: StillTiles = regions ?: WholeTiles(StillDecoder.decode(resolver, uri) { width, height ->
                 if (width != header.width || height != header.height) throw Refusal(EditFailure.SOURCE_CHANGED)
             }).also { whole = it }
-            val split = { area: EditCrop, halo: Int ->
-                if (read is StillSourceRead.Bands) {
-                    StillTilePlanner.bands(area, source.width, source.height, source.layout, read.bandPixels, checkNotNull(policy).margin + halo)
-                } else listOf(area)
-            }
             if (pipeline.bases.isNotEmpty()) sweep.prepare(SweepSource { source.region(it) }, split)
-            val out = paint(source, split(crop, sweep.halo), recipe, size, pipeline, sweep, progress)
+            val out = paint(source, bands, chunks, recipe, size, pipeline, sweep, progress, geometry)
             if (out !== whole?.bitmap) {
                 regions?.close()
                 whole?.close()
@@ -112,21 +124,28 @@ internal class StillRender(
     @RequiresApi(34)
     private fun carry(uri: Uri, map: GainMapSource, header: StillHeader, recipe: EditRecipe, out: Bitmap): CarriedGainMap {
         val source = UltraHdrMaps.read(resolver, uri, map) ?: throw Refusal(EditFailure.UNREADABLE)
-        val plane = GainMapResampler.carry(source, header.width, header.height, recipe.crop, recipe.orientation)
+        val plane = GainMapResampler.carry(source, header.width, header.height, recipe.crop, recipe.orientation,
+            PictureWarp.of(recipe.warp, header.width, header.height))
         UltraHdrMaps.attach(out, plane, map.metadata)
         return CarriedGainMap(plane, UltraHdrMaps.describe(map.metadata))
     }
 
+    private fun corners(crop: EditCrop) = listOf(PlanePoint(crop.left.toDouble(), crop.top.toDouble()),
+        PlanePoint(crop.right.toDouble(), crop.top.toDouble()), PlanePoint(crop.left.toDouble(), crop.bottom.toDouble()),
+        PlanePoint(crop.right.toDouble(), crop.bottom.toDouble()))
+
     private fun inPlace(crop: EditCrop, header: StillHeader, recipe: EditRecipe, pipeline: StillPipeline): Boolean =
         crop.isFull(header.width, header.height) && recipe.orientation.isIdentity && pipeline.perPixel
 
-    private suspend fun paint(source: StillTiles, bands: List<EditCrop>, recipe: EditRecipe, size: PixelSize, pipeline: StillPipeline,
-        sweep: StillSweep, progress: StillProgress): Bitmap {
+    private suspend fun paint(source: StillTiles, bands: List<EditCrop>, chunks: (EditCrop) -> List<EditCrop>, recipe: EditRecipe,
+        size: PixelSize, pipeline: StillPipeline, sweep: StillSweep, progress: StillProgress, geometry: PictureGeometry): Bitmap {
         val crop = recipe.crop
         val orientation = recipe.orientation
-        val whole = (source as? WholeTiles)?.takeIf { crop.isFull(source.width, source.height) && orientation.isIdentity && pipeline.perPixel }
+        val whole = (source as? WholeTiles)?.takeIf {
+            geometry.warp == null && crop.isFull(source.width, source.height) && orientation.isIdentity && pipeline.perPixel
+        }
         if (whole != null && pipeline.isEmpty) return whole.bitmap
-        val parts = bands.map { StillTilePlanner.chunks(it) }
+        val parts = bands.map(chunks)
         val total = parts.sumOf { it.size }
         val largest = parts.maxOf { list -> list.maxOf { it.width * it.height } }
         val turned = if (orientation.isIdentity) null else IntArray(largest)
@@ -163,3 +182,5 @@ internal class StillRender(
         }
     }
 }
+
+private const val QUAD_TOLERANCE = 0.01

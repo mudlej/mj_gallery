@@ -13,17 +13,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditCrop
+import com.mudlej.mjgallery.media.edit.PictureWarp
 import com.mudlej.mjgallery.media.edit.PixelSize
 
 internal val cropTool = PhotoTool(EditorTool.CROP, Icons.Outlined.Crop, R.string.editor_tool_crop) { state, model ->
     var active by rememberSaveable { mutableStateOf(CropEdge.LEFT) }
+    var mode by rememberSaveable { mutableStateOf(CropMode.FRAME) }
     val stage = CropStage(active, { active = it }, model)
     object : PhotoToolController {
         override val wholePicture = true
 
         @Composable
         override fun Panel() {
-            state.displayCrop?.let { EditorCropPanel(state.aspect, it, stage) }
+            val recipe = state.recipe ?: return
+            val warp = WarpControl(mode, { mode = it }, PictureWarp.shown(recipe.warp, recipe.orientation), model::setWarp, model::commitWarp)
+            state.displayCrop?.let { EditorCropPanel(state.aspect, it, stage, warp = warp) }
         }
 
         @Composable

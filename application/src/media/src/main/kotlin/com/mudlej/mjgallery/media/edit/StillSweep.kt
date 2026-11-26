@@ -13,14 +13,29 @@ internal interface SweepRegion : AutoCloseable {
     fun read(part: EditCrop, into: IntArray)
 }
 
-internal class StillSweep(private val pipeline: StillPipeline, private val crop: EditCrop) {
+internal class StillSweep(private val pipeline: StillPipeline, private val crop: EditCrop,
+    private val geometry: PictureGeometry = PictureGeometry.Exact) {
     private val picture = pipeline.picture
     val halo: Int = pipeline.halo()
     private var buffer = IntArray(0)
     private var spare: IntArray? = null
     private var inner = IntArray(0)
+    private var taps = IntArray(0)
 
-    fun regionArea(band: EditCrop): EditCrop = grown(band, halo)
+    fun regionArea(band: EditCrop): EditCrop = geometry.sourceArea(grown(band, halo))
+
+    fun tapPixels(chunk: EditCrop): Long =
+        if (geometry.warp == null) 0L else geometry.sourceArea(grown(chunk, halo)).let { it.width.toLong() * it.height }
+
+    private suspend fun read(region: SweepRegion, area: EditCrop, into: IntArray) {
+        val warp = geometry.warp ?: return region.read(area, into)
+        val from = geometry.sourceArea(area)
+        val count = from.width * from.height
+        if (taps.size < count) taps = IntArray(count)
+        region.read(from, taps)
+        WarpResampler.run(warp, WarpTaps(taps, from.width, from.height, from.left.toDouble(), from.top.toDouble()),
+            StageFrame.exact(area, picture, crop), into, clear = false)
+    }
 
     suspend fun chunk(region: SweepRegion, chunk: EditCrop): IntArray = run(region, chunk, pipeline.stages, halo)
 
@@ -28,7 +43,7 @@ internal class StillSweep(private val pipeline: StillPipeline, private val crop:
         val area = grown(chunk, halo)
         val count = area.width * area.height
         if (buffer.size < count) buffer = IntArray(count)
-        region.read(area, buffer)
+        read(region, area, buffer)
         if (stages.isEmpty()) return buffer
         val needsSpare = stages.any { it is NeighbourStage }
         if (needsSpare && (spare?.size ?: 0) < count) spare = IntArray(count)
@@ -53,7 +68,7 @@ internal class StillSweep(private val pipeline: StillPipeline, private val crop:
             val area = base.area
             for (band in bands(area, halo)) {
                 currentCoroutineContext().ensureActive()
-                source.region(grown(band, halo)).use { region ->
+                source.region(geometry.sourceArea(grown(band, halo))).use { region ->
                     for (part in StillTilePlanner.chunks(band)) {
                         val pixels = run(region, part, before, halo)
                         base.collect(pixels, StageFrame.exact(part, picture, crop), EditCrop(0, 0, part.width, part.height))

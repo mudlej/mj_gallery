@@ -31,6 +31,64 @@ internal object StillTilePlanner {
         return (rect.top until rect.bottom step rows).map { EditCrop(rect.left, it, rect.right, min(rect.bottom, it + rows)) }
     }
 
+    fun warpChunks(rect: EditCrop, pixels: Int = CHUNK_PIXELS): List<EditCrop> {
+        val side = max(1, kotlin.math.sqrt(pixels.toDouble()).toInt())
+        val columns = (rect.width + side - 1) / side
+        val width = (rect.width + columns - 1) / columns
+        val rows = (rect.height + max(1, pixels / width) - 1) / max(1, pixels / width)
+        return grid(rect, columns, rows)
+    }
+
+    fun warpBands(area: EditCrop, geometry: PictureGeometry, sourceWidth: Int, sourceHeight: Int, layout: EditOrientation,
+        bandPixels: Long, halo: Int, margin: Int, restarts: Boolean): List<EditCrop> {
+        val stored = EditGeometry.displaySize(sourceWidth, sourceHeight, layout)
+        fun source(tile: EditCrop): EditCrop = geometry.sourceArea(EditCrop(max(0, tile.left - halo), max(0, tile.top - halo),
+            min(sourceWidth, tile.right + halo), min(sourceHeight, tile.bottom + halo)))
+        fun decoded(rect: EditCrop): Long =
+            min(sourceWidth.toLong(), rect.width + 2L * margin + 2) * min(sourceHeight.toLong(), rect.height + 2L * margin + 2)
+        fun fits(tiles: List<EditCrop>) = tiles.all { decoded(source(it)) <= bandPixels }
+        fun cost(tiles: List<EditCrop>): Long = tiles.sumOf { tile ->
+            val rect = source(tile)
+            val passed = if (restarts) EditGeometry.toSource(rect, stored.width, stored.height, layout).top.toLong() * stored.width / 4 else 0L
+            decoded(rect) + passed
+        }
+        var best: List<EditCrop>? = null
+        var bestCost = Long.MAX_VALUE
+        var bestColumns = 0
+        for (columns in 1..max(1, min(64, area.width / 16))) {
+            if (best != null && columns > 2 * bestColumns + 2) break
+            var high = 1
+            while (high < area.height && !fits(grid(area, columns, high))) high = min(area.height, high * 2)
+            if (!fits(grid(area, columns, high))) continue
+            var low = high / 2
+            while (high - low > 1) {
+                val middle = (low + high) / 2
+                if (fits(grid(area, columns, middle))) high = middle else low = middle
+            }
+            val tiles = grid(area, columns, high)
+            val tilesCost = cost(tiles)
+            if (tilesCost < bestCost) {
+                best = tiles
+                bestCost = tilesCost
+                bestColumns = columns
+            }
+        }
+        return best ?: warpChunks(area, (MIN_BAND_PIXELS / 4).toInt())
+    }
+
+    private fun grid(area: EditCrop, columns: Int, rows: Int): List<EditCrop> = buildList {
+        for (row in 0 until rows) {
+            val top = area.top + (area.height.toLong() * row / rows).toInt()
+            val bottom = area.top + (area.height.toLong() * (row + 1) / rows).toInt()
+            if (bottom <= top) continue
+            for (column in 0 until columns) {
+                val left = area.left + (area.width.toLong() * column / columns).toInt()
+                val right = area.left + (area.width.toLong() * (column + 1) / columns).toInt()
+                if (right > left) add(EditCrop(left, top, right, bottom))
+            }
+        }
+    }
+
     fun bandPixels(available: Long, outputPixels: Long, output: StillOutput, decoder: Long, container: ImageContainer): Long {
         val room = available - 4 * outputPixels - STILL_FIXED_MEMORY
         val budget = max(stillEncoderMemory(output, outputPixels), room / 2) - decoder
@@ -74,12 +132,12 @@ internal fun stillEncoderMemory(output: StillOutput, pixels: Long): Long = when 
 private const val HEIF_WRITER_FIXED = 48L shl 20
 
 internal fun stillExportMemory(outputPixels: Long, output: StillOutput, read: StillSourceRead, stages: StageMemory = StageMemory.NONE,
-    outputWidth: Int = 0): Long {
+    outputWidth: Int = 0, warpTaps: Long = 0): Long {
     val inPlace = read is StillSourceRead.Whole && read.inPlace
     val target = if (inPlace) 4 * (read as StillSourceRead.Whole).sourcePixels else 4 * outputPixels
     val reading = when (read) {
         is StillSourceRead.Bands -> 4 * read.bandPixels + read.decoderBytes
         is StillSourceRead.Whole -> if (read.inPlace) 0L else 4 * read.sourcePixels
     }
-    return target + max(reading, stillEncoderMemory(output, outputPixels)) + STILL_FIXED_MEMORY + stages.bytes(outputWidth)
+    return target + max(reading, stillEncoderMemory(output, outputPixels)) + STILL_FIXED_MEMORY + stages.bytes(outputWidth) + 4 * warpTaps
 }

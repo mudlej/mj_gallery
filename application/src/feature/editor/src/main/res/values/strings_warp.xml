@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_crop_frame">Frame</string>
+    <string name="editor_straighten">Straighten</string>
+    <string name="editor_perspective_vertical">Vertical</string>
+    <string name="editor_perspective_horizontal">Horizontal</string>
+    <string name="editor_degrees">%1$s°</string>
+    <string name="editor_warp_decrease">%1$s down one step</string>
+    <string name="editor_warp_increase">%1$s up one step</string>
+</resources>

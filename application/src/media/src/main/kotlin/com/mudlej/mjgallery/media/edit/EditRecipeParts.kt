@@ -112,7 +112,7 @@ data class ErasePatch(val id: Long, val frame: EditCrop, val content: ContentHas
 
 enum class EditPart { WARP, DETAIL, FINISH, HIDES, MARKS, PATCHES }
 
-internal val STILL_BUILT_PARTS: Set<EditPart> = setOf(EditPart.FINISH)
+internal val STILL_BUILT_PARTS: Set<EditPart> = setOf(EditPart.WARP, EditPart.FINISH)
 
 internal fun stillRecipeRefusal(recipe: EditRecipe): EditError? =
     if ((recipe.parts - STILL_BUILT_PARTS).isEmpty()) null else EditError(EditFailure.UNSUPPORTED)

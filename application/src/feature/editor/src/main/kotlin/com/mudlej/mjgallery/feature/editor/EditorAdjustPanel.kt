@@ -77,14 +77,15 @@ private fun ToneSlider(field: ToneField, value: Int, actions: EditorViewModel) =
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
-internal fun AdjustChip(label: String, value: Int, selected: Boolean, tag: String, onClick: () -> Unit, signed: Boolean = true) {
+internal fun AdjustChip(label: String, value: Int, selected: Boolean, tag: String, onClick: () -> Unit, signed: Boolean = true,
+    shown: String? = null) {
     val view = remember { BringIntoViewRequester() }
     LaunchedEffect(selected) { if (selected) view.bringIntoView() }
     FilterChip(selected = selected, onClick = onClick, modifier = Modifier.bringIntoViewRequester(view)
         .semantics { role = Role.RadioButton }.testTag(tag),
         label = {
             Text(label, maxLines = 1)
-            if (value != 0) Text(adjustValue(value, signed), Modifier.padding(start = 6.dp), maxLines = 1,
+            if (value != 0) Text(shown ?: adjustValue(value, signed), Modifier.padding(start = 6.dp), maxLines = 1,
                 color = MaterialTheme.colorScheme.primary, style = numberStyle())
         })
 }

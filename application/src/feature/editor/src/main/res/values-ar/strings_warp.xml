@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_crop_frame">الإطار</string>
+    <string name="editor_straighten">التقويم</string>
+    <string name="editor_perspective_vertical">منظور عمودي</string>
+    <string name="editor_perspective_horizontal">منظور أفقي</string>
+    <string name="editor_degrees">%1$s°</string>
+    <string name="editor_warp_decrease">%1$s خطوة إلى الأسفل</string>
+    <string name="editor_warp_increase">%1$s خطوة إلى الأعلى</string>
+</resources>

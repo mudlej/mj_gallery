@@ -27,7 +27,6 @@ class StillPartRefusalTest {
         val hash = ContentHash("1".repeat(64))
         val frame = ImageRect(1f, 1f, 9f, 9f)
         listOf(
-            base.copy(warp = EditWarp(straighten = 5)),
             base.copy(detail = EditDetail(sharpness = 5)),
             base.copy(hides = listOf(HideArea(1, EditShape.RECTANGLE, frame, HideStyle.REDACT))),
             base.copy(marks = listOf(ShapeMark(1, EditShape.ELLIPSE, frame, 0.01f, -1))),
@@ -39,5 +38,6 @@ class StillPartRefusalTest {
         }
         assertTrue(core.export(fixtures.uri(file), fixtures.uri(file), base).isRight())
         assertTrue(core.export(fixtures.uri(file), fixtures.uri(file), base.copy(finish = EditFinish(vignette = 5, grain = 3, grainSeed = 9))).isRight())
+        assertTrue(core.export(fixtures.uri(file), fixtures.uri(file), base.copy(crop = EditCrop(2, 2, 46, 30), warp = EditWarp(straighten = 5))).isRight())
     }
 }

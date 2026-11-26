@@ -13,7 +13,7 @@ internal object StillArrays {
             val orientation = recipe.orientation
             val size = EditGeometry.displaySize(crop.width, crop.height, orientation)
             val out = IntArray(size.width * size.height)
-            val sweep = StillSweep(pipeline, crop)
+            val sweep = StillSweep(pipeline, crop, PictureGeometry.of(recipe, width, height))
             val sourceOf = SweepSource { rect -> region(source, width, rect) }
             if (pipeline.bases.isNotEmpty()) sweep.prepare(sourceOf) { area, _ -> bands(area, bandRows) }
             for (band in bands(crop, bandRows)) {
@@ -35,8 +35,16 @@ internal object StillArrays {
     fun preview(source: IntArray, width: Int, height: Int, recipe: EditRecipe, picture: PixelSize = PixelSize(width, height),
         finish: Boolean = true, pipeline: StillPipeline = StillPipeline(recipe, picture, finish), cache: StageCache? = null): Result = runBlocking {
         val frame = StageFrame.of(EditCrop(0, 0, picture.width, picture.height), width, height, picture, recipe.crop, cache)
-        if (pipeline.bases.isNotEmpty()) prepareBases(pipeline, source, frame, IntArray(source.size), IntArray(source.size))
-        Result(width, height, runStages(pipeline.stages, IntArray(source.size), frame, IntArray(source.size), source).copyOf())
+        val input = PictureWarp.of(recipe.warp, picture.width, picture.height)?.let { warp ->
+            IntArray(source.size).also {
+                WarpResampler.run(warp, WarpTaps(source, width, height, scaleX = width.toDouble() / picture.width,
+                    scaleY = height.toDouble() / picture.height), frame, it, clear = true)
+            }
+        } ?: source
+        if (pipeline.bases.isNotEmpty()) prepareBases(pipeline, input, frame, IntArray(source.size), IntArray(source.size))
+        val values = runStages(pipeline.stages, IntArray(source.size), frame, IntArray(source.size), input).copyOf()
+        for (i in values.indices) if (values[i] ushr 24 == 0) values[i] = 0
+        Result(width, height, values)
     }
 
     fun crop(result: Result, rect: EditCrop) = Result(rect.width, rect.height, IntArray(rect.width * rect.height) {

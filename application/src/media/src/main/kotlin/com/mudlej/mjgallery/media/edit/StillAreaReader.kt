@@ -88,7 +88,12 @@ internal fun areaGainmap(map: Gainmap, area: EditCrop, picture: PixelSize): Gain
     val top = min(contents.height - 1, (area.top * sy).toInt())
     val right = max(left + 1, min(contents.width, ceil(area.right * sx).toInt()))
     val bottom = max(top + 1, min(contents.height, ceil(area.bottom * sy).toInt()))
-    return Gainmap(Bitmap.createBitmap(contents, left, top, right - left, bottom - top)).apply {
+    return withContents(map, Bitmap.createBitmap(contents, left, top, right - left, bottom - top))
+}
+
+@RequiresApi(34)
+internal fun withContents(map: Gainmap, contents: Bitmap): Gainmap {
+    return Gainmap(contents).apply {
         val ratioMin = map.ratioMin
         val ratioMax = map.ratioMax
         val gamma = map.gamma

@@ -88,13 +88,24 @@ internal interface PictureStageFactory {
 }
 
 internal interface PictureGeometry {
-    fun picture(sourceWidth: Int, sourceHeight: Int): PixelSize
+    val warp: PictureWarp?
+
+    fun picture(sourceWidth: Int, sourceHeight: Int): PixelSize = PixelSize(sourceWidth, sourceHeight)
 
     fun sourceArea(rect: EditCrop): EditCrop
 
     object Exact : PictureGeometry {
-        override fun picture(sourceWidth: Int, sourceHeight: Int) = PixelSize(sourceWidth, sourceHeight)
+        override val warp: PictureWarp? = null
         override fun sourceArea(rect: EditCrop) = rect
+    }
+
+    class Warped(override val warp: PictureWarp) : PictureGeometry {
+        override fun sourceArea(rect: EditCrop) = warp.sourceArea(rect)
+    }
+
+    companion object {
+        fun of(recipe: EditRecipe, sourceWidth: Int, sourceHeight: Int): PictureGeometry =
+            PictureWarp.of(recipe.warp, sourceWidth, sourceHeight)?.let(::Warped) ?: Exact
     }
 }
 
@@ -124,10 +135,10 @@ internal class StillPipeline(val picture: PixelSize, val stages: List<PictureSta
 
         fun key(recipe: EditRecipe, finish: Boolean): List<Any?> {
             val shown = if (finish) recipe else recipe.copy(finish = EditFinish.NONE)
-            return PICTURE_STAGES.map { it.key(shown) }
+            return PICTURE_STAGES.map { it.key(shown) } + recipe.warp
         }
 
-        fun preColourKey(recipe: EditRecipe): List<Any?> = PICTURE_STAGES.filter { it.slot.preColour }.map { it.key(recipe) }
+        fun preColourKey(recipe: EditRecipe): List<Any?> = PICTURE_STAGES.filter { it.slot.preColour }.map { it.key(recipe) } + recipe.warp
     }
 }
 

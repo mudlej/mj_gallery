@@ -88,7 +88,7 @@ internal fun cropSizeText(width: Int, height: Int): String {
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-internal fun EditorCropPanel(aspect: EditorAspect, crop: EditCrop, stage: CropStage, modifier: Modifier = Modifier) {
+internal fun EditorCropPanel(aspect: EditorAspect, crop: EditCrop, stage: CropStage, modifier: Modifier = Modifier, warp: WarpControl? = null) {
     val actions = stage.actions
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -103,7 +103,9 @@ internal fun EditorCropPanel(aspect: EditorAspect, crop: EditCrop, stage: CropSt
             Text(cropSizeText(crop.width, crop.height), Modifier.padding(horizontal = 8.dp).testTag("editor-crop-size"),
                 style = numberStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        if (warp != null) CropModeChips(warp)
+        val field = warp?.mode?.field
+        if (warp != null && field != null) WarpSlider(warp, field) else CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 EdgeSegments(crop, stage, Modifier.weight(1f))
                 Spacer(Modifier.width(4.dp))

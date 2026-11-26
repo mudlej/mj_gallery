@@ -71,5 +71,12 @@ private object GoldenCases {
         add(GoldenCase("grain", 257, 193, 7, EditRecipe(crop, EditOrientation(2), finish = EditFinish(grain = 80, grainSeed = 0x5eed))))
         add(GoldenCase("finish", 257, 193, 8, EditRecipe(crop, EditOrientation(3, true), tone,
             finish = EditFinish(vignette = 40, grain = 35, grainSeed = -77))))
+        add(GoldenCase("straighten", 257, 193, 9, warped(EditRecipe(crop, warp = EditWarp(123, 0, 0)))))
+        add(GoldenCase("perspective", 257, 193, 10, warped(EditRecipe(crop, EditOrientation(1, true), tone, warp = EditWarp(0, 60, -40)))))
+        add(GoldenCase("warp-finish", 257, 193, 11, warped(EditRecipe(crop, EditOrientation(2), warp = EditWarp(-450, 100, 100),
+            finish = EditFinish(vignette = 40, grain = 35, grainSeed = 5)))))
     }
+
+    private fun warped(recipe: EditRecipe): EditRecipe = recipe.copy(crop = CropFrame(257, 193, recipe.crop,
+        bounds = PictureWarp.of(recipe.warp, 257, 193)?.edges.orEmpty()).fitted().rect)
 }

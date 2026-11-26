@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.media.edit
 
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -24,6 +25,7 @@ data class CropFrame(
     val rect: EditCrop,
     val aspect: CropAspect? = null,
     val multiple: Int = 1,
+    val bounds: List<HalfPlane> = emptyList(),
 ) {
     init {
         require(multiple >= 1 && width >= multiple && height >= multiple)
@@ -34,11 +36,13 @@ data class CropFrame(
     val minWidth: Int get() = minSide(width)
     val minHeight: Int get() = minSide(height)
 
+    val inside: Boolean get() = CropBounds.fits(bounds, rect)
+
     fun full(): CropFrame {
         val target = aspect
-        if (target == null) return place(floorMultiple(width), floorMultiple(height), width, height)
+        if (target == null) return place(floorMultiple(width), floorMultiple(height), width, height).fitted()
         val w = widths(width, height).last
-        return place(w, locked(w, height, target), width, height)
+        return place(w, locked(w, height, target), width, height).fitted()
     }
 
     fun withAspect(ratio: CropAspect?): CropFrame = copy(aspect = ratio).constrained()
@@ -48,14 +52,62 @@ data class CropFrame(
         val cx = rect.left + rect.right
         val cy = rect.top + rect.bottom
         if (target == null) {
-            return place(span(rect.width, width, minWidth), span(rect.height, height, minHeight), cx, cy)
+            return place(span(rect.width, width, minWidth), span(rect.height, height, minHeight), cx, cy).fitted()
         }
         val w = widths(width, height).clampValue(roundMultiple(rect.width.toDouble()))
-        return place(w, locked(w, height, target), cx, cy)
+        return place(w, locked(w, height, target), cx, cy).fitted()
+    }
+
+    fun fitted(): CropFrame {
+        if (bounds.isEmpty() || inside) return this
+        val hw = rect.width / 2.0
+        val hh = rect.height / 2.0
+        var cx = (rect.left + rect.right) / 2.0
+        var cy = (rect.top + rect.bottom) / 2.0
+        val least = min(1.0, max(minWidth / rect.width.toDouble(), minHeight / rect.height.toDouble()))
+        fun scaleAt(t: Double) = CropBounds.scale(bounds, cx + t * (width / 2.0 - cx), cy + t * (height / 2.0 - cy), hw, hh, width, height)
+        if (scaleAt(0.0) < least) {
+            var low = 0.0
+            var high = 1.0
+            if (scaleAt(1.0) >= least) repeat(40) { val middle = (low + high) / 2; if (scaleAt(middle) >= least) high = middle else low = middle }
+            val nx = cx + high * (width / 2.0 - cx)
+            cy += high * (height / 2.0 - cy)
+            cx = nx
+        }
+        val scale = CropBounds.scale(bounds, cx, cy, hw, hh, width, height).coerceIn(0.0, 1.0)
+        val target = aspect
+        val sized = { w: Int ->
+            val h = if (target == null) max(multiple, floorMultiple((w * rect.height.toDouble() / rect.width).toInt())) else locked(w, height, target)
+            place(w, h, Math.round(2 * cx).toInt(), Math.round(2 * cy).toInt())
+        }
+        val start = max(multiple, floorMultiple(floor(rect.width * scale + 1e-9).toInt()))
+        return search(start, multiple, multiple, sized) ?: sized(multiple)
     }
 
     fun moveEdge(edge: CropEdge, value: Int): CropFrame {
         val base = constrained()
+        val moved = base.edgeMoved(edge, value)
+        if (bounds.isEmpty() || moved.inside) return moved
+        val r = base.rect
+        val home = edge.of(r)
+        val target = aspect
+        val limit = if (target == null) CropBounds.edgeLimit(bounds, edge, r) else {
+            val w = CropBounds.lockedEdge(bounds, edge, r, target.height.toDouble() / target.width)
+            val h = w * target.height / target.width
+            when (edge) {
+                CropEdge.LEFT -> r.right - w
+                CropEdge.RIGHT -> r.left + w
+                CropEdge.TOP -> r.bottom - h
+                CropEdge.BOTTOM -> r.top + h
+            }
+        }
+        val lower = edge == CropEdge.LEFT || edge == CropEdge.TOP
+        val clamped = if (lower) max(value, kotlin.math.ceil(limit - 1e-7).toInt()) else min(value, floor(limit + 1e-7).toInt())
+        return base.search(clamped, home) { base.edgeMoved(edge, it) } ?: base
+    }
+
+    private fun edgeMoved(edge: CropEdge, value: Int): CropFrame {
+        val base = this
         val r = base.rect
         val target = aspect ?: return when (edge) {
             CropEdge.LEFT -> base.framed(r.right - base.span(r.right - value, r.right, minWidth), r.top, r.right, r.bottom)
@@ -93,25 +145,61 @@ data class CropFrame(
         val horizontal = if (corner == CropCorner.TOP_LEFT || corner == CropCorner.BOTTOM_LEFT) CropEdge.LEFT else CropEdge.RIGHT
         val vertical = if (corner == CropCorner.TOP_LEFT || corner == CropCorner.TOP_RIGHT) CropEdge.TOP else CropEdge.BOTTOM
         val target = aspect ?: return moveEdge(horizontal, x).moveEdge(vertical, y)
-        val r = constrained().rect
+        val base = constrained()
+        val r = base.rect
         val anchorX = if (horizontal == CropEdge.LEFT) r.right else r.left
         val anchorY = if (vertical == CropEdge.TOP) r.bottom else r.top
         val wantW = if (horizontal == CropEdge.LEFT) anchorX - x else x - anchorX
         val wantH = if (vertical == CropEdge.TOP) anchorY - y else y - anchorY
         val maxW = if (horizontal == CropEdge.LEFT) anchorX else width - anchorX
         val maxH = if (vertical == CropEdge.TOP) anchorY else height - anchorY
-        val w = widths(maxW, maxH).clampValue(roundMultiple(max(wantW.toDouble(), widthFor(wantH.toDouble(), target))))
-        val h = locked(w, maxH, target)
-        val left = if (horizontal == CropEdge.LEFT) anchorX - w else anchorX
-        val top = if (vertical == CropEdge.TOP) anchorY - h else anchorY
-        return framed(left, top, left + w, top + h)
+        val range = widths(maxW, maxH)
+        val sized = { wanted: Int ->
+            val w = range.clampValue(wanted)
+            val h = locked(w, maxH, target)
+            val left = if (horizontal == CropEdge.LEFT) anchorX - w else anchorX
+            val top = if (vertical == CropEdge.TOP) anchorY - h else anchorY
+            framed(left, top, left + w, top + h)
+        }
+        val wanted = roundMultiple(max(wantW.toDouble(), widthFor(wantH.toDouble(), target)))
+        val moved = sized(wanted)
+        if (bounds.isEmpty() || moved.inside) return moved
+        val limit = CropBounds.lockedCorner(bounds, anchorX.toDouble(), anchorY.toDouble(), if (horizontal == CropEdge.LEFT) -1.0 else 1.0,
+            if (vertical == CropEdge.TOP) -1.0 else 1.0, target.height.toDouble() / target.width)
+        val start = min(range.clampValue(wanted), max(multiple, floorMultiple(floor(limit + 1e-7).toInt())))
+        return search(start, range.clampValue(r.width), multiple, sized) ?: base
     }
 
     fun moveBy(dx: Int, dy: Int): CropFrame {
-        val r = constrained().rect
-        val left = (r.left.toLong() + dx).coerceIn(0L, (width - r.width).toLong()).toInt()
-        val top = (r.top.toLong() + dy).coerceIn(0L, (height - r.height).toLong()).toInt()
-        return framed(left, top, left + r.width, top + r.height)
+        val base = constrained()
+        val r = base.rect
+        val moved = { x: Int, y: Int ->
+            val left = (r.left.toLong() + x).coerceIn(0L, (width - r.width).toLong()).toInt()
+            val top = (r.top.toLong() + y).coerceIn(0L, (height - r.height).toLong()).toInt()
+            framed(left, top, left + r.width, top + r.height)
+        }
+        val free = moved(dx, dy)
+        if (bounds.isEmpty() || free.inside) return free
+        val (sx, sy) = CropBounds.shift(bounds, r, dx.toDouble(), dy.toDouble())
+        val x = sx.toInt()
+        val y = sy.toInt()
+        val steps = max(abs(x), abs(y))
+        if (steps == 0) return base
+        return search(steps, 0) { moved((x.toLong() * it / steps).toInt(), (y.toLong() * it / steps).toInt()) } ?: base
+    }
+
+    private fun search(start: Int, home: Int, step: Int = 1, build: (Int) -> CropFrame): CropFrame? {
+        val first = build(start)
+        if (first.inside) return first
+        if (start == home || !build(home).inside) return null
+        var good = home
+        var bad = start
+        while (abs(bad - good) > step) {
+            val middle = good + (bad - good) / (2 * step) * step
+            if (middle == good || middle == bad) break
+            if (build(middle).inside) good = middle else bad = middle
+        }
+        return build(good)
     }
 
     private fun framed(left: Int, top: Int, right: Int, bottom: Int) = copy(rect = EditCrop(left, top, right, bottom))
@@ -164,4 +252,11 @@ data class CropFrame(
     }
 
     private fun IntRange.clampValue(value: Int) = value.coerceIn(first, last)
+}
+
+private fun CropEdge.of(r: EditCrop): Int = when (this) {
+    CropEdge.LEFT -> r.left
+    CropEdge.TOP -> r.top
+    CropEdge.RIGHT -> r.right
+    CropEdge.BOTTOM -> r.bottom
 }

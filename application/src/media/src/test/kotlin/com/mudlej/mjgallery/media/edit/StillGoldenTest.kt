@@ -44,7 +44,14 @@ internal object StillGoldenCases {
         add(StillGoldenCase("grain", 257, 193, 7, EditRecipe(crop, EditOrientation(2), finish = EditFinish(grain = 80, grainSeed = 0x5eed))))
         add(StillGoldenCase("finish", 257, 193, 8, EditRecipe(crop, EditOrientation(3, true), tone,
             finish = EditFinish(vignette = 40, grain = 35, grainSeed = -77))))
+        add(StillGoldenCase("straighten", 257, 193, 9, warped(EditRecipe(crop, warp = EditWarp(123, 0, 0)))))
+        add(StillGoldenCase("perspective", 257, 193, 10, warped(EditRecipe(crop, EditOrientation(1, true), tone, warp = EditWarp(0, 60, -40)))))
+        add(StillGoldenCase("warp-finish", 257, 193, 11, warped(EditRecipe(crop, EditOrientation(2), warp = EditWarp(-450, 100, 100),
+            finish = EditFinish(vignette = 40, grain = 35, grainSeed = 5)))))
     }
+
+    private fun warped(recipe: EditRecipe): EditRecipe = recipe.copy(crop = CropFrame(257, 193, recipe.crop,
+        bounds = PictureWarp.of(recipe.warp, 257, 193)?.edges.orEmpty()).fitted().rect)
 
     fun photo(width: Int, height: Int, seed: Int): IntArray {
         val random = Random(seed)

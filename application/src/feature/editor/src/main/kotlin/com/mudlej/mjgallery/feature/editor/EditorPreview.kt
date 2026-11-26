@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.EditRecipe
+import com.mudlej.mjgallery.media.edit.EditWarp
+import com.mudlej.mjgallery.media.edit.PictureWarp
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.StillSource
 import kotlin.math.abs
@@ -80,14 +82,22 @@ internal fun previewFit(box: Size, display: PixelSize, region: EditCrop, inset: 
         (box.height - region.height * scale) / 2 - region.top * scale)
 }
 
-internal fun previewMatrix(bitmapWidth: Int, bitmapHeight: Int, source: StillSource, recipe: EditRecipe, fit: PreviewFit) =
-    placed(Matrix().apply { setScale(source.width.toFloat() / bitmapWidth, source.height.toFloat() / bitmapHeight) }, source, recipe, fit)
+internal fun previewMatrix(bitmapWidth: Int, bitmapHeight: Int, source: StillSource, recipe: EditRecipe, fit: PreviewFit,
+    drawn: EditWarp = recipe.warp) = placed(Matrix().apply {
+        setScale(source.width.toFloat() / bitmapWidth, source.height.toFloat() / bitmapHeight)
+        warped(drawn, recipe.warp, source)
+    }, source, recipe, fit)
 
-internal fun areaMatrix(bitmapWidth: Int, bitmapHeight: Int, area: EditCrop, source: StillSource, recipe: EditRecipe, fit: PreviewFit) =
-    placed(Matrix().apply {
+internal fun areaMatrix(bitmapWidth: Int, bitmapHeight: Int, area: EditCrop, source: StillSource, recipe: EditRecipe, fit: PreviewFit,
+    drawn: EditWarp = recipe.warp) = placed(Matrix().apply {
         setScale(area.width.toFloat() / bitmapWidth, area.height.toFloat() / bitmapHeight)
         postTranslate(area.left.toFloat(), area.top.toFloat())
+        warped(drawn, recipe.warp, source)
     }, source, recipe, fit)
+
+private fun Matrix.warped(from: EditWarp, to: EditWarp, source: StillSource) {
+    PictureWarp.relative(from, to, source.width, source.height)?.let { postConcat(Matrix().apply { setValues(it) }) }
+}
 
 private fun placed(matrix: Matrix, source: StillSource, recipe: EditRecipe, fit: PreviewFit) = matrix.apply {
     var width = source.width.toFloat()
@@ -200,15 +210,17 @@ internal fun EditorPreviewPane(
                         val rect = fit.screen(crop)
                         val draw = {
                             drawIntoCanvas { canvas ->
-                                canvas.nativeCanvas.drawBitmap(bitmap, previewMatrix(bitmap.width, bitmap.height, source, recipe, fit), BITMAP_PAINT)
+                                canvas.nativeCanvas.drawBitmap(bitmap, previewMatrix(bitmap.width, bitmap.height, source, recipe, fit,
+                                    if (original) EditWarp.NONE else frame.recipe.warp), BITMAP_PAINT)
                                 frame.area?.takeIf { zoom.zoomed }?.let { area ->
                                     val sharp = if (original) area.original else area.bitmap
                                     if (!sharp.isRecycled) canvas.nativeCanvas.drawBitmap(sharp,
-                                        areaMatrix(sharp.width, sharp.height, area.area, source, recipe, fit), BITMAP_PAINT)
+                                        areaMatrix(sharp.width, sharp.height, area.area, source, recipe, fit, frame.recipe.warp), BITMAP_PAINT)
                                 }
                             }
                         }
-                        if (cropTool) draw() else clipRect(rect.left, rect.top, rect.right, rect.bottom) { draw() }
+                        val clip = if (cropTool) fit.screen(EditCrop(0, 0, display.width, display.height)) else rect
+                        clipRect(clip.left, clip.top, clip.right, clip.bottom) { draw() }
                     }
                     if (preview != null) overlay(display, crop)
                     if (preview == null) CircularProgressIndicator(Modifier.align(Alignment.Center))

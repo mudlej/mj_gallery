@@ -17,6 +17,7 @@ import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditRecipe
+import com.mudlej.mjgallery.media.edit.EditWarp
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.StillEditEngine
 import com.mudlej.mjgallery.media.edit.StillEditSession
@@ -68,6 +69,7 @@ class EditorViewModel @Inject constructor(
     private var generation = 0L
     private var area: EditorAreaRequest? = null
     private var cropMoving = false
+    private var warpDrawn: EditWarp? = null
     private var holdsArea = false
     private var requested: Any? = null
     private val crop = CropControl(1, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
@@ -131,7 +133,7 @@ class EditorViewModel @Inject constructor(
                 val source = opened.source
                 val kept = edits.open(source.width, source.height)
                 val restored = checkNotNull(edits.history)
-                val recipe = state.value.recipe?.takeIf { previous != null } ?: restored.committed.recipe
+                val recipe = state.value.recipe?.takeIf { previous != null } ?: crop.inside(restored.committed.recipe, source.width, source.height)
                 mutableState.update { it.copy(load = EditorLoad.Ready, source = source, recipe = recipe,
                     canUndo = restored.canUndo, canRedo = restored.canRedo,
                     message = if (kept) it.message else EditorMessage.EDITS_NOT_RESTORED) }
@@ -165,7 +167,7 @@ class EditorViewModel @Inject constructor(
 
     private fun request(force: Boolean = false) {
         val current = session ?: return
-        val recipe = state.value.recipe ?: return
+        val recipe = state.value.recipe?.let { shown -> warpDrawn?.let { shown.copy(warp = it) } ?: shown } ?: return
         val next = RenderRequest(current, recipe, finishShown(), area)
         val key = listOf(next.key, area)
         if (!force && key == requested) return
@@ -240,6 +242,18 @@ class EditorViewModel @Inject constructor(
         request()
     }
 
+    fun setWarp(shown: EditWarp) = moving {
+        if (warpDrawn == null) warpDrawn = mutablePreview.value?.recipe?.warp ?: state.value.recipe?.warp
+        crop.setWarp(shown)
+    }
+
+    fun commitWarp() {
+        cropMoving = false
+        warpDrawn = null
+        commit()
+        request()
+    }
+
     private fun moving(change: () -> Unit) {
         cropMoving = true
         change()
@@ -259,6 +273,7 @@ class EditorViewModel @Inject constructor(
         val recipe = state.value.recipe ?: return
         crop.cancelDrag()
         cropMoving = false
+        warpDrawn = null
         setAspectChoice(EditorAspect.FREE)
         live(EditRecipe(EditCrop(0, 0, source.width, source.height), version = recipe.version))
         commit()
@@ -268,6 +283,7 @@ class EditorViewModel @Inject constructor(
         if (edits.history == null) return
         crop.cancelDrag()
         cropMoving = false
+        warpDrawn = null
         val entry = step() ?: return
         setAspectChoice(entry.aspect)
         live(entry.recipe)
