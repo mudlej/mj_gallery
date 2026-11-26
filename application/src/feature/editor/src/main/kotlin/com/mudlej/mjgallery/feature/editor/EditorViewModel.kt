@@ -56,8 +56,9 @@ class EditorViewModel @Inject constructor(
     private val mutablePreview = MutableStateFlow<EditorPreview?>(null)
     val preview = mutablePreview.asStateFlow()
 
-    private class RenderRequest(val session: StillEditSession, val recipe: EditRecipe, val finish: Boolean, val area: EditorAreaRequest?) {
-        val key: Any = stillPreviewKey(recipe, finish)
+    private class RenderRequest(val session: StillEditSession, val recipe: EditRecipe, val finish: Boolean, val area: EditorAreaRequest?,
+        val draft: Boolean) {
+        val key: Any = listOf(stillPreviewKey(recipe, finish), draft)
     }
 
     private val renders = MutableStateFlow<RenderRequest?>(null)
@@ -70,6 +71,7 @@ class EditorViewModel @Inject constructor(
     private var area: EditorAreaRequest? = null
     private var cropMoving = false
     private var warpDrawn: EditWarp? = null
+    private var drafting = false
     private var holdsArea = false
     private var requested: Any? = null
     private val crop = CropControl(1, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
@@ -147,12 +149,13 @@ class EditorViewModel @Inject constructor(
         if (current !== session) return
         val shown = mutablePreview.value?.takeIf { it.original === current.original && it.key == request.key }
         val view = try {
-            val bitmap = shown?.bitmap ?: current.render(request.recipe, request.finish)
-            val zoomed = request.area?.let {
+            val bitmap = shown?.bitmap ?: if (request.draft) current.renderDraft(request.recipe, request.finish)
+                else current.render(request.recipe, request.finish)
+            val zoomed = request.area?.takeIf { !request.draft }?.let {
                 holdsArea = true
                 current.renderArea(request.recipe, it.area, it.width, it.height, request.finish)
             }
-            if (request.area == null && holdsArea) {
+            if (request.area == null && !request.draft && holdsArea) {
                 holdsArea = false
                 current.leaveArea()
             }
@@ -168,7 +171,7 @@ class EditorViewModel @Inject constructor(
     private fun request(force: Boolean = false) {
         val current = session ?: return
         val recipe = state.value.recipe?.let { shown -> warpDrawn?.let { shown.copy(warp = it) } ?: shown } ?: return
-        val next = RenderRequest(current, recipe, finishShown(), area)
+        val next = RenderRequest(current, recipe, finishShown(), area, drafting)
         val key = listOf(next.key, area)
         if (!force && key == requested) return
         requested = key
@@ -214,7 +217,18 @@ class EditorViewModel @Inject constructor(
         if (changed != recipe) live(changed)
     }
 
-    fun finishChange() = commit()
+    fun finishChange() {
+        commit()
+        if (drafting) {
+            drafting = false
+            request()
+        }
+    }
+
+    fun draftChange(transform: (EditRecipe) -> EditRecipe) {
+        drafting = true
+        change(transform)
+    }
 
     fun keepContent(bytes: ByteArray, onKept: (ContentHash?) -> Unit) {
         viewModelScope.launch { onKept(edits.keep(bytes)) }
@@ -274,6 +288,7 @@ class EditorViewModel @Inject constructor(
         crop.cancelDrag()
         cropMoving = false
         warpDrawn = null
+        drafting = false
         setAspectChoice(EditorAspect.FREE)
         live(EditRecipe(EditCrop(0, 0, source.width, source.height), version = recipe.version))
         commit()
@@ -284,6 +299,7 @@ class EditorViewModel @Inject constructor(
         crop.cancelDrag()
         cropMoving = false
         warpDrawn = null
+        drafting = false
         val entry = step() ?: return
         setAspectChoice(entry.aspect)
         live(entry.recipe)

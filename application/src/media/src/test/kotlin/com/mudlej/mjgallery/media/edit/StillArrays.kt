@@ -15,7 +15,7 @@ internal object StillArrays {
             val out = IntArray(size.width * size.height)
             val sweep = StillSweep(pipeline, crop, PictureGeometry.of(recipe, width, height))
             val sourceOf = SweepSource { rect -> region(source, width, rect) }
-            if (pipeline.bases.isNotEmpty()) sweep.prepare(sourceOf) { area, _ -> bands(area, bandRows) }
+            if (pipeline.bases.isNotEmpty()) sweep.prepare(sourceOf, { area, _ -> bands(area, bandRows) }) { StillTilePlanner.chunks(it, chunkPixels) }
             for (band in bands(crop, bandRows)) {
                 sourceOf.region(sweep.regionArea(band)).use { region ->
                     for (part in StillTilePlanner.chunks(band, chunkPixels)) {
@@ -41,7 +41,7 @@ internal object StillArrays {
                     scaleY = height.toDouble() / picture.height), frame, it, clear = true)
             }
         } ?: source
-        if (pipeline.bases.isNotEmpty()) prepareBases(pipeline, input, frame, IntArray(source.size), IntArray(source.size))
+        if (pipeline.bases.isNotEmpty()) prepareBases(pipeline, input, frame)
         val values = runStages(pipeline.stages, IntArray(source.size), frame, IntArray(source.size), input).copyOf()
         for (i in values.indices) if (values[i] ushr 24 == 0) values[i] = 0
         Result(width, height, values)

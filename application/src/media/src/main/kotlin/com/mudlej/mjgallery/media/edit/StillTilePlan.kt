@@ -12,6 +12,7 @@ internal sealed interface StillSourceRead {
 internal object StillTilePlanner {
     const val CHUNK_PIXELS = 1 shl 20
     const val MIN_BAND_PIXELS = 1L shl 20
+    const val MAX_HALO_CHUNK_PIXELS = 4 shl 20
 
     fun bands(crop: EditCrop, width: Int, height: Int, layout: EditOrientation, bandPixels: Long, margin: Int): List<EditCrop> {
         val stored = EditGeometry.displaySize(width, height, layout)
@@ -25,6 +26,9 @@ internal object StillTilePlanner {
             EditGeometry.toDisplay(EditCrop(area.left, top, area.right, bottom), stored.width, stored.height, layout)
         }
     }
+
+    fun chunkPixels(halo: Int, width: Int): Int = if (halo == 0) CHUNK_PIXELS else
+        min(MAX_HALO_CHUNK_PIXELS.toLong(), max(CHUNK_PIXELS.toLong(), 8L * halo * width)).toInt()
 
     fun chunks(rect: EditCrop, pixels: Int = CHUNK_PIXELS): List<EditCrop> {
         val rows = max(1, min(rect.height, pixels / rect.width))

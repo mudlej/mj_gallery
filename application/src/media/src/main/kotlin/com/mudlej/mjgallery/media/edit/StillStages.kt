@@ -70,11 +70,17 @@ internal interface NeighbourStage : PictureStage {
     override fun on(frame: StageFrame): StageRows = error("a neighbour stage filters")
 }
 
+internal interface StageBase {
+    val key: Any
+    fun collect(pixels: IntArray, frame: StageFrame, inner: EditCrop)
+    fun complete()
+}
+
 internal interface BaseStage : PictureStage {
     val area: EditCrop
     val baseBytes: Long
-    fun collect(pixels: IntArray, frame: StageFrame, inner: EditCrop)
-    fun complete()
+    fun base(area: EditCrop): StageBase
+    fun adopt(base: StageBase)
 }
 
 internal interface PictureStageFactory {
@@ -84,7 +90,7 @@ internal interface PictureStageFactory {
 
     fun key(recipe: EditRecipe): Any?
 
-    fun tiles(recipe: EditRecipe, width: Int): Long = 0
+    fun tiles(recipe: EditRecipe, picture: PixelSize, width: Int): Long = 0
 }
 
 internal interface PictureGeometry {
@@ -109,12 +115,13 @@ internal interface PictureGeometry {
     }
 }
 
-internal val PICTURE_STAGES: List<PictureStageFactory> = listOf(ToneTablesStage, VignetteStage, GrainStage).sortedBy { it.slot }
+internal val PICTURE_STAGES: List<PictureStageFactory> = listOf(NoiseStage, SharpnessStage, ClarityStage, ToneTablesStage, VignetteStage,
+    GrainStage).sortedBy { it.slot }
 
 internal class StillPipeline(val picture: PixelSize, val stages: List<PictureStage>, tiles: Long = 0) {
     constructor(recipe: EditRecipe, picture: PixelSize, finish: Boolean = true) : this(picture, factories(finish).mapNotNull {
         it.create(recipe, picture)
-    }, factories(finish).sumOf { it.tiles(recipe, picture.width) })
+    }, factories(finish).sumOf { it.tiles(recipe, picture, picture.width) })
 
     val preColour: List<PictureStage> = stages.filter { it.slot.preColour }
     val colour: List<PictureStage> = stages.filter { !it.slot.preColour }
@@ -145,14 +152,13 @@ internal class StillPipeline(val picture: PixelSize, val stages: List<PictureSta
 internal suspend fun runStages(stages: List<PictureStage>, pixels: IntArray, frame: StageFrame, spare: IntArray? = null,
     copyFrom: IntArray? = null): IntArray {
     val width = frame.width
-    var current = pixels
+    var current = copyFrom ?: pixels
     var other = spare
-    var copy = copyFrom
     var inner = EditCrop(0, 0, width, frame.height)
     var index = 0
-    if (copyFrom != null && (stages.isEmpty() || stages.first() is NeighbourStage)) {
+    if (stages.isEmpty() && copyFrom != null) {
         parallelRows(frame.height, width) { from, to -> System.arraycopy(copyFrom, from * width, pixels, from * width, (to - from) * width) }
-        copy = null
+        return pixels
     }
     while (index < stages.size) {
         val stage = stages[index]
@@ -160,9 +166,8 @@ internal suspend fun runStages(stages: List<PictureStage>, pixels: IntArray, fra
             val halo = stage.halo(frame.stepX)
             inner = EditCrop(if (frame.atLeft) inner.left else inner.left + halo, if (frame.atTop) inner.top else inner.top + halo,
                 if (frame.atRight) inner.right else inner.right - halo, if (frame.atBottom) inner.bottom else inner.bottom - halo)
-            val target = other ?: IntArray(current.size)
+            val target = if (current !== pixels) pixels else other ?: IntArray(current.size).also { other = it }
             stage.filter(current, target, frame, inner)
-            other = current
             current = target
             index++
             continue
@@ -170,8 +175,8 @@ internal suspend fun runStages(stages: List<PictureStage>, pixels: IntArray, fra
         var end = index
         while (end < stages.size && stages[end] !is NeighbourStage) end++
         val rows = stages.subList(index, end).map { it.on(frame) }
-        val source = copy
-        val target = current
+        val source = current.takeIf { it === copyFrom }
+        val target = if (source != null) pixels else current
         val top = inner.top
         parallelRows(inner.height, width) { from, to ->
             var row = top + from
@@ -183,7 +188,7 @@ internal suspend fun runStages(stages: List<PictureStage>, pixels: IntArray, fra
                 row = next
             }
         }
-        copy = null
+        current = target
         index = end
     }
     return current
@@ -191,25 +196,22 @@ internal suspend fun runStages(stages: List<PictureStage>, pixels: IntArray, fra
 
 private const val BLOCK_PIXELS = 1 shl 14
 
-internal suspend fun prepareBases(pipeline: StillPipeline, source: IntArray, frame: StageFrame, work: IntArray, spare: IntArray) {
-    for (base in pipeline.bases) {
-        val before = pipeline.stages.takeWhile { it !== base }
-        val pixels = runStages(before, work, frame, spare, source)
-        val area = base.area
-        val inner = EditCrop(((area.left - frame.left) / frame.stepX).toInt().coerceIn(0, frame.width),
-            ((area.top - frame.top) / frame.stepY).toInt().coerceIn(0, frame.height),
-            kotlin.math.ceil((area.right - frame.left) / frame.stepX).toInt().coerceIn(0, frame.width),
-            kotlin.math.ceil((area.bottom - frame.top) / frame.stepY).toInt().coerceIn(0, frame.height))
-        base.collect(pixels, frame, inner)
-        base.complete()
-    }
+internal fun prepareBases(pipeline: StillPipeline, source: IntArray, frame: StageFrame) {
+    for (stage in pipeline.bases) stage.adopt(wholeBase(stage, source, frame))
 }
+
+internal fun wholeBase(stage: BaseStage, source: IntArray, frame: StageFrame): StageBase =
+    stage.base(EditCrop(0, 0, frame.picture.width, frame.picture.height)).also {
+        it.collect(source, frame, EditCrop(0, 0, frame.width, frame.height))
+        it.complete()
+    }
 
 internal data class StageMemory(val halo: Int = 0, val base: Long = 0, val tiles: Long = 0) {
     fun bytes(outputWidth: Int): Long {
         val haloBytes = if (halo == 0) 0L else {
-            val width = min(outputWidth.toLong(), StillTilePlanner.CHUNK_PIXELS.toLong())
-            val chunk = StillTilePlanner.CHUNK_PIXELS + 2L * halo * (width + StillTilePlanner.CHUNK_PIXELS / max(1L, width)) + 4L * halo * halo
+            val pixels = StillTilePlanner.chunkPixels(halo, outputWidth).toLong()
+            val width = min(outputWidth.toLong(), pixels)
+            val chunk = pixels + 2L * halo * (width + pixels / max(1L, width)) + 4L * halo * halo
             4L * 2 * halo * (outputWidth + 2L * halo) + 4L * (3 * chunk - 2L * StillTilePlanner.CHUNK_PIXELS)
         }
         return haloBytes + base + tiles

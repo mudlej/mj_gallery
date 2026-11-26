@@ -79,17 +79,19 @@ internal class StillRender(
                 }
             }
             val bands = split(crop, sweep.halo)
-            val chunks = { band: EditCrop -> if (warp != null) StillTilePlanner.warpChunks(band) else StillTilePlanner.chunks(band) }
+            val chunks = { band: EditCrop ->
+                if (warp != null) StillTilePlanner.warpChunks(band) else StillTilePlanner.chunks(band, StillTilePlanner.chunkPixels(sweep.halo, band.width))
+            }
             val taps = if (warp == null) 0L else bands.maxOf { band -> chunks(band).maxOf(sweep::tapPixels) }
             val map = if (carryMap && Build.VERSION.SDK_INT >= 34) {
                 UltraHdrMaps.prepare(resolver, uri, header.width, header.height)
             } else null
             val mapMemory = if (Build.VERSION.SDK_INT >= 34 && map != null) mapMemory(map, header, recipe) else 0L
-            admit(stillExportMemory(outputPixels, output, read, pipeline.memory, size.width, taps) + mapMemory, outputPixels)
+            admit(stillExportMemory(outputPixels, output, read, pipeline.memory, maxOf(size.width, size.height), taps) + mapMemory, outputPixels)
             val source: StillTiles = regions ?: WholeTiles(StillDecoder.decode(resolver, uri) { width, height ->
                 if (width != header.width || height != header.height) throw Refusal(EditFailure.SOURCE_CHANGED)
             }).also { whole = it }
-            if (pipeline.bases.isNotEmpty()) sweep.prepare(SweepSource { source.region(it) }, split)
+            if (pipeline.bases.isNotEmpty()) sweep.prepare(SweepSource { source.region(it) }, split, chunks)
             val out = paint(source, bands, chunks, recipe, size, pipeline, sweep, progress, geometry)
             if (out !== whole?.bitmap) {
                 regions?.close()

@@ -181,7 +181,7 @@ internal fun EditorPreviewPane(
             val window = with(density) { previewWindow(width, height, cropTool) }
             val fit = zoomedFit(base, region, window, view)
             val current by rememberUpdatedState(Placed(base, fit, view, region, window))
-            val previewScale = preview?.let { it.bitmap.width.toFloat() / source.width } ?: 1f
+            val previewScale = preview?.let { it.original.width.toFloat() / source.width } ?: 1f
             LaunchedEffect(zoom, width, height, cropTool, crop, recipe.orientation, previewScale) {
                 if (!zoom.zoomed) onArea(null) else {
                     delay(AREA_DELAY_MS)

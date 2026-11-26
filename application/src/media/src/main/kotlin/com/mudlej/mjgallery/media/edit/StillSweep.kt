@@ -34,7 +34,7 @@ internal class StillSweep(private val pipeline: StillPipeline, private val crop:
         if (taps.size < count) taps = IntArray(count)
         region.read(from, taps)
         WarpResampler.run(warp, WarpTaps(taps, from.width, from.height, from.left.toDouble(), from.top.toDouble()),
-            StageFrame.exact(area, picture, crop), into, clear = false)
+            StageFrame.exact(area, picture, crop), into, clear = true)
     }
 
     suspend fun chunk(region: SweepRegion, chunk: EditCrop): IntArray = run(region, chunk, pipeline.stages, halo)
@@ -61,21 +61,21 @@ internal class StillSweep(private val pipeline: StillPipeline, private val crop:
         return inner
     }
 
-    suspend fun prepare(source: SweepSource, bands: (area: EditCrop, halo: Int) -> List<EditCrop>) {
-        for (base in pipeline.bases) {
-            val before = pipeline.stages.takeWhile { it !== base }
-            val halo = StillPipeline.halo(before, 1.0)
-            val area = base.area
-            for (band in bands(area, halo)) {
+    suspend fun prepare(source: SweepSource, bands: (area: EditCrop, halo: Int) -> List<EditCrop>, chunks: (EditCrop) -> List<EditCrop>) {
+        for (stage in pipeline.bases) {
+            val base = stage.base(stage.area)
+            for (band in bands(stage.area, 0)) {
                 currentCoroutineContext().ensureActive()
-                source.region(geometry.sourceArea(grown(band, halo))).use { region ->
-                    for (part in StillTilePlanner.chunks(band)) {
-                        val pixels = run(region, part, before, halo)
+                source.region(geometry.sourceArea(band)).use { region ->
+                    for (part in chunks(band)) {
+                        currentCoroutineContext().ensureActive()
+                        val pixels = run(region, part, emptyList(), 0)
                         base.collect(pixels, StageFrame.exact(part, picture, crop), EditCrop(0, 0, part.width, part.height))
                     }
                 }
             }
             base.complete()
+            stage.adopt(base)
         }
     }
 

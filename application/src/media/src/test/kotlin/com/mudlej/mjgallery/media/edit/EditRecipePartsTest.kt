@@ -72,7 +72,7 @@ class EditRecipePartsTest {
             assertNotEquals(base, recipe)
             assertEquals(if (part in STILL_BUILT_PARTS) null else EditError(EditFailure.UNSUPPORTED), stillRecipeRefusal(recipe), "$part")
         }
-        assertEquals(setOf(EditPart.WARP, EditPart.FINISH), STILL_BUILT_PARTS)
+        assertEquals(setOf(EditPart.WARP, EditPart.DETAIL, EditPart.FINISH), STILL_BUILT_PARTS)
     }
 
     @Test fun `a grain seed alone changes nothing in the picture`() {

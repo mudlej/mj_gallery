@@ -43,7 +43,7 @@ class StillStagesTest {
     @Test fun `a neighbour stage and a base stage see the same pixels in every band as in the whole picture`() {
         val crop = EditCrop(12, 9, 290, 200)
         val recipe = EditRecipe(crop, tone = tone, finish = EditFinish(vignette = 50, grain = 40, grainSeed = 8))
-        fun pipeline(halo: Int) = StillPipeline(picture, (StillPipeline(recipe, picture).stages + Blur(halo) + MeanShift(crop))
+        fun pipeline(halo: Int) = StillPipeline(picture, (StillPipeline(recipe, picture).stages + Blur(halo) + MeanShift(EditCrop(0, 0, width, height)))
             .sortedBy { it.slot })
         for (halo in listOf(1, 3, 6)) {
             val preview = StillArrays.preview(source, width, height, recipe, pipeline = pipeline(halo))
@@ -149,7 +149,7 @@ class StillStagesTest {
             StillPipeline(base.copy(finish = EditFinish(1, 1, 1)), PixelSize(100, 80)).stages.map { it.slot })
         assertEquals(listOf(PictureSlot.TABLES), StillPipeline(base.copy(finish = EditFinish(1, 1, 1)), PixelSize(100, 80), false).stages.map { it.slot })
         assertTrue(PICTURE_STAGES.zipWithNext().all { (a, b) -> a.slot < b.slot })
-        assertTrue(STILL_BUILT_PARTS == setOf(EditPart.WARP, EditPart.FINISH))
+        assertTrue(STILL_BUILT_PARTS == setOf(EditPart.WARP, EditPart.DETAIL, EditPart.FINISH))
     }
 
     @Test fun `per-pixel stages add almost nothing to the export memory and a halo is charged`() {
@@ -187,13 +187,20 @@ class StillStagesTest {
     private class MeanShift(override val area: EditCrop) : BaseStage {
         override val slot = PictureSlot.CLARITY
         override val baseBytes = 16L
-        private var sum = 0L
-        private var count = 0L
         private var shift = 0
-        override fun collect(pixels: IntArray, frame: StageFrame, inner: EditCrop) {
-            for (y in inner.top until inner.bottom) for (x in inner.left until inner.right) { sum += (pixels[y * frame.width + x] shr 8) and 0xff; count++ }
+
+        private inner class Mean : StageBase {
+            override val key = Unit
+            var sum = 0L
+            var count = 0L
+            override fun collect(pixels: IntArray, frame: StageFrame, inner: EditCrop) {
+                for (y in inner.top until inner.bottom) for (x in inner.left until inner.right) { sum += (pixels[y * frame.width + x] shr 8) and 0xff; count++ }
+            }
+            override fun complete() = Unit
         }
-        override fun complete() { shift = (128 - sum / count).toInt() }
+
+        override fun base(area: EditCrop): StageBase = Mean()
+        override fun adopt(base: StageBase) { shift = (128 - (base as Mean).sum / base.count).toInt() }
         override fun on(frame: StageFrame) = StageRows { pixels, from, to ->
             for (i in from * frame.width until to * frame.width) {
                 val g = (((pixels[i] shr 8) and 0xff) + shift).coerceIn(0, 255)

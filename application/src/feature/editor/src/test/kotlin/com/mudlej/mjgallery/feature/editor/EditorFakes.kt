@@ -77,6 +77,13 @@ internal class FakeSession(override val source: StillSource) : StillEditSession 
         return rendered
     }
 
+    val drafts = mutableListOf<EditRecipe>()
+
+    override suspend fun renderDraft(recipe: EditRecipe, finish: Boolean): Bitmap {
+        drafts += recipe
+        return rendered
+    }
+
     override suspend fun renderArea(recipe: EditRecipe, area: EditCrop, width: Int, height: Int, finish: Boolean): StillAreaView? {
         areas += area
         return this.area

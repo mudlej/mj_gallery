@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="editor_tool_detail">التفاصيل</string>
+    <string name="editor_sharpness">الحدّة</string>
+    <string name="editor_clarity">الوضوح</string>
+    <string name="editor_noise_reduction">تقليل التشويش</string>
     <string name="editor_vignette">تظليل الحواف</string>
     <string name="editor_grain">الحُبيبات</string>
+    <string name="editor_detail_decrease">%1$s خطوة إلى الأسفل</string>
+    <string name="editor_detail_increase">%1$s خطوة إلى الأعلى</string>
 </resources>

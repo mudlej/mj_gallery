@@ -75,6 +75,13 @@ private object GoldenCases {
         add(GoldenCase("perspective", 257, 193, 10, warped(EditRecipe(crop, EditOrientation(1, true), tone, warp = EditWarp(0, 60, -40)))))
         add(GoldenCase("warp-finish", 257, 193, 11, warped(EditRecipe(crop, EditOrientation(2), warp = EditWarp(-450, 100, 100),
             finish = EditFinish(vignette = 40, grain = 35, grainSeed = 5)))))
+        add(GoldenCase("noise", 257, 193, 12, EditRecipe(crop, EditOrientation(1), detail = EditDetail(noiseReduction = 80))))
+        add(GoldenCase("sharpness", 257, 193, 13, EditRecipe(crop, detail = EditDetail(sharpness = 90))))
+        add(GoldenCase("clarity", 257, 193, 14, EditRecipe(EditCrop(0, 0, 257, 193), EditOrientation(2, true), tone,
+            detail = EditDetail(clarity = 75))))
+        add(GoldenCase("clarity-soft", 257, 193, 15, EditRecipe(crop, detail = EditDetail(clarity = -60))))
+        add(GoldenCase("detail-all", 257, 193, 16, warped(EditRecipe(crop, EditOrientation(3), tone, warp = EditWarp(-87, 30, 0),
+            detail = EditDetail(70, 50, 60), finish = EditFinish(vignette = 30, grain = 20, grainSeed = 9)))))
     }
 
     private fun warped(recipe: EditRecipe): EditRecipe = recipe.copy(crop = CropFrame(257, 193, recipe.crop,

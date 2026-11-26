@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.feature.editor
 import androidx.lifecycle.SavedStateHandle
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditCrop
+import com.mudlej.mjgallery.media.edit.EditDetail
 import com.mudlej.mjgallery.media.edit.EditFinish
 import com.mudlej.mjgallery.media.edit.EditOrientation
 import com.mudlej.mjgallery.media.edit.PixelSize
@@ -81,16 +82,45 @@ class EditorStagesTest {
         idle()
         assertEquals(1, session.recipes.size)
         val seed = { checkNotNull(model.state.value.recipe).finish.grainSeed }
-        model.change { it.copy(finish = DetailField.GRAIN.set(it.finish, 30, ::newGrainSeed)) }
+        model.change { DetailField.GRAIN.set(it, 30, ::newGrainSeed) }
         model.finishChange()
         val first = seed()
         assertNotEquals(0L, first)
-        model.change { it.copy(finish = DetailField.GRAIN.set(it.finish, 0, ::newGrainSeed)) }
-        model.change { it.copy(finish = DetailField.GRAIN.set(it.finish, 70, ::newGrainSeed)) }
+        model.change { DetailField.GRAIN.set(it, 0, ::newGrainSeed) }
+        model.change { DetailField.GRAIN.set(it, 70, ::newGrainSeed) }
         model.finishChange()
         assertEquals(first, seed())
         model.reset()
         assertEquals(0L, seed())
+    }
+
+    @Test fun `a detail slider draws drafts while it moves, then one sharp render with the zoomed area`() {
+        val model = opened()
+        val session = engine.sessions.single()
+        model.selectTool(EditorTool("detail"))
+        model.viewArea(EditCrop(10, 10, 110, 90), 400, 320)
+        idle()
+        val renders = session.recipes.size
+        val areas = session.areas.size
+        for (value in listOf(10, 20, 30)) {
+            model.draftChange { DetailField.SHARPNESS.set(it, value, ::newGrainSeed) }
+            idle()
+        }
+        assertEquals(listOf(10, 20, 30), session.drafts.map { it.detail.sharpness })
+        assertEquals(renders to areas, session.recipes.size to session.areas.size)
+        model.finishChange()
+        idle()
+        assertEquals(30, session.recipes.last().first.detail.sharpness)
+        assertEquals(areas + 1, session.areas.size)
+        assertEquals(0, session.left)
+        model.change { DetailField.VIGNETTE.set(it, 20, ::newGrainSeed) }
+        idle()
+        assertEquals(3, session.drafts.size)
+        assertEquals(EditDetail(sharpness = 30), model.state.value.recipe?.detail)
+        assertTrue(model.state.value.canUndo)
+        model.undo()
+        idle()
+        assertEquals(EditDetail.NONE, model.state.value.recipe?.detail)
     }
 
     @Test fun `a zoomed view asks the session for its area once and lets it go at the fit`() {

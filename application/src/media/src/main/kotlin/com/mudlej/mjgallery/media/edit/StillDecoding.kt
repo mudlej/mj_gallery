@@ -170,7 +170,7 @@ internal object StillDecoder {
 }
 
 internal suspend fun parallelRows(rows: Int, width: Int, block: (from: Int, to: Int) -> Unit) {
-    val workers = if (rows.toLong() * width > 1_000_000L) min(min(4, rows), Runtime.getRuntime().availableProcessors()) else 1
+    val workers = if (rows.toLong() * width > 250_000L) min(min(4, rows), Runtime.getRuntime().availableProcessors()) else 1
     if (workers <= 1) {
         block(0, rows)
         return

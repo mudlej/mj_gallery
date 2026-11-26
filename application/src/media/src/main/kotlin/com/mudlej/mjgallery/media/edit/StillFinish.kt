@@ -17,7 +17,7 @@ internal object VignetteStage : PictureStageFactory {
 
     override fun key(recipe: EditRecipe): Any = recipe.finish.vignette.let { if (it == 0) 0 else it to recipe.crop }
 
-    override fun tiles(recipe: EditRecipe, width: Int): Long = if (recipe.finish.vignette == 0) 0 else 8L * width + 2L * width * WORKERS
+    override fun tiles(recipe: EditRecipe, picture: PixelSize, width: Int): Long = if (recipe.finish.vignette == 0) 0 else 8L * width + 2L * width * WORKERS
 
     fun weights(amount: Int): IntArray = IntArray(ENTRIES) { entry ->
         val r2 = (entry + 0.5) * OUTER / ENTRIES
@@ -89,7 +89,7 @@ internal object GrainStage : PictureStageFactory {
 
     override fun key(recipe: EditRecipe): Any = recipe.finish.grain.let { if (it == 0) 0 else it to recipe.finish.grainSeed }
 
-    override fun tiles(recipe: EditRecipe, width: Int): Long = if (recipe.finish.grain == 0) 0 else 14L * width * WORKERS
+    override fun tiles(recipe: EditRecipe, picture: PixelSize, width: Int): Long = if (recipe.finish.grain == 0) 0 else 14L * width * WORKERS
 
     fun cell(picture: PixelSize): Double = min(picture.width, picture.height) / CELLS
 

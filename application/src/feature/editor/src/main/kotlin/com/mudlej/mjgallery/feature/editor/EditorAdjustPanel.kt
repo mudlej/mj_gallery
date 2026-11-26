@@ -16,6 +16,8 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -92,12 +94,13 @@ internal fun AdjustChip(label: String, value: Int, selected: Boolean, tag: Strin
 
 @Composable
 internal fun AdjustSlider(label: String, value: Int, range: IntRange, tag: String, sliderTag: String, onChange: (Int) -> Unit,
-    onDone: () -> Unit, signs: Boolean = true) {
+    onDone: () -> Unit, signs: Boolean = true, steps: Pair<String, String>? = null) {
     val signed = adjustValue(value, signs)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val current by rememberUpdatedState(value)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(signed, Modifier.widthIn(min = 48.dp).testTag("$tag-value"), textAlign = TextAlign.Center, style = numberStyle(), maxLines = 1)
+        if (steps != null) StepButton(Icons.Default.Remove, steps.first, "$tag-minus", { onChange((current - 1).coerceIn(range)) }, onDone)
         EditorSlider(
             value = value.toFloat(),
             range = range.first.toFloat()..range.last.toFloat(),
@@ -119,6 +122,7 @@ internal fun AdjustSlider(label: String, value: Int, range: IntRange, tag: Strin
                     true
                 },
         )
+        if (steps != null) StepButton(Icons.Default.Add, steps.second, "$tag-plus", { onChange((current + 1).coerceIn(range)) }, onDone)
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             if (value != 0) {
                 val reset = stringResource(R.string.editor_reset_value, label)

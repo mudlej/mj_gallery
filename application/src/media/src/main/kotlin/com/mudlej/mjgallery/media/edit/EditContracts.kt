@@ -156,6 +156,8 @@ interface StillEditSession : AutoCloseable {
 
     suspend fun render(recipe: EditRecipe, finish: Boolean = true): Bitmap
 
+    suspend fun renderDraft(recipe: EditRecipe, finish: Boolean = true): Bitmap = render(recipe, finish)
+
     suspend fun renderArea(recipe: EditRecipe, area: EditCrop, width: Int, height: Int, finish: Boolean = true): StillAreaView? = null
 
     fun leaveArea() = Unit

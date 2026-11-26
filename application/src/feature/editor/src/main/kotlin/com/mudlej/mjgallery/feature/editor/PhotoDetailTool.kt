@@ -22,22 +22,32 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.media.edit.EditCrop
-import com.mudlej.mjgallery.media.edit.EditFinish
+import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.PixelSize
 import kotlin.random.Random
 
-internal enum class DetailField(@StringRes val label: Int, val range: IntRange) {
+internal enum class DetailField(@StringRes val label: Int, val range: IntRange, val detail: Boolean = false) {
+    SHARPNESS(R.string.editor_sharpness, 0..100, true),
+    CLARITY(R.string.editor_clarity, -100..100, true),
+    NOISE(R.string.editor_noise_reduction, 0..100, true),
     VIGNETTE(R.string.editor_vignette, -100..100),
     GRAIN(R.string.editor_grain, 0..100);
 
-    fun of(finish: EditFinish): Int = when (this) {
-        VIGNETTE -> finish.vignette
-        GRAIN -> finish.grain
+    fun of(recipe: EditRecipe): Int = when (this) {
+        SHARPNESS -> recipe.detail.sharpness
+        CLARITY -> recipe.detail.clarity
+        NOISE -> recipe.detail.noiseReduction
+        VIGNETTE -> recipe.finish.vignette
+        GRAIN -> recipe.finish.grain
     }
 
-    fun set(finish: EditFinish, value: Int, seed: () -> Long): EditFinish = when (this) {
-        VIGNETTE -> finish.copy(vignette = value)
-        GRAIN -> finish.copy(grain = value, grainSeed = if (value > 0 && finish.grainSeed == 0L) seed() else finish.grainSeed)
+    fun set(recipe: EditRecipe, value: Int, seed: () -> Long): EditRecipe = when (this) {
+        SHARPNESS -> recipe.copy(detail = recipe.detail.copy(sharpness = value))
+        CLARITY -> recipe.copy(detail = recipe.detail.copy(clarity = value))
+        NOISE -> recipe.copy(detail = recipe.detail.copy(noiseReduction = value))
+        VIGNETTE -> recipe.copy(finish = recipe.finish.copy(vignette = value))
+        GRAIN -> recipe.copy(finish = recipe.finish.copy(grain = value,
+            grainSeed = if (value > 0 && recipe.finish.grainSeed == 0L) seed() else recipe.finish.grainSeed))
     }
 }
 
@@ -49,29 +59,30 @@ internal fun newGrainSeed(): Long {
 }
 
 internal val detailTool = PhotoTool(EditorTool("detail"), Icons.Outlined.Grain, R.string.editor_tool_detail) { state, model ->
-    var field by rememberSaveable { mutableStateOf(DetailField.VIGNETTE) }
+    var field by rememberSaveable { mutableStateOf(DetailField.SHARPNESS) }
     object : PhotoToolController {
         override val wholePicture = false
 
         @Composable
         override fun Panel() {
-            val finish = state.recipe?.finish ?: return
+            val recipe = state.recipe ?: return
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).selectableGroup()
                     .testTag("editor-detail-fields"), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     DetailField.entries.forEach {
-                        AdjustChip(stringResource(it.label), it.of(finish), it == field, "editor-detail-${it.name}", { field = it },
+                        AdjustChip(stringResource(it.label), it.of(recipe), it == field, "editor-detail-${it.name}", { field = it },
                             signed = it.range.first < 0)
                     }
                 }
                 val change = { value: Int ->
-                    model.change { recipe ->
-                        recipe.copy(finish = field.set(recipe.finish, value.coerceIn(field.range), ::newGrainSeed))
-                    }
+                    val transform = { recipe: EditRecipe -> field.set(recipe, value.coerceIn(field.range), ::newGrainSeed) }
+                    if (field.detail) model.draftChange(transform) else model.change(transform)
                 }
-                AdjustSlider(stringResource(field.label), field.of(finish), field.range, "editor-detail", "editor-detail-${field.name}-slider",
-                    change, model::finishChange, signs = field.range.first < 0)
+                val label = stringResource(field.label)
+                AdjustSlider(label, field.of(recipe), field.range, "editor-detail", "editor-detail-${field.name}-slider",
+                    change, model::finishChange, signs = field.range.first < 0,
+                    steps = stringResource(R.string.editor_detail_decrease, label) to stringResource(R.string.editor_detail_increase, label))
             }
         }
 

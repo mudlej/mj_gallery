@@ -66,6 +66,13 @@ internal class StillPreviewSession(
     private var warpedMap: Pair<EditWarp, Any>? = null
     private var areaFor: Any? = null
     private var areaInput = IntArray(0)
+    private var denoised: IntArray? = null
+    private var draft: StillPreviewSession? = null
+    private var areaPre: IntArray? = null
+    private var areaSpare: IntArray? = null
+    private var areaPreFor: Any? = null
+    private var denoisedFor: Any? = null
+    private val bases = HashMap<PictureSlot, Pair<Any, StageBase>>()
 
     override suspend fun render(recipe: EditRecipe, finish: Boolean): Bitmap = renders.withLock {
         if (closed) throw CancellationException("Edit session closed")
@@ -75,9 +82,7 @@ internal class StillPreviewSession(
         withContext(Dispatchers.Default) {
             val frame = StageFrame.of(whole, width, height, picture, recipe.crop, wholeCache)
             val input = warped(warp, frame)
-            if (pipeline.bases.any { !it.slot.preColour } || pipeline.bases.isNotEmpty() && cached != StillPipeline.preColourKey(recipe)) {
-                prepareBases(pipeline, input, frame, scratch, spare ?: IntArray(pixels.size).also { spare = it })
-            }
+            adoptBases(pipeline, warp, recipe)
             val base = preColoured(pipeline, frame, recipe, input)
             val result = if (pipeline.colour.isEmpty()) base else runStages(pipeline.colour, scratch, frame, spare(pipeline.colour), base)
             val map = if (Build.VERSION.SDK_INT >= 34) gainmap(warp) else null
@@ -127,12 +132,37 @@ internal class StillPreviewSession(
         if (pipeline.preColour.isEmpty()) return input
         val key = StillPipeline.preColourKey(recipe)
         cache?.takeIf { cached == key }?.let { return it }
+        val noise = pipeline.preColour.first().takeIf { it.slot == PictureSlot.NOISE && pipeline.preColour.size > 1 }
+        if (noise == null) denoised = null
+        val from = if (noise == null) input else {
+            val noiseKey = listOf(NoiseStage.key(recipe), recipe.warp)
+            denoised?.takeIf { denoisedFor == noiseKey } ?: runStages(listOf(noise), denoised ?: IntArray(pixels.size), frame, null, input)
+                .also {
+                    denoised = it
+                    denoisedFor = noiseKey
+                }
+        }
         val target = cache ?: IntArray(pixels.size)
-        val result = runStages(pipeline.preColour, target, frame, scratch, input)
+        val result = runStages(if (noise == null) pipeline.preColour else pipeline.preColour.drop(1), target, frame, scratch, from)
         if (result !== target) scratch = target
         cache = result
         cached = key
         return result
+    }
+
+    private suspend fun adoptBases(pipeline: StillPipeline, warp: PictureWarp?, recipe: EditRecipe) {
+        for (stage in pipeline.bases) {
+            val fresh = stage.base(whole)
+            val key = listOf(recipe.warp, fresh.key)
+            val kept = bases[stage.slot]?.takeIf { it.first == key }?.second ?: run {
+                val frame = StageFrame.of(whole, width, height, picture, recipe.crop, wholeCache)
+                fresh.collect(warped(warp, frame), frame, EditCrop(0, 0, width, height))
+                fresh.complete()
+                bases[stage.slot] = key to fresh
+                fresh
+            }
+            stage.adopt(kept)
+        }
     }
 
     private fun spare(stages: List<PictureStage>): IntArray? =
@@ -146,6 +176,7 @@ internal class StillPreviewSession(
                 val warp = PictureWarp.of(recipe.warp, source.width, source.height)
                 var sample = StillPreviewBudget.sample(area, max(1, width), max(1, height))
                 val pipeline = StillPipeline(recipe, picture, finish)
+                adoptBases(pipeline, warp, recipe)
                 val halo = pipeline.halo(sample.toDouble()) * sample
                 val read = EditCrop(max(0, area.left - halo), max(0, area.top - halo), min(picture.width, area.right + halo),
                     min(picture.height, area.bottom + halo))
@@ -174,7 +205,8 @@ internal class StillPreviewSession(
                 val input = if (warp == null) decoded.pixels else areaInput
                 if (areaWork.size < count) areaWork = IntArray(count)
                 val result = if (pipeline.isEmpty) input else withContext(Dispatchers.Default) {
-                    runStages(pipeline.stages, areaWork, frame, if (pipeline.perPixel) null else IntArray(count), input)
+                    val before = areaPreColoured(pipeline, frame, listOf(key, StillPipeline.preColourKey(recipe)), input, count)
+                    if (pipeline.colour.isEmpty()) before else runStages(pipeline.colour, areaWork, frame, null, before)
                 }
                 val inner = inner(frame, area)
                 val map = if (Build.VERSION.SDK_INT >= 34) gainmap(warp) else null
@@ -185,6 +217,18 @@ internal class StillPreviewSession(
                 view
             }
         }
+    }
+
+    private suspend fun areaPreColoured(pipeline: StillPipeline, frame: StageFrame, key: Any, input: IntArray, count: Int): IntArray {
+        if (pipeline.preColour.isEmpty()) return input
+        areaPre?.takeIf { areaPreFor == key }?.let { return it }
+        val target = areaPre?.takeIf { it.size >= count } ?: IntArray(count)
+        val other = areaSpare?.takeIf { it.size >= count } ?: IntArray(count)
+        val result = runStages(pipeline.preColour, target, frame, other, input)
+        areaPre = result
+        areaSpare = if (result === target) other else target
+        areaPreFor = key
+        return result
     }
 
     private fun inner(frame: StageFrame, area: EditCrop): EditCrop {
@@ -217,11 +261,22 @@ internal class StillPreviewSession(
             areaOriginal = null
             areaWork = IntArray(0)
             areaInput = IntArray(0)
+            areaPre = null
+            areaSpare = null
+            areaPreFor = null
             areaFor = null
             areaCache.clear()
         } finally {
             renders.unlock()
         }
+    }
+
+    override suspend fun renderDraft(recipe: EditRecipe, finish: Boolean): Bitmap {
+        val half = renders.withLock {
+            if (closed) throw CancellationException("Edit session closed")
+            draft ?: stillPreviewDraft(source, original, pixels, width, height, colorSpace).also { draft = it }
+        } ?: return render(recipe, finish)
+        return half.render(recipe, finish)
     }
 
     override fun close() {
@@ -231,6 +286,7 @@ internal class StillPreviewSession(
             original.recycle()
             outputs.forEach { it?.recycle() }
         }
+        draft?.close()
         if (renders.tryLock()) {
             try {
                 areas?.close()
