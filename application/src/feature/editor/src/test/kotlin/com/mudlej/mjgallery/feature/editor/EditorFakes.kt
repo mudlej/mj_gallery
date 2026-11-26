@@ -93,6 +93,13 @@ internal class FakeSession(override val source: StillSource) : StillEditSession 
         left++
     }
 
+    val looks = mutableListOf<Pair<EditRecipe, List<EditRecipe>>>()
+
+    override suspend fun renderLooks(recipe: EditRecipe, looks: List<EditRecipe>, side: Int): List<Bitmap> {
+        this.looks += recipe to looks
+        return looks.map { rendered }
+    }
+
     override fun close() { closed = true }
 }
 

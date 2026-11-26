@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_tool_looks">Looks</string>
+    <string name="editor_look_strength">Strength</string>
+    <string name="editor_look_strength_decrease">Strength down one step</string>
+    <string name="editor_look_strength_increase">Strength up one step</string>
+    <string name="editor_look_strength_hint">Choose a look to set its strength</string>
+    <string name="editor_look_none">None</string>
+    <string name="editor_look_vivid">Vivid</string>
+    <string name="editor_look_bright">Bright</string>
+    <string name="editor_look_soft">Soft</string>
+    <string name="editor_look_clear">Clear</string>
+    <string name="editor_look_rich">Rich</string>
+    <string name="editor_look_fresh">Fresh</string>
+    <string name="editor_look_warm">Warm</string>
+    <string name="editor_look_golden">Golden</string>
+    <string name="editor_look_sunset">Sunset</string>
+    <string name="editor_look_honey">Honey</string>
+    <string name="editor_look_autumn">Autumn</string>
+    <string name="editor_look_cool">Cool</string>
+    <string name="editor_look_dusk">Dusk</string>
+    <string name="editor_look_frost">Frost</string>
+    <string name="editor_look_ocean">Ocean</string>
+    <string name="editor_look_mint">Mint</string>
+    <string name="editor_look_faded">Faded</string>
+    <string name="editor_look_matte">Matte</string>
+    <string name="editor_look_pastel">Pastel</string>
+    <string name="editor_look_film">Film</string>
+    <string name="editor_look_vintage">Vintage</string>
+    <string name="editor_look_dramatic">Dramatic</string>
+    <string name="editor_look_moody">Moody</string>
+    <string name="editor_look_bold">Bold</string>
+    <string name="editor_look_deep">Deep</string>
+    <string name="editor_look_mono">Mono</string>
+    <string name="editor_look_mono_bold">Mono bold</string>
+    <string name="editor_look_mono_soft">Mono soft</string>
+    <string name="editor_look_mono_film">Mono film</string>
+    <string name="editor_look_mono_dark">Mono dark</string>
+</resources>

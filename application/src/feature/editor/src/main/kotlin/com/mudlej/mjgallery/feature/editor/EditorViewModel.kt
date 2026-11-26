@@ -74,6 +74,7 @@ class EditorViewModel @Inject constructor(
     private var drafting = false
     private var holdsArea = false
     private var requested: Any? = null
+    internal val lookThumbnails = LookThumbnails(viewModelScope) { session }
     private val crop = CropControl(1, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
         { state.value.aspect }, ::setAspectChoice, ::live, ::commit)
     private val commits = EditCommitFlow(viewModelScope, saved, coordinator, mutations, { state.value.item },

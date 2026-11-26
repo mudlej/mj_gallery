@@ -73,6 +73,7 @@ internal class StillPreviewSession(
     private var areaPreFor: Any? = null
     private var denoisedFor: Any? = null
     private val bases = HashMap<PictureSlot, Pair<Any, StageBase>>()
+    private var lookBase: Pair<Any, LookBase>? = null
 
     override suspend fun render(recipe: EditRecipe, finish: Boolean): Bitmap = renders.withLock {
         if (closed) throw CancellationException("Edit session closed")
@@ -277,6 +278,29 @@ internal class StillPreviewSession(
             draft ?: stillPreviewDraft(source, original, pixels, width, height, colorSpace).also { draft = it }
         } ?: return render(recipe, finish)
         return half.render(recipe, finish)
+    }
+
+    override suspend fun renderLooks(recipe: EditRecipe, looks: List<EditRecipe>, side: Int): List<Bitmap> = renders.withLock {
+        if (closed) throw CancellationException("Edit session closed")
+        withContext(Dispatchers.Default) {
+            val key = listOf(StillPipeline.preColourKey(recipe), recipe.crop, side)
+            val base = lookBase?.takeIf { it.first == key }?.second ?: run {
+                val pipeline = StillPipeline(recipe, picture)
+                val warp = PictureWarp.of(recipe.warp, source.width, source.height)
+                val frame = StageFrame.of(whole, width, height, picture, recipe.crop, wholeCache)
+                val input = warped(warp, frame)
+                adoptBases(pipeline, warp, recipe)
+                LookBase.of(preColoured(pipeline, frame, recipe, input), width, height, picture, recipe.crop, side).also { lookBase = key to it }
+            }
+            val alpha = original.hasAlpha() || recipe.warp != EditWarp.NONE
+            looks.map { look ->
+                val size = base.frame.width
+                Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888, alpha, StillDecoder.srgb()).also {
+                    it.setPixels(base.render(look), 0, size, 0, 0, size, size)
+                    StillDecoder.relabel(it, colorSpace)
+                }
+            }
+        }
     }
 
     override fun close() {

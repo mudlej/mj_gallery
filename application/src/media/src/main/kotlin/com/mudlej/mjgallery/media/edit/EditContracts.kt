@@ -163,6 +163,8 @@ interface StillEditSession : AutoCloseable {
     suspend fun renderArea(recipe: EditRecipe, area: EditCrop, width: Int, height: Int, finish: Boolean = true): StillAreaView? = null
 
     fun leaveArea() = Unit
+
+    suspend fun renderLooks(recipe: EditRecipe, looks: List<EditRecipe>, side: Int): List<Bitmap> = emptyList()
 }
 
 class StillAreaView(val area: EditCrop, val bitmap: Bitmap, val original: Bitmap)
