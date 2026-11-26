@@ -6,6 +6,7 @@ import com.mudlej.mjgallery.domain.diagnostics.OperationId
 import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +40,8 @@ enum class EditCommitFailure {
 
 enum class EditOrigin { LIBRARY, IMPORTED }
 
+data class EditFrameOutput(val name: String, val capturedAtMillis: Long?)
+
 data class EditCommitRequest(
     val source: EditSubject,
     val mode: EditCommitMode,
@@ -48,11 +51,14 @@ data class EditCommitRequest(
     val bytes: Long,
     val sha256: String,
     val metadata: EditMetadataPolicy,
+    val frame: EditFrameOutput? = null,
 ) {
     constructor(source: MediaTile, mode: EditCommitMode, staged: File, mimeType: String, extension: String, bytes: Long, sha256: String,
         metadata: EditMetadataPolicy) : this(EditSubject.Library(source), mode, staged, mimeType, extension, bytes, sha256, metadata)
 
     val origin: EditOrigin get() = if (source is EditSubject.Imported) EditOrigin.IMPORTED else EditOrigin.LIBRARY
+
+    val outputKind: MediaKind get() = if (frame != null) MediaKind.IMAGE else source.kind
 }
 
 data class EditCommit(

@@ -14,7 +14,9 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.EditWarning
+import com.mudlej.mjgallery.media.edit.FrameDate
 import com.mudlej.mjgallery.media.edit.StagedEdit
+import com.mudlej.mjgallery.media.edit.StagedFrame
 import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import com.mudlej.mjgallery.media.edit.VideoEditSession
 import com.mudlej.mjgallery.media.edit.PreviewPlayback
@@ -49,6 +51,7 @@ internal class FakeVideoSession(override val source: VideoSource, private val ev
     var pauses = 0
     var livePosition: Long? = null
     var closed = false
+    var shownFrame: Long? = 4_566_667
 
     val parts = mutableListOf<List<VideoRange>>()
 
@@ -70,6 +73,8 @@ internal class FakeVideoSession(override val source: VideoSource, private val ev
     }
 
     override fun setAudio(muted: Boolean, volume: Int) { audio += muted to volume }
+
+    override suspend fun shownFrameUs(): Long? = shownFrame
 
     override suspend fun suspendForExport() { events += "suspend" }
 
@@ -139,6 +144,19 @@ internal class FakeVideoEngine : VideoEditEngine {
         progressAfterGate.forEach(onProgress)
         if (exportCancelledOutside) throw kotlin.coroutines.cancellation.CancellationException("notification Cancel")
         return exportResult.map { it.copy(metadata = metadata) }
+    }
+
+    var frameResult: Either<EditError, StagedFrame> = StagedFrame(
+        StagedEdit(File("frame.jpg"), "image/jpeg", "jpg", 1920, 1080, 2048, "abc", EditMetadataPolicy.KEEP),
+        "VID_8_0m04s566.jpg", FrameDate(1_600_000_004_566L, 1_600_003_604_566L, 3_600_000L), hdr = false, located = true).right()
+    var frameGate: CompletableDeferred<Unit>? = null
+    val frames = mutableListOf<Pair<EditRecipe, Long>>()
+
+    override suspend fun exportFrame(subject: EditSubject, recipe: EditRecipe, frameUs: Long): Either<EditError, StagedFrame> {
+        subjects += subject
+        frames += recipe to frameUs
+        frameGate?.await()
+        return frameResult
     }
 
     override suspend fun discard(staged: StagedEdit) { discarded += staged }

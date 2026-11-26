@@ -104,6 +104,10 @@ internal class RoomEditCommitCoordinator @Inject constructor(
         if (!request.staged.isFile || request.staged.length() != request.bytes || request.sha256.isBlank()) {
             return Either.Left(EditCommitFailure.VERIFY_FAILED)
         }
+        if (request.frame != null && (request.mode != EditCommitMode.SAVE_COPY || request.source.kind != MediaKind.VIDEO ||
+                !request.mimeType.startsWith("image/"))) {
+            return Either.Left(EditCommitFailure.VERIFY_FAILED)
+        }
         val tile = when (val subject = request.source) {
             is EditSubject.Library -> subject.tile
             is EditSubject.Imported -> return acceptImported(request, subject)
@@ -134,11 +138,13 @@ internal class RoomEditCommitCoordinator @Inject constructor(
             if (adopted is Either.Left) { storage.discard(id); return@withLock adopted }
             val entity = EditCommitEntity(operationId = id, mode = request.mode.name, phase = EditStep.ACCEPTED.name,
                 sourceVolume = tile.key.volumeName, kind = tile.key.kind.name, sourceId = tile.key.mediaStoreId,
-                sourceName = tile.displayName, sourceVersion = current.version, sourceGeneration = current.generation,
-                sourceSize = current.size, sourceDateTaken = current.dateTaken, mimeType = request.mimeType,
-                extension = request.extension, stagedPath = (adopted as Either.Right).value, stagedBytes = request.bytes,
-                stagedSha256 = request.sha256.lowercase(), createdAtMillis = System.currentTimeMillis(),
-                metadataPolicy = request.metadata.name, targetVolume = target?.volumeName, targetPath = target?.relativePath)
+                sourceName = request.frame?.name ?: tile.displayName, sourceVersion = current.version,
+                sourceGeneration = current.generation, sourceSize = current.size,
+                sourceDateTaken = if (request.frame != null) request.frame.capturedAtMillis else current.dateTaken,
+                mimeType = request.mimeType, extension = request.extension, stagedPath = (adopted as Either.Right).value,
+                stagedBytes = request.bytes, stagedSha256 = request.sha256.lowercase(), createdAtMillis = System.currentTimeMillis(),
+                metadataPolicy = request.metadata.name, targetVolume = target?.volumeName, targetPath = target?.relativePath,
+                outputKind = request.frame?.let { MediaKind.IMAGE.name })
             claim(id)
             val journaled = try { journal.accept(entity) } catch (failure: SQLiteException) { storage.discard(id); release(id); throw failure }
             if (!journaled) { storage.discard(id); release(id); return@withLock Either.Left(EditCommitFailure.BUSY) }
@@ -154,11 +160,13 @@ internal class RoomEditCommitCoordinator @Inject constructor(
             val adopted = storage.adopt(request.staged, id)
             if (adopted is Either.Left) { storage.discard(id); return@withLock adopted }
             val entity = EditCommitEntity(operationId = id, mode = request.mode.name, phase = EditStep.ACCEPTED.name,
-                sourceVolume = null, kind = subject.kind.name, sourceId = null, sourceName = subject.displayName, sourceVersion = null,
-                sourceGeneration = null, sourceSize = null, sourceDateTaken = subject.capturedAtMillis, mimeType = request.mimeType,
-                extension = request.extension, stagedPath = (adopted as Either.Right).value, stagedBytes = request.bytes,
-                stagedSha256 = request.sha256.lowercase(), createdAtMillis = System.currentTimeMillis(),
-                metadataPolicy = request.metadata.name, targetVolume = EDIT_COPY_VOLUME, targetPath = EDIT_COPY_ALBUM_PATH)
+                sourceVolume = null, kind = subject.kind.name, sourceId = null, sourceName = request.frame?.name ?: subject.displayName,
+                sourceVersion = null, sourceGeneration = null, sourceSize = null,
+                sourceDateTaken = if (request.frame != null) request.frame.capturedAtMillis else subject.capturedAtMillis,
+                mimeType = request.mimeType, extension = request.extension, stagedPath = (adopted as Either.Right).value,
+                stagedBytes = request.bytes, stagedSha256 = request.sha256.lowercase(), createdAtMillis = System.currentTimeMillis(),
+                metadataPolicy = request.metadata.name, targetVolume = EDIT_COPY_VOLUME, targetPath = EDIT_COPY_ALBUM_PATH,
+                outputKind = request.frame?.let { MediaKind.IMAGE.name })
             claim(id)
             val journaled = try { journal.accept(entity) } catch (failure: SQLiteException) { storage.discard(id); release(id); throw failure }
             if (!journaled) { storage.discard(id); release(id); return@withLock Either.Left(EditCommitFailure.BUSY) }
@@ -422,7 +430,7 @@ internal class RoomEditCommitCoordinator @Inject constructor(
     private fun EditCommitEntity.model() = EditCommit(editOperationId(operationId), EditCommitMode.valueOf(mode), step.phase, sourceKey, sourceName,
         result = when {
             mode == EditCommitMode.REPLACE.name && step == EditStep.DONE -> key
-            step == EditStep.DONE || step == EditStep.FAILED -> outputId?.let { MediaKey.create(target.volumeName, MediaKind.valueOf(kind), it).getOrNull() }
+            step == EditStep.DONE || step == EditStep.FAILED -> outputId?.let { MediaKey.create(target.volumeName, outputMediaKind, it).getOrNull() }
             else -> null
         }, failure = failure?.let(EditCommitFailure::valueOf), originalKept = originalKept)
 

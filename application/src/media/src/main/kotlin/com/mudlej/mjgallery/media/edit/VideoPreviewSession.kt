@@ -24,6 +24,7 @@ import androidx.media3.exoplayer.PlayerMessage
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.video.VideoFrameMetadataListener
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import kotlin.coroutines.cancellation.CancellationException
@@ -33,6 +34,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +62,8 @@ internal class VideoPreviewSession(
     private var pinned: Long? = null
     private var messages: List<PlayerMessage> = emptyList()
     private var closed = false
+    @Volatile private var shownUs = C.TIME_UNSET
+    private val frameTimes = VideoFrameMetadataListener { presentationTimeUs, _, _, _ -> shownUs = presentationTimeUs }
     var volumeProcessor: VolumeProcessor? = null
         private set
 
@@ -94,6 +98,8 @@ internal class VideoPreviewSession(
         player.volume = level()
         volumeProcessor = processor
         player.addListener(listener)
+        shownUs = C.TIME_UNSET
+        player.setVideoFrameMetadataListener(frameTimes)
         player.setMediaItem(MediaItem.fromUri(uri), position)
         player.prepare()
         players.value = player
@@ -165,6 +171,7 @@ internal class VideoPreviewSession(
     override fun seekTo(positionMs: Long) = onMain {
         val player = players.value ?: return@onMain
         val position = positionMs.coerceIn(0, source.durationMs)
+        if (position != player.currentPosition) shownUs = C.TIME_UNSET
         player.seekTo(position)
         pinned = position
         state.value = state.value.copy(positionMs = position)
@@ -180,6 +187,7 @@ internal class VideoPreviewSession(
             else -> null
         }
         if (from != null) {
+            if (from != position) shownUs = C.TIME_UNSET
             player.seekTo(from)
             pinned = from
             state.value = state.value.copy(positionMs = from)
@@ -203,6 +211,15 @@ internal class VideoPreviewSession(
     private fun boost() = volumeGain(max(volume, VIDEO_FULL_VOLUME))
 
     private fun level() = if (muted) 0f else volumeGain(min(volume, VIDEO_FULL_VOLUME))
+
+    override suspend fun shownFrameUs(): Long? {
+        repeat(SHOWN_WAIT_STEPS) {
+            if (closed) return null
+            shownUs.takeIf { it != C.TIME_UNSET && players.value != null }?.let { return it }
+            delay(SHOWN_WAIT_MS)
+        }
+        return null
+    }
 
     override suspend fun suspendForExport() = withContext(Dispatchers.Main.immediate) { park() }
 
@@ -263,6 +280,8 @@ internal class VideoPreviewSession(
         messages.forEach(PlayerMessage::cancel)
         messages = emptyList()
         player.removeListener(listener)
+        player.clearVideoFrameMetadataListener(frameTimes)
+        shownUs = C.TIME_UNSET
         players.value = null
         volumeProcessor = null
         player.release()
@@ -289,5 +308,7 @@ internal class VideoPreviewSession(
 
     private companion object {
         const val TICK_MS = 150L
+        const val SHOWN_WAIT_MS = 20L
+        const val SHOWN_WAIT_STEPS = 150
     }
 }

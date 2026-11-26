@@ -15,6 +15,7 @@ import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.library.db.CaptureDateEntity
 import com.mudlej.mjgallery.library.db.EditCommitEntity
 import com.mudlej.mjgallery.library.db.HiddenItemEntity
 import com.mudlej.mjgallery.library.db.LibraryDatabase
@@ -92,8 +93,8 @@ internal class AndroidEditStorage @Inject constructor(
         gates.withVolume(folder.volumeName) {
             val volumes = exact.volumes()
             if (folder.volumeName !in volumes) return@withVolume Either.Left(EditCommitFailure.SOURCE_UNAVAILABLE)
-            if (!placement.writable(folder, setOf(row.mediaKind), volumes)) return@withVolume Either.Left(EditCommitFailure.FOLDER_LOCKED)
-            val uri = placement.allocate(folder.volumeName, row.mediaKind, row.stagingPrefix() + row.extension, row.mimeType,
+            if (!placement.writable(folder, setOf(row.outputMediaKind), volumes)) return@withVolume Either.Left(EditCommitFailure.FOLDER_LOCKED)
+            val uri = placement.allocate(folder.volumeName, row.outputMediaKind, row.stagingPrefix() + row.extension, row.mimeType,
                 row.sourceDateTaken.takeIf { row.policy == EditMetadataPolicy.KEEP })
                 ?: return@withVolume Either.Left(EditCommitFailure.PROVIDER_FAILED)
             placement.place(uri, folder, row.stagingPrefix())
@@ -102,7 +103,7 @@ internal class AndroidEditStorage @Inject constructor(
     }
 
     override suspend fun findCopy(row: EditCommitEntity) = call {
-        when (val found = placement.find(row.target, row.mediaKind, row.stagingPrefix())) {
+        when (val found = placement.find(row.target, row.outputMediaKind, row.stagingPrefix())) {
             null -> Either.Left(EditCommitFailure.PROVIDER_FAILED)
             is Either.Left -> Either.Left(EditCommitFailure.VERIFY_FAILED)
             is Either.Right -> Either.Right(found.value?.let { EditOutput(it.toString(), ContentUris.parseId(it)) })
@@ -313,10 +314,18 @@ internal class AndroidEditStorage @Inject constructor(
     }
 
     private suspend fun carryCopyDate(row: EditCommitEntity, output: Uri) {
-        if (row.kind != MediaKind.IMAGE.name) return
+        if (row.outputMediaKind != MediaKind.IMAGE) return
         val volume = row.target.volumeName
         if (row.policy == EditMetadataPolicy.REMOVE) {
             dates { delete(volume, MediaKind.IMAGE, listOf(ContentUris.parseId(output))) }
+            return
+        }
+        if (row.frame) {
+            val id = ContentUris.parseId(output)
+            val modified = modifiedSeconds(output) ?: return
+            val read = AndroidCaptureDateSource(context).probe(volume, id) as? CaptureProbe.Read ?: return
+            dates { upsert(listOf(CaptureDateEntity(volume, MediaKind.IMAGE, id, modified, row.stagedBytes, read.date?.localMillis,
+                read.date?.weak == true, read.date?.offsetSeconds))) }
             return
         }
         val original = row.sourceKey ?: return
@@ -331,7 +340,7 @@ internal class AndroidEditStorage @Inject constructor(
         if (row.mode != EditCommitMode.CONVERT.name) return
         val hidden = database.hiddenDao()
         if (hidden.hiddenIds(row.key.volumeName, row.mediaKind, listOf(row.key.mediaStoreId)).isEmpty()) return
-        hidden.upsert(HiddenItemEntity(row.target.volumeName, row.mediaKind, row.outputId!!, dateAdded, System.currentTimeMillis()))
+        hidden.upsert(HiddenItemEntity(row.target.volumeName, row.outputMediaKind, row.outputId!!, dateAdded, System.currentTimeMillis()))
     }
 
     private suspend fun <T> dates(block: suspend com.mudlej.mjgallery.library.db.CaptureDateDao.() -> T): T? = try {
@@ -387,7 +396,7 @@ internal class AndroidEditStorage @Inject constructor(
         (if (row.kind == MediaKind.IMAGE.name) it.images else it.videos) == MediaGrant.FULL
     }
     private val EditCommitEntity.mediaKind get() = MediaKind.valueOf(kind)
-    private fun outputKey(row: EditCommitEntity) = MediaKey.create(row.target.volumeName, row.mediaKind, row.outputId!!).getOrNull()!!
+    private fun outputKey(row: EditCommitEntity) = MediaKey.create(row.target.volumeName, row.outputMediaKind, row.outputId!!).getOrNull()!!
     private fun ExactFailure.edit() = if (this == ExactFailure.CHANGED) EditCommitFailure.SOURCE_CHANGED else EditCommitFailure.PROVIDER_FAILED
 
     private suspend inline fun <T> call(denied: EditCommitFailure = EditCommitFailure.SOURCE_UNAVAILABLE,

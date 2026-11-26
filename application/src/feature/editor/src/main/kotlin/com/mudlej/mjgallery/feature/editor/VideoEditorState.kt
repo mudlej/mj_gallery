@@ -43,6 +43,7 @@ data class VideoEditorState(
     val replace: ReplaceOffer = ReplaceOffer.Checking,
     val part: Int = 0,
     val parted: Boolean = false,
+    val frameSaving: Boolean = false,
 ) {
     val trim: VideoEdit? get() = recipe?.video
 
@@ -65,9 +66,11 @@ data class VideoEditorState(
         recipe?.let { EditGeometry.displaySize(source.width, source.height, it.orientation) }
     }
 
-    val busy: Boolean get() = preparingSave || commit.busy
+    val busy: Boolean get() = preparingSave || commit.busy || frameSaving
 
-    val canSave: Boolean get() = changed && load == EditorLoad.Ready && commit == EditorCommitStage.None && !preparingSave
+    val canSave: Boolean get() = changed && load == EditorLoad.Ready && commit == EditorCommitStage.None && !preparingSave && !frameSaving
+
+    val canSaveFrame: Boolean get() = load == EditorLoad.Ready && commit == EditorCommitStage.None && !preparingSave && !frameSaving
 }
 
 internal fun VideoSource.minimumLengthMs(): Long = min(minimumTrimMs(frameDurationMs), durationMs)

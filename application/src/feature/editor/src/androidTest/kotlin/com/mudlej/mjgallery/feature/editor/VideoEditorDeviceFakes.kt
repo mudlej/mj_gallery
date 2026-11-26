@@ -50,6 +50,8 @@ internal class DeviceVideoSession(override val source: VideoSource) : VideoEditS
 
     override fun setAudio(muted: Boolean, volume: Int) = Unit
 
+    override suspend fun shownFrameUs(): Long? = playback.value.positionMs * 1000
+
     override suspend fun suspendForExport() = Unit
 
     override fun resumeAfterExport() = Unit

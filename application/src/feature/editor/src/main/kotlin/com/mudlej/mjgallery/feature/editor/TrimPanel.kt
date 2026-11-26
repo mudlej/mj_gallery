@@ -72,7 +72,8 @@ import kotlin.math.roundToLong
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 internal fun TrimPanel(durationMs: Long, frameSize: PixelSize, trim: TrimSpan, playback: PreviewPlayback, thumbnails: List<Bitmap>?,
-    endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: TrimActions, parts: TrimPartsUi? = null) {
+    endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: TrimActions, parts: TrimPartsUi? = null,
+    extra: (@Composable () -> Unit)? = null) {
     val times = rememberTrimTimeFormat()
     val duration = durationMs
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -99,6 +100,7 @@ internal fun TrimPanel(durationMs: Long, frameSize: PixelSize, trim: TrimSpan, p
             TrimTimeline(durationMs, frameSize, trim, playback.positionMs, thumbnails, times, endSelected, onSelectEnd, model, parts)
             TrimSteps(trim, times, endSelected, onSelectEnd, model)
             if (parts != null && (parts.many || parts.shown)) PartsRow(parts)
+            extra?.invoke()
         }
     }
 }

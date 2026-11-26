@@ -65,7 +65,7 @@ class VideoEditorViewModel @Inject constructor(
     private var warningsLoad: Job? = null
     private var suspended = false
     private var planned: EditRecipe? = null
-    private val locked: Boolean get() = state.value.busy
+    private val locked: Boolean get() = state.value.let { it.preparingSave || it.commit.busy }
     private val crop = CropControl(2, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
         { state.value.aspect }, ::setAspectChoice, ::live, ::commit)
     private val frames = { state.value.source?.let { ConstantRateFrames(it.frameDurationMs, it.durationMs) } }
@@ -98,8 +98,18 @@ class VideoEditorViewModel @Inject constructor(
         afterExport = ::resumePreview,
     )
 
+    private val frameSaves = VideoFrameFlow(viewModelScope, saved, engine, coordinator, { state.value.item }, { state.value.recipe },
+        { session }) { saving, message ->
+        mutableState.update { it.copy(frameSaving = saving, message = message ?: it.message) }
+    }
+
     init {
         commits.restore()
+        frameSaves.restore()
+    }
+
+    fun saveFrame() {
+        if (state.value.canSaveFrame) frameSaves.save()
     }
 
     fun open(item: MediaTile) = open(EditSubject.Library(item))

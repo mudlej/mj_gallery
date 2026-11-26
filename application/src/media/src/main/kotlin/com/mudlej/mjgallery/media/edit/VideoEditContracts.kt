@@ -116,6 +116,8 @@ interface VideoEditSession : TrimPreview, AutoCloseable {
 
     fun setAudio(muted: Boolean, volume: Int)
 
+    suspend fun shownFrameUs(): Long? = null
+
     suspend fun suspendForExport()
 
     fun resumeAfterExport()
@@ -140,6 +142,9 @@ interface VideoEditEngine {
     suspend fun planSave(item: MediaTile, recipe: EditRecipe) = planSave(EditSubject.Library(item), recipe)
     suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy, onProgress: (Int?) -> Unit) =
         export(EditSubject.Library(item), recipe, metadata, onProgress)
+
+    suspend fun exportFrame(subject: EditSubject, recipe: EditRecipe, frameUs: Long): Either<EditError, StagedFrame> =
+        Either.Left(EditError(EditFailure.UNSUPPORTED))
 
     suspend fun discard(staged: StagedEdit)
 }
