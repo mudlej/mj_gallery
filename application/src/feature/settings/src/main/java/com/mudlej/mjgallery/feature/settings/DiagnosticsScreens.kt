@@ -130,25 +130,8 @@ private fun DiagnosticsSummary(content: DiagnosticsContent.Ready, callbacks: Dia
             }
         }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(MjGroupRowGap)) {
-                SettingsSectionTitle(stringResource(R.string.settings_event_counts))
-                content.eventCounts.forEachIndexed { index, count ->
-                    SettingsRow(
-                        position = mjGroupPosition(index, content.eventCounts.size),
-                        trailing = { CountPill(isolate(count.localizedCount)) },
-                    ) {
-                        Text(
-                            text = isolate(count.label),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = scheme.onSurface,
-                        )
-                    }
-                }
-            }
-        }
-        item {
             Row(
-                modifier = Modifier.padding(top = MjSpacing.md),
+                modifier = Modifier.padding(top = MjSpacing.xs),
                 horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
             ) {
                 OutlinedButton(
@@ -171,6 +154,23 @@ private fun DiagnosticsSummary(content: DiagnosticsContent.Ready, callbacks: Dia
                     message = stringResource(R.string.settings_diagnostics_action_in_progress),
                     modifier = Modifier.padding(top = MjSpacing.sm),
                 )
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(MjGroupRowGap)) {
+                SettingsSectionTitle(stringResource(R.string.settings_event_counts))
+                content.eventCounts.forEachIndexed { index, count ->
+                    SettingsRow(
+                        position = mjGroupPosition(index, content.eventCounts.size),
+                        trailing = { CountPill(isolate(count.localizedCount)) },
+                    ) {
+                        Text(
+                            text = isolate(count.label),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = scheme.onSurface,
+                        )
+                    }
+                }
             }
         }
     }

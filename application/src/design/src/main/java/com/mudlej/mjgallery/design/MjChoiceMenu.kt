@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenu
@@ -43,7 +44,7 @@ fun MjChoiceMenu(
     Box(modifier) {
         MjTopAppBarIconButton(glyph, contentDescription, onClick = { expanded = true })
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false },
-            shape = MaterialTheme.shapes.large, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            shape = MaterialTheme.shapes.extraLarge, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
             groups.forEachIndexed { index, group ->
                 if (index > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 if (group.title != null) Text(
@@ -63,7 +64,7 @@ fun MjChoiceMenu(
                             expanded = false
                             choice.onClick()
                         },
-                        modifier = Modifier.padding(horizontal = 8.dp).clip(MaterialTheme.shapes.medium)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp).clip(CircleShape)
                             .background(if (choice.selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                             .semantics {
                                 role = Role.RadioButton

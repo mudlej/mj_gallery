@@ -461,7 +461,7 @@ private fun RootNavigationItem(
         )
         Text(
             text = label,
-            style = navigationLabelStyle().copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
+            style = navigationLabelStyle().copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
             color = contentColor,
             textAlign = TextAlign.Center,
             maxLines = 1,

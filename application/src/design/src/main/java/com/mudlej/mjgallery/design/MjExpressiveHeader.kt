@@ -44,8 +44,8 @@ import kotlinx.coroutines.flow.collectLatest
 
 const val MJ_LARGE_HEADER_TAG = "mj-large-header"
 
-private val HeaderTitleSizes = listOf(40.sp, 34.sp, 28.sp, 24.sp)
-private val HeaderTitleLine = 48.sp
+private val HeaderTitleSizes = listOf(34.sp, 30.sp, 26.sp, 22.sp)
+private val HeaderTitleLine = 42.sp
 private val HeaderSupportingLine = 20.sp
 private val HeaderTop = 4.dp
 private val HeaderGap = 2.dp
@@ -172,8 +172,8 @@ fun MjLargeHeader(
         )
         Text(
             text = supporting.orEmpty(),
-            style = MaterialTheme.typography.labelLargeEmphasized.copy(lineHeight = HeaderSupportingLine),
-            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.labelLarge.copy(lineHeight = HeaderSupportingLine),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

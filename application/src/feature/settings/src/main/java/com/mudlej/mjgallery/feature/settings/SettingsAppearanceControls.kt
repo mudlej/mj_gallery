@@ -18,6 +18,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -89,7 +91,7 @@ internal fun <T> DialogChoiceSection(
                         .fillMaxWidth()
                         .heightIn(max = 360.dp)
                         .selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(MjGroupRowGap),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     itemsIndexed(choices, key = { _, choice -> itemKey(choice) }) { index, choice ->
                         DialogChoiceRow(
@@ -127,37 +129,26 @@ private fun DialogChoiceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(position.shape())
-            .background(if (selected) scheme.primaryContainer else scheme.surface)
+            .clip(CircleShape)
+            .background(if (selected) scheme.secondaryContainer else Color.Transparent)
             .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .heightIn(min = MjSizes.preferredTouchTarget)
-            .padding(horizontal = MjSpacing.md, vertical = MjSpacing.xs),
+            .padding(start = 20.dp, end = 16.dp, top = MjSpacing.xs, bottom = MjSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
     ) {
         Text(
             text = label,
             style = if (selected) MaterialTheme.typography.bodyLargeEmphasized else MaterialTheme.typography.bodyLarge,
-            color = if (selected) scheme.onPrimaryContainer else scheme.onSurface,
+            color = if (selected) scheme.onSecondaryContainer else scheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .then(
-                    if (selected) Modifier.background(scheme.onPrimaryContainer, MjShape.COOKIE9.asShape()) else Modifier,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = scheme.primaryContainer,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
+        if (selected) Icon(
+            imageVector = Icons.Rounded.Check,
+            contentDescription = null,
+            tint = scheme.onSecondaryContainer,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 

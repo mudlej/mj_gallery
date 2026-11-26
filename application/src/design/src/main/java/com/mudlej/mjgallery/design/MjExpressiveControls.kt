@@ -20,13 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.FloatingToolbarDefaults
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
@@ -164,13 +163,20 @@ fun MjFloatingToolbar(
     vibrant: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
-    HorizontalFloatingToolbar(
-        expanded = true,
+    val colors = MaterialTheme.colorScheme
+    Surface(
         modifier = modifier,
-        colors = if (vibrant) FloatingToolbarDefaults.vibrantFloatingToolbarColors()
-        else FloatingToolbarDefaults.standardFloatingToolbarColors(),
-        content = content,
-    )
+        shape = CircleShape,
+        color = if (vibrant) colors.primaryContainer else colors.surfaceContainerHigh,
+        contentColor = if (vibrant) colors.onPrimaryContainer else colors.onSurface,
+        shadowElevation = 3.dp,
+    ) {
+        Row(
+            Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
 }
 
 @Composable
