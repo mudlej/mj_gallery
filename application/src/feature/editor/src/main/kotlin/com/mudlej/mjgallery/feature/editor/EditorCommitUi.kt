@@ -174,7 +174,7 @@ private fun MetadataSwitch(policy: EditMetadataPolicy, onChange: (EditMetadataPo
     }
 }
 
-private fun SaveFacts.replaceDetail(denied: Boolean, granted: Boolean): Int = when (val offer = replace) {
+private fun SaveFacts.replaceDetail(denied: Boolean, granted: Boolean): Int? = when (val offer = replace) {
     ReplaceOffer.Checking -> R.string.editor_replace_checking
     ReplaceOffer.CopyOnly -> R.string.editor_copy_only
     is ReplaceOffer.Unavailable ->
@@ -187,7 +187,7 @@ private fun SaveFacts.replaceDetail(denied: Boolean, granted: Boolean): Int = wh
     } else when {
         denied -> R.string.editor_replace_location_denied
         !granted -> R.string.editor_replace_location_needed
-        else -> R.string.editor_replace_detail
+        else -> null
     }
 }
 
@@ -229,30 +229,26 @@ private fun EditorCommitSheet(facts: SaveFacts, actions: CommitActions) {
                 }
             }
             MetadataSwitch(facts.metadata, actions::setMetadata)
-            CommitChoice(stringResource(R.string.editor_save_copy), stringResource(if (facts.video)
-                R.string.editor_video_save_copy_detail else R.string.editor_save_copy_detail),
-                enabled = true, tag = "editor-save-copy", onClick = actions::chooseCopy)
-            if (facts.replace == ReplaceOffer.CopyOnly) {
-                Text(stringResource(R.string.editor_copy_only), Modifier.testTag("editor-copy-only"), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                CommitChoice(stringResource(R.string.editor_replace), stringResource(facts.replaceDetail(facts.location == ReplaceLocation.DENIED,
-                    granted), facts.formatName()), enabled = facts.replace is ReplaceOffer.Available, tag = "editor-replace",
-                    onClick = { actions.chooseReplace(granted) })
+            val copyOnly = facts.replace == ReplaceOffer.CopyOnly
+            CommitButtons(Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = actions::chooseCopy, modifier = Modifier.testTag("editor-save-copy")) {
+                    Text(stringResource(R.string.editor_save_copy))
+                }
+                if (!copyOnly) {
+                    OutlinedButton(onClick = { actions.chooseReplace(granted) }, enabled = facts.replace is ReplaceOffer.Available,
+                        modifier = Modifier.testTag("editor-replace")) { Text(stringResource(R.string.editor_replace)) }
+                }
+            }
+            val note = if (copyOnly) stringResource(R.string.editor_copy_only) else facts.replaceDetail(facts.location == ReplaceLocation.DENIED,
+                granted)?.let { stringResource(it, facts.formatName()) }
+            if (note != null) {
+                Text(note, Modifier.testTag(if (copyOnly) "editor-copy-only" else "editor-replace-detail"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = actions::dismissCommit, Modifier.align(Alignment.End).testTag("editor-commit-cancel")) {
                 Text(stringResource(R.string.editor_cancel))
             }
         }
-    }
-}
-
-@Composable
-private fun CommitChoice(title: String, detail: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag(tag)) { Text(title) }
-        Text(detail, Modifier.testTag("$tag-detail"), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

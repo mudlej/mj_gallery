@@ -31,6 +31,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -172,7 +173,8 @@ class AnimatedEditorScreenTest {
         compose.onNodeWithText("Some frames need more colours than one GIF frame can hold, so their colours are reduced slightly.")
             .assertIsDisplayed()
         compose.onNodeWithText("Comments, text and app data stored in this GIF are not kept.").assertIsDisplayed()
-        compose.onNodeWithText("Adds a new image to the MJ Gallery album. The original stays unchanged.").assertIsDisplayed()
+        compose.onAllNodes(hasTestTag("editor-save-copy-detail")).assertCountEquals(0)
+        compose.onAllNodesWithText("Overwrites the original", substring = true).assertCountEquals(0)
         compose.onNodeWithTag("editor-replace").assertIsEnabled()
         compose.onAllNodes(isSelected() and hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertCountEquals(0)
         compose.onNodeWithTag("editor-remove-metadata")
@@ -188,6 +190,21 @@ class AnimatedEditorScreenTest {
             .assertIsDisplayed()
         compose.onNode(hasContentDescription("Close editor")).assertIsDisplayed()
         compose.onAllNodes(hasTestTag("editor-save")).assertCountEquals(0)
+    }
+
+    @Test fun theSaveButtonsShareARowWhenBothFit() {
+        show()
+        openSaveSheet()
+        val copy = bounds("editor-save-copy")
+        val replace = bounds("editor-replace")
+        assertTrue("copy $copy, replace $replace", kotlin.math.abs(copy.top - replace.top) < 1 && copy.right < replace.left)
+        assertTrue("equal widths $copy $replace", kotlin.math.abs(copy.width - replace.width) < 2)
+    }
+
+    private fun openSaveSheet() {
+        compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(120f) }
+        compose.onNodeWithTag("editor-save").assertIsEnabled().performClick()
+        compose.waitForIdle()
     }
 
     @Test fun atFontScaleTwoInANarrowWindowSaveStaysWhole() {

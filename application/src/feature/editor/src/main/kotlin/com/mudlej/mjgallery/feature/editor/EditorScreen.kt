@@ -31,8 +31,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,9 +70,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mudlej.mjgallery.design.MessageLength
 import com.mudlej.mjgallery.design.MjOverflowItem
 import com.mudlej.mjgallery.design.MjOverflowMenu
+import com.mudlej.mjgallery.design.MjSnackbarHost
 import com.mudlej.mjgallery.design.MjTooltip
+import com.mudlej.mjgallery.design.show
 import kotlinx.coroutines.launch
 
 @Composable
@@ -130,8 +131,12 @@ internal fun EditorShell(exit: EditorExit?, message: EditorMessage?, history: Hi
             EditorMessage.EXPORT_CANCELLED -> R.string.editor_export_cancelled
             EditorMessage.EDITS_NOT_RESTORED -> R.string.editor_edits_not_restored
         })
-        val duration = if (shown == EditorMessage.EDITS_NOT_RESTORED) SnackbarDuration.Long else SnackbarDuration.Short
-        messages.launch { snackbar.showSnackbar(text, duration = duration) }
+        val length = when (shown) {
+            EditorMessage.EDITS_NOT_RESTORED -> MessageLength.LONG
+            EditorMessage.EXPORT_CANCELLED -> MessageLength.SHORT
+            EditorMessage.CONSENT_DENIED, EditorMessage.CONSENT_UNAVAILABLE -> MessageLength.MEDIUM
+        }
+        messages.launch { snackbar.show(text, length) }
         onMessageShown()
     }
     var announcement by remember { mutableStateOf("") }
@@ -158,7 +163,7 @@ internal fun EditorShell(exit: EditorExit?, message: EditorMessage?, history: Hi
             liveRegion = LiveRegionMode.Polite
             contentDescription = announcement
         })
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        MjSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 

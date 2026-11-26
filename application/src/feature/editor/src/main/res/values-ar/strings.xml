@@ -58,9 +58,7 @@
     <string name="editor_keep_editing">متابعة التعديل</string>
     <string name="editor_save_title">حفظ تعديلاتك</string>
     <string name="editor_save_copy">حفظ كنسخة</string>
-    <string name="editor_save_copy_detail">تُضاف صورة جديدة إلى ألبوم MJ Gallery. يبقى الأصل دون تغيير.</string>
     <string name="editor_replace">استبدال الأصل</string>
-    <string name="editor_replace_detail">يُستبدل الأصل. إذا تعذّر الحفظ، يعيد معرض إم جي الأصل كما كان.</string>
     <string name="editor_cancel">إلغاء</string>
     <string name="editor_warning_format">تُحفظ هذه الصورة بصيغة JPEG لأنه لا يمكن الكتابة بصيغتها.</string>
     <string name="editor_warning_hdr">لا يُحتفظ بالسطوع الإضافي لتقنية HDR.</string>
@@ -120,7 +118,6 @@
     <string name="editor_position">الموضع</string>
     <string name="editor_position_value">%1$s / %2$s</string>
     <string name="editor_video_discard_message">ستفقد تعديلاتك على هذا الفيديو.</string>
-    <string name="editor_video_save_copy_detail">يُضاف فيديو جديد إلى ألبوم MJ Gallery. يبقى الأصل دون تغيير.</string>
     <string name="editor_video_exporting">جارٍ تجهيز الفيديو المعدّل…</string>
     <string name="editor_video_committing">جارٍ حفظ الفيديو المعدّل…</string>
     <string name="editor_video_warning_format">يُحفظ هذا الفيديو بصيغة %1$s لأنه لا يمكن الاحتفاظ بصيغته.</string>

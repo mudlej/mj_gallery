@@ -54,9 +54,7 @@
     <string name="editor_keep_editing">Keep editing</string>
     <string name="editor_save_title">Save your edits</string>
     <string name="editor_save_copy">Save as copy</string>
-    <string name="editor_save_copy_detail">Adds a new image to the MJ Gallery album. The original stays unchanged.</string>
     <string name="editor_replace">Replace original</string>
-    <string name="editor_replace_detail">Overwrites the original. If saving fails, MJ Gallery puts the original back.</string>
     <string name="editor_cancel">Cancel</string>
     <string name="editor_warning_format">This image is saved as JPEG because its format cannot be written.</string>
     <string name="editor_warning_hdr">The extra HDR brightness is not kept.</string>
@@ -116,7 +114,6 @@
     <string name="editor_position">Position</string>
     <string name="editor_position_value">%1$s / %2$s</string>
     <string name="editor_video_discard_message">Your edits to this video will be lost.</string>
-    <string name="editor_video_save_copy_detail">Adds a new video to the MJ Gallery album. The original stays unchanged.</string>
     <string name="editor_video_exporting">Preparing the edited video…</string>
     <string name="editor_video_committing">Saving the edited video…</string>
     <string name="editor_video_warning_format">This video is saved as %1$s because its format cannot be kept.</string>

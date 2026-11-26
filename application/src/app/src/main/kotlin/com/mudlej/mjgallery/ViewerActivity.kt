@@ -12,6 +12,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import com.mudlej.mjgallery.design.MessageLength
+import com.mudlej.mjgallery.design.MjSnackbarHost
+import com.mudlej.mjgallery.design.show
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.feature.editor.editable
 import com.mudlej.mjgallery.feature.editor.toEditorResult
@@ -24,8 +27,6 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.core.view.WindowCompat
@@ -78,12 +79,13 @@ class ViewerActivity : AppCompatActivity() {
         val original = model.state.value.request?.item?.key
         val converted = result.key
         if (result.originalRemoved && original != null && converted != null) model.replaced(original, converted)
+        val kept = result.mode == EditCommitMode.CONVERT && !result.originalRemoved
         val message = getString(when {
             result.mode == EditCommitMode.SAVE_COPY -> EditorR.string.editor_saved_copy
-            result.mode == EditCommitMode.CONVERT && !result.originalRemoved -> EditorR.string.editor_converted_kept
+            kept -> EditorR.string.editor_converted_kept
             else -> EditorR.string.editor_replaced
         })
-        lifecycleScope.launch { snackbar.showSnackbar(message, duration = SnackbarDuration.Long) }
+        lifecycleScope.launch { snackbar.show(message, if (kept) MessageLength.MEDIUM else MessageLength.SHORT) }
     }
 
     private fun edit(item: MediaTile) {
@@ -129,7 +131,7 @@ class ViewerActivity : AppCompatActivity() {
                                     onEdit = ::edit,
                                     editable = ::editable,
                                     animatedEditable = eligibility::canEdit)
-                                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+                                MjSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
                             }
                             com.mudlej.mjgallery.feature.browse.MediaTransferBar(transfers, destination = null)
                         }

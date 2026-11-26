@@ -27,6 +27,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -290,7 +291,8 @@ class VideoEditorScreenTest {
         listOf("Save as copy", "Replace original", "Cancel").forEach {
             compose.onNode(hasText(it) and hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertIsDisplayed()
         }
-        compose.onNodeWithText("Adds a new video to the MJ Gallery album. The original stays unchanged.").assertIsDisplayed()
+        compose.onAllNodes(hasTestTag("editor-save-copy-detail")).assertCountEquals(0)
+        compose.onAllNodesWithText("Overwrites the original", substring = true).assertCountEquals(0)
         compose.onNodeWithTag("editor-replace").assertIsEnabled()
         compose.onAllNodes(isSelected() and hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertCountEquals(0)
         compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On) and

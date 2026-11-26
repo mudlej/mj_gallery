@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,6 +31,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mudlej.mjgallery.design.LocalMjActionBarObstruction
+import com.mudlej.mjgallery.design.MessageLength
 import com.mudlej.mjgallery.design.MjActionBar
 import com.mudlej.mjgallery.design.MjBarAction
 import com.mudlej.mjgallery.design.MjEmptyState
@@ -40,8 +40,10 @@ import com.mudlej.mjgallery.design.MjIconGlyph
 import com.mudlej.mjgallery.design.MjLoadingState
 import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
 import com.mudlej.mjgallery.design.MjRootLayoutRegion
+import com.mudlej.mjgallery.design.MjSnackbarHost
 import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
+import com.mudlej.mjgallery.design.show
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
@@ -88,7 +90,7 @@ fun HiddenRoute(
     LaunchedEffect(receipt) { receipt?.let(onViewerReturnPlaced) }
     val snackbar = remember { SnackbarHostState() }
     val unhideFailed = stringResource(R.string.browse_unhide_failed)
-    LaunchedEffect(model, unhideFailed) { model.unhideFailed.collect { snackbar.showSnackbar(unhideFailed) } }
+    LaunchedEffect(model, unhideFailed) { model.unhideFailed.collect { snackbar.show(unhideFailed, MessageLength.MEDIUM) } }
     SlowChangeNotice(model.working, snackbar, stringResource(R.string.browse_unhiding_album))
     var confirmUnhide by rememberSaveable { mutableStateOf(false) }
     var confirmUnhideAlbum by rememberSaveable { mutableStateOf(false) }
@@ -146,7 +148,7 @@ fun HiddenRoute(
             }
         }
         val barHeight = with(LocalDensity.current) { LocalMjActionBarObstruction.current.heightPx.toDp() }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight))
+        MjSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight))
     }
     LaunchedEffect(selected.active) { if (!selected.active) confirmUnhide = false }
     LaunchedEffect(album) { if (album == null) confirmUnhideAlbum = false }

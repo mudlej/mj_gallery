@@ -10,10 +10,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import arrow.core.Either
+import com.mudlej.mjgallery.design.MessageLength
 import com.mudlej.mjgallery.design.MjChoice
 import com.mudlej.mjgallery.design.MjChoiceGroup
 import com.mudlej.mjgallery.design.MjChoiceMenu
 import com.mudlej.mjgallery.design.MjIconGlyph
+import com.mudlej.mjgallery.design.show
 import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.preferences.AppPreferences
@@ -121,7 +123,7 @@ internal fun rememberMediaSortControl(
 ): MediaSortControl {
     val model: MediaSortOrderModel = viewModel(key = "mj.sort.${surface.name}") { MediaSortOrderModel(surface, store, initial) }
     val writeFailed = stringResource(R.string.browse_preference_update_failed)
-    LaunchedEffect(model, snackbar, writeFailed) { model.writeFailed.collect { snackbar.showSnackbar(writeFailed) } }
+    LaunchedEffect(model, snackbar, writeFailed) { model.writeFailed.collect { snackbar.show(writeFailed, MessageLength.MEDIUM) } }
     val order by model.order.collectAsState()
     return remember(surface, order, model) { MediaSortControl(order.first, order.second, surface.fields(), model::select) }
 }
