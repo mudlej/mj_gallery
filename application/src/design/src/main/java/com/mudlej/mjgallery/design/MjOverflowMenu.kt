@@ -90,7 +90,8 @@ fun MjAnchoredMenu(
 private fun MjActionSheet(items: List<MjOverflowItem>, onDismiss: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    MjModalSheet(onDismiss, state = state) {
+    var dismissed by remember { mutableStateOf(false) }
+    MjModalSheet({ if (!dismissed) onDismiss() }, state = state) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
@@ -104,6 +105,8 @@ private fun MjActionSheet(items: List<MjOverflowItem>, onDismiss: () -> Unit) {
                         .clip(mjGroupPosition(index, items.size).shape())
                         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                         .clickable(enabled = item.enabled, role = Role.Button) {
+                            if (dismissed) return@clickable
+                            dismissed = true
                             scope.launch { state.hide() }.invokeOnCompletion { onDismiss() }
                             item.onClick()
                         }

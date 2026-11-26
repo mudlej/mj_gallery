@@ -93,14 +93,6 @@
         <item quantity="many">%1$s ألبومًا</item>
         <item quantity="other">%1$s ألبوم</item>
     </plurals>
-    <plurals name="browse_folders_count">
-        <item quantity="zero">%1$s مجلد</item>
-        <item quantity="one">مجلد واحد</item>
-        <item quantity="two">مجلدان</item>
-        <item quantity="few">%1$s مجلدات</item>
-        <item quantity="many">%1$s مجلدًا</item>
-        <item quantity="other">%1$s مجلد</item>
-    </plurals>
     <plurals name="browse_album_item_count">
         <item quantity="zero">%1$s عنصر</item>
         <item quantity="one">عنصر واحد</item>
@@ -164,7 +156,7 @@
     <string name="browse_dates_refresh">رتّب الآن</string>
     <string name="browse_sort">ترتيب</string>
     <string name="browse_sort_by">ترتيب حسب</string>
-    <string name="browse_sort_order">الترتيب</string>
+    <string name="browse_sort_order">الاتجاه</string>
     <string name="browse_sort_date_taken">تاريخ الالتقاط</string>
     <string name="browse_sort_newest_first">الأحدث أولًا</string>
     <string name="browse_sort_oldest_first">الأقدم أولًا</string>

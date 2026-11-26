@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,9 +93,12 @@ private fun PaletteOption(
     onSelect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val labelLineHeightDp = with(LocalDensity.current) {
+        MaterialTheme.typography.labelLarge.lineHeight.toDp()
+    }
     Column(
         modifier = modifier
-            .heightIn(min = SwatchSize + MjSpacing.xl)
+            .heightIn(min = SwatchSize + MjSpacing.xl + labelLineHeightDp * 2)
             .clip(MaterialTheme.shapes.large)
             .selectable(
                 selected = selected,
@@ -111,12 +115,12 @@ private fun PaletteOption(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            softWrap = false,
+            maxLines = 2,
+            softWrap = true,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             autoSize = TextAutoSize.StepBased(
-                minFontSize = 7.sp,
+                minFontSize = 11.sp,
                 maxFontSize = MaterialTheme.typography.labelLarge.fontSize,
                 stepSize = 1.sp,
             ),

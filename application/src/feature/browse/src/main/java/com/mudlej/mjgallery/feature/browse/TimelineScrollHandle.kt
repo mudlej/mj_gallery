@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.feature.browse
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -342,13 +343,18 @@ internal fun TimelineScrollHandle(
                 .height(thumbHeight)
                 .testTag("timeline-scroll-thumb"),
         ) {
+            val handleColor = MaterialTheme.colorScheme.primary
+            val handleOnColor = MaterialTheme.colorScheme.onPrimary
+            val focusRing = if (focused && inputModeManager.inputMode == InputMode.Keyboard)
+                Modifier.border(MjSizes.focusStroke, handleOnColor, CircleShape) else Modifier
             Surface(
                 modifier = Modifier
                     .width(26.dp)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .then(focusRing),
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
+                color = handleColor,
+                contentColor = handleOnColor,
                 shadowElevation = if (focused) 8.dp else 3.dp,
             ) {
                 Box(contentAlignment = Alignment.Center) {

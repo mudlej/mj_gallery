@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.Icons
 import android.text.BidiFormatter
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +46,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -84,7 +87,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import com.mudlej.mjgallery.design.MjCorners
+import com.mudlej.mjgallery.design.MjSizes
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.LocalIndication
@@ -451,8 +456,18 @@ private fun AlbumCard(
     }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
     val press by animateFloatAsState(if (pressed) 0.96f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "press")
     val coverShape = albumCoverShape(tileEdgePx)
+    val focusRing = if (focused) Modifier.border(MjSizes.focusStroke, MaterialTheme.colorScheme.primary, coverShape) else Modifier
+    val tileWidth = with(LocalDensity.current) { (tileEdgePx * ALBUM_COVER_ASPECT_RATIO).toDp() }
+    val roomy = tileWidth >= 150.dp
+    val pillText = if (roomy) countText else count
+    val inset = if (roomy) 16.dp else if (tileWidth >= 96.dp) 10.dp else 6.dp
+    val nameStyle = if (roomy) MaterialTheme.typography.titleMediumEmphasized
+        else if (tileWidth >= 96.dp) MaterialTheme.typography.titleSmallEmphasized
+        else MaterialTheme.typography.labelMediumEmphasized
+    var captionHeight by remember { mutableIntStateOf(0) }
     MjAnchoredMenu(options, { options = false }, optionItems) {
         Box(
             modifier = Modifier
@@ -464,6 +479,7 @@ private fun AlbumCard(
                 }
                 .clip(coverShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .then(focusRing)
                 .combinedClickable(interaction, LocalIndication.current, role = Role.Button, onLongClickLabel = optionsLabel,
                     onLongClick = showOptions) {
                     onOpenAlbum(item.summary.id)
@@ -478,18 +494,18 @@ private fun AlbumCard(
                 tileEdgePx,
                 Modifier.fillMaxSize(),
             )
-            Box(Modifier.matchParentSize().drawWithCache {
-                val top = size.height * AlbumScrimStart
-                val scrim = Brush.verticalGradient(listOf(Color.Transparent, AlbumScrim), startY = top, endY = size.height)
-                onDrawBehind { drawRect(scrim, topLeft = Offset(0f, top), size = Size(size.width, size.height - top)) }
+            if (tileWidth >= 64.dp) Box(Modifier.matchParentSize().drawWithCache {
+                val scrimFade = ScrimFade.toPx()
+                val solidTop = if (captionHeight > 0) {
+                    (size.height - captionHeight).coerceIn(0f, size.height)
+                } else {
+                    size.height
+                }
+                val scrimTop = (solidTop - scrimFade).coerceAtLeast(0f)
+                val scrim = Brush.verticalGradient(listOf(Color.Transparent, ScrimColor), startY = scrimTop, endY = solidTop)
+                onDrawBehind { drawRect(scrim, topLeft = Offset(0f, scrimTop), size = Size(size.width, size.height - scrimTop)) }
             })
-            val tileWidth = with(LocalDensity.current) { (tileEdgePx * ALBUM_COVER_ASPECT_RATIO).toDp() }
-            val roomy = tileWidth >= 150.dp
-            val inset = if (roomy) 16.dp else if (tileWidth >= 96.dp) 10.dp else 6.dp
-            if (tileWidth >= 96.dp) MjOverlayPill(countText, Modifier.align(Alignment.TopEnd).padding(if (roomy) 12.dp else 8.dp))
-            val nameStyle = if (roomy) MaterialTheme.typography.titleMediumEmphasized
-                else if (tileWidth >= 96.dp) MaterialTheme.typography.titleSmallEmphasized
-                else MaterialTheme.typography.labelMediumEmphasized
+            if (tileWidth >= 96.dp) MjOverlayPill(pillText, Modifier.align(Alignment.TopEnd).padding(if (roomy) 12.dp else 8.dp))
             if (tileWidth >= 64.dp) Text(
                 name,
                 style = nameStyle,
@@ -498,7 +514,8 @@ private fun AlbumCard(
                 softWrap = roomy,
                 overflow = TextOverflow.Ellipsis,
                 autoSize = if (roomy) null else TextAutoSize.StepBased(10.sp, nameStyle.fontSize, 0.5.sp),
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = inset, end = inset, bottom = inset),
+                modifier = Modifier.align(Alignment.BottomStart).onSizeChanged { captionHeight = it.height }
+                    .padding(start = inset, end = inset, bottom = inset),
             )
         }
     }
@@ -511,8 +528,8 @@ private fun albumCoverShape(tileEdgePx: Int): RoundedCornerShape {
         RoundedCornerShape(with(density) { minOf(MjCorners.cover, (tileEdgePx * ALBUM_COVER_ASPECT_RATIO * 0.2f).toDp()) })
     }
 }
-private val AlbumScrim = Color.Black.copy(alpha = 0.62f)
-private const val AlbumScrimStart = 0.45f
+private val ScrimColor = Color.Black.copy(alpha = 0.62f)
+private val ScrimFade = 24.dp
 
 internal fun AlbumId.displayName(): String = ordinaryDisplayName()
 

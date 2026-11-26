@@ -69,6 +69,7 @@ import com.mudlej.mjgallery.preferences.MediaGridDensity
 import java.text.NumberFormat
 import com.mudlej.mjgallery.domain.media.sectionDay
 import java.time.ZoneId
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -226,6 +227,7 @@ private fun FolderGrid(
     val initial = origin ?: (slots.indexOfFirst { it.key == targetKey }.coerceAtLeast(0) to content.anchor.pixelOffset)
     val grid = rememberLazyGridState(initial.first, initial.second.folderScrollOffset())
     MjHeaderSettle(headerScroll, grid)
+    fun headerOffsetPx(): Int = headerScroll?.let { (it.heightPx - it.collapsedPx).roundToInt() } ?: 0
     var placed by remember(content.identity) { mutableStateOf(false) }
     LaunchedEffect(content.identity, pagingIdentity, slots) {
         if (placed) return@LaunchedEffect
@@ -239,17 +241,18 @@ private fun FolderGrid(
         val centered = if (returning) viewerReturnScrollOffset(row?.offset?.y, row?.let { it.offset.y + it.size.height },
             layout.viewportStartOffset, layout.viewportEndOffset, row?.size?.height ?: layout.visibleItemsInfo
                 .firstOrNull { slots.getOrNull(it.index)?.value?.item?.entry is FolderEntry.Media &&
-                    slots.getOrNull(it.index)?.dayHeader == false }?.size?.height ?: 0) else null
+                    slots.getOrNull(it.index)?.dayHeader == false }?.size?.height ?: 0, headerOffsetPx()) else null
         if (!returning || centered != null) {
             grid.requestScrollToItem(index, centered ?: content.anchor.pixelOffset.folderScrollOffset())
             snapshotFlow { grid.layoutInfo !== beforePlacement && grid.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
         }
         if (returning) snapshotFlow {
             val updated = grid.layoutInfo
+            val end = updated.viewportEndOffset - headerOffsetPx()
             updated.visibleItemsInfo.firstOrNull { it.key == key }?.let {
                 it.offset.y >= updated.viewportStartOffset &&
-                    (it.offset.y + it.size.height <= updated.viewportEndOffset ||
-                        it.size.height > updated.viewportEndOffset - updated.viewportStartOffset)
+                    (it.offset.y + it.size.height <= end ||
+                        it.size.height > end - updated.viewportStartOffset)
             } == true
         }.first { it }
         placed = true

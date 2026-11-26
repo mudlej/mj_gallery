@@ -53,6 +53,7 @@ fun MjChoiceMenu(
     if (!expanded) return
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
+    var dismissed by remember { mutableStateOf(false) }
     MjModalSheet({ expanded = false }, state = state) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
@@ -75,6 +76,8 @@ fun MjChoiceMenu(
                             .background(if (choice.selected) MaterialTheme.colorScheme.secondaryContainer
                                 else MaterialTheme.colorScheme.surfaceContainerHighest)
                             .selectable(selected = choice.selected, role = Role.RadioButton) {
+                                if (dismissed) return@selectable
+                                dismissed = true
                                 scope.launch { state.hide() }.invokeOnCompletion { expanded = false }
                                 choice.onClick()
                             }

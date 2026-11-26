@@ -89,10 +89,6 @@
         <item quantity="one">%1$s album</item>
         <item quantity="other">%1$s albums</item>
     </plurals>
-    <plurals name="browse_folders_count">
-        <item quantity="one">%1$s folder</item>
-        <item quantity="other">%1$s folders</item>
-    </plurals>
     <plurals name="browse_album_item_count">
         <item quantity="one">%1$s item</item>
         <item quantity="other">%1$s items</item>

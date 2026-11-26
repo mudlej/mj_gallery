@@ -85,6 +85,7 @@ internal fun TimelineGrid(
     val gridState = rememberLazyListState()
     MjHeaderSettle(headerScroll, gridState)
     val headerHeight = if (largeHeader == null) 0.dp else mjLargeHeaderHeight()
+    fun headerOffsetPx(): Int = headerScroll?.let { (it.heightPx - it.collapsedPx).roundToInt() } ?: 0
     val scope = rememberCoroutineScope()
     val currentCallbacks by rememberUpdatedState(callbacks)
     val currentContent by rememberUpdatedState(content)
@@ -247,7 +248,7 @@ internal fun TimelineGrid(
                 val info = gridState.layoutInfo
                 val row = info.visibleItemsInfo.firstOrNull { it.index == targetLine }
                 viewerReturnScrollOffset(row?.offset, row?.let { it.offset + it.size },
-                    info.viewportStartOffset, info.viewportEndOffset, edge)?.let { centered ->
+                    info.viewportStartOffset, info.viewportEndOffset, edge, headerOffsetPx())?.let { centered ->
                     gridState.scrollToItem(targetLine, centered)
                     framePlacement.measurement?.forceRemeasure()
                 }
@@ -282,14 +283,15 @@ internal fun TimelineGrid(
             val mediaLine = navigation.lineAt(ordinal)
             val measuredRow = snapshotFlow {
                 val info = gridState.layoutInfo
+                val shown = headerOffsetPx()
                 val placementRow = info.visibleItemsInfo.firstOrNull { it.index == placementLine }
                 val mediaRow = info.visibleItemsInfo.firstOrNull { it.index == mediaLine }
                 mediaRow?.takeIf {
                     placementRow != null &&
                         (if (requested.viewerReturn) {
                             viewerReturnScrollOffset(it.offset, it.offset + it.size,
-                                info.viewportStartOffset, info.viewportEndOffset, it.size) == null ||
-                                it.size > info.viewportEndOffset - info.viewportStartOffset
+                                info.viewportStartOffset, info.viewportEndOffset, it.size, shown) == null ||
+                                it.size > info.viewportEndOffset - shown - info.viewportStartOffset
                         } else placementRow.offset == requested.pixelOffset || !gridState.canScrollForward)
                 } to (requested.viewerReturn || gridState.isScrollInProgress)
             }.onEach { (row, busy) ->
@@ -352,7 +354,7 @@ internal fun TimelineGrid(
             val first = model.ordinalAtLine(row.index)
             val ordinal = (first + column).coerceAtMost(model.ordinal(model.dayAtLine(row.index) + 1) - 1)
             val item = currentLayout.mediaSlot(ordinal)?.let(currentLayout::mediaAtSlot) ?: return null
-            val shown = headerScroll?.let { (it.heightPx - it.collapsedPx).roundToInt() } ?: 0
+            val shown = headerOffsetPx()
             return TimelineReflowTarget(TimelineViewportAnchor(item.position, item.presentationRevision, row.offset + shown,
                 currentContent.generationIdentity, ordinal), ordinal)
         }

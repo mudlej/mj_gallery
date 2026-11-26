@@ -17,10 +17,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjEmptyState
 import com.mudlej.mjgallery.design.MjErrorState
@@ -167,12 +163,7 @@ private fun MemoriesHeader(title: String, onThisDay: String?, scroll: MjHeaderSc
         MjLargeHeader(title, null, scroll)
         return
     }
-    Box(
-        Modifier.graphicsLayer { translationY = -scroll.collapsedPx }.semantics {
-            heading()
-            text = AnnotatedString(onThisDay)
-        },
-    ) {
-        MjLargeHeader(title, onThisDay, scroll, travels = false)
+    Box(Modifier.graphicsLayer { translationY = -scroll.collapsedPx }) {
+        MjLargeHeader(title, onThisDay, scroll, travels = false, supportingIsHeading = true)
     }
 }

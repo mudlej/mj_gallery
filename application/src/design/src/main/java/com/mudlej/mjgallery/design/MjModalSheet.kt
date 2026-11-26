@@ -7,7 +7,12 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.launch
@@ -24,14 +29,24 @@ fun MjModalSheet(
     state: SheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    var dismissed by remember { mutableStateOf(false) }
+    val currentDismiss by rememberUpdatedState(onDismiss)
+    val dismissOnce = remember {
+        {
+            if (!dismissed) {
+                dismissed = true
+                currentDismiss()
+            }
+        }
+    }
     val host = LocalMjSheetHost.current
     val scope = rememberCoroutineScope()
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismissOnce,
         sheetState = state,
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        host({ scope.launch { state.hide() }.invokeOnCompletion { onDismiss() } }) { content() }
+        host({ scope.launch { state.hide() }.invokeOnCompletion { dismissOnce() } }) { content() }
     }
 }

@@ -7,9 +7,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -131,7 +134,7 @@ fun MjConnectedChoice(
     enabled: Boolean = true,
 ) {
     Row(
-        modifier.fillMaxWidth().selectableGroup(),
+        modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
         labels.forEachIndexed { index, label ->
@@ -139,7 +142,7 @@ fun MjConnectedChoice(
                 checked = index == selected,
                 onCheckedChange = { if (it) onSelect(index) },
                 enabled = enabled,
-                modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget).semantics { role = Role.RadioButton },
+                modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = MjSizes.minimumTouchTarget).semantics { role = Role.RadioButton },
                 shapes = when (index) {
                     0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                     labels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
@@ -150,8 +153,8 @@ fun MjConnectedChoice(
                     contentColor = MaterialTheme.colorScheme.onSurface,
                 ),
             ) {
-                Text(label, maxLines = 1, softWrap = false, textAlign = TextAlign.Center,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize))
+                Text(label, maxLines = 2, softWrap = true, textAlign = TextAlign.Center,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize))
             }
         }
     }

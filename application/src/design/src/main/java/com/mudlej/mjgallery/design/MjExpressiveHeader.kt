@@ -34,6 +34,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -73,6 +75,7 @@ class MjHeaderScroll internal constructor(private val titlePx: Float) : NestedSc
 
     internal fun unbind() {
         bodyAtTop = { true }
+        taken = 0f
     }
 
     internal suspend fun settle(atTop: Boolean, scrollable: Boolean) {
@@ -146,6 +149,7 @@ fun MjLargeHeader(
     scroll: MjHeaderScroll,
     modifier: Modifier = Modifier,
     travels: Boolean = true,
+    supportingIsHeading: Boolean = false,
 ) {
     Column(
         modifier = modifier
@@ -153,7 +157,6 @@ fun MjLargeHeader(
             .height(mjLargeHeaderHeight())
             .then(if (travels) Modifier.graphicsLayer { translationY = -scroll.collapsedPx } else Modifier)
             .testTag(MJ_LARGE_HEADER_TAG)
-            .clearAndSetSemantics {}
             .padding(start = 20.dp, end = 56.dp, top = HeaderTop, bottom = HeaderBottom),
         verticalArrangement = Arrangement.spacedBy(HeaderGap, Alignment.Bottom),
     ) {
@@ -169,6 +172,7 @@ fun MjLargeHeader(
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
             onTextLayout = { if (it.hasVisualOverflow && step < HeaderTitleSizes.lastIndex) step++ },
+            modifier = Modifier.clearAndSetSemantics {},
         )
         Text(
             text = supporting.orEmpty(),
@@ -176,6 +180,11 @@ fun MjLargeHeader(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = when {
+                supporting.isNullOrEmpty() -> Modifier.clearAndSetSemantics {}
+                supportingIsHeading -> Modifier.semantics { heading() }
+                else -> Modifier
+            },
         )
     }
 }
