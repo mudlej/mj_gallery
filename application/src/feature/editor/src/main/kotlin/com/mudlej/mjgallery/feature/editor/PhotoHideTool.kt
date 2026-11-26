@@ -10,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,10 +34,22 @@ import kotlin.math.roundToInt
 internal val hideTool = PhotoTool(EditorTool("hide"), Icons.Outlined.HideImage, R.string.editor_tool_hide) { state, model ->
     var chosen by rememberSaveable { mutableLongStateOf(NO_AREA) }
     var edge by rememberSaveable { mutableStateOf(CropEdge.LEFT) }
+    var placing by rememberSaveable { mutableStateOf(false) }
+    var style by rememberSaveable { mutableStateOf(HideStyle.REDACT) }
+    var shape by rememberSaveable { mutableStateOf(EditShape.RECTANGLE) }
+    var color by rememberSaveable { mutableStateOf(HideColor.BLACK) }
+    var strength by rememberSaveable { mutableIntStateOf(0) }
     val actions = remember(model) { HideActions(model) }
-    val hides = state.recipe?.hides.orEmpty()
-    val selected = hides.firstOrNull { it.id == chosen } ?: hides.lastOrNull()
-    val stage = HideStage(selected, { chosen = it }, edge, { edge = it }, actions)
+    val selected = state.recipe?.hides.orEmpty().firstOrNull { it.id == chosen }
+    val stage = HideStage(selected, {
+        if (it != chosen) placing = false
+        chosen = it ?: NO_AREA
+    }, edge, { edge = it }, actions, HideChoice(style, shape, color, strength), {
+        style = it.style
+        shape = it.shape
+        color = it.color
+        strength = it.strength
+    }, placing && selected != null, { placing = it })
     object : PhotoToolController {
         override val wholePicture = true
 
@@ -46,26 +59,40 @@ internal val hideTool = PhotoTool(EditorTool("hide"), Icons.Outlined.HideImage, 
         @Composable
         override fun Overlay(display: PixelSize, crop: EditCrop) {
             HideOverlay(state, display, crop, stage)
-            HideRulers(state, display, stage)
+            if (stage.placing) HideRulers(state, display, stage)
         }
     }
 }
 
-internal class HideStage(val selected: HideArea?, val onSelect: (Long) -> Unit, val edge: CropEdge, val onEdge: (CropEdge) -> Unit,
-    val actions: HideActions)
+internal data class HideChoice(val style: HideStyle, val shape: EditShape, val color: HideColor, val strength: Int)
+
+internal class HideStage(val selected: HideArea?, val onSelect: (Long?) -> Unit, val edge: CropEdge, val onEdge: (CropEdge) -> Unit,
+    val actions: HideActions, val choice: HideChoice, val onChoice: (HideChoice) -> Unit, val placing: Boolean,
+    val onPlacing: (Boolean) -> Unit)
 
 internal class HideActions(private val model: EditorViewModel) {
     private val recipe: EditRecipe? get() = model.state.value.recipe
     private val source: PixelSize? get() = model.state.value.source?.let { PixelSize(it.width, it.height) }
     private var dragStart: Pair<Long, EditCrop>? = null
 
-    fun add(shape: EditShape): Long? {
+    fun add(choice: HideChoice): Long? {
         val current = recipe ?: return null
         val size = source ?: return null
         val id = HideAreas.nextId(current)
-        model.change { HideAreas.added(it, size, shape, id) }
+        model.change { HideAreas.added(it, size, choice.shape, id, choice.style, choice.strength, choice.color.argb) }
         model.finishChange()
         return id
+    }
+
+    fun nextId(): Long? = recipe?.let(HideAreas::nextId)
+
+    fun draw(id: Long, choice: HideChoice, fromX: Double, fromY: Double, toX: Double, toY: Double) {
+        val size = source ?: return
+        model.change { recipe ->
+            val frame = HideAreas.spanned(fromX, fromY, toX, toY, bounds(size, recipe))
+            HideAreas.drawn(recipe, HideArea(id, choice.shape, HideAreas.fromDisplay(frame, size, recipe), choice.style, choice.strength,
+                choice.color.argb))
+        }
     }
 
     fun remove(id: Long) = once { HideAreas.removed(it, id) }

@@ -2,8 +2,6 @@
 <resources>
     <string name="editor_tool_looks">الأنماط</string>
     <string name="editor_look_strength">الشدّة</string>
-    <string name="editor_look_strength_decrease">الشدّة خطوة إلى الأسفل</string>
-    <string name="editor_look_strength_increase">الشدّة خطوة إلى الأعلى</string>
     <string name="editor_look_strength_hint">اختر نمطًا لضبط شدّته</string>
     <string name="editor_look_none">بلا نمط</string>
     <string name="editor_look_vivid">زاهٍ</string>
@@ -36,4 +34,19 @@
     <string name="editor_look_mono_soft">أحادي ناعم</string>
     <string name="editor_look_mono_film">أحادي فيلم</string>
     <string name="editor_look_mono_dark">أحادي داكن</string>
+    <string name="editor_look_family_warm">دافئ</string>
+    <string name="editor_look_family_cool">بارد</string>
+    <string name="editor_look_family_faded">باهت</string>
+    <string name="editor_look_family_dramatic">درامي</string>
+    <string name="editor_look_family_mono">أحادي</string>
+    <string name="editor_look_more">المزيد</string>
+    <string name="editor_look_sheet_hint">انقر على نمط لتطبيقه. اضغط مطوّلًا لرؤيته على الصورة.</string>
+    <plurals name="editor_look_columns">
+        <item quantity="zero">%1$s عمود</item>
+        <item quantity="one">عمود واحد</item>
+        <item quantity="two">عمودان</item>
+        <item quantity="few">%1$s أعمدة</item>
+        <item quantity="many">%1$s عمودًا</item>
+        <item quantity="other">%1$s عمود</item>
+    </plurals>
 </resources>

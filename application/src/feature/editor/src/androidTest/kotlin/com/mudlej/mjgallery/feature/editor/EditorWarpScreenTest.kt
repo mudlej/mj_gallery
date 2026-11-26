@@ -1,5 +1,8 @@
 package com.mudlej.mjgallery.feature.editor
 
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasText
 import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -20,6 +23,8 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.LayoutDirection
@@ -78,16 +83,25 @@ class EditorWarpScreenTest {
         return (if (tenths > 0) "+" else if (tenths < 0) "−" else "") + format.format(kotlin.math.abs(tenths) / 10.0) + "°"
     }
 
+    private fun mode(name: String) {
+        compose.onNodeWithTag("editor-crop-mode-$name").performScrollTo().performClick()
+        compose.waitForIdle()
+    }
+
     @Test fun everyWarpValueIsReachableWithStepsAndTheFrameStaysInside() {
         show()
-        compose.onNodeWithTag("editor-crop-mode-FRAME").assertIsSelected()
-        compose.onNodeWithTag("editor-edge-LEFT").assertIsDisplayed()
-        compose.onNodeWithTag("editor-crop-mode-STRAIGHTEN").performScrollTo().performClick()
+        compose.onNodeWithTag("editor-horizontal").assertIsDisplayed()
+        compose.onAllNodesWithTag("editor-warp-value").assertCountEquals(0)
+        compose.onAllNodesWithTag("editor-crop-modes").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Rotate right").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Flip vertical").assertIsDisplayed()
+        compose.onNodeWithTag("editor-crop-more").performClick()
         compose.waitForIdle()
+        compose.onAllNodesWithTag("editor-edge-LEFT").assertCountEquals(0)
         compose.onNodeWithTag("editor-crop-mode-STRAIGHTEN").assertIsSelected()
         assertEquals(degrees(Locale.ENGLISH, 0), text("editor-warp-value"))
         val target = with(compose.density) { 48.dp.toPx() } - 1f
-        listOf("editor-warp-minus", "editor-warp-plus", "editor-crop-mode-STRAIGHTEN").forEach {
+        listOf("editor-warp-minus", "editor-warp-plus", "editor-crop-more").forEach {
             val touch = compose.onNodeWithTag(it).fetchSemanticsNode().touchBoundsInRoot
             assertTrue("$it $touch", touch.width >= target && touch.height >= target)
         }
@@ -103,13 +117,13 @@ class EditorWarpScreenTest {
         compose.onNodeWithTag("editor-warp-minus").performClick()
         compose.waitForIdle()
         assertEquals(122, warp().straighten)
-        compose.onNodeWithTag("editor-crop-mode-VERTICAL").performScrollTo().performClick()
+        mode("VERTICAL")
         compose.waitForIdle()
         compose.onNodeWithTag("editor-warp-VERTICAL-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(100f) }
         compose.waitForIdle()
         assertEquals(EditWarp(122, 100, 0), warp())
         assertTrue(inside())
-        compose.onNodeWithTag("editor-crop-mode-HORIZONTAL").performScrollTo().performClick()
+        mode("HORIZONTAL")
         compose.waitForIdle()
         repeat(3) { compose.onNodeWithTag("editor-warp-minus").performClick() }
         compose.waitForIdle()
@@ -119,7 +133,7 @@ class EditorWarpScreenTest {
         compose.waitForIdle()
         assertEquals(0, warp().horizontal)
         assertTrue(inside())
-        compose.onNodeWithTag("editor-crop-mode-FRAME").performScrollTo().performClick()
+        mode("FRAME")
         compose.waitForIdle()
         val plus = compose.onNodeWithTag("editor-edge-plus").fetchSemanticsNode()
         val root = compose.onRoot().fetchSemanticsNode().boundsInRoot
@@ -127,6 +141,10 @@ class EditorWarpScreenTest {
         compose.onNodeWithTag("editor-edge-plus").performClick()
         compose.waitForIdle()
         assertTrue(inside())
+        compose.onNodeWithTag("editor-crop-more").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("editor-edge-plus").assertCountEquals(0)
+        compose.onNodeWithTag("editor-horizontal").assertIsDisplayed()
         compose.runOnIdle { model.undo() }
         compose.waitForIdle()
         assertTrue(inside())
@@ -134,7 +152,7 @@ class EditorWarpScreenTest {
 
     @Test fun inArabicTheWarpRowRunsLeftToRightWithTheReadersDigits() {
         show(arabic = true)
-        compose.onNodeWithTag("editor-crop-mode-STRAIGHTEN").performScrollTo().performClick()
+        compose.onNodeWithTag("editor-crop-more").performClick()
         compose.waitForIdle()
         assertTrue("minus before plus", left("editor-warp-minus") < left("editor-warp-plus"))
         assertTrue("value before slider", left("editor-warp-value") < left("editor-warp-STRAIGHTEN-slider"))

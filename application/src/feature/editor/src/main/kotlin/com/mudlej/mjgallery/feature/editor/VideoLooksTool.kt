@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.design.ltrIsolated
 import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.LookChoice
@@ -68,22 +69,21 @@ internal val videoLooksTool = VideoTool(VideoEditorTool.LOOKS, Icons.Outlined.Au
 @Composable
 private fun VideoLooksPanel(tone: ToneColor, recent: List<LookChoice>, choose: (LookChoice) -> Unit, model: VideoEditorViewModel) {
     val chosen = remember(tone, recent) { Looks.match(tone, recent) }
+    val thumbnails by model.lookThumbnails.collectAsStateWithLifecycle()
+    var held by remember { mutableStateOf<ToneColor?>(null) }
+    LaunchedEffect(Unit) { model.loadLookThumbnails(LOOK_THUMBNAIL_PX) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val index = Looks.all.indexOf(chosen?.look)
-        val list = rememberLazyListState(initialFirstVisibleItemIndex = (index - 1).coerceAtLeast(0))
-        LaunchedEffect(index) {
-            if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem((index - 1).coerceAtLeast(0))
-        }
-        LazyRow(Modifier.fillMaxWidth().selectableGroup().testTag("editor-looks"), state = list,
-            contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            itemsIndexed(Looks.all, key = { _, look -> look.id }) { position, look ->
-                val gap = position > 0 && look.family != Looks.all[position - 1].family
-                LookItem(look, null, chosen?.look == look, Modifier.padding(start = if (gap) 8.dp else 0.dp)) {
-                    if (chosen?.look == look) return@LookItem
-                    choose(LookChoice(look, Looks.FULL))
-                    model.setWholeTone(look.tone(Looks.FULL))
-                    model.commitTone()
-                }
+        LookChoices(chosen?.look, thumbnails, { look ->
+            choose(LookChoice(look, Looks.FULL))
+            model.setWholeTone(look.tone(Looks.FULL))
+            model.commitTone()
+        }) { look ->
+            if (look != null) {
+                if (held == null) held = tone
+                model.setWholeTone(look.tone(Looks.FULL))
+            } else held?.let { before ->
+                held = null
+                model.setWholeTone(before)
             }
         }
         VideoStrengthRow(chosen, choose, model)
@@ -99,7 +99,6 @@ private fun VideoStrengthRow(chosen: LookChoice?, choose: (LookChoice) -> Unit, 
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             return@Row
         }
-        val current by rememberUpdatedState(chosen.strength)
         val set = { value: Int ->
             val strength = value.coerceIn(0, Looks.FULL)
             choose(LookChoice(look, strength))
@@ -109,11 +108,7 @@ private fun VideoStrengthRow(chosen: LookChoice?, choose: (LookChoice) -> Unit, 
         val shown = ltrIsolated(NumberFormat.getPercentInstance(LocalConfiguration.current.locales[0]).format(chosen.strength / 100.0))
         Text(shown, Modifier.widthIn(min = 56.dp).testTag("editor-look-strength-value"), textAlign = TextAlign.Center, style = numberStyle(),
             maxLines = 1)
-        StepButton(Icons.Default.Remove, stringResource(R.string.editor_look_strength_decrease), "editor-look-strength-minus",
-            { set(current - 1) }, model::commitTone)
         EditorSlider(chosen.strength.toFloat(), 0f..Looks.FULL.toFloat(), { set(it.roundToInt()) }, model::commitTone,
             Modifier.weight(1f).testTag("editor-look-strength-slider").semantics { contentDescription = label; stateDescription = shown })
-        StepButton(Icons.Default.Add, stringResource(R.string.editor_look_strength_increase), "editor-look-strength-plus",
-            { set(current + 1) }, model::commitTone)
     }
 }

@@ -5,14 +5,20 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material3.Icon
@@ -20,6 +26,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -36,7 +47,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjTooltip
 import com.mudlej.mjgallery.design.ltrIsolated
@@ -71,6 +81,14 @@ internal data class PreviewZoom(val factor: Float = 1f, val x: Float = Float.NaN
 }
 
 internal data class ZoomView(val zoom: PreviewZoom, val source: PixelSize, val orientation: EditOrientation)
+
+@Stable
+internal class ZoomHold(val state: MutableState<PreviewZoom>) {
+    var scale by mutableFloatStateOf(1f)
+    var largest by mutableFloatStateOf(1f)
+}
+
+internal val LocalZoomHold = staticCompositionLocalOf<ZoomHold?> { null }
 
 internal val LocalZoomView = staticCompositionLocalOf<ZoomView?> { null }
 
@@ -199,23 +217,29 @@ internal suspend fun PointerInputScope.previewGestures(onePointer: () -> Boolean
 }
 
 @Composable
-internal fun ZoomBar(zoom: PreviewZoom, scale: Float, largest: Float, onZoom: (PreviewZoom) -> Unit) {
+internal fun ZoomBar(zoom: PreviewZoom, scale: Float, largest: Float, onZoom: (PreviewZoom) -> Unit, modifier: Modifier = Modifier,
+    always: Boolean = false) {
     val locale = LocalConfiguration.current.locales[0]
     val format = remember(locale) { NumberFormat.getPercentInstance(locale) }
     val percent = ltrIsolated(format.format(scale.toDouble()))
     val level = stringResource(R.string.editor_zoom_level, percent)
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("editor-zoom"), horizontalArrangement = Arrangement.Center,
+    Row(modifier.padding(2.dp).background(Color.Black.copy(alpha = 0.6f), CircleShape).testTag("editor-zoom"),
         verticalAlignment = Alignment.CenterVertically) {
-        ZoomButton(Icons.Outlined.ZoomOut, stringResource(R.string.editor_zoom_out), level, zoom.zoomed, "editor-zoom-out") {
-            onZoom(zoom.stepped(false, largest))
-        }
-        ZoomButton(Icons.Outlined.FitScreen, stringResource(R.string.editor_zoom_fit), level, zoom.zoomed, "editor-zoom-fit") {
-            onZoom(PreviewZoom.FIT)
+        if (zoom.zoomed || always) {
+            ZoomButton(Icons.Outlined.ZoomOut, stringResource(R.string.editor_zoom_out), level, zoom.zoomed, "editor-zoom-out") {
+                onZoom(zoom.stepped(false, largest))
+            }
+            val fit = stringResource(R.string.editor_zoom_fit)
+            MjTooltip(fit) {
+                Box(Modifier.heightIn(min = 48.dp).widthIn(min = 48.dp).clip(CircleShape).clickable(enabled = zoom.zoomed, role = Role.Button) { onZoom(PreviewZoom.FIT) }
+                    .testTag("editor-zoom-fit").semantics { contentDescription = fit; stateDescription = level }.padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text(percent, Modifier.clearAndSetSemantics { }, color = Color.White, style = numberStyle(), maxLines = 1)
+                }
+            }
         }
         ZoomButton(Icons.Outlined.ZoomIn, stringResource(R.string.editor_zoom_in), level, zoom.factor < largest - 0.001f,
             "editor-zoom-in") { onZoom(zoom.stepped(true, largest)) }
-        Text(percent, Modifier.widthIn(min = 56.dp).padding(start = 4.dp).clearAndSetSemantics { }, textAlign = TextAlign.Start,
-            style = numberStyle(), maxLines = 1)
     }
 }
 
@@ -226,6 +250,8 @@ private fun ZoomButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
         IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag).semantics {
             contentDescription = label
             stateDescription = level
-        }) { Icon(icon, null) }
+        }, colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White, disabledContentColor = Color.White.copy(alpha = 0.38f))) {
+            Icon(icon, null)
+        }
     }
 }

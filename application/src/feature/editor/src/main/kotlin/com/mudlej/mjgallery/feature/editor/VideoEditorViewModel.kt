@@ -29,6 +29,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import com.mudlej.mjgallery.media.edit.Looks
+import com.mudlej.mjgallery.media.edit.tonedCopies
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +80,9 @@ class VideoEditorViewModel @Inject constructor(
     private val cutting = PartsControl({ session }, frames, minimumMs, parts = { state.value.parts }, chosen = { state.value.part },
         locked = { locked }, apply = ::liveParts, choose = ::choosePart, commit = ::commit)
     val thumbnails: StateFlow<List<Bitmap>?> = trimming.thumbnails
+    private val lookFrames = MutableStateFlow<List<Bitmap>?>(null)
+    val lookThumbnails: StateFlow<List<Bitmap>?> = lookFrames.asStateFlow()
+    private var lookLoad: Job? = null
     private val commits = EditCommitFlow(viewModelScope, saved, coordinator, mutations, { state.value.item },
         outputMimeType = { state.value.output?.mimeType },
         read = { state.value.let { CommitSlice(it.commit, it.message, it.exit, it.replaceLocation, it.metadata, it.replace) } },
@@ -254,6 +259,15 @@ class VideoEditorViewModel @Inject constructor(
     fun setTone(field: ToneField, value: Int) = unlocked { state.value.recipe?.let { recipe -> toned(recipe, field, value)?.let(::live) } }
 
     fun commitTone() = commit()
+
+    fun loadLookThumbnails(heightPx: Int) {
+        val current = session ?: return
+        if (lookLoad != null) return
+        lookLoad = viewModelScope.launch {
+            val frame = current.thumbnails(listOf(current.playback.value.positionMs * 1000), heightPx).firstOrNull()
+            if (frame == null) lookLoad = null else lookFrames.value = tonedCopies(frame, Looks.all.map { it.tone(Looks.FULL) })
+        }
+    }
 
     fun setWholeTone(tone: ToneColor) = unlocked { state.value.recipe?.takeIf { it.tone != tone }?.let { live(it.copy(tone = tone)) } }
 

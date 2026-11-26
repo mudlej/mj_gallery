@@ -95,13 +95,15 @@ internal fun TrimPanel(durationMs: Long, frameSize: PixelSize, trim: TrimSpan, p
                     Text(ltrIsolated(stringResource(R.string.editor_trim_length, ltrIsolated(times.format(length)))),
                         Modifier.padding(horizontal = 8.dp).testTag("editor-trim-length"), style = numberStyle(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
-                    if (parts != null) SplitButton(parts.actions.canSplitAt(playback.positionMs), parts.actions::split)
                 }
             }
             TrimTimeline(durationMs, frameSize, trim, playback.positionMs, thumbnails, times, endSelected, onSelectEnd, model, parts)
             TrimSteps(trim, times, endSelected, onSelectEnd, model)
             if (parts != null && (parts.many || parts.shown)) PartsRow(parts)
-            extra?.invoke()
+            if (parts != null || extra != null) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (parts != null) SplitButton(parts.actions.canSplitAt(playback.positionMs), parts.actions::split)
+                Box(Modifier.weight(1f)) { extra?.invoke() }
+            }
         }
     }
 }
@@ -146,7 +148,7 @@ private fun TrimTimeline(durationMs: Long, frameSize: PixelSize, trim: TrimSpan,
     val accent = MaterialTheme.colorScheme.primary
     val timelineLabel = stringResource(R.string.editor_timeline)
     val positionText = ltrIsolated(times.format(positionMs))
-    BoxWithConstraints(Modifier.fillMaxWidth().height(TIMELINE_HEIGHT + RULER_BAND).testTag("editor-timeline")) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(TIMELINE_HEIGHT).testTag("editor-timeline")) {
         val density = LocalDensity.current
         val reachPx = with(density) { HANDLE_OUTER.toPx() }
         val stripPx = (constraints.maxWidth - 2 * reachPx).coerceAtLeast(1f)
@@ -195,27 +197,10 @@ private fun TrimTimeline(durationMs: Long, frameSize: PixelSize, trim: TrimSpan,
             val startX = with(density) { (reachPx + stripPx * trim.startMs / duration).toDp() }
             val endX = with(density) { (reachPx + stripPx * trim.endMs / duration).toDp() }
             TrimHandle(stringResource(R.string.editor_start_handle), trim.startMs, duration, times, startX - HANDLE_OUTER,
-                HANDLE_OUTER, stripPx, "editor-timeline-start", accent, { onSelectEnd(false); model.setStart(it) }, model::commitTrim)
+                HANDLE_OUTER, stripPx, "editor-trim-start-slider", accent, { onSelectEnd(false); model.setStart(it) }, model::commitTrim)
             TrimHandle(stringResource(R.string.editor_end_handle), trim.endMs, duration, times, endX - HANDLE_INNER,
-                HANDLE_INNER, stripPx, "editor-timeline-end", accent, { onSelectEnd(true); model.setEnd(it) }, model::commitTrim)
+                HANDLE_INNER, stripPx, "editor-trim-end-slider", accent, { onSelectEnd(true); model.setEnd(it) }, model::commitTrim)
         }
-        RangeRuler(vertical = false, range = duration.toFloat(), start = trim.startMs.toFloat(), end = trim.endMs.toFloat(),
-            trackStart = reachPx, trackLength = stripPx,
-            marks = parts?.takeIf { it.many }?.let { ui ->
-                ui.parts.filterIndexed { index, _ -> index != ui.chosen }.map { it.startMs.toFloat() to it.endMs.toFloat() }
-            }.orEmpty(),
-            startThumb = RulerThumb(stringResource(R.string.editor_trim_start), ltrIsolated(times.format(trim.startMs)),
-                "editor-trim-start-slider"),
-            endThumb = RulerThumb(stringResource(R.string.editor_trim_end), ltrIsolated(times.format(trim.endMs)),
-                "editor-trim-end-slider"),
-            selectedEnd = endSelected,
-            actions = RulerActions(
-                onMove = { end, value -> if (end) model.setEnd(value.roundToLong()) else model.setStart(value.roundToLong()) },
-                onStep = { end, direction -> if (end) model.stepEnd(direction) else model.stepStart(direction) },
-                onDone = model::commitTrim,
-                onSelect = onSelectEnd,
-            ),
-            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().height(RULER_BAND).testTag("editor-trim-ruler"))
     }
 }
 

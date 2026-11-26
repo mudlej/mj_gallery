@@ -15,7 +15,8 @@ import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +43,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjTooltip
@@ -55,10 +58,11 @@ internal class TrimPartsUi(val parts: List<TrimSpan>, val chosen: Int, val shown
 @Composable
 internal fun SplitButton(enabled: Boolean, onSplit: () -> Unit) {
     val label = stringResource(R.string.editor_split)
-    MjTooltip(label) {
-        FilledTonalIconButton(onClick = onSplit, enabled = enabled, modifier = Modifier.testTag("editor-trim-split")) {
-            Icon(SplitIcon, label)
-        }
+    FilledTonalButton(onClick = onSplit, enabled = enabled, contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+        modifier = Modifier.heightIn(min = 48.dp).testTag("editor-trim-split").semantics { contentDescription = label }) {
+        Icon(SplitIcon, null, Modifier.size(ButtonDefaults.IconSize))
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+        Text(stringResource(R.string.editor_split_short), Modifier.clearAndSetSemantics {}, maxLines = 1)
     }
 }
 

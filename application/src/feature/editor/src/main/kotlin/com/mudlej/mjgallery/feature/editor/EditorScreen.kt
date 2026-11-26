@@ -35,6 +35,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -192,7 +193,9 @@ private fun EditorWorkspace(state: EditorState, preview: EditorPreview?, model: 
     val tabs: @Composable () -> Unit = {
         PhotoToolRow(photoTools.map { ToolTab(stringResource(it.label), it.icon) }, selected) { model.selectTool(photoTools[it].tool) }
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val zoom = rememberSaveable(stateSaver = PreviewZoom.Saver) { mutableStateOf(PreviewZoom.FIT) }
+    val hold = remember { ZoomHold(zoom) }
+    CompositionLocalProvider(LocalZoomHold provides hold) { BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth > maxHeight
         val panelHeight = maxHeight * PANEL_SHARE
         val sideWidth = minOf(maxWidth * 0.42f, 420.dp)
@@ -218,7 +221,7 @@ private fun EditorWorkspace(state: EditorState, preview: EditorPreview?, model: 
                 tabs()
             }
         }
-    }
+    } }
 }
 
 @Composable

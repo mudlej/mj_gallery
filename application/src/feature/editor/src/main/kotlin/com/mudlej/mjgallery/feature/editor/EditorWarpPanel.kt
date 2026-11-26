@@ -1,17 +1,21 @@
 package com.mudlej.mjgallery.feature.editor
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.Canvas
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Straighten
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -47,10 +51,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal enum class CropMode(@StringRes val label: Int, val field: WarpField?) {
-    FRAME(R.string.editor_crop_frame, null),
     STRAIGHTEN(R.string.editor_straighten, WarpField.STRAIGHTEN),
     VERTICAL(R.string.editor_perspective_vertical, WarpField.VERTICAL),
     HORIZONTAL(R.string.editor_perspective_horizontal, WarpField.HORIZONTAL),
+    FRAME(R.string.editor_crop_frame, null),
 }
 
 internal enum class WarpField(val range: IntRange) {
@@ -76,13 +80,40 @@ internal class WarpControl(val mode: CropMode, val onMode: (CropMode) -> Unit, v
 
 @Composable
 internal fun CropModeChips(control: WarpControl) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()
-        .testTag("editor-crop-modes"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        CropMode.entries.forEach { mode ->
-            val value = mode.field?.of(control.shown) ?: 0
-            AdjustChip(stringResource(mode.label), value, mode == control.mode, "editor-crop-mode-${mode.name}", { control.onMode(mode) },
-                shown = mode.field?.let { warpText(it, value) })
+    val modes = CropMode.entries
+    CellRow(modes.map { mode ->
+        val value = mode.field?.of(control.shown) ?: 0
+        Cell(stringResource(mode.label), "editor-crop-mode-${mode.name}", mode.field?.takeIf { value != 0 }?.let { warpText(it, value) }) {
+            if (mode == CropMode.FRAME) Icon(Icons.Outlined.Straighten, null, Modifier.size(22.dp)) else WarpGlyph(mode)
         }
+    }, modes.indexOf(control.mode), { control.onMode(modes[it]) }, Modifier.testTag("editor-crop-modes"))
+}
+
+@Composable
+private fun WarpGlyph(mode: CropMode) {
+    val color = LocalContentColor.current
+    Canvas(Modifier.size(22.dp)) {
+        val stroke = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        val w = size.width
+        val h = size.height
+        val path = Path()
+        when (mode) {
+            CropMode.STRAIGHTEN -> {
+                drawLine(color.copy(alpha = 0.5f), Offset(w * 0.08f, h / 2), Offset(w * 0.92f, h / 2), 1.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.12f, h * 0.72f), Offset(w * 0.88f, h * 0.28f), stroke.width, StrokeCap.Round)
+                return@Canvas
+            }
+            CropMode.VERTICAL -> {
+                path.moveTo(w * 0.3f, h * 0.18f); path.lineTo(w * 0.7f, h * 0.18f)
+                path.lineTo(w * 0.9f, h * 0.82f); path.lineTo(w * 0.1f, h * 0.82f)
+            }
+            else -> {
+                path.moveTo(w * 0.18f, h * 0.1f); path.lineTo(w * 0.82f, h * 0.3f)
+                path.lineTo(w * 0.82f, h * 0.7f); path.lineTo(w * 0.18f, h * 0.9f)
+            }
+        }
+        path.close()
+        drawPath(path, color, style = stroke)
     }
 }
 

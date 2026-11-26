@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.editor
 
+import androidx.compose.ui.test.onAllNodesWithTag
 import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -82,24 +83,21 @@ class EditorDetailZoomTest {
     private fun shownValue() = withoutBidiControls(compose.onNodeWithTag("editor-detail-value", useUnmergedTree = true).fetchSemanticsNode()
         .config[SemanticsProperties.Text].joinToString(""))
 
-    @Test fun theDetailTabHoldsTheFiveAdjustmentsWithStepsAndGrainKeepsItsSeed() {
+    @Test fun theDetailTabHoldsTheFiveAdjustmentsAndGrainKeepsItsSeed() {
         show()
         compose.onNode(hasText("Detail") and hasAnyAncestor(hasTestTag("editor-tools"))).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-detail-SHARPNESS").assertIsSelected()
-        listOf("Sharpness", "Clarity", "Noise reduction").forEach { compose.onAllNodesWithText(it).assertCountEquals(1) }
+        listOf("Sharpness", "Clarity", "Denoise").forEach { compose.onAllNodesWithText(it).assertCountEquals(1) }
         val target = with(compose.density) { 48.dp.toPx() } - 1f
-        listOf("editor-detail-minus", "editor-detail-plus", "editor-detail-SHARPNESS").forEach {
+        listOf("editor-detail-SHARPNESS", "editor-detail-GRAIN").forEach {
             val touch = compose.onNodeWithTag(it).fetchSemanticsNode().touchBoundsInRoot
             assertTrue("$it $touch", touch.width >= target && touch.height >= target)
         }
         slider("SHARPNESS").performSemanticsAction(SemanticsActions.SetProgress) { it(35f) }
         compose.waitForIdle()
         assertEquals(35, recipe().detail.sharpness)
-        compose.onNode(hasTestTag("editor-detail-plus") and hasContentDescription("Sharpness up one step")).performClick()
-        compose.waitForIdle()
-        assertEquals(36, recipe().detail.sharpness)
-        repeat(2) { compose.onNodeWithTag("editor-detail-minus").performClick() }
+        slider("SHARPNESS").performSemanticsAction(SemanticsActions.SetProgress) { it(34f) }
         compose.waitForIdle()
         assertEquals(34, recipe().detail.sharpness)
         assertEquals("34", shownValue())
@@ -137,22 +135,23 @@ class EditorDetailZoomTest {
         assertEquals(EditDetail(34, -50, 0), recipe().detail)
     }
 
-    @Test fun theDetailStepsFollowTheSliderInArabic() {
+    @Test fun theDetailValueUsesTheReadersDigitsInArabic() {
         show(arabic = true)
         compose.onNode(hasText("التفاصيل") and hasAnyAncestor(hasTestTag("editor-tools"))).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-detail-SHARPNESS").assertIsSelected()
-        compose.onNode(hasTestTag("editor-detail-plus") and hasContentDescription("الحدّة خطوة إلى الأعلى")).performClick()
+        slider("SHARPNESS").assert(hasContentDescription("الحدّة")).performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
         compose.waitForIdle()
         assertEquals(1, recipe().detail.sharpness)
-        val left = { tag: String -> compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.left }
-        assertTrue("plus on the left in Arabic", left("editor-detail-plus") < left("editor-detail-minus"))
         assertEquals(java.text.NumberFormat.getIntegerInstance(Locale.forLanguageTag("ar")).format(1), shownValue())
     }
 
     @Test fun zoomButtonsAndPinchWorkInEveryTabAndInArabic() {
         show(arabic = true)
         val zoomIn = compose.onNode(hasContentDescription("تكبير") and hasTestTag("editor-zoom-in"))
+        compose.onAllNodesWithTag("editor-zoom-in").assertCountEquals(0)
+        compose.onNodeWithTag("editor-crop-more").performClick()
+        compose.waitForIdle()
         compose.onNodeWithTag("editor-zoom-out").assertIsNotEnabled()
         compose.onNodeWithTag("editor-zoom-fit").assertIsNotEnabled()
         zoomIn.assertIsEnabled().performClick()
@@ -160,7 +159,7 @@ class EditorDetailZoomTest {
         compose.onNodeWithTag("editor-zoom-out").assertIsEnabled()
         compose.onNodeWithTag("editor-zoom-fit").assertIsEnabled()
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription))
-        compose.onNodeWithTag("editor-horizontal").assertIsDisplayed()
+        compose.onNodeWithTag("editor-crop-more").assertIsDisplayed()
         compose.onNodeWithTag("editor-zoom-fit").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-zoom-fit").assertIsNotEnabled()

@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.editor
 
+import androidx.compose.ui.test.onAllNodesWithTag
 import android.content.res.Configuration
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -100,6 +101,9 @@ class VideoEditorScreenTest {
         compose.onNodeWithTag("editor-play").assertIsDisplayed()
         tab("Crop").performClick()
         compose.onNodeWithTag("editor-horizontal").assertIsDisplayed()
+        compose.onAllNodesWithTag("editor-edge-plus").assertCountEquals(0)
+        compose.onNodeWithTag("editor-crop-more").performClick()
+        compose.waitForIdle()
         compose.onNodeWithTag("editor-crop-overlay").assertIsDisplayed()
         compose.onNode(hasContentDescription("Left edge plus 2 pixels")).performScrollTo().assertIsDisplayed()
         tab("Audio").performClick()
@@ -158,15 +162,8 @@ class VideoEditorScreenTest {
         assertTrue("start before end", left("editor-trim-start") < left("editor-trim-end"))
         assertTrue("back before forward", left("editor-trim-back") < left("editor-trim-forward"))
         assertTrue("position after forward", left("editor-trim-forward") < left("editor-trim-playhead"))
-        compose.onNodeWithTag("editor-trim-ruler").performTouchInput { click(centerLeft.copy(x = width * 0.25f)) }
-        compose.waitForIdle()
-        val start = trim().trimStartMs
-        assertTrue("start $start follows the touch from the left", start in 1_200L..2_800L)
         compose.onNodeWithTag("editor-timeline").performScrollTo()
-        assertTrue("start handle left of end handle", left("editor-timeline-start") < left("editor-timeline-end"))
-        val handle = compose.onNodeWithTag("editor-timeline-start").fetchSemanticsNode()
-        val thumb = compose.onNodeWithTag("editor-trim-start-slider").fetchSemanticsNode()
-        assertTrue("the ruler thumb sits under the strip's start", thumb.positionInRoot.y >= handle.positionInRoot.y + handle.size.height - 1)
+        assertTrue("start handle left of end handle", left("editor-trim-start-slider") < left("editor-trim-end-slider"))
         tab("اقتصاص").performClick()
         compose.onNodeWithTag("editor-horizontal").performTouchInput { click(centerLeft.copy(x = width * 0.3f)) }
         compose.waitForIdle()

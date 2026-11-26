@@ -67,6 +67,10 @@ class EditorScreenTest {
         }
         compose.waitUntil(5_000) { model.state.value.load == EditorLoad.Ready && model.preview.value != null }
         compose.waitForIdle()
+        compose.onNodeWithTag("editor-crop-more").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-crop-mode-FRAME").performClick()
+        compose.waitForIdle()
     }
 
     @Composable
@@ -200,7 +204,7 @@ class EditorScreenTest {
     @Test fun saveOpensTheSheetWithThreeActionsAndNoneSelected() {
         show()
         compose.onNodeWithTag("editor-save").assertIsNotEnabled()
-        compose.onNodeWithContentDescriptionText("Rotate right").performClick()
+        compose.onNodeWithContentDescriptionText("Rotate left").performClick()
         compose.onNodeWithTag("editor-save").assertIsEnabled().performClick()
         compose.waitForIdle()
         listOf("Save as copy", "Replace original", "Cancel").forEach {
@@ -267,7 +271,7 @@ class EditorScreenTest {
 
     @Test fun theRemoveMetadataSwitchReadsAndAnnouncesItsStateInArabic() {
         show(arabic = true)
-        openSheet("تدوير لليمين")
+        openSheet("تدوير لليسار")
         val row = compose.onNodeWithTag("editor-remove-metadata").performScrollTo()
         row.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "ستبقى البيانات الوصفية"))
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
@@ -278,7 +282,7 @@ class EditorScreenTest {
         row.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "ستُزال البيانات الوصفية"))
     }
 
-    private fun openSheet(rotate: String = "Rotate right") {
+    private fun openSheet(rotate: String = "Rotate left") {
         compose.onNodeWithContentDescriptionText(rotate).performClick()
         compose.onNodeWithTag("editor-save").performClick()
         compose.waitForIdle()
@@ -315,7 +319,7 @@ class EditorScreenTest {
 
     @Test fun backDuringAnExportCancelsIt() {
         show()
-        compose.onNodeWithContentDescriptionText("Rotate right").performClick()
+        compose.onNodeWithContentDescriptionText("Rotate left").performClick()
         compose.onNodeWithTag("editor-save").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-save-copy").performClick()
@@ -344,7 +348,7 @@ class EditorScreenTest {
             }
         }
         compose.waitUntil(5_000) { model.state.value.load == EditorLoad.Ready }
-        compose.onNodeWithContentDescriptionText("Rotate right").performScrollTo().performClick()
+        compose.onNodeWithContentDescriptionText("Rotate left").performScrollTo().performClick()
         val window = compose.onNodeWithTag("narrow").fetchSemanticsNode().boundsInRoot
         val save = compose.onNodeWithTag("editor-save").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("Save $save inside $window", save.right <= window.right + 1 && save.left >= window.left)

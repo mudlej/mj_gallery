@@ -4,6 +4,14 @@ import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
+import com.mudlej.mjgallery.media.edit.LookFamily
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,49 +104,25 @@ internal fun savedLooks(recent: List<LookChoice>): String = recent.joinToString(
 @Composable
 private fun LooksPanel(recipe: EditRecipe, recent: List<LookChoice>, choose: (LookChoice) -> Unit, model: EditorViewModel) {
     val chosen = remember(recipe.tone, recipe.finish.vignette, recipe.finish.grain, recent) { Looks.match(recipe, recent) }
-    val side = with(LocalDensity.current) { THUMBNAIL.roundToPx() }.coerceAtMost(MAX_THUMBNAIL_PX)
+    val side = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() / 2 }.coerceIn(1, LOOK_THUMBNAIL_PX)
     val strip by model.lookThumbnails.strip.collectAsStateWithLifecycle()
+    var held by remember { mutableStateOf<EditRecipe?>(null) }
     LaunchedEffect(Looks.base(recipe), side) { model.lookThumbnails.request(recipe, side) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val index = Looks.all.indexOf(chosen?.look)
-        val list = rememberLazyListState(initialFirstVisibleItemIndex = (index - 1).coerceAtLeast(0))
-        LaunchedEffect(index) {
-            if (index >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem((index - 1).coerceAtLeast(0))
-        }
-        LazyRow(Modifier.fillMaxWidth().selectableGroup().testTag("editor-looks"), state = list,
-            contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            itemsIndexed(Looks.all, key = { _, look -> look.id }) { index, look ->
-                val gap = index > 0 && look.family != Looks.all[index - 1].family
-                LookItem(look, strip?.thumbnails?.getOrNull(index), chosen?.look == look, Modifier.padding(start = if (gap) 8.dp else 0.dp)) {
-                    if (chosen?.look == look) return@LookItem
-                    choose(LookChoice(look, Looks.FULL))
-                    model.change { Looks.apply(it, look, Looks.FULL, ::newGrainSeed) }
-                    model.finishChange()
-                }
+        LookChoices(chosen?.look, strip?.thumbnails, { look ->
+            choose(LookChoice(look, Looks.FULL))
+            model.change { Looks.apply(it, look, Looks.FULL, ::newGrainSeed) }
+            model.finishChange()
+        }) { look ->
+            if (look != null) {
+                val before = held ?: recipe.also { held = it }
+                model.change { Looks.apply(before, look, Looks.FULL, ::newGrainSeed) }
+            } else held?.let { before ->
+                held = null
+                model.change { before }
             }
         }
         StrengthRow(chosen, choose, model)
-    }
-}
-
-@Composable
-internal fun LookItem(look: Look, thumbnail: Bitmap?, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    Column(modifier.width(ITEM_WIDTH).clip(shape).selectable(selected, role = Role.RadioButton, onClick = onClick)
-        .testTag("editor-look-${look.id}").padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(THUMBNAIL).clip(shape).background(colors.surfaceVariant)
-            .border(if (selected) 3.dp else 0.dp, if (selected) colors.primary else colors.surfaceVariant, shape)) {
-            if (thumbnail != null) {
-                Image(remember(thumbnail) { thumbnail.asImageBitmap() }, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
-            if (selected) {
-                Icon(Icons.Default.Check, null, Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp).background(colors.primary, CircleShape)
-                    .padding(2.dp), tint = colors.onPrimary)
-            }
-        }
-        Text(stringResource(look.label), Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp), style = MaterialTheme.typography.labelMedium,
-            color = if (selected) colors.primary else colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }
 
@@ -151,7 +135,6 @@ private fun StrengthRow(chosen: LookChoice?, choose: (LookChoice) -> Unit, model
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             return@Row
         }
-        val current by rememberUpdatedState(chosen.strength)
         val set = { value: Int ->
             val strength = value.coerceIn(0, Looks.FULL)
             choose(LookChoice(look, strength))
@@ -161,12 +144,8 @@ private fun StrengthRow(chosen: LookChoice?, choose: (LookChoice) -> Unit, model
         val shown = ltrIsolated(NumberFormat.getPercentInstance(LocalConfiguration.current.locales[0]).format(chosen.strength / 100.0))
         Text(shown, Modifier.widthIn(min = 56.dp).testTag("editor-look-strength-value"), textAlign = TextAlign.Center, style = numberStyle(),
             maxLines = 1)
-        StepButton(Icons.Default.Remove, stringResource(R.string.editor_look_strength_decrease), "editor-look-strength-minus",
-            { set(current - 1) }, model::finishChange)
         EditorSlider(chosen.strength.toFloat(), 0f..Looks.FULL.toFloat(), { set(it.roundToInt()) }, model::finishChange,
             Modifier.weight(1f).testTag("editor-look-strength-slider").semantics { contentDescription = label; stateDescription = shown })
-        StepButton(Icons.Default.Add, stringResource(R.string.editor_look_strength_increase), "editor-look-strength-plus",
-            { set(current + 1) }, model::finishChange)
     }
 }
 
@@ -186,7 +165,3 @@ private val LOOK_LABELS = mapOf(
     "mono_bold" to R.string.editor_look_mono_bold, "mono_soft" to R.string.editor_look_mono_soft,
     "mono_film" to R.string.editor_look_mono_film, "mono_dark" to R.string.editor_look_mono_dark,
 )
-
-private val THUMBNAIL = 56.dp
-private val ITEM_WIDTH = 68.dp
-private const val MAX_THUMBNAIL_PX = 192

@@ -61,11 +61,11 @@
     <string name="editor_text_end">End</string>
     <string name="editor_text_ok">OK</string>
     <string name="editor_text_cancel">Cancel</string>
-    <string name="editor_font_sans">Phone sans</string>
-    <string name="editor_font_serif">Phone serif</string>
-    <string name="editor_font_monospace">Phone monospace</string>
+    <string name="editor_font_sans">Sans</string>
+    <string name="editor_font_serif">Serif</string>
+    <string name="editor_font_monospace">Mono</string>
     <string name="editor_font_rubik">Rubik</string>
-    <string name="editor_font_handwriting">Homemade Apple</string>
-    <string name="editor_font_slab">Roboto Slab</string>
-    <string name="editor_font_naskh">Noto Naskh Arabic</string>
+    <string name="editor_font_handwriting">Script</string>
+    <string name="editor_font_slab">Slab</string>
+    <string name="editor_font_naskh">Naskh</string>
 </resources>

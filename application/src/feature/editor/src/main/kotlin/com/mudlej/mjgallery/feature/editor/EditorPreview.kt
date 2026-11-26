@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -163,17 +164,17 @@ internal fun EditorPreviewPane(
     val crop = state.displayCrop ?: return
     val cropTool = wholePicture
     var holding by remember { mutableStateOf(false) }
-    var zoom by rememberSaveable(stateSaver = PreviewZoom.Saver) { mutableStateOf(PreviewZoom.FIT) }
+    val hold = LocalZoomHold.current
+    val own = rememberSaveable(stateSaver = PreviewZoom.Saver) { mutableStateOf(PreviewZoom.FIT) }
+    var zoom by hold?.state ?: own
     val original = showOriginal || holding && !cropTool
     val description = stringResource(R.string.editor_preview_description, cropSizeText(crop.width, crop.height))
     val showingOriginal = stringResource(R.string.editor_preview_original)
     val upright = PixelSize(source.width, source.height)
     val view = remember(zoom, upright, recipe.orientation) { ZoomView(zoom, upright, recipe.orientation) }
     val density = LocalDensity.current
-    var shownScale by remember { mutableFloatStateOf(1f) }
-    var largest by remember { mutableFloatStateOf(1f) }
-    Column(modifier.background(Color.Black)) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+    run {
+        BoxWithConstraints(modifier.background(Color.Black)) {
             val width = constraints.maxWidth.toFloat()
             val height = constraints.maxHeight.toFloat()
             val region = if (cropTool) EditCrop(0, 0, display.width, display.height) else crop
@@ -227,11 +228,13 @@ internal fun EditorPreviewPane(
                 }
             }
             SideEffect {
-                shownScale = fit.scale
-                largest = largestZoom(base)
+                hold?.scale = fit.scale
+                hold?.largest = largestZoom(base)
+            }
+            if (preview != null && !(cropTool && hold != null)) {
+                ZoomBar(zoom, fit.scale, largestZoom(base), { zoom = it }, Modifier.align(AbsoluteAlignment.BottomRight))
             }
         }
-        ZoomBar(zoom, shownScale, largest) { zoom = it }
     }
 }
 

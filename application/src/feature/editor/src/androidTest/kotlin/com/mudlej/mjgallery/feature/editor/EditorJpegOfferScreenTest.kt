@@ -75,7 +75,7 @@ class EditorJpegOfferScreenTest {
 
     @Test fun aFailedHeicSaveOffersJpegAndTheSheetThenNamesTheConversion() {
         show()
-        fail("Rotate right")
+        fail("Rotate left")
         compose.onNodeWithText("The edited image could not be written. The original is unchanged. You can save it as JPEG instead.",
             substring = true).assertIsDisplayed()
         compose.onNodeWithTag("editor-failure-close").assertIsDisplayed()
@@ -89,7 +89,7 @@ class EditorJpegOfferScreenTest {
 
     @Test fun inArabicTheOfferAndItsButtonAreTranslated() {
         show(arabic = true)
-        fail("تدوير لليمين")
+        fail("تدوير لليسار")
         compose.onNodeWithText("يمكنك حفظها بصيغة JPEG بدلًا من ذلك.", substring = true).assertIsDisplayed()
         compose.onNodeWithText("الحفظ بصيغة JPEG").assertIsDisplayed()
         compose.onNodeWithTag("editor-failure-close").performClick()

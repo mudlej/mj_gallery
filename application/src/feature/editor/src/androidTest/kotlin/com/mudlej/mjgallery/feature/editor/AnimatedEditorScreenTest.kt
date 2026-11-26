@@ -143,7 +143,7 @@ class AnimatedEditorScreenTest {
         assertTrue("back before forward", left("editor-trim-back") < left("editor-trim-forward"))
         assertTrue("position after forward", left("editor-trim-forward") < left("editor-trim-playhead"))
         compose.onNodeWithTag("editor-timeline").performScrollTo()
-        assertTrue("start handle left of end handle", left("editor-timeline-start") < left("editor-timeline-end"))
+        assertTrue("start handle left of end handle", left("editor-trim-start-slider") < left("editor-trim-end-slider"))
         compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(200f) }
         compose.waitForIdle()
         assertEquals(200L, trim().startMs)

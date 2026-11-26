@@ -1,5 +1,10 @@
 package com.mudlej.mjgallery.feature.editor
 
+import com.mudlej.mjgallery.media.edit.ToneColor
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -94,8 +99,46 @@ class EditorLooksScreenTest {
 
     private fun tab(name: String) = compose.onNode(hasText(name) and hasAnyAncestor(hasTestTag("editor-tools"))).performScrollTo().performClick()
 
-    private fun look(id: String) = compose.onNodeWithTag("editor-looks").performScrollToNode(hasTestTag("editor-look-$id"))
-        .let { compose.onNodeWithTag("editor-look-$id") }
+    private fun look(id: String) = compose.onNodeWithTag("editor-look-$id")
+
+    private fun openAll(id: String) = compose.onNodeWithTag("editor-look-more").performClick().let {
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-look-grid").performScrollToNode(hasTestTag("editor-look-all-$id"))
+        compose.onNodeWithTag("editor-look-all-$id")
+    }
+
+    private fun chooseFromAll(id: String) {
+        openAll(id).performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("editor-look-grid").assertCountEquals(0)
+    }
+
+    @Test fun holdingALookInTheGridShowsItOnThePhotoOnlyWhileHeld() {
+        show()
+        tab("Looks")
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("editor-look-golden").assertCountEquals(0)
+        val golden = checkNotNull(Looks.byId("golden"))
+        openAll("golden").performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertEquals(golden.tone(100), recipe().tone)
+        compose.onNodeWithTag("editor-look-all-golden").performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(ToneColor.IDENTITY, recipe().tone)
+        assertEquals(false, model.state.value.canUndo)
+        compose.onNodeWithTag("editor-look-columns-4").performClick()
+        compose.waitForIdle()
+        val first = compose.onNodeWithTag("editor-look-all-golden").fetchSemanticsNode().boundsInRoot
+        assertTrue("four columns $first", first.width < compose.onNodeWithTag("editor").fetchSemanticsNode().boundsInRoot.width / 4)
+        compose.onNodeWithTag("editor-look-all-golden").performClick()
+        compose.waitForIdle()
+        look("golden").assertIsSelected()
+        assertEquals(golden.tone(100), recipe().tone)
+        compose.runOnIdle { model.undo() }
+        compose.waitForIdle()
+        assertEquals(false, model.state.value.canUndo)
+    }
 
     private fun strength() = withoutBidiControls(compose.onNodeWithTag("editor-look-strength-value", useUnmergedTree = true)
         .fetchSemanticsNode().config[SemanticsProperties.Text].joinToString(""))
@@ -123,14 +166,15 @@ class EditorLooksScreenTest {
         val warm = checkNotNull(Looks.byId("warm"))
         assertEquals(warm.tone(100), recipe().tone)
         assertEquals("100%", strength())
-        compose.onNode(hasTestTag("editor-look-strength-minus") and hasContentDescription("Strength down one step")).performClick()
+        compose.onNodeWithTag("editor-look-strength-slider").assert(hasContentDescription("Strength"))
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(99f) }
         compose.waitForIdle()
         assertEquals("99%", strength())
         compose.onNodeWithTag("editor-look-strength-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(40f) }
         compose.waitForIdle()
         assertEquals("40%", strength())
         assertEquals(warm.tone(40), recipe().tone)
-        look("film").performClick()
+        chooseFromAll("film")
         compose.waitForIdle()
         val film = checkNotNull(Looks.byId("film"))
         assertEquals(LookChoice(film, 100), Looks.match(recipe()))
@@ -140,7 +184,7 @@ class EditorLooksScreenTest {
         compose.waitForIdle()
         tab("Looks")
         compose.waitForIdle()
-        look("film").assertIsNotSelected()
+        compose.onAllNodesWithTag("editor-look-film").assertCountEquals(0)
         compose.onNodeWithTag("editor-look-strength-hint").assertIsDisplayed()
         assertEquals(1, strips)
         compose.runOnIdle { model.undo() }
@@ -164,7 +208,7 @@ class EditorLooksScreenTest {
         show()
         tab("Looks")
         compose.waitForIdle()
-        look("golden").performClick()
+        chooseFromAll("golden")
         compose.waitForIdle()
         look("golden").assertIsSelected()
         assertTrue(model.state.value.canUndo)
@@ -188,10 +232,8 @@ class EditorLooksScreenTest {
         compose.waitForIdle()
         look("vivid").assertIsSelected()
         assertEquals(java.text.NumberFormat.getPercentInstance(Locale.forLanguageTag("ar")).format(1.0), strength())
-        val plus = compose.onNode(hasTestTag("editor-look-strength-plus") and hasContentDescription("الشدّة خطوة إلى الأعلى"))
-        val minus = compose.onNodeWithTag("editor-look-strength-minus")
-        assertTrue("plus on the left in Arabic", plus.fetchSemanticsNode().boundsInRoot.left < minus.fetchSemanticsNode().boundsInRoot.left)
-        look("mono_dark").assert(hasText("أحادي داكن")).performClick()
+        compose.onNodeWithTag("editor-look-strength-slider").assert(hasContentDescription("الشدّة"))
+        openAll("mono_dark").assert(hasText("أحادي داكن")).performClick()
         compose.waitForIdle()
         assertEquals(-100, recipe().tone.saturation)
     }

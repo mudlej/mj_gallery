@@ -17,9 +17,14 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -75,49 +80,60 @@ class EditorHideScreenTest {
         compose.waitForIdle()
     }
 
+    private fun more(label: String) {
+        compose.onNodeWithTag("editor-hide-more").performClick()
+        compose.onNodeWithText(label).performClick()
+        compose.waitForIdle()
+    }
+
     @Test fun areasAreAddedStyledSteppedOrderedAndDeletedWithoutAGesture() {
         show()
         compose.onNodeWithTag("editor-hide-empty").assertIsDisplayed()
-        click("editor-hide-add-rectangle")
+        click("editor-hide-add")
         assertEquals(1, hides().size)
         assertEquals(HideStyle.REDACT to EditShape.RECTANGLE, hides().single().style to hides().single().shape)
-        compose.onNodeWithTag("editor-hide-area-1").assertIsSelected()
         compose.onNodeWithTag("editor-hide-style-REDACT").assertIsSelected()
         val target = with(compose.density) { 48.dp.toPx() } - 1f
-        listOf("editor-hide-add-rectangle", "editor-hide-add-ellipse", "editor-hide-delete", "editor-hide-shape", "editor-hide-color-WHITE",
-            "editor-hide-edge-minus", "editor-hide-edge-plus").forEach {
+        fun assertTargets(tags: List<String>) = tags.forEach {
             compose.onNodeWithTag(it).performScrollTo()
             compose.waitForIdle()
             val touch = compose.onNodeWithTag(it).fetchSemanticsNode().touchBoundsInRoot
             assertTrue("$it $touch", touch.width >= target && touch.height >= target)
         }
+        assertTargets(listOf("editor-hide-add", "editor-hide-delete", "editor-hide-shape", "editor-hide-color-WHITE", "editor-hide-more"))
         click("editor-hide-color-WHITE")
         assertEquals(HideColor.WHITE.argb, hides().single().color)
+        compose.onAllNodesWithTag("editor-hide-edge-LEFT").assertCountEquals(0)
+        compose.onAllNodesWithTag("editor-hide-horizontal").assertCountEquals(0)
+        more("Move and resize")
+        assertTargets(listOf("editor-hide-edge-minus", "editor-hide-edge-plus"))
         val left = hides().single().frame.left
         click("editor-hide-edge-LEFT")
         click("editor-hide-edge-plus")
         click("editor-hide-edge-plus")
         assertEquals(left + 2, hides().single().frame.left)
+        compose.onNodeWithTag("editor-hide-ruler-RIGHT").performSemanticsAction(SemanticsActions.SetProgress) { it(390f) }
+        compose.waitForIdle()
+        assertEquals(390f, hides().single().frame.right)
+        click("editor-hide-place-done")
+        compose.onAllNodesWithTag("editor-hide-edge-LEFT").assertCountEquals(0)
         click("editor-hide-shape")
         assertEquals(EditShape.ELLIPSE, hides().single().shape)
         click("editor-hide-style-PIXELATE")
         assertEquals(HideStyle.PIXELATE, hides().single().style)
         compose.onNodeWithTag("editor-hide-strength-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(40f) }
         compose.waitForIdle()
-        click("editor-hide-strength-plus")
-        assertEquals(41, hides().single().strength)
-        compose.onNodeWithTag("editor-hide-ruler-RIGHT").performSemanticsAction(SemanticsActions.SetProgress) { it(390f) }
-        compose.waitForIdle()
-        assertEquals(390f, hides().single().frame.right)
-        click("editor-hide-add-ellipse")
+        assertEquals(40, hides().single().strength)
+        click("editor-hide-add")
         assertEquals(listOf(EditShape.ELLIPSE, EditShape.ELLIPSE), hides().map { it.shape })
-        compose.onNodeWithTag("editor-hide-area-2").assertIsSelected()
+        assertEquals(listOf(HideStyle.PIXELATE, HideStyle.PIXELATE), hides().map { it.style })
+        assertEquals(40, hides().last().strength)
         val second = hides().last().id
-        click("editor-hide-earlier")
+        more("Send backward")
         assertEquals(second, hides().first().id)
-        compose.onNodeWithTag("editor-hide-area-1").assertIsSelected()
         click("editor-hide-delete")
         assertEquals(1, hides().size)
+        compose.onAllNodesWithTag("editor-hide-delete").assertCountEquals(0)
         compose.runOnIdle { model.undo() }
         compose.waitForIdle()
         assertEquals(2, hides().size)
@@ -126,9 +142,32 @@ class EditorHideScreenTest {
         assertTrue(hides().isEmpty())
     }
 
+    @Test fun aDragOverThePictureHidesWhatItCoversInTheChosenStyle() {
+        show()
+        click("editor-hide-style-BLUR")
+        assertTrue(hides().isEmpty())
+        val drawn = drag(60f, 50f, 120f, 90f)
+        assertEquals(HideStyle.BLUR, hides().single().style)
+        assertTrue("$drawn", kotlin.math.abs(drawn.left - 60f) <= 2f && kotlin.math.abs(drawn.top - 50f) <= 2f)
+        assertTrue("$drawn", drawn.width > 40f && drawn.height > 30f)
+        compose.onNodeWithTag("editor-hide-delete").assertIsDisplayed()
+        compose.runOnIdle { model.undo() }
+        compose.waitForIdle()
+        assertTrue("one drag is one step", hides().isEmpty())
+        compose.runOnIdle { model.redo() }
+        compose.waitForIdle()
+        val overlay = compose.onNodeWithTag("editor-hide-overlay")
+        val size = overlay.fetchSemanticsNode().size
+        val fit = with(compose.density) { cropStageFit(size.width.toFloat(), size.height.toFloat(), checkNotNull(model.state.value.displaySize)) }
+        overlay.performTouchInput { click(Offset(fit.originX + 300f * fit.scale, fit.originY + 250f * fit.scale)) }
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("editor-hide-delete").assertCountEquals(0)
+        assertEquals(1, hides().size)
+    }
+
     @Test fun theChosenAreaMovesAndResizesByItsHandlesOnThePicture() {
         show()
-        click("editor-hide-add-rectangle")
+        click("editor-hide-add")
         val start = hides().single().frame
         val moved = drag((start.left + start.right) / 2, (start.top + start.bottom) / 2, 60f, 40f)
         assertTrue("$start -> $moved", moved.left > start.left && moved.top > start.top)
@@ -151,24 +190,25 @@ class EditorHideScreenTest {
             up()
         }
         compose.waitForIdle()
-        return hides().single().frame
+        return hides().last().frame
     }
 
     @Test fun thePanelFollowsArabicAndTheEdgesStayLeftToRight() {
         show(arabic = true)
-        click("editor-hide-add-rectangle")
-        val add = compose.onNodeWithTag("editor-hide-add-rectangle").fetchSemanticsNode().boundsInRoot
-        val chip = compose.onNodeWithTag("editor-hide-area-1").fetchSemanticsNode().boundsInRoot
-        assertTrue("$add $chip", add.left > chip.left)
+        click("editor-hide-add")
+        val add = compose.onNodeWithTag("editor-hide-add").fetchSemanticsNode().boundsInRoot
+        val style = compose.onNodeWithTag("editor-hide-style-REDACT").fetchSemanticsNode().boundsInRoot
+        assertTrue("$add $style", add.left < style.left)
+        compose.onNode(hasContentDescription("طمس") and hasTestTag("editor-hide-style-REDACT")).assertIsDisplayed()
+        more("تحريك وتغيير الحجم")
         val leftEdge = compose.onNodeWithTag("editor-hide-edge-LEFT").fetchSemanticsNode().boundsInRoot
         val rightEdge = compose.onNodeWithTag("editor-hide-edge-RIGHT").fetchSemanticsNode().boundsInRoot
         assertTrue(leftEdge.left < rightEdge.left)
-        compose.onNode(hasText("طمس")).assertIsDisplayed()
     }
 
     @Test fun theSaveSheetSaysWhereTheUnhiddenOriginalStays() {
         show(coordinator = DeviceCoordinator(EditCommitMode.CONVERT.right()))
-        click("editor-hide-add-rectangle")
+        click("editor-hide-add")
         click("editor-hide-style-BLUR")
         compose.onNodeWithTag("editor-save").performClick()
         compose.waitForIdle()

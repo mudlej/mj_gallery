@@ -62,13 +62,38 @@ internal fun HideOverlay(state: EditorState, display: PixelSize, crop: EditCrop,
                     .filter { distance(it.value, down.position) <= HANDLE_REACH.toPx() }.minByOrNull { distance(it.value, down.position) }?.key
             }
             val target = if (handle != null) chosen else areaAt(shown.hides, place, upright, shown, down.position)
-            target ?: return@awaitEachGesture
-            if (target.id != chosen?.id) current.onSelect(target.id)
+            if (target != null && target.id != chosen?.id) current.onSelect(target.id)
             val start = place.display(down.position.x, down.position.y) ?: return@awaitEachGesture
             val slop = awaitTouchSlopOrCancellation(down.id) { change, _ ->
                 if (currentEvent.changes.count { it.pressed } == 1) change.consume()
-            } ?: return@awaitEachGesture
+            }
+            if (slop == null) {
+                if (target == null && currentEvent.changes.none { it.pressed }) current.onSelect(null)
+                return@awaitEachGesture
+            }
             if (currentEvent.changes.count { it.pressed } > 1) return@awaitEachGesture
+            if (target == null) {
+                val id = current.actions.nextId() ?: return@awaitEachGesture
+                val choice = current.choice
+                try {
+                    fun span(position: Offset) {
+                        val at = place.display(position.x, position.y) ?: return
+                        current.actions.draw(id, choice, start.x, start.y, at.x, at.y)
+                    }
+                    span(slop.position)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == slop.id } ?: break
+                        if (!change.pressed || event.changes.count { it.pressed } > 1) break
+                        change.consume()
+                        span(change.position)
+                    }
+                } finally {
+                    current.actions.done()
+                    current.onSelect(id)
+                }
+                return@awaitEachGesture
+            }
             val grip = handle ?: CropHandle.MOVE
             grip.edge?.let { current.onEdge(it) }
             try {
@@ -98,7 +123,7 @@ internal fun HideOverlay(state: EditorState, display: PixelSize, crop: EditCrop,
         }
         stage.selected?.let { area ->
             val handles = place.handles(HideAreas.display(area, upright, recipe))
-            stage.edge.side().let { (a, b) ->
+            if (stage.placing) stage.edge.side().let { (a, b) ->
                 val from = handles.getValue(a)
                 val to = handles.getValue(b)
                 drawLine(accent, Offset(from.x.toFloat(), from.y.toFloat()), Offset(to.x.toFloat(), to.y.toFloat()), 4.dp.toPx())

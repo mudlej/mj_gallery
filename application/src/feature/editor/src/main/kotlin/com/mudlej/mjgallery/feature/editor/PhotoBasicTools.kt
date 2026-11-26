@@ -18,7 +18,8 @@ import com.mudlej.mjgallery.media.edit.PixelSize
 
 internal val cropTool = PhotoTool(EditorTool.CROP, Icons.Outlined.Crop, R.string.editor_tool_crop) { state, model ->
     var active by rememberSaveable { mutableStateOf(CropEdge.LEFT) }
-    var mode by rememberSaveable { mutableStateOf(CropMode.FRAME) }
+    var mode by rememberSaveable { mutableStateOf(CropMode.STRAIGHTEN) }
+    var more by rememberSaveable { mutableStateOf(false) }
     val stage = CropStage(active, { active = it }, model)
     object : PhotoToolController {
         override val wholePicture = true
@@ -27,7 +28,7 @@ internal val cropTool = PhotoTool(EditorTool.CROP, Icons.Outlined.Crop, R.string
         override fun Panel() {
             val recipe = state.recipe ?: return
             val warp = WarpControl(mode, { mode = it }, PictureWarp.shown(recipe.warp, recipe.orientation), model::setWarp, model::commitWarp)
-            state.displayCrop?.let { EditorCropPanel(state.aspect, it, stage, warp = warp) }
+            state.displayCrop?.let { EditorCropPanel(state.aspect, it, stage, more, { more = it }, warp = warp) }
         }
 
         @Composable

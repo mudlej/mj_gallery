@@ -60,15 +60,22 @@ class PhotoToolRowTest {
         assertEquals(3, info.columnCount)
     }
 
-    @Test fun eightToolsScrollAndTheChosenOneIsInView() {
+    @Test fun eightToolsAreAllShownAtOnce() {
         show(8, 7)
-        compose.onNodeWithText("Tool 8").assertIsDisplayed().assertIsSelected()
-        compose.onNodeWithText("Tool 1").assertIsNotDisplayed()
-        compose.onNodeWithText("Tool 8").performClick()
+        (1..8).forEach { compose.onNodeWithText("Tool $it").assertIsDisplayed() }
+        compose.onNodeWithText("Tool 8").assertIsSelected()
         compose.onNodeWithText("Tool 7").performClick()
         compose.onNodeWithText("Tool 7").assertIsSelected()
         val item = compose.onNodeWithText("Tool 7").fetchSemanticsNode().config[SemanticsProperties.CollectionItemInfo]
         assertEquals(6, item.columnIndex)
+        val target = with(compose.density) { 44.dp.toPx() }
+        assertTrue(compose.onNodeWithText("Tool 7").fetchSemanticsNode().boundsInRoot.width >= target)
+    }
+
+    @Test fun moreToolsThanFitScrollAndTheChosenOneIsInView() {
+        show(12, 11)
+        compose.onNodeWithText("Tool 12").assertIsDisplayed().assertIsSelected()
+        compose.onNodeWithText("Tool 1").assertIsNotDisplayed()
     }
 
     @Test fun inArabicTheRowMirrorsAndStartsOnTheRight() {
@@ -78,6 +85,5 @@ class PhotoToolRowTest {
         val second = compose.onNodeWithText("Tool 2").fetchSemanticsNode().boundsInRoot
         assertTrue("first ${first.right} at the right edge ${box.right}", abs(first.right - box.right) <= 2f)
         assertTrue(second.right <= first.left + 2f)
-        compose.onNodeWithText("Tool 8").assertIsNotDisplayed()
     }
 }

@@ -61,11 +61,11 @@
     <string name="editor_text_end">النهاية</string>
     <string name="editor_text_ok">تم</string>
     <string name="editor_text_cancel">إلغاء</string>
-    <string name="editor_font_sans">خط الهاتف</string>
-    <string name="editor_font_serif">خط الهاتف بزوائد</string>
-    <string name="editor_font_monospace">خط الهاتف ثابت العرض</string>
+    <string name="editor_font_sans">أساسي</string>
+    <string name="editor_font_serif">بزوائد</string>
+    <string name="editor_font_monospace">ثابت العرض</string>
     <string name="editor_font_rubik">Rubik</string>
-    <string name="editor_font_handwriting">Homemade Apple</string>
-    <string name="editor_font_slab">Roboto Slab</string>
-    <string name="editor_font_naskh">نوتو نسخ</string>
+    <string name="editor_font_handwriting">Script</string>
+    <string name="editor_font_slab">Slab</string>
+    <string name="editor_font_naskh">نسخ</string>
 </resources>

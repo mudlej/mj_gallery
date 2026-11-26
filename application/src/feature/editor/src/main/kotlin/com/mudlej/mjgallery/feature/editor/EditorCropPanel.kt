@@ -1,6 +1,14 @@
 package com.mudlej.mjgallery.feature.editor
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.FilledTonalIconToggleButton
+import com.mudlej.mjgallery.media.edit.EditWarp
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -88,20 +96,23 @@ internal fun cropSizeText(width: Int, height: Int): String {
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-internal fun EditorCropPanel(aspect: EditorAspect, crop: EditCrop, stage: CropStage, modifier: Modifier = Modifier, warp: WarpControl? = null) {
+internal fun EditorCropPanel(aspect: EditorAspect, crop: EditCrop, stage: CropStage, more: Boolean, onMore: (Boolean) -> Unit,
+    modifier: Modifier = Modifier, warp: WarpControl? = null) {
     val actions = stage.actions
-    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically) {
-            Row {
-                CropAction(Icons.Outlined.Rotate90DegreesCcw, stringResource(R.string.editor_rotate_left), actions::rotateLeft)
-                CropAction(Icons.Outlined.Rotate90DegreesCw, stringResource(R.string.editor_rotate_right), actions::rotateRight)
-                CropAction(Icons.Outlined.Flip, stringResource(R.string.editor_flip_horizontal), actions::flipHorizontal)
-                CropAction(Icons.Outlined.Flip, stringResource(R.string.editor_flip_vertical), actions::flipVertical, turned = true)
-                AspectAction(aspect, actions::setAspect)
+    Column(modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            CropAction(Icons.Outlined.Rotate90DegreesCcw, stringResource(R.string.editor_rotate_left), actions::rotateLeft)
+            CropAction(Icons.Outlined.Rotate90DegreesCw, stringResource(R.string.editor_rotate_right), actions::rotateRight)
+            CropAction(Icons.Outlined.Flip, stringResource(R.string.editor_flip_horizontal), actions::flipHorizontal)
+            CropAction(Icons.Outlined.Flip, stringResource(R.string.editor_flip_vertical), actions::flipVertical, turned = true)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                AspectAction(aspect, cropSizeText(crop.width, crop.height), actions::setAspect)
             }
-            Text(cropSizeText(crop.width, crop.height), Modifier.padding(horizontal = 8.dp).testTag("editor-crop-size"),
-                style = numberStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CropMore(more, onMore, warp != null && warp.shown != EditWarp.NONE)
+        }
+        if (!more) return@Column
+        LocalZoomHold.current?.let { hold ->
+            ZoomBar(hold.state.value, hold.scale, hold.largest, { hold.state.value = it }, Modifier.align(Alignment.CenterHorizontally), always = true)
         }
         if (warp != null) CropModeChips(warp)
         val field = warp?.mode?.field
@@ -183,17 +194,33 @@ private fun CropAction(icon: ImageVector, label: String, onClick: () -> Unit, tu
 }
 
 @Composable
-private fun AspectAction(aspect: EditorAspect, onAspect: (EditorAspect) -> Unit) {
+private fun CropMore(more: Boolean, onMore: (Boolean) -> Unit, changed: Boolean) {
+    val label = stringResource(R.string.editor_crop_more)
+    MjTooltip(label) {
+        FilledTonalIconToggleButton(checked = more, onCheckedChange = onMore, modifier = Modifier.testTag("editor-crop-more")) {
+            Icon(Icons.Outlined.Tune, label, tint = if (changed && !more) MaterialTheme.colorScheme.primary else LocalContentColor.current)
+        }
+    }
+}
+
+@Composable
+private fun AspectAction(aspect: EditorAspect, size: String, onAspect: (EditorAspect) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val title = stringResource(R.string.editor_aspect)
     val current = aspect.label()
     val locked = aspect != EditorAspect.FREE
     Box {
-        MjTooltip(title) {
-            IconButton(onClick = { expanded = true }, modifier = Modifier.testTag("editor-aspect").semantics { stateDescription = current },
-                colors = if (locked) IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary)
-                    else IconButtonDefaults.iconButtonColors()) {
-                Icon(Icons.Outlined.AspectRatio, title)
+        Row(Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(onClickLabel = title, role = Role.DropdownList) { expanded = true }
+            .semantics { contentDescription = title; stateDescription = current }.testTag("editor-aspect").padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            val tint = if (locked) MaterialTheme.colorScheme.primary else LocalContentColor.current
+            Icon(Icons.Outlined.AspectRatio, null, tint = tint)
+            Column {
+                Text(current, Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1,
+                    softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = MaterialTheme.typography.labelLarge.fontSize))
+                Text(size, Modifier.testTag("editor-crop-size"), style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum",
+                    textDirection = TextDirection.Ltr), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = MaterialTheme.typography.labelSmall.fontSize))
             }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {

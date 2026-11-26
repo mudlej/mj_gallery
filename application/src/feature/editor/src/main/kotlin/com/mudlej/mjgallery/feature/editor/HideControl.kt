@@ -29,7 +29,8 @@ internal object HideAreas {
 
     fun nextId(recipe: EditRecipe): Long = (recipe.hides.maxOfOrNull { it.id } ?: 0L) + 1
 
-    fun added(recipe: EditRecipe, source: PixelSize, shape: EditShape, id: Long): EditRecipe {
+    fun added(recipe: EditRecipe, source: PixelSize, shape: EditShape, id: Long, style: HideStyle = HideStyle.REDACT, strength: Int = 0,
+        color: Int = OPAQUE_BLACK): EditRecipe {
         val crop = recipe.crop
         val warp = PictureWarp.of(recipe.warp, source.width, source.height)
         val centre = warp?.toSource((crop.left + crop.right) / 2.0, (crop.top + crop.bottom) / 2.0)
@@ -38,8 +39,20 @@ internal object HideAreas {
         val left = (centre.x - side / 2.0).roundToInt().coerceIn(0, max(0, source.width - side))
         val top = (centre.y - side / 2.0).roundToInt().coerceIn(0, max(0, source.height - side))
         val area = HideArea(id, shape, ImageRect(left.toFloat(), top.toFloat(), (left + side).toFloat(), (top + side).toFloat()),
-            HideStyle.REDACT, 0, OPAQUE_BLACK)
+            style, strength, color)
         return recipe.copy(hides = recipe.hides + area)
+    }
+
+    fun drawn(recipe: EditRecipe, area: HideArea): EditRecipe =
+        if (recipe.hides.any { it.id == area.id }) changed(recipe, area.id) { area } else recipe.copy(hides = recipe.hides + area)
+
+    fun spanned(fromX: Double, fromY: Double, toX: Double, toY: Double, bounds: PixelSize): EditCrop {
+        val least = min(MIN_SIZE, min(bounds.width, bounds.height))
+        val left = min(fromX, toX).roundToInt().coerceIn(0, bounds.width - least)
+        val top = min(fromY, toY).roundToInt().coerceIn(0, bounds.height - least)
+        val right = max(fromX, toX).roundToInt().coerceIn(left + least, bounds.width)
+        val bottom = max(fromY, toY).roundToInt().coerceIn(top + least, bounds.height)
+        return EditCrop(left, top, right, bottom)
     }
 
     fun removed(recipe: EditRecipe, id: Long): EditRecipe = recipe.copy(hides = recipe.hides.filterNot { it.id == id })

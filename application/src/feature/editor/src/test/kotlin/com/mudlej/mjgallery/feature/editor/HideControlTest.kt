@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.feature.editor
 import androidx.lifecycle.SavedStateHandle
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditCrop
+import com.mudlej.mjgallery.media.edit.HideArea
 import com.mudlej.mjgallery.media.edit.EditOrientation
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.EditShape
@@ -87,11 +88,40 @@ class HideControlTest {
         assertEquals(4L, HideAreas.nextId(recipe))
     }
 
+    @Test fun `a drawn area spans its two corners in any direction, stays inside and keeps a least size`() {
+        val bounds = PixelSize(400, 300)
+        assertEquals(EditCrop(40, 30, 120, 90), HideAreas.spanned(120.2, 90.0, 40.0, 29.6, bounds))
+        assertEquals(EditCrop(350, 250, 400, 300), HideAreas.spanned(350.0, 250.0, 900.0, 700.0, bounds))
+        val dot = HideAreas.spanned(399.0, 299.0, 399.0, 299.0, bounds)
+        assertEquals(HideAreas.MIN_SIZE to HideAreas.MIN_SIZE, dot.width to dot.height)
+        assertEquals(400 to 300, dot.right to dot.bottom)
+        val first = HideArea(1, EditShape.RECTANGLE, ImageRect(0f, 0f, 10f, 10f), HideStyle.BLUR, 20)
+        val once = HideAreas.drawn(EditRecipe(EditCrop(0, 0, 400, 300)), first)
+        val again = HideAreas.drawn(once, first.copy(frame = ImageRect(0f, 0f, 50f, 40f)))
+        assertEquals(listOf(ImageRect(0f, 0f, 50f, 40f)), again.hides.map { it.frame })
+    }
+
+    @Test fun `a drag that draws an area is one undo step in the chosen style`() {
+        val model = opened(SavedStateHandle())
+        val actions = HideActions(model)
+        val id = checkNotNull(actions.nextId())
+        val choice = HideChoice(HideStyle.BLUR, EditShape.ELLIPSE, HideColor.BLACK, 35)
+        actions.draw(id, choice, 20.0, 20.0, 30.0, 30.0)
+        actions.draw(id, choice, 20.0, 20.0, 90.0, 70.0)
+        actions.done()
+        idle()
+        val area = model.recipe.hides.single()
+        assertEquals(listOf(HideStyle.BLUR, EditShape.ELLIPSE, 35), listOf(area.style, area.shape, area.strength))
+        model.undo()
+        idle()
+        assertTrue(model.recipe.hides.isEmpty())
+    }
+
     @Test fun `every action is one undo step and the areas survive process death`() {
         val saved = SavedStateHandle()
         val model = opened(saved)
         val actions = HideActions(model)
-        val id = checkNotNull(actions.add(EditShape.RECTANGLE))
+        val id = checkNotNull(actions.add(HideChoice(HideStyle.REDACT, EditShape.RECTANGLE, HideColor.BLACK, 0)))
         actions.style(id, HideStyle.PIXELATE)
         repeat(3) { actions.strength(id, model.recipe.hides.single().strength + 10) }
         actions.done()
@@ -100,7 +130,7 @@ class HideControlTest {
         actions.drag(id, CropHandle.MOVE, 3f, 4f)
         actions.drag(id, CropHandle.MOVE, 7f, -2f)
         actions.done()
-        val second = checkNotNull(actions.add(EditShape.ELLIPSE))
+        val second = checkNotNull(actions.add(HideChoice(HideStyle.REDACT, EditShape.ELLIPSE, HideColor.BLACK, 0)))
         actions.color(second, HideColor.WHITE)
         actions.move(second, -1)
         idle()

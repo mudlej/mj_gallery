@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="editor_tool_hide">إخفاء</string>
-    <string name="editor_hide_add_rectangle">إضافة مستطيل</string>
-    <string name="editor_hide_add_ellipse">إضافة شكل بيضاوي</string>
-    <string name="editor_hide_area">المنطقة %1$s</string>
-    <string name="editor_hide_area_state">%1$s، %2$s</string>
-    <string name="editor_hide_empty">أضف منطقة لإخفاء جزء من الصورة.</string>
+    <string name="editor_hide_empty">اسحب فوق الجزء الذي تريد إخفاءه من الصورة.</string>
     <string name="editor_hide_redact">طمس</string>
     <string name="editor_hide_pixelate">بكسلة</string>
     <string name="editor_hide_blur">تمويه</string>
@@ -21,9 +17,8 @@
     <string name="editor_hide_grey">رمادي</string>
     <string name="editor_hide_white">أبيض</string>
     <string name="editor_hide_strength">الشدّة</string>
-    <string name="editor_hide_strength_decrease">الشدّة خطوة إلى الأسفل</string>
-    <string name="editor_hide_strength_increase">الشدّة خطوة إلى الأعلى</string>
     <string name="editor_hide_note_copy">الحفظ كنسخة يُبقي الأصل في مكانه دون إخفاء أي شيء منه.</string>
     <string name="editor_hide_note_trash">استبدال الأصل ينقل الأصل إلى المهملات دون إخفاء أي شيء منه.</string>
     <string name="editor_hide_note_checked">يمكن أحيانًا عكس التمويه والبكسلة، فلا تستخدمهما للنصوص. يتم التحقق من الطمس فقط في الملف المحفوظ.</string>
+    <string name="editor_hide_add">إضافة منطقة في الوسط</string>
 </resources>

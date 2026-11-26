@@ -18,4 +18,5 @@
     <string name="editor_part_next">الجزء التالي</string>
     <string name="editor_part_count">الجزء %1$s من %2$s</string>
     <string name="editor_part_remove">حذف الجزء</string>
+    <string name="editor_split_short">تقسيم</string>
 </resources>

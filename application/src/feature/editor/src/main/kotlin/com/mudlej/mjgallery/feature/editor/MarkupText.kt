@@ -1,6 +1,17 @@
 package com.mudlej.mjgallery.feature.editor
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +28,7 @@ import androidx.compose.material.icons.outlined.FormatAlignCenter
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -114,7 +126,8 @@ internal fun MarkTextDialog(markup: MarkupState) {
     val locale = LocalConfiguration.current.locales[0].toLanguageTag()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    AlertDialog(onDismissRequest = draft::close,
+    AlertDialog(onDismissRequest = draft::close, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         dismissButton = { TextButton(onClick = draft::close, modifier = Modifier.testTag("editor-text-cancel")) {
             Text(stringResource(R.string.editor_text_cancel))
         } },
@@ -146,20 +159,14 @@ internal fun MarkTextDialog(markup: MarkupState) {
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 var field by remember { mutableStateOf(TextFieldValue(draft.text.value, TextRange(draft.text.value.length))) }
+                val family = remember(draft.font.value) { draft.font.value.family }
                 OutlinedTextField(field, {
                     field = it.copy(text = limited(it.text))
                     draft.text.value = field.text
                 }, Modifier.fillMaxWidth().focusRequester(focus).testTag("editor-text-field"),
-                    label = { Text(stringResource(R.string.editor_text_field)) }, minLines = 2, maxLines = 5)
-                val fonts = stringResource(R.string.editor_text_font)
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup().semantics { contentDescription = fonts },
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MarkFont.entries.forEach { font ->
-                        FilterChip(selected = draft.font.value == font, onClick = { draft.font.value = font },
-                            modifier = Modifier.heightIn(min = 48.dp).semantics { role = Role.RadioButton }.testTag("editor-text-font-${font.name}"),
-                            label = { Text(stringResource(font.label), maxLines = 1) })
-                    }
-                }
+                    textStyle = MaterialTheme.typography.titleLarge.copy(fontFamily = family),
+                    label = { Text(stringResource(R.string.editor_text_field)) }, minLines = 1, maxLines = 4)
+                FontGrid(draft.font.value) { draft.font.value = it }
                 val looks = listOf(TextLook.PLAIN to R.string.editor_text_plain, TextLook.PLATE to R.string.editor_text_plate,
                     TextLook.OUTLINE to R.string.editor_text_outline)
                 Choices(looks, draft.look.value, "editor-text-look", stringResource(R.string.editor_text_look)) { draft.look.value = it }
@@ -174,6 +181,30 @@ internal fun MarkTextDialog(markup: MarkupState) {
 }
 
 @Composable
+private fun FontGrid(chosen: MarkFont, onChoose: (MarkFont) -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val fonts = stringResource(R.string.editor_text_font)
+    Column(Modifier.fillMaxWidth().selectableGroup().semantics { contentDescription = fonts }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        MarkFont.entries.chunked(FONTS_PER_ROW).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { font ->
+                    val selected = font == chosen
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) scheme.primary else scheme.surfaceContainerHighest)
+                        .selectable(selected, role = Role.RadioButton) { onChoose(font) }.testTag("editor-text-font-${font.name}"),
+                        contentAlignment = Alignment.Center) {
+                        Text(stringResource(font.label), maxLines = 1, softWrap = false, fontFamily = remember(font) { font.family },
+                            style = MaterialTheme.typography.titleMedium, color = if (selected) scheme.onPrimary else scheme.onSurface,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = MaterialTheme.typography.titleMedium.fontSize))
+                    }
+                }
+                repeat(FONTS_PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
 private fun <T> Choices(options: List<Pair<T, Int>>, chosen: T, tag: String, group: String, icons: List<ImageVector>? = null,
     onChoose: (T) -> Unit) {
     val names = options.map { stringResource(it.second) }
@@ -185,4 +216,5 @@ private fun <T> Choices(options: List<Pair<T, Int>>, chosen: T, tag: String, gro
         Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = group })
 }
 
+private const val FONTS_PER_ROW = 4
 private const val TEXT_SIZE = 0.06f

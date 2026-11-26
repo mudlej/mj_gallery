@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Typeface
 import androidx.annotation.FontRes
 import androidx.annotation.StringRes
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import com.mudlej.mjgallery.media.edit.MarkFonts
 import dagger.Binds
 import dagger.Module
@@ -21,6 +23,13 @@ internal enum class MarkFont(val key: String, @StringRes val label: Int, @FontRe
     HANDWRITING("homemade_apple", R.string.editor_font_handwriting, R.font.editor_homemade_apple),
     SLAB("roboto_slab", R.string.editor_font_slab, R.font.editor_roboto_slab),
     NASKH("noto_naskh_arabic", R.string.editor_font_naskh, R.font.editor_noto_naskh_arabic);
+
+    val family: FontFamily get() = when (this) {
+        SANS -> FontFamily.SansSerif
+        SERIF -> FontFamily.Serif
+        MONOSPACE -> FontFamily.Monospace
+        else -> resource?.let { FontFamily(Font(it)) } ?: FontFamily.Default
+    }
 
     companion object {
         fun of(key: String): MarkFont = entries.firstOrNull { it.key == key } ?: SANS

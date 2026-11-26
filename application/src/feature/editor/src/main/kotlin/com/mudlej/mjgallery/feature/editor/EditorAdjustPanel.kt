@@ -1,7 +1,5 @@
 package com.mudlej.mjgallery.feature.editor
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,23 +9,25 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.outlined.BrightnessMedium
+import androidx.compose.material.icons.outlined.Colorize
+import androidx.compose.material.icons.outlined.Contrast
+import androidx.compose.material.icons.outlined.Exposure
+import androidx.compose.material.icons.outlined.Flare
+import androidx.compose.material.icons.outlined.HdrStrong
+import androidx.compose.material.icons.outlined.HdrWeak
+import androidx.compose.material.icons.outlined.InvertColors
+import androidx.compose.material.icons.outlined.Thermostat
+import androidx.compose.material.icons.outlined.Tonality
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,9 +39,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -66,18 +64,11 @@ internal fun ToneAdjustPanel(tone: ToneColor, light: Boolean, selected: ToneFiel
     val fields = ToneField.entries.filter { it.light == light }
     val field = selected.takeIf { it in fields } ?: fields.first()
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).selectableGroup()
-            .testTag("editor-tone-fields"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            fields.forEach { ToneChip(it, it.of(tone), it == field) { onSelect(it) } }
-        }
+        CellRow(fields.map { iconCell(it.label(), "editor-tone-${it.name}", it.icon, adjustValue(it.of(tone), true).takeIf { _ -> it.of(tone) != 0 }) },
+            fields.indexOf(field), { onSelect(fields[it]) }, Modifier.testTag("editor-tone-fields"))
         ToneSlider(field, field.of(tone), onChange, onDone)
     }
 }
-
-@Composable
-private fun ToneChip(field: ToneField, value: Int, selected: Boolean, onClick: () -> Unit) =
-    AdjustChip(field.label(), value, selected, "editor-tone-${field.name}", onClick)
 
 @Composable
 private fun ToneSlider(field: ToneField, value: Int, onChange: (ToneField, Int) -> Unit, onDone: () -> Unit) = AdjustSlider(
@@ -85,29 +76,13 @@ private fun ToneSlider(field: ToneField, value: Int, onChange: (ToneField, Int) 
     { onChange(field, it) }, onDone)
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
-internal fun AdjustChip(label: String, value: Int, selected: Boolean, tag: String, onClick: () -> Unit, signed: Boolean = true,
-    shown: String? = null) {
-    val view = remember { BringIntoViewRequester() }
-    LaunchedEffect(selected) { if (selected) view.bringIntoView() }
-    FilterChip(selected = selected, onClick = onClick, modifier = Modifier.bringIntoViewRequester(view)
-        .semantics { role = Role.RadioButton }.testTag(tag),
-        label = {
-            Text(label, maxLines = 1)
-            if (value != 0) Text(shown ?: adjustValue(value, signed), Modifier.padding(start = 6.dp), maxLines = 1,
-                color = MaterialTheme.colorScheme.primary, style = numberStyle())
-        })
-}
-
-@Composable
 internal fun AdjustSlider(label: String, value: Int, range: IntRange, tag: String, sliderTag: String, onChange: (Int) -> Unit,
-    onDone: () -> Unit, signs: Boolean = true, steps: Pair<String, String>? = null) {
+    onDone: () -> Unit, signs: Boolean = true) {
     val signed = adjustValue(value, signs)
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val current by rememberUpdatedState(value)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(signed, Modifier.widthIn(min = 48.dp).testTag("$tag-value"), textAlign = TextAlign.Center, style = numberStyle(), maxLines = 1)
-        if (steps != null) StepButton(Icons.Default.Remove, steps.first, "$tag-minus", { onChange((current - 1).coerceIn(range)) }, onDone)
         EditorSlider(
             value = value.toFloat(),
             range = range.first.toFloat()..range.last.toFloat(),
@@ -129,7 +104,6 @@ internal fun AdjustSlider(label: String, value: Int, range: IntRange, tag: Strin
                     true
                 },
         )
-        if (steps != null) StepButton(Icons.Default.Add, steps.second, "$tag-plus", { onChange((current + 1).coerceIn(range)) }, onDone)
         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             if (value != 0) {
                 val reset = stringResource(R.string.editor_reset_value, label)
@@ -144,7 +118,7 @@ internal fun AdjustSlider(label: String, value: Int, range: IntRange, tag: Strin
 }
 
 @Composable
-private fun adjustValue(value: Int, signed: Boolean): String =
+internal fun adjustValue(value: Int, signed: Boolean): String =
     if (signed) signedValue(value) else ltrIsolated(integerFormat().format(value))
 
 @Composable
@@ -170,3 +144,16 @@ private fun ToneField.label(): String = stringResource(when (this) {
     ToneField.WARMTH -> R.string.editor_warmth
     ToneField.TINT -> R.string.editor_tint
 })
+
+private val ToneField.icon: ImageVector get() = when (this) {
+    ToneField.EXPOSURE -> Icons.Outlined.Exposure
+    ToneField.BRIGHTNESS -> Icons.Outlined.BrightnessMedium
+    ToneField.CONTRAST -> Icons.Outlined.Contrast
+    ToneField.HIGHLIGHTS -> Icons.Outlined.HdrStrong
+    ToneField.SHADOWS -> Icons.Outlined.HdrWeak
+    ToneField.BLACK_POINT -> Icons.Outlined.Tonality
+    ToneField.SATURATION -> Icons.Outlined.InvertColors
+    ToneField.VIBRANCE -> Icons.Outlined.Flare
+    ToneField.WARMTH -> Icons.Outlined.Thermostat
+    ToneField.TINT -> Icons.Outlined.Colorize
+}

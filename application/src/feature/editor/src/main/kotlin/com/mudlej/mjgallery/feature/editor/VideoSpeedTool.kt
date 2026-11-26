@@ -1,25 +1,23 @@
 package com.mudlej.mjgallery.feature.editor
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Speed
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -27,7 +25,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.ltrIsolated
@@ -59,10 +56,14 @@ private fun VideoSpeedPanel(speed: VideoSpeed, lengthMs: Long, frameRate: Double
     onSpeed: (VideoSpeed) -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).selectableGroup()
-            .testTag("editor-speeds"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            VideoSpeed.STEPS.map(::VideoSpeed).forEach { step ->
-                SpeedChip(step, step == speed, allows(step), locale) { onSpeed(step) }
+        val steps = VideoSpeed.STEPS.map(::VideoSpeed)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).selectableGroup().testTag("editor-speeds"),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            steps.chunked(SPEEDS_PER_ROW).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { step -> SpeedChip(step, step == speed, allows(step), locale, Modifier.weight(1f)) { onSpeed(step) } }
+                    repeat(SPEEDS_PER_ROW - row.size) { Spacer(Modifier.weight(1f)) }
+                }
             }
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 48.dp), verticalArrangement = Arrangement.Center) {
@@ -86,17 +87,24 @@ private fun VideoSpeedPanel(speed: VideoSpeed, lengthMs: Long, frameRate: Double
 }
 
 @Composable
-@OptIn(ExperimentalFoundationApi::class)
-private fun SpeedChip(speed: VideoSpeed, selected: Boolean, enabled: Boolean, locale: Locale, onClick: () -> Unit) {
-    val view = remember { BringIntoViewRequester() }
-    LaunchedEffect(selected) { if (selected) view.bringIntoView() }
+private fun SpeedChip(speed: VideoSpeed, selected: Boolean, enabled: Boolean, locale: Locale, modifier: Modifier, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
     val number = speedNumber(speed, locale)
     val spoken = stringResource(R.string.editor_speed_spoken, number)
-    FilterChip(selected = selected, onClick = onClick, enabled = enabled,
-        modifier = Modifier.bringIntoViewRequester(view).semantics { role = Role.RadioButton; contentDescription = spoken }
-            .testTag("editor-speed-${speed.hundredths}"),
-        label = { Text(ltrIsolated(stringResource(R.string.editor_speed_value, number)), maxLines = 1, style = numberStyle()) })
+    Box(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp))
+        .background(if (selected) scheme.primary else scheme.surfaceContainerHigh)
+        .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        .semantics { contentDescription = spoken }.testTag("editor-speed-${speed.hundredths}"), contentAlignment = Alignment.Center) {
+        Text(ltrIsolated(stringResource(R.string.editor_speed_value, number)), maxLines = 1,
+            style = numberStyle(), color = when {
+                !enabled -> scheme.onSurface.copy(alpha = 0.38f)
+                selected -> scheme.onPrimary
+                else -> scheme.onSurface
+            })
+    }
 }
+
+private const val SPEEDS_PER_ROW = 5
 
 internal fun speedNumber(speed: VideoSpeed, locale: Locale): String =
     NumberFormat.getNumberInstance(locale).apply { maximumFractionDigits = 2 }.format(speed.factor)
