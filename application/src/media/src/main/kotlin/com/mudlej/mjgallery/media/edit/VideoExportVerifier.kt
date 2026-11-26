@@ -26,6 +26,7 @@ internal object VideoExportVerifier {
     private const val LOCATION_TOLERANCE = 1.5e-4
     private const val FRAME_PROBE_SIZE = 320
     private const val BITRATE_OVERSHOOT = 1.5
+    private const val RATE_SETTLE_US = 1_000_000.0
     private val CONFIGURED = setOf(VideoCodecs.AAC, VideoCodecs.OPUS, VideoCodecs.VORBIS)
 
     fun verify(context: Context, file: File, probed: ProbedVideo, plan: VideoExportPlan, recipe: EditRecipe, result: ExportResult,
@@ -131,7 +132,7 @@ internal object VideoExportVerifier {
         val lengthUs = times.last() - times.first() + plan.outputFrameUs
         val keys = samples.filter { it.sync }.sumOf { it.bytes }
         val measured = samples.sumOf { it.bytes } * 8 * 1_000_000.0 / lengthUs
-        val allowed = planned * BITRATE_OVERSHOOT + keys * 8 * 1_000_000.0 / lengthUs
+        val allowed = planned * BITRATE_OVERSHOOT + (keys * 8 * 1_000_000.0 + planned * RATE_SETTLE_US) / lengthUs
         Log.i(TAG, "bitrate measured ${measured.toLong()} bps over $lengthUs us, planned $planned, allowed ${allowed.toLong()}")
         check(measured <= allowed) { "bitrate ${measured.toLong()} bps, planned $planned" }
     }

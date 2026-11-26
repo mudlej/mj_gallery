@@ -139,8 +139,6 @@ class VideoRecipeFieldsTest {
         val area = ImageRect(1f, 1f, 9f, 9f)
         for (recipe in single) {
             val unbuilt = listOf(
-                    recipe.copy(tone = ToneColor(exposure = 1)),
-                    recipe.copy(tone = ToneColor(tint = -1)),
                     recipe.copy(warp = EditWarp(straighten = 1)),
                     recipe.copy(detail = EditDetail(clarity = -1)),
                     recipe.copy(finish = EditFinish(grain = 1)),
@@ -159,6 +157,7 @@ class VideoRecipeFieldsTest {
                 assertNull(videoRecipeRefusal(sped))
                 assertTrue(VideoExportPlanner.plan(facts, sped, pictures = pictures).isRight(), sped.toString())
             }
+            assertTrue(VideoExportPlanner.plan(facts, recipe.copy(tone = ToneColor(tint = -1)), pictures = pictures).isRight())
         }
     }
 

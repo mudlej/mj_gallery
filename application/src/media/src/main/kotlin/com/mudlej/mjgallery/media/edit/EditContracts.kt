@@ -165,6 +165,8 @@ interface StillEditSession : AutoCloseable {
     fun leaveArea() = Unit
 
     suspend fun renderLooks(recipe: EditRecipe, looks: List<EditRecipe>, side: Int): List<Bitmap> = emptyList()
+
+    fun useContents(contents: EditContents) = Unit
 }
 
 class StillAreaView(val area: EditCrop, val bitmap: Bitmap, val original: Bitmap)
@@ -185,6 +187,10 @@ interface StillEditEngine {
     suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
         output: StillOutputChoice = StillOutputChoice.PLANNED, onProgress: (Int?) -> Unit = {}) =
         export(EditSubject.Library(item), recipe, metadata, output, onProgress)
+
+    suspend fun export(subject: EditSubject, recipe: EditRecipe, contents: EditContents, metadata: EditMetadataPolicy,
+        output: StillOutputChoice = StillOutputChoice.PLANNED, onProgress: (Int?) -> Unit = {}): Either<EditError, StagedEdit> =
+        export(subject, recipe, metadata, output, onProgress)
 
     suspend fun discard(staged: StagedEdit)
 }

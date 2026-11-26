@@ -61,7 +61,7 @@ internal object VideoJoinCheck {
             return platform.minBy { kotlin.math.abs(it - moved) }
         }
         val sourceGrids = VideoLumaProbe { it.setDataSource(context, source, null) }
-            .grids(probes.flatMap { listOfNotNull(it.source, it.other) }.map(::sourceUs), recipe.crop, recipe.orientation)
+            .grids(probes.flatMap { listOfNotNull(it.source, it.other) }.map(::sourceUs), recipe.crop, recipe.orientation, recipe.tone)
         val writtenGrids = VideoLumaProbe { it.setDataSource(file.path) }.grids(probes.map { it.writtenUs }, null, EditOrientation())
         for (probe in probes) {
             val written = writtenGrids[probe.writtenUs]

@@ -113,7 +113,7 @@ class VideoEditorSpeedScreenTest {
         assertEquals("Slowed down, the video shows 15 frames a second instead of 30, so motion looks less smooth.", text("editor-speed-note"))
         choose(75)
         assertEquals("Slowed down, the video shows 22.5 frames a second instead of 30, so motion looks less smooth.", text("editor-speed-note"))
-        tab("Trim").performClick()
+        tab("Trim").performScrollTo().performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-trim-start-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(1_000f) }
         compose.waitForIdle()

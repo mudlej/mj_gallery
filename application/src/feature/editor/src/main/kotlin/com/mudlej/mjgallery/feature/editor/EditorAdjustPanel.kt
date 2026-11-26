@@ -50,12 +50,19 @@ import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjTooltip
 import com.mudlej.mjgallery.design.ltrIsolated
 import com.mudlej.mjgallery.media.edit.EDIT_ADJUSTMENT_LIMIT
+import com.mudlej.mjgallery.media.edit.ToneColor
 import kotlin.math.roundToInt
 
 @Composable
 internal fun EditorAdjustPanel(state: EditorState, light: Boolean, selected: ToneField, onSelect: (ToneField) -> Unit,
     actions: EditorViewModel, modifier: Modifier = Modifier) {
     val tone = state.recipe?.tone ?: return
+    ToneAdjustPanel(tone, light, selected, onSelect, actions::setTone, actions::commitTone, modifier)
+}
+
+@Composable
+internal fun ToneAdjustPanel(tone: ToneColor, light: Boolean, selected: ToneField, onSelect: (ToneField) -> Unit,
+    onChange: (ToneField, Int) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
     val fields = ToneField.entries.filter { it.light == light }
     val field = selected.takeIf { it in fields } ?: fields.first()
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -64,7 +71,7 @@ internal fun EditorAdjustPanel(state: EditorState, light: Boolean, selected: Ton
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             fields.forEach { ToneChip(it, it.of(tone), it == field) { onSelect(it) } }
         }
-        ToneSlider(field, field.of(tone), actions)
+        ToneSlider(field, field.of(tone), onChange, onDone)
     }
 }
 
@@ -73,9 +80,9 @@ private fun ToneChip(field: ToneField, value: Int, selected: Boolean, onClick: (
     AdjustChip(field.label(), value, selected, "editor-tone-${field.name}", onClick)
 
 @Composable
-private fun ToneSlider(field: ToneField, value: Int, actions: EditorViewModel) = AdjustSlider(field.label(), value,
-    -EDIT_ADJUSTMENT_LIMIT..EDIT_ADJUSTMENT_LIMIT, "editor-tone", "editor-tone-${field.name}-slider",
-    { actions.setTone(field, it) }, actions::commitTone)
+private fun ToneSlider(field: ToneField, value: Int, onChange: (ToneField, Int) -> Unit, onDone: () -> Unit) = AdjustSlider(
+    field.label(), value, -EDIT_ADJUSTMENT_LIMIT..EDIT_ADJUSTMENT_LIMIT, "editor-tone", "editor-tone-${field.name}-slider",
+    { onChange(field, it) }, onDone)
 
 @Composable
 @OptIn(ExperimentalFoundationApi::class)

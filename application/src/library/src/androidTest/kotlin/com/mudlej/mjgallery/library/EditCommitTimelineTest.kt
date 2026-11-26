@@ -89,6 +89,21 @@ class EditCommitTimelineTest {
         report("copy", source.key, copy, rescanned)
     }
 
+    @Test fun replaceGivesTheItemTheNewGenerationAndSizeTheThumbnailCachesKeyItBy() = runBlocking {
+        val source = indexed(insert("mj-edit-thumb-$token.jpg", jpeg(0xff336699.toInt(), 64, null)))
+        val generation = checkNotNull(projected(source.key, "generationModified"))
+        val size = checkNotNull(projected(source.key, "size"))
+        assertEquals(source.generationModified to source.size, generation to size)
+        val replacement = jpeg(0xff000000.toInt(), 96, null)
+        run(EditCommitMode.REPLACE, source, replacement)
+        withTimeout(10_000) { while (projectedGeneration(source.key) != generation(source.key)) delay(50) }
+        val after = checkNotNull(projected(source.key, "generationModified")) to checkNotNull(projected(source.key, "size"))
+        assertTrue("generation $generation -> ${after.first}", after.first > generation)
+        assertEquals(replacement.size.toLong(), after.second)
+        assertEquals(size(source.key), after.second)
+        assertNotEquals(size, after.second)
+    }
+
     private suspend fun replaceKeepsPosition(offset: String?) {
         val source = indexed(insert("mj-edit-time-$token.jpg", jpeg(0xff336699.toInt(), 64, offset)))
         val before = instant(source.key)

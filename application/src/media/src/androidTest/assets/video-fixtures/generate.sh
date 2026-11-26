@@ -53,3 +53,13 @@ ffmpeg -hide_banner -loglevel error -y -bitexact -ss 1.5 -i "$out/mkv-h264-aac.m
 ffmpeg -hide_banner -loglevel error -y -bitexact -ss 1.5 -i "$out/webm-vp9-opus.webm" -c copy -map_metadata -1 "$out/webm-vp9-cut.webm"
 ffmpeg -hide_banner -loglevel error -y -bitexact -i "$out/mov-h264-aac.mov" -itsoffset 0.5 -i "$out/mov-h264-aac.mov" -map 1:v -map 0:a -c copy \
   -map_metadata -1 "$out/mov-h264-late.mov"
+ramp="format=gbrp,geq=r='if(gt(Y,H*3/4),255*X/W,255*mod(X+4*N,W)/W)':g='if(gt(Y,H*3/4),255*X/W,255*Y/H)'"
+ramp="$ramp:b='if(gt(Y,H*3/4),255*X/W,255*(1-X/W)*(1-Y/H)+64*Y/H)',format=yuv420p"
+for name in mp4-h264-ramp.mp4 mp4-h264-hlg8-ramp.mp4; do
+  tags='-colorspace bt709 -color_primaries bt709 -color_trc bt709'
+  [ "$name" = mp4-h264-hlg8-ramp.mp4 ] && tags='-colorspace bt2020nc -color_primaries bt2020 -color_trc arib-std-b67'
+  ffmpeg -hide_banner -loglevel error -y -bitexact -f lavfi -i "color=black:s=640x360:r=30:d=2" \
+    -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=2" -vf "$ramp" -map 0:v -map 1:a -map_metadata -1 -t 2 \
+    -c:v libx264 -preset veryfast -crf 8 -g 30 -keyint_min 30 -sc_threshold 0 -color_range tv $tags -c:a aac -b:a 48k -ac 2 -f mp4 \
+    "$out/$name"
+done

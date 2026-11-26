@@ -5,7 +5,7 @@ import android.graphics.ColorSpace
 import android.os.Build
 
 internal fun stillPreviewDraft(source: StillSource, original: Bitmap, pixels: IntArray, width: Int, height: Int,
-    colorSpace: ColorSpace): StillPreviewSession? {
+    colorSpace: ColorSpace, painter: MarkTextPainter? = null): StillPreviewSession? {
     if (width < DRAFT_MIN_SIDE * 2 || height < DRAFT_MIN_SIDE * 2) return null
     val w = width / 2
     val h = height / 2
@@ -31,7 +31,7 @@ internal fun stillPreviewDraft(source: StillSource, original: Bitmap, pixels: In
     bitmap.setPixels(half, 0, w, 0, 0, w, h)
     StillDecoder.relabel(bitmap, colorSpace)
     if (Build.VERSION.SDK_INT >= 34 && original.hasGainmap()) bitmap.gainmap = original.gainmap
-    return StillPreviewSession(source, bitmap, half, w, h, colorSpace)
+    return StillPreviewSession(source, bitmap, half, w, h, colorSpace, painter = painter)
 }
 
 private const val DRAFT_MIN_SIDE = 256

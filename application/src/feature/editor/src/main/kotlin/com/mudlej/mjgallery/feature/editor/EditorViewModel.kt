@@ -11,6 +11,7 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommitCoordinator
 import com.mudlej.mjgallery.library.MutationCoordinator
 import com.mudlej.mjgallery.media.edit.ContentHash
+import com.mudlej.mjgallery.media.edit.EditContents
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EDIT_ADJUSTMENT_LIMIT
 import com.mudlej.mjgallery.media.edit.EditCrop
@@ -25,6 +26,7 @@ import com.mudlej.mjgallery.media.edit.StillOutputChoice
 import com.mudlej.mjgallery.media.edit.stillPreviewKey
 import com.mudlej.mjgallery.media.edit.session.EditSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -65,6 +67,9 @@ class EditorViewModel @Inject constructor(
     private var session: StillEditSession? = null
     private val retiring = mutableListOf<StillEditSession>()
     private val edits = PhotoEditSession(saved, sessions)
+    private val kept = ConcurrentHashMap<ContentHash, ByteArray>()
+
+    val contents = EditContents { hash -> kept[hash] ?: edits.content(hash)?.also { kept[hash] = it } }
     private var viewport: Int? = null
     private var opening: Job? = null
     private var generation = 0L
@@ -88,7 +93,7 @@ class EditorViewModel @Inject constructor(
             val item = state.value.item
             val recipe = edits.history?.committed?.recipe
             if (item == null || recipe == null) EditError(EditFailure.UNREADABLE).left()
-            else engine.export(item, recipe, metadata, state.value.output, onProgress)
+            else engine.export(item, recipe, contents, metadata, state.value.output, onProgress)
         },
         discard = engine::discard,
         jpegOffer = { failure -> failure in JPEG_OFFERED && state.value.plan?.mimeType == state.value.source?.outputMimeType &&
@@ -133,6 +138,7 @@ class EditorViewModel @Inject constructor(
                 val previous = session
                 if (previous != null) retire(previous)
                 session = opened
+                opened.useContents(contents)
                 val source = opened.source
                 val kept = edits.open(source.width, source.height)
                 val restored = checkNotNull(edits.history)
@@ -232,7 +238,11 @@ class EditorViewModel @Inject constructor(
     }
 
     fun keepContent(bytes: ByteArray, onKept: (ContentHash?) -> Unit) {
-        viewModelScope.launch { onKept(edits.keep(bytes)) }
+        viewModelScope.launch {
+            val hash = edits.keep(bytes)
+            if (hash == null) mutableState.update { it.copy(message = EditorMessage.MARK_NOT_KEPT) } else kept[hash] = bytes
+            onKept(hash)
+        }
     }
 
     override fun rotateLeft() = crop.rotateLeft()

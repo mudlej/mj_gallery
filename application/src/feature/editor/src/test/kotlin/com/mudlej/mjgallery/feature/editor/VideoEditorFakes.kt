@@ -22,6 +22,7 @@ import com.mudlej.mjgallery.media.edit.VideoEditSession
 import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import com.mudlej.mjgallery.media.edit.VideoSavePlan
 import com.mudlej.mjgallery.media.edit.VideoSource
+import com.mudlej.mjgallery.media.edit.ToneColor
 import com.mudlej.mjgallery.media.edit.VideoRange
 import com.mudlej.mjgallery.media.edit.VideoSpeed
 import com.mudlej.mjgallery.media.edit.session.EditSessionStore
@@ -78,6 +79,10 @@ internal class FakeVideoSession(override val source: VideoSource, private val ev
     val speeds = mutableListOf<VideoSpeed>()
 
     override fun setSpeed(speed: VideoSpeed) { speeds += speed }
+
+    val tones = mutableListOf<ToneColor>()
+
+    override fun setTone(tone: ToneColor) { tones += tone }
 
     override suspend fun shownFrameUs(): Long? = shownFrame
 

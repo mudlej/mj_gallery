@@ -70,7 +70,7 @@ internal class VideoEditCore(private val context: Context, private val fastStart
 
     suspend fun open(uri: Uri, original: Uri?): Either<EditError, VideoEditSession> = probe(uri, original).flatMap { probed ->
         if (!probed.facts.videoDecodable) return@flatMap EditError(EditFailure.UNDECODABLE).left()
-        withContext(Dispatchers.Main.immediate) { VideoPreviewSession(context, probed.read, probed.source) }.right()
+        withContext(Dispatchers.Main.immediate) { VideoPreviewSession(context, probed.read, probed.source, probed.facts.hdr) }.right()
     }
 
     suspend fun planSave(uri: Uri, original: Uri?, recipe: EditRecipe): Either<EditError, VideoSavePlan> =

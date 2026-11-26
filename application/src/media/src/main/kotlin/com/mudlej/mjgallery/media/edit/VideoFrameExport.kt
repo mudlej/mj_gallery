@@ -48,7 +48,7 @@ internal class VideoFrameExport(private val context: Context, private val zone: 
                 crop.width < 1 || crop.height < 1) throw Refusal(EditFailure.UNSUPPORTED)
             val size = EditGeometry.displaySize(crop.width, crop.height, recipe.orientation)
             memory(3L * facts.width * facts.height * 4)
-            val shaped = shape(decode(probed.read, facts, frameUs), crop, recipe.orientation)
+            val shaped = shape(decode(probed.read, facts, frameUs), crop, recipe.orientation, recipe.tone)
             val file = File(staging, "frame-${UUID.randomUUID()}.jpg")
             target = file
             if (staging.usableSpace < shaped.byteCount + SPACE_MARGIN) {
@@ -103,11 +103,12 @@ internal class VideoFrameExport(private val context: Context, private val zone: 
         return DecodedFrame(EditGeometry.orient(coded.pixels, coded.width, coded.height, turn), upright.width, upright.height, coded.tenBit)
     }
 
-    private fun shape(frame: DecodedFrame, crop: EditCrop, orientation: EditOrientation): Bitmap {
+    private fun shape(frame: DecodedFrame, crop: EditCrop, orientation: EditOrientation, tone: ToneColor): Bitmap {
         val pixels = if (crop.isFull(frame.width, frame.height)) frame.pixels else IntArray(crop.width * crop.height).also { cut ->
             for (row in 0 until crop.height) System.arraycopy(frame.pixels, (crop.top + row) * frame.width + crop.left, cut, row * crop.width,
                 crop.width)
         }
+        ToneColorTables.of(tone).apply(pixels, 0, pixels.size)
         val oriented = if (orientation.isIdentity) pixels else EditGeometry.orient(pixels, crop.width, crop.height, orientation)
         val size = EditGeometry.displaySize(crop.width, crop.height, orientation)
         return Bitmap.createBitmap(oriented, size.width, size.height, Bitmap.Config.ARGB_8888)

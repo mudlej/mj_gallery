@@ -50,6 +50,10 @@ internal class DeviceVideoSession(override val source: VideoSource) : VideoEditS
 
     override fun setAudio(muted: Boolean, volume: Int) = Unit
 
+    val tones: MutableList<com.mudlej.mjgallery.media.edit.ToneColor> = Collections.synchronizedList(mutableListOf())
+
+    override fun setTone(tone: com.mudlej.mjgallery.media.edit.ToneColor) { tones += tone }
+
     override suspend fun shownFrameUs(): Long? = playback.value.positionMs * 1000
 
     override suspend fun suspendForExport() = Unit

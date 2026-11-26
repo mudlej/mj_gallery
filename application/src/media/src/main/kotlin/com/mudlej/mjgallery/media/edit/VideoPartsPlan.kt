@@ -60,13 +60,15 @@ internal object VideoPartsPlanner {
         val audio = if (audioMime == null) VideoAudioMode.REMOVED else VideoAudioMode.TRANSCODED
 
         val size = EditGeometry.displaySize(crop.width, crop.height, orientation)
+        val toned = !recipe.tone.isIdentity
         val effects = buildList {
+            if (toned) add(VideoEffectStep.Tone(recipe.tone))
             if (cropped) add(VideoExportPlanner.ndc(crop, facts.width, facts.height))
             if (orientation.mirrored) add(VideoEffectStep.Mirror)
             if (orientation.quarterTurns != 0) add(VideoEffectStep.Rotate((4 - orientation.quarterTurns) % 4 * 90))
             add(VideoEffectStep.Size(size.width, size.height))
         }
-        val hdr = if (facts.hdr && !(facts.hdrEncoderAvailable && videoMime == facts.videoMimeType)) VideoHdrMode.TONE_MAP_TO_SDR
+        val hdr = if (facts.hdr && (toned || !(facts.hdrEncoderAvailable && videoMime == facts.videoMimeType))) VideoHdrMode.TONE_MAP_TO_SDR
             else VideoHdrMode.KEEP
         val rate = VideoExportPlanner.outputFrameRate(facts, speed, frameStep)
         val bitrate = VideoExportPlanner.bitrate(facts, size.width, size.height, rate)

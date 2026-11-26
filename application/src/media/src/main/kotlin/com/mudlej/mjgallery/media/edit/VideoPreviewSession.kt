@@ -47,6 +47,7 @@ internal class VideoPreviewSession(
     context: Context,
     private val uri: Uri,
     override val source: VideoSource,
+    private val hdr: Boolean = false,
 ) : VideoEditSession {
     private val context = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -60,6 +61,7 @@ internal class VideoPreviewSession(
     private var muted = false
     private var volume = VIDEO_FULL_VOLUME
     private var speed = VideoSpeed.NORMAL
+    private val tones = VideoPreviewTone()
     private var parked = 0L
     private var pinned: Long? = null
     private var messages: List<PlayerMessage> = emptyList()
@@ -99,7 +101,7 @@ internal class VideoPreviewSession(
     private fun create(position: Long) {
         val processor = VolumeProcessor(boost())
         val chain = PreviewAudioChain(processor)
-        val player = ExoPlayer.Builder(context, Renderers(context, chain)).build()
+        val player = ExoPlayer.Builder(context, tones.renderers(context, Renderers(context, chain), hdr)).build()
         player.setSeekParameters(SeekParameters.EXACT)
         player.setAudioAttributes(audio, true)
         player.repeatMode = Player.REPEAT_MODE_OFF
@@ -110,6 +112,7 @@ internal class VideoPreviewSession(
         player.addListener(listener)
         shownUs = C.TIME_UNSET
         player.setVideoFrameMetadataListener(frameTimes)
+        tones.attach(player)
         player.setMediaItem(MediaItem.fromUri(uri), position)
         player.prepare()
         players.value = player
@@ -227,6 +230,22 @@ internal class VideoPreviewSession(
         this.speed = speed
         players.value?.setPlaybackSpeed(speed.factor.toFloat())
     }
+
+    override fun setTone(tone: ToneColor) = onMain {
+        val player = players.value
+        when {
+            !tones.set(tone) || player == null -> Unit
+            !tones.drawn(player) -> {
+                val playing = player.playWhenReady
+                park()
+                create(parked)
+                if (playing) play()
+            }
+            else -> tones.update(player)
+        }
+    }
+
+    internal val previewPlayer: ExoPlayer? get() = players.value
 
     private fun boost() = volumeGain(max(volume, VIDEO_FULL_VOLUME))
 

@@ -87,7 +87,8 @@ internal object VideoExportPlanner {
         val cropped = !crop.isFull(facts.width, facts.height)
 
         val orientation = recipe.orientation
-        val reshaped = cropped || orientation.mirrored
+        val toned = !recipe.tone.isIdentity
+        val reshaped = cropped || orientation.mirrored || toned
         val startTrim = range.startMs > 0
         val hidden = facts.videoHidden
         val cutStart = startTrim || hidden
@@ -134,12 +135,13 @@ internal object VideoExportPlanner {
         val reencoded = pictures == VideoPictures.REENCODED
         val size = EditGeometry.displaySize(crop.width, crop.height, orientation)
         val effects = buildList {
+            if (toned) add(VideoEffectStep.Tone(recipe.tone))
             if (cropped) add(ndc(crop, facts.width, facts.height))
             if (orientation.mirrored) add(VideoEffectStep.Mirror)
             if (orientation.quarterTurns != 0) add(VideoEffectStep.Rotate((4 - orientation.quarterTurns) % 4 * 90))
             if (reencoded) add(VideoEffectStep.Size(size.width, size.height))
         }
-        val hdr = if (facts.hdr && reencoded && !(facts.hdrEncoderAvailable && route.videoMimeType == facts.videoMimeType)) {
+        val hdr = if (facts.hdr && reencoded && (toned || !(facts.hdrEncoderAvailable && route.videoMimeType == facts.videoMimeType))) {
             VideoHdrMode.TONE_MAP_TO_SDR
         } else VideoHdrMode.KEEP
         val rate = outputFrameRate(facts, speed, frameStep)
@@ -157,7 +159,7 @@ internal object VideoExportPlanner {
         val warnings = buildSet {
             addAll(sourceWarnings(facts))
             if (route.format.mimeType != facts.containerMimeType) add(EditWarning.FORMAT_CONVERSION)
-            if (route.videoMimeType != facts.videoMimeType || (reencoded && !reshaped && !startTrim && !sped)) add(EditWarning.VIDEO_REENCODED)
+            if (route.videoMimeType != facts.videoMimeType || toned || (reencoded && !reshaped && !startTrim && !sped)) add(EditWarning.VIDEO_REENCODED)
             if (route.audio == VideoAudioMode.TRANSCODED && (route.audioMimeType != facts.audioMimeType || !audioChanged)) {
                 add(EditWarning.AUDIO_REENCODED)
             }
@@ -173,7 +175,7 @@ internal object VideoExportPlanner {
             VideoPictures.JOINED -> max(copied, transcodeStaging(checkNotNull(bitrate), rangeUs))
             VideoPictures.REENCODED -> transcodeStaging(checkNotNull(bitrate), outputRangeUs, speed)
         }
-        val identity = !cropped && orientation.isIdentity && range.startMs == 0L && range.endMs >= facts.durationMs && !sped &&
+        val identity = !cropped && !toned && orientation.isIdentity && range.startMs == 0L && range.endMs >= facts.durationMs && !sped &&
             !(facts.audioMimeType != null && (edit.muted || edit.volume != VIDEO_FULL_VOLUME))
         val expectedPictures = sourceTimes?.takeIf { sped }?.let { times ->
             val shown = times.count { it >= startUs && it < (endUs ?: Long.MAX_VALUE) }

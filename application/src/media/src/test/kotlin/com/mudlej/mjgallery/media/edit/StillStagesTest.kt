@@ -149,7 +149,7 @@ class StillStagesTest {
             StillPipeline(base.copy(finish = EditFinish(1, 1, 1)), PixelSize(100, 80)).stages.map { it.slot })
         assertEquals(listOf(PictureSlot.TABLES), StillPipeline(base.copy(finish = EditFinish(1, 1, 1)), PixelSize(100, 80), false).stages.map { it.slot })
         assertTrue(PICTURE_STAGES.zipWithNext().all { (a, b) -> a.slot < b.slot })
-        assertTrue(STILL_BUILT_PARTS == setOf(EditPart.WARP, EditPart.DETAIL, EditPart.FINISH))
+        assertTrue(STILL_BUILT_PARTS == setOf(EditPart.WARP, EditPart.DETAIL, EditPart.FINISH, EditPart.HIDES, EditPart.MARKS))
     }
 
     @Test fun `per-pixel stages add almost nothing to the export memory and a halo is charged`() {

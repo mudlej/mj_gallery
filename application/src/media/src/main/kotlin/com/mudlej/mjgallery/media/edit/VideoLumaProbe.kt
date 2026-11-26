@@ -8,7 +8,8 @@ import android.media.MediaFormat
 internal class VideoLumaProbe(private val open: (MediaExtractor) -> Unit) {
     private class Luma(val width: Int, val height: Int, val values: ByteArray)
 
-    fun grids(timesUs: Collection<Long>, crop: EditCrop?, orientation: EditOrientation): Map<Long, DoubleArray> {
+    fun grids(timesUs: Collection<Long>, crop: EditCrop?, orientation: EditOrientation,
+        tone: ToneColor = ToneColor.IDENTITY): Map<Long, DoubleArray> {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         val grids = HashMap<Long, DoubleArray>()
@@ -18,6 +19,7 @@ internal class VideoLumaProbe(private val open: (MediaExtractor) -> Unit) {
             val format = extractor.getTrackFormat(track)
             extractor.selectTrack(track)
             val upright = EditOrientation(Math.floorMod(format.int(MediaFormat.KEY_ROTATION) ?: 0, 360) / 90 % 4)
+            val curve = VideoToneTable.lumaCurve(tone, format.int(MediaFormat.KEY_COLOR_RANGE) == MediaFormat.COLOR_RANGE_FULL)
             val name = MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(format)
             codec = (if (name != null) MediaCodec.createByCodecName(name) else MediaCodec.createDecoderByType(format.mime())).apply {
                 configure(format, null, null, 0)
@@ -38,7 +40,7 @@ internal class VideoLumaProbe(private val open: (MediaExtractor) -> Unit) {
                     from(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                     decodeTo(codec, extractor, target)
                 }
-                luma?.let { grids[target] = grid(it, upright, crop, orientation) }
+                luma?.let { grids[target] = grid(it, upright, crop, orientation, curve) }
             }
         } finally {
             codec?.let { runCatching { it.stop() }; runCatching { it.release() } }
@@ -102,7 +104,7 @@ internal class VideoLumaProbe(private val open: (MediaExtractor) -> Unit) {
         return null
     }
 
-    private fun grid(luma: Luma, upright: EditOrientation, crop: EditCrop?, orientation: EditOrientation): DoubleArray {
+    private fun grid(luma: Luma, upright: EditOrientation, crop: EditCrop?, orientation: EditOrientation, curve: IntArray?): DoubleArray {
         val region = crop?.let { EditGeometry.toSource(it, luma.width, luma.height, upright) } ?: EditCrop(0, 0, luma.width, luma.height)
         val left = region.left.coerceIn(0, luma.width - 1)
         val top = region.top.coerceIn(0, luma.height - 1)
@@ -112,7 +114,8 @@ internal class VideoLumaProbe(private val open: (MediaExtractor) -> Unit) {
         val counts = IntArray(GRID * GRID)
         for (y in top until bottom) for (x in left until right) {
             val cell = (y - top) * GRID / (bottom - top) * GRID + (x - left) * GRID / (right - left)
-            sums[cell] += (luma.values[y * luma.width + x].toInt() and 0xff).toDouble()
+            val value = luma.values[y * luma.width + x].toInt() and 0xff
+            sums[cell] += (curve?.get(value) ?: value).toDouble()
             counts[cell]++
         }
         val means = IntArray(GRID * GRID) { (if (counts[it] > 0) sums[it] / counts[it] * 1000 else 0.0).toInt() }

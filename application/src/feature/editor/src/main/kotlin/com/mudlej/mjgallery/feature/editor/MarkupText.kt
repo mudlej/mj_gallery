@@ -1,0 +1,148 @@
+package com.mudlej.mjgallery.feature.editor
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import com.mudlej.mjgallery.media.edit.MarkTextAlign
+import com.mudlej.mjgallery.media.edit.MarkTextBody
+import com.mudlej.mjgallery.media.edit.TextLook
+import com.mudlej.mjgallery.media.edit.TextMark
+import java.text.Bidi
+
+@Stable
+internal class MarkTextDraft(
+    private val editing: MutableState<Long?>,
+    val text: MutableState<String>,
+    val font: MutableState<MarkFont>,
+    val look: MutableState<TextLook>,
+    val align: MutableState<MarkTextAlign>,
+) {
+    val open: Boolean get() = editing.value != null
+    val id: Long? get() = editing.value?.takeIf { it != NEW }
+
+    fun open(mark: TextMark?, body: String = "") {
+        editing.value = mark?.id ?: NEW
+        text.value = body
+        if (mark != null) {
+            font.value = MarkFont.of(mark.font)
+            look.value = mark.look
+            align.value = mark.align
+        }
+    }
+
+    fun close() {
+        editing.value = null
+    }
+
+    private companion object {
+        const val NEW = -1L
+    }
+}
+
+@Composable
+internal fun rememberMarkTextDraft() = MarkTextDraft(
+    rememberSaveable { mutableStateOf<Long?>(null) },
+    rememberSaveable { mutableStateOf("") },
+    rememberSaveable { mutableStateOf(MarkFont.SANS) },
+    rememberSaveable { mutableStateOf(TextLook.PLAIN) },
+    rememberSaveable { mutableStateOf(MarkTextAlign.CENTER) },
+)
+
+internal fun typedRightToLeft(text: String, screenRightToLeft: Boolean): Boolean =
+    !Bidi(text, if (screenRightToLeft) Bidi.DIRECTION_DEFAULT_RIGHT_TO_LEFT else Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).baseIsLeftToRight()
+
+@Composable
+internal fun MarkTextDialog(markup: MarkupState) {
+    val draft = markup.text
+    if (!draft.open) return
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val locale = LocalConfiguration.current.locales[0].toLanguageTag()
+    AlertDialog(onDismissRequest = draft::close, title = { Text(stringResource(R.string.editor_text_title)) },
+        dismissButton = { TextButton(onClick = draft::close, modifier = Modifier.testTag("editor-text-cancel")) {
+            Text(stringResource(R.string.editor_text_cancel))
+        } },
+        confirmButton = {
+            TextButton(enabled = draft.text.value.isNotBlank(), modifier = Modifier.testTag("editor-text-ok"), onClick = {
+                val typed = draft.text.value.take(MarkTextBody.MAX_CHARS)
+                val body = MarkTextBody(typed, typedRightToLeft(typed, rtl), locale)
+                val editing = draft.id
+                val font = draft.font.value.key
+                val look = draft.look.value
+                val align = draft.align.value
+                draft.close()
+                markup.model.keepContent(body.encode()) { hash ->
+                    if (hash == null) return@keepContent
+                    val recipe = markup.model.state.value.recipe ?: return@keepContent
+                    val existing = editing?.let { id -> recipe.marks.firstOrNull { it.id == id } as? TextMark }
+                    if (existing != null) {
+                        markup.commit { MarkupEdits.replaced(it, existing.copy(body = hash, font = font, look = look, align = align)) }
+                    } else markup.add { id ->
+                        val crop = recipe.crop
+                        val centre = markup.view.fromPicture((crop.left + crop.right) / 2.0, (crop.top + crop.bottom) / 2.0)
+                        TextMark(id, hash, com.mudlej.mjgallery.media.edit.ImagePoint(centre.x.toFloat(), centre.y.toFloat()), TEXT_SIZE,
+                            markup.colour.argb, font, look, align)
+                    }
+                }
+            }) { Text(stringResource(R.string.editor_text_ok)) }
+        },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(draft.text.value, { draft.text.value = it.take(MarkTextBody.MAX_CHARS) },
+                    Modifier.fillMaxWidth().testTag("editor-text-field"), label = { Text(stringResource(R.string.editor_text_field)) },
+                    minLines = 2, maxLines = 5)
+                Text(stringResource(R.string.editor_text_font), style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MarkFont.entries.forEach { font ->
+                        FilterChip(selected = draft.font.value == font, onClick = { draft.font.value = font },
+                            modifier = Modifier.heightIn(min = 48.dp).semantics { role = Role.RadioButton }.testTag("editor-text-font-${font.name}"),
+                            label = { Text(stringResource(font.label), maxLines = 1) })
+                    }
+                }
+                Text(stringResource(R.string.editor_text_look), style = MaterialTheme.typography.labelLarge)
+                val looks = listOf(TextLook.PLAIN to R.string.editor_text_plain, TextLook.PLATE to R.string.editor_text_plate,
+                    TextLook.OUTLINE to R.string.editor_text_outline)
+                Choices(looks, draft.look.value, "editor-text-look") { draft.look.value = it }
+                Text(stringResource(R.string.editor_text_align), style = MaterialTheme.typography.labelLarge)
+                val aligns = listOf(MarkTextAlign.START to R.string.editor_text_start, MarkTextAlign.CENTER to R.string.editor_text_center,
+                    MarkTextAlign.END to R.string.editor_text_end)
+                Choices(aligns, draft.align.value, "editor-text-align") { draft.align.value = it }
+            }
+        })
+}
+
+@Composable
+private fun <T> Choices(options: List<Pair<T, Int>>, chosen: T, tag: String, onChoose: (T) -> Unit) {
+    val names = options.map { stringResource(it.second) }
+    SegmentRow(options.mapIndexed { index, (value, _) ->
+        Segment(names[index], "", "$tag-$value") { Text(names[index], maxLines = 1) }
+    }, options.indexOfFirst { it.first == chosen }, { onChoose(options[it].first) }, Modifier.fillMaxWidth())
+}
+
+private const val TEXT_SIZE = 0.06f

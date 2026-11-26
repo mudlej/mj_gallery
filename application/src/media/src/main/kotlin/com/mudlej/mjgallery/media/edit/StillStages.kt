@@ -81,12 +81,20 @@ internal interface BaseStage : PictureStage {
     val baseBytes: Long
     fun base(area: EditCrop): StageBase
     fun adopt(base: StageBase)
+
+    fun areaFor(rect: EditCrop): EditCrop = rect
+}
+
+internal interface LateBaseStage : BaseStage {
+    val adopted: StageBase?
 }
 
 internal interface PictureStageFactory {
     val slot: PictureSlot
 
     fun create(recipe: EditRecipe, picture: PixelSize): PictureStage?
+
+    fun create(recipe: EditRecipe, picture: PixelSize, inputs: StageInputs): PictureStage? = create(recipe, picture)
 
     fun key(recipe: EditRecipe): Any?
 
@@ -116,12 +124,11 @@ internal interface PictureGeometry {
 }
 
 internal val PICTURE_STAGES: List<PictureStageFactory> = listOf(NoiseStage, SharpnessStage, ClarityStage, ToneTablesStage, VignetteStage,
-    GrainStage).sortedBy { it.slot }
+    GrainStage, HideStage, MarksStage).sortedBy { it.slot }
 
 internal class StillPipeline(val picture: PixelSize, val stages: List<PictureStage>, tiles: Long = 0) {
-    constructor(recipe: EditRecipe, picture: PixelSize, finish: Boolean = true) : this(picture, factories(finish).mapNotNull {
-        it.create(recipe, picture)
-    }, factories(finish).sumOf { it.tiles(recipe, picture, picture.width) })
+    constructor(recipe: EditRecipe, picture: PixelSize, finish: Boolean = true, inputs: StageInputs = StageInputs.NONE) : this(picture,
+        factories(finish).mapNotNull { it.create(recipe, picture, inputs) }, factories(finish).sumOf { it.tiles(recipe, picture, picture.width) })
 
     val preColour: List<PictureStage> = stages.filter { it.slot.preColour }
     val colour: List<PictureStage> = stages.filter { !it.slot.preColour }
@@ -172,8 +179,12 @@ internal suspend fun runStages(stages: List<PictureStage>, pixels: IntArray, fra
             index++
             continue
         }
+        if (stage.waitsForBase) (stage as LateBaseStage).adopt(stage.base(stage.area).also {
+            it.collect(current, frame, inner)
+            it.complete()
+        })
         var end = index
-        while (end < stages.size && stages[end] !is NeighbourStage) end++
+        while (end < stages.size && stages[end] !is NeighbourStage && !(end > index && stages[end].waitsForBase)) end++
         val rows = stages.subList(index, end).map { it.on(frame) }
         val source = current.takeIf { it === copyFrom }
         val target = if (source != null) pixels else current
@@ -196,8 +207,10 @@ internal suspend fun runStages(stages: List<PictureStage>, pixels: IntArray, fra
 
 private const val BLOCK_PIXELS = 1 shl 14
 
+private val PictureStage.waitsForBase: Boolean get() = this is LateBaseStage && adopted == null
+
 internal fun prepareBases(pipeline: StillPipeline, source: IntArray, frame: StageFrame) {
-    for (stage in pipeline.bases) stage.adopt(wholeBase(stage, source, frame))
+    for (stage in pipeline.bases) if (stage !is LateBaseStage) stage.adopt(wholeBase(stage, source, frame))
 }
 
 internal fun wholeBase(stage: BaseStage, source: IntArray, frame: StageFrame): StageBase =

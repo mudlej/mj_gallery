@@ -29,4 +29,6 @@ internal val photoTools: List<PhotoTool> = listOf(
     lightTool,
     colourTool,
     detailTool,
+    markupTool,
+    hideTool,
 )

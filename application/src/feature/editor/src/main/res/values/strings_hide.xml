@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_tool_hide">Hide</string>
+    <string name="editor_hide_add_rectangle">Add a rectangle</string>
+    <string name="editor_hide_add_ellipse">Add an ellipse</string>
+    <string name="editor_hide_area">Area %1$s</string>
+    <string name="editor_hide_area_state">%1$s, %2$s</string>
+    <string name="editor_hide_empty">Add an area to hide part of the photo.</string>
+    <string name="editor_hide_redact">Redact</string>
+    <string name="editor_hide_pixelate">Pixelate</string>
+    <string name="editor_hide_blur">Blur</string>
+    <string name="editor_hide_rectangle">Rectangle</string>
+    <string name="editor_hide_ellipse">Ellipse</string>
+    <string name="editor_hide_make_rectangle">Make it a rectangle</string>
+    <string name="editor_hide_make_ellipse">Make it an ellipse</string>
+    <string name="editor_hide_earlier">Move back</string>
+    <string name="editor_hide_later">Bring forward</string>
+    <string name="editor_hide_delete">Delete area</string>
+    <string name="editor_hide_color">Colour</string>
+    <string name="editor_hide_black">Black</string>
+    <string name="editor_hide_grey">Grey</string>
+    <string name="editor_hide_white">White</string>
+    <string name="editor_hide_strength">Strength</string>
+    <string name="editor_hide_strength_decrease">Strength down one step</string>
+    <string name="editor_hide_strength_increase">Strength up one step</string>
+    <string name="editor_hide_note_copy">Save as copy keeps the original, with nothing hidden, where it is now.</string>
+    <string name="editor_hide_note_trash">Replace original moves the original, with nothing hidden, to Trash.</string>
+    <string name="editor_hide_note_checked">Only Redact is checked in the saved file. Pixelate and blur are not.</string>
+</resources>

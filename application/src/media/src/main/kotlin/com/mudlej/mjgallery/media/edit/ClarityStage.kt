@@ -42,6 +42,8 @@ internal object ClarityStage : PictureStageFactory {
 
         override fun base(area: EditCrop): StageBase = ClarityBase(grid, grid.cells(area, 0))
 
+        override fun areaFor(rect: EditCrop): EditCrop = grid.area(grid.cells(rect))
+
         override fun adopt(base: StageBase) {
             this.base = base as ClarityBase
         }

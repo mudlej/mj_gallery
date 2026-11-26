@@ -46,6 +46,8 @@ internal class EditSession<E : Any>(
         return store.put(id ?: begin() ?: return null, bytes)
     }
 
+    suspend fun content(hash: ContentHash): ByteArray? = store?.content(id ?: return null, hash)
+
     fun close(discard: Boolean) {
         val known = id
         if (known != null) store?.end(known, discard) else store?.sweep()

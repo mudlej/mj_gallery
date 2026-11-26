@@ -22,5 +22,7 @@ internal class PhotoEditSession(saved: SavedStateHandle, store: EditSessionStore
 
     suspend fun keep(bytes: ByteArray): ContentHash? = session.keep(bytes)
 
+    suspend fun content(hash: ContentHash): ByteArray? = session.content(hash)
+
     fun close(discard: Boolean) = session.close(discard)
 }

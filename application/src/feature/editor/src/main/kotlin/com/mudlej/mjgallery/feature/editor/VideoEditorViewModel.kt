@@ -22,6 +22,7 @@ import com.mudlej.mjgallery.media.edit.VIDEO_MAX_VOLUME
 import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import com.mudlej.mjgallery.media.edit.VideoEditSession
 import com.mudlej.mjgallery.media.edit.VideoRange
+import com.mudlej.mjgallery.media.edit.ToneColor
 import com.mudlej.mjgallery.media.edit.VideoSpeed
 import com.mudlej.mjgallery.media.edit.session.EditSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -250,6 +251,12 @@ class VideoEditorViewModel @Inject constructor(
         commit()
     }
 
+    fun setTone(field: ToneField, value: Int) = unlocked { state.value.recipe?.let { recipe -> toned(recipe, field, value)?.let(::live) } }
+
+    fun commitTone() = commit()
+
+    fun setWholeTone(tone: ToneColor) = unlocked { state.value.recipe?.takeIf { it.tone != tone }?.let { live(it.copy(tone = tone)) } }
+
     override fun rotateLeft() = unlocked { crop.rotateLeft() }
 
     override fun rotateRight() = unlocked { crop.rotateRight() }
@@ -317,6 +324,7 @@ class VideoEditorViewModel @Inject constructor(
         if (before?.kept != video.kept) current.setParts(video.kept)
         if (before?.muted != video.muted || before.volume != video.volume) current.setAudio(video.muted, video.volume)
         if (before?.speed != video.speed) current.setSpeed(video.speed)
+        if (previous?.tone != recipe.tone) current.setTone(recipe.tone)
     }
 
     private fun commit() {

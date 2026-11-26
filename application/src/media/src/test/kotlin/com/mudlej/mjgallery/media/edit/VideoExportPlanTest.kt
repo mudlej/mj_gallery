@@ -122,7 +122,6 @@ class VideoExportPlanTest {
         assertEquals(EditFailure.SOURCE_CHANGED, failure(recipe(end = 4001)))
         assertEquals(EditFailure.SOURCE_CHANGED, failure(recipe(crop = EditCrop(0, 0, 642, 360))))
         assertEquals(EditFailure.SOURCE_CHANGED, failure(recipe(crop = EditCrop(-2, 0, 320, 360))))
-        assertEquals(EditFailure.UNSUPPORTED, failure(EditRecipe(full, tone = ToneColor(exposure = 1), video = VideoEdit(0, 4000))))
     }
 
     @Test fun `the minimum length is two frames or one tenth of a second`() {

@@ -26,7 +26,6 @@ class VideoPartRefusalTest {
         val base = EditRecipe(EditCrop(0, 0, 640, 360), video = VideoEdit(listOf(VideoRange(0, 1_000), VideoRange(2_000, 3_000))))
         val frame = ImageRect(1f, 1f, 9f, 9f)
         listOf(
-            base.copy(tone = ToneColor(exposure = 10)),
             base.copy(warp = EditWarp(straighten = 5)),
             base.copy(detail = EditDetail(sharpness = 5)),
             base.copy(finish = EditFinish(vignette = 5)),

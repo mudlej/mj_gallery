@@ -65,7 +65,7 @@ data class VideoEdit(
 }
 
 internal fun videoRecipeRefusal(recipe: EditRecipe): EditError? =
-    if (!recipe.tone.isIdentity || recipe.parts.isNotEmpty()) EditError(EditFailure.UNSUPPORTED) else null
+    if (recipe.parts.isNotEmpty()) EditError(EditFailure.UNSUPPORTED) else null
 
 fun keptRanges(parts: List<VideoRange>): List<VideoRange> = buildList {
     for (part in parts) {
@@ -121,6 +121,8 @@ interface VideoEditSession : TrimPreview, AutoCloseable {
     fun setAudio(muted: Boolean, volume: Int)
 
     fun setSpeed(speed: VideoSpeed) = Unit
+
+    fun setTone(tone: ToneColor) = Unit
 
     suspend fun shownFrameUs(): Long? = null
 

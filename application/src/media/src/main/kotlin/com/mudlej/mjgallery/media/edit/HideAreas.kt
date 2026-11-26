@@ -1,0 +1,155 @@
+package com.mudlej.mjgallery.media.edit
+
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+object HideRules {
+    const val SHORT_CELLS = 8
+    const val LONG_CELLS = 32
+    const val MIN_CELL = 2.0
+    const val GROWTH = 3.0
+    const val STRENGTH_LIMIT = 100
+
+    fun cell(width: Double, height: Double, strength: Int): Double {
+        val least = max(max(min(width, height) / SHORT_CELLS, max(width, height) / LONG_CELLS), MIN_CELL)
+        return least * (1 + GROWTH * strength.coerceIn(0, STRENGTH_LIMIT) / STRENGTH_LIMIT)
+    }
+
+    fun count(length: Double, cell: Double): Int = max(1, floor(length / cell).toInt())
+}
+
+internal class HidePlace(val area: HideArea, source: PixelSize, private val warp: PictureWarp?) {
+    val left: Double = area.frame.left.toDouble().coerceIn(0.0, source.width.toDouble())
+    val top: Double = area.frame.top.toDouble().coerceIn(0.0, source.height.toDouble())
+    val right: Double = area.frame.right.toDouble().coerceIn(left, source.width.toDouble())
+    val bottom: Double = area.frame.bottom.toDouble().coerceIn(top, source.height.toDouble())
+    val width: Double get() = right - left
+    val height: Double get() = bottom - top
+    val empty: Boolean get() = width <= 0.0 || height <= 0.0
+    private val ellipse = area.shape == EditShape.ELLIPSE
+    private val cx = (left + right) / 2
+    private val cy = (top + bottom) / 2
+    private val ix = if (width > 0) 2 / width else 0.0
+    private val iy = if (height > 0) 2 / height else 0.0
+    private val m = warp?.inverse
+    val warped: Boolean get() = m != null
+    val color: Int = area.color or OPAQUE_BLACK
+
+    val bounds: PlaneBox = run {
+        if (warp == null) PlaneBox(left - 1, top - 1, right + 1, bottom + 1) else {
+            val corners = listOf(warp.toPicture(left, top), warp.toPicture(right, top), warp.toPicture(right, bottom), warp.toPicture(left, bottom))
+            PlaneBox(corners.minOf { it.x } - 1, corners.minOf { it.y } - 1, corners.maxOf { it.x } + 1, corners.maxOf { it.y } + 1)
+        }
+    }
+
+    fun inSource(x: Double, y: Double): Boolean {
+        if (empty) return false
+        if (!ellipse) return x >= left && x < right && y >= top && y < bottom
+        val u = (x - cx) * ix
+        val v = (y - cy) * iy
+        return u * u + v * v < 1.0
+    }
+
+    fun contains(x: Double, y: Double): Boolean {
+        val m = m ?: return inSource(x, y)
+        val w = m[6] * x + m[7] * y + m[8]
+        if (w <= PictureWarp.HORIZON) return false
+        return inSource((m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w)
+    }
+
+    fun sourceX(x: Double, y: Double): Double {
+        val m = m ?: return x
+        return (m[0] * x + m[1] * y + m[2]) / (m[6] * x + m[7] * y + m[8])
+    }
+
+    fun sourceY(x: Double, y: Double): Double {
+        val m = m ?: return y
+        return (m[3] * x + m[4] * y + m[5]) / (m[6] * x + m[7] * y + m[8])
+    }
+
+    fun source(x: Double, y: Double): PlanePoint? = if (warp == null) PlanePoint(x, y) else warp.toSource(x, y)
+
+    fun picture(x: Double, y: Double): PlanePoint = warp?.toPicture(x, y) ?: PlanePoint(x, y)
+
+    fun crossing(from: PlanePoint, to: PlanePoint): ClosedFloatingPointRange<Double>? {
+        if (empty) return null
+        val dx = to.x - from.x
+        val dy = to.y - from.y
+        if (!ellipse) {
+            var low = Double.NEGATIVE_INFINITY
+            var high = Double.POSITIVE_INFINITY
+            for ((p, d, a, b) in listOf(Clip(from.x, dx, left, right), Clip(from.y, dy, top, bottom))) {
+                if (d == 0.0) { if (p < a || p > b) return null; continue }
+                val u0 = (a - p) / d
+                val u1 = (b - p) / d
+                low = max(low, min(u0, u1))
+                high = min(high, max(u0, u1))
+            }
+            return if (low <= high) low..high else null
+        }
+        val px = (from.x - cx) * ix
+        val py = (from.y - cy) * iy
+        val qx = dx * ix
+        val qy = dy * iy
+        val a = qx * qx + qy * qy
+        val b = 2 * (px * qx + py * qy)
+        val c = px * px + py * py - 1
+        if (a == 0.0) return if (c <= 0) Double.NEGATIVE_INFINITY..Double.POSITIVE_INFINITY else null
+        val d = b * b - 4 * a * c
+        if (d < 0) return null
+        val root = kotlin.math.sqrt(d)
+        return (-b - root) / (2 * a)..(-b + root) / (2 * a)
+    }
+
+    private data class Clip(val p: Double, val d: Double, val a: Double, val b: Double)
+}
+
+data class PlaneBox(val left: Double, val top: Double, val right: Double, val bottom: Double)
+
+internal class HideGrid(val place: HidePlace) {
+    private val cell = HideRules.cell(place.width, place.height, place.area.strength)
+    val columns: Int = HideRules.count(place.width, cell)
+    val rows: Int = HideRules.count(place.height, cell)
+    private val sx = if (place.width > 0) columns / place.width else 0.0
+    private val sy = if (place.height > 0) rows / place.height else 0.0
+
+    val size: Int get() = columns * rows
+
+    fun index(x: Double, y: Double): Int {
+        val i = ((x - place.left) * sx).toInt().coerceIn(0, columns - 1)
+        val j = ((y - place.top) * sy).toInt().coerceIn(0, rows - 1)
+        return j * columns + i
+    }
+
+    fun u(x: Double): Double = (x - place.left) * sx - 0.5
+
+    fun v(y: Double): Double = (y - place.top) * sy - 0.5
+}
+
+internal class HideLayout(hides: List<HideArea>, val source: PixelSize, warp: PictureWarp?) {
+    val places: List<HidePlace> = hides.map { HidePlace(it, source, warp) }
+
+    fun top(x: Double, y: Double): Int {
+        for (index in places.indices.reversed()) if (places[index].contains(x, y)) return index
+        return -1
+    }
+
+    fun columns(place: HidePlace, frame: StageFrame, from: Int, to: Int): IntRange {
+        val first = max(from, floor((place.bounds.left - frame.left) / frame.stepX - 1).toInt())
+        val last = min(to, ceil((place.bounds.right - frame.left) / frame.stepX + 1).toInt())
+        return first until last
+    }
+
+    fun rows(place: HidePlace, frame: StageFrame, from: Int, to: Int): IntRange {
+        val first = max(from, floor((place.bounds.top - frame.top) / frame.stepY - 1).toInt())
+        val last = min(to, ceil((place.bounds.bottom - frame.top) / frame.stepY + 1).toInt())
+        return first until last
+    }
+
+    companion object {
+        fun of(recipe: EditRecipe, source: PixelSize): HideLayout =
+            HideLayout(recipe.hides, source, PictureWarp.of(recipe.warp, source.width, source.height))
+    }
+}

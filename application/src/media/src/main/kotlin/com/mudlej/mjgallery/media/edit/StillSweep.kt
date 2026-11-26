@@ -62,14 +62,18 @@ internal class StillSweep(private val pipeline: StillPipeline, private val crop:
     }
 
     suspend fun prepare(source: SweepSource, bands: (area: EditCrop, halo: Int) -> List<EditCrop>, chunks: (EditCrop) -> List<EditCrop>) {
+        val late = pipeline.bases.filterIsInstance<LateBaseStage>()
         for (stage in pipeline.bases) {
-            val base = stage.base(stage.area)
-            for (band in bands(stage.area, 0)) {
+            val area = if (stage is LateBaseStage) stage.area else late.fold(stage.area) { area, later -> union(area, stage.areaFor(later.area)) }
+            val base = stage.base(area)
+            val before = if (stage is LateBaseStage) pipeline.stages.takeWhile { it !== stage } else emptyList()
+            val halo = StillPipeline.halo(before, 1.0)
+            for (band in bands(area, halo)) {
                 currentCoroutineContext().ensureActive()
-                source.region(geometry.sourceArea(band)).use { region ->
+                source.region(geometry.sourceArea(grown(band, halo))).use { region ->
                     for (part in chunks(band)) {
                         currentCoroutineContext().ensureActive()
-                        val pixels = run(region, part, emptyList(), 0)
+                        val pixels = run(region, part, before, halo)
                         base.collect(pixels, StageFrame.exact(part, picture, crop), EditCrop(0, 0, part.width, part.height))
                     }
                 }
@@ -78,6 +82,8 @@ internal class StillSweep(private val pipeline: StillPipeline, private val crop:
             stage.adopt(base)
         }
     }
+
+    private fun union(a: EditCrop, b: EditCrop) = EditCrop(min(a.left, b.left), min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom))
 
     private fun grown(rect: EditCrop, by: Int): EditCrop = if (by == 0) rect else
         EditCrop(max(0, rect.left - by), max(0, rect.top - by), min(picture.width, rect.right + by), min(picture.height, rect.bottom + by))

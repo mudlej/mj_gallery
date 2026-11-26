@@ -35,6 +35,7 @@ internal object VideoEditedItems {
                     is VideoEffectStep.Rotate ->
                         ScaleAndRotateTransformation.Builder().setRotationDegrees(step.counterClockwiseDegrees.toFloat()).build()
                     is VideoEffectStep.Size -> Presentation.createForWidthAndHeight(step.width, step.height, Presentation.LAYOUT_STRETCH_TO_FIT)
+                    is VideoEffectStep.Tone -> VideoToneTable.effect(step.tone)
                 })
             }
         }

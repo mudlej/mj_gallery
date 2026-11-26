@@ -24,6 +24,7 @@ import androidx.media3.extractor.TrackOutput
 import java.io.EOFException
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -51,20 +52,41 @@ internal object VideoFrameDecoder {
             while (!output.prepared()) {
                 if (!reader.step() || reader.used > READ_BUDGET) return null
             }
-            output.samples.clear()
             val seekMap = checkNotNull(output.seekMap)
-            if (fromStart || !seekMap.isSeekable) reader.restart(0, 0) else {
-                val points = (seekMap as? TrackAwareSeekMap)?.getSeekPoints(frameUs, output.videoId) ?: seekMap.getSeekPoints(frameUs)
-                reader.restart(points.first.position, frameUs)
+            fun start() {
+                output.samples.clear()
+                if (fromStart || !seekMap.isSeekable) reader.restart(0, 0) else {
+                    val points = (seekMap as? TrackAwareSeekMap)?.getSeekPoints(frameUs, output.videoId) ?: seekMap.getSeekPoints(frameUs)
+                    reader.restart(points.first.position, frameUs)
+                }
+                output.discardPartial()
             }
-            output.discardPartial()
-            return decode(checkNotNull(output.format), frameUs) next@{
+            val next: () -> Sample? = next@{
                 while (output.samples.isEmpty()) if (!reader.step()) return@next null
                 output.samples.removeFirst()
             }
+            start()
+            val target = nearest(frameUs, next) ?: return null
+            start()
+            return decode(checkNotNull(output.format), target, next)
         } finally {
             runCatching { extractor.release() }
         }
+    }
+
+    private fun nearest(frameUs: Long, next: () -> Sample?): Long? {
+        var best: Long? = null
+        var started = false
+        var keysPast = 0
+        while (keysPast < KEYS_PAST) {
+            val sample = next() ?: break
+            if (!started && !sample.key) continue
+            started = true
+            if (sample.key && sample.timeUs > frameUs) keysPast++
+            if (best == null || abs(sample.timeUs - frameUs) < abs(best - frameUs)) best = sample.timeUs
+            if (best == frameUs) break
+        }
+        return best
     }
 
     private fun decode(format: Format, frameUs: Long, next: () -> Sample?): DecodedFrame? {

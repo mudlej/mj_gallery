@@ -143,4 +143,20 @@ class LooksTest {
         assertEquals(150, half.frame.width)
         assertEquals(2.0, half.frame.stepX)
     }
+
+    @Test fun `thumbnails of a recipe with hide areas and markup still render at the requested size`() = runBlocking {
+        val width = 240
+        val height = 180
+        val source = StillGoldenCases.photo(width, height, 6)
+        val crop = EditCrop(0, 0, width, height)
+        val hides = listOf(HideArea(1, EditShape.RECTANGLE, ImageRect(20f, 20f, 120f, 100f), HideStyle.REDACT),
+            HideArea(2, EditShape.ELLIPSE, ImageRect(60f, 40f, 200f, 160f), HideStyle.BLUR, 30),
+            HideArea(3, EditShape.RECTANGLE, ImageRect(130f, 10f, 230f, 90f), HideStyle.PIXELATE, 10))
+        val marks = listOf(ShapeMark(4, EditShape.RECTANGLE, ImageRect(30f, 30f, 150f, 130f), 0.02f, -1))
+        val base = LookBase.of(source, width, height, PixelSize(width, height), crop, 64)
+        for (look in Looks.all) {
+            val recipe = Looks.apply(EditRecipe(crop, hides = hides, marks = marks), look, 100) { 5 }
+            assertEquals(64 * 64, base.render(recipe).size, look.toString())
+        }
+    }
 }

@@ -59,6 +59,7 @@ import com.mudlej.mjgallery.library.EditCommitFailure
 import com.mudlej.mjgallery.library.EditCommitMode
 import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditWarning
+import com.mudlej.mjgallery.media.edit.HideStyle
 import com.mudlej.mjgallery.media.edit.VideoSavePlan
 import com.mudlej.mjgallery.media.edit.videoFormatName
 
@@ -90,6 +91,7 @@ internal class SaveFacts(
     val location: ReplaceLocation = ReplaceLocation.NONE,
     val metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP,
     val output: VideoSavePlan? = null,
+    val hidden: Set<HideStyle> = emptySet(),
 )
 
 @Composable
@@ -232,6 +234,7 @@ private fun EditorCommitSheet(facts: SaveFacts, actions: CommitActions) {
                     }
                 }
             }
+            HideSaveNote(facts)
             MetadataSwitch(facts.metadata, actions::setMetadata)
             val copyOnly = facts.replace == ReplaceOffer.CopyOnly
             CommitButtons(Modifier.fillMaxWidth()) {

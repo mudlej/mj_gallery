@@ -1,0 +1,42 @@
+package com.mudlej.mjgallery.media.edit
+
+import kotlin.math.max
+import kotlin.math.min
+
+internal object MarkGainMap {
+    const val REACH = 2.0
+
+    fun neutralise(map: GainPlane, picture: PixelSize, recipe: EditRecipe, set: MarkSet, neutral: Int) {
+        if (recipe.marks.isEmpty()) return
+        val sx = map.width.toDouble() / picture.width
+        val sy = map.height.toDouble() / picture.height
+        val space = MarkSpace { x, y -> PlanePoint(x * sx - 0.5, y * sy - 0.5) }
+        val mask = IntArray(map.width * map.height)
+        val cover = MarkRaster.Cover()
+        for (mark in recipe.marks) {
+            if (mark is TextMark) {
+                val extent = set.texts[mark.body]?.second ?: continue
+                val box = TextPlacement.of(mark, extent, picture, space).bounds()
+                val grow = REACH.toInt()
+                for (y in max(0, box[1] - grow) until min(map.height, box[3] + grow)) {
+                    java.util.Arrays.fill(mask, y * map.width + max(0, box[0] - grow), y * map.width + max(max(0, box[0] - grow),
+                        min(map.width, box[2] + grow)), -1)
+                }
+                continue
+            }
+            val points = if (mark is StrokeMark) set.points[mark.points] ?: continue else null
+            val extent = MarkShapes.extent(mark) ?: continue
+            val width = when (mark) {
+                is StrokeMark -> mark.width
+                is LineMark -> mark.width
+                is ShapeMark -> mark.width
+                else -> 0f
+            }
+            val centre = PlanePoint((extent.left + extent.right) / 2.0, (extent.top + extent.bottom) / 2.0)
+            val shape = MarkShapes.shape(MarkShapes.lines(mark, picture, points), MarkShapes.widthPixels(width, picture), centre, space,
+                -1, MarkRaster.ONE, grow = REACH)
+            MarkRaster.paint(shape, mask, map.width, 0, map.height, cover)
+        }
+        for (i in 0 until map.width * map.height) if (mask[i] != 0) map.pixels[i] = neutral
+    }
+}

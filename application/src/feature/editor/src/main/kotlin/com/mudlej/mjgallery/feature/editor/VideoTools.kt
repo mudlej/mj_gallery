@@ -28,4 +28,7 @@ internal val videoTools: List<VideoTool> = listOf(
     videoCropTool,
     videoAudioTool,
     videoSpeedTool,
+    videoLooksTool,
+    videoLightTool,
+    videoColourTool,
 )

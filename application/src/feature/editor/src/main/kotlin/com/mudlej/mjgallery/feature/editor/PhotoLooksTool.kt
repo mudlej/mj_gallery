@@ -122,7 +122,7 @@ private fun LooksPanel(recipe: EditRecipe, recent: List<LookChoice>, choose: (Lo
 }
 
 @Composable
-private fun LookItem(look: Look, thumbnail: Bitmap?, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+internal fun LookItem(look: Look, thumbnail: Bitmap?, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(12.dp)
     Column(modifier.width(ITEM_WIDTH).clip(shape).selectable(selected, role = Role.RadioButton, onClick = onClick)
@@ -170,7 +170,7 @@ private fun StrengthRow(chosen: LookChoice?, choose: (LookChoice) -> Unit, model
     }
 }
 
-private val Look.label: Int
+internal val Look.label: Int
     @StringRes get() = LOOK_LABELS.getValue(id)
 
 private val LOOK_LABELS = mapOf(

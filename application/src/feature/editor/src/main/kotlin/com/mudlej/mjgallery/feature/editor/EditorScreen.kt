@@ -101,7 +101,8 @@ fun EditorRoute(model: EditorViewModel, onClose: (EditorResult?) -> Unit) {
             EditorLoad.Ready -> EditorWorkspace(state, preview, model, controls)
         }
     }
-    EditorCommitUi(state.commit, state.source?.let { SaveFacts(state.plan?.warnings ?: it.warnings, state.replace, video = false, state.replaceLocation, state.metadata) },
+    EditorCommitUi(state.commit, state.source?.let { SaveFacts(state.plan?.warnings ?: it.warnings, state.replace, video = false, state.replaceLocation, state.metadata,
+        hidden = state.recipe?.hides.orEmpty().map { hide -> hide.style }.toSet()) },
         state.confirmingDiscard, model)
 }
 
@@ -133,11 +134,13 @@ internal fun EditorShell(exit: EditorExit?, message: EditorMessage?, history: Hi
             EditorMessage.FRAME_SAVED -> R.string.editor_frame_saved
             EditorMessage.FRAME_SAVED_HDR -> R.string.editor_frame_saved_hdr
             EditorMessage.FRAME_FAILED -> R.string.editor_frame_failed
+            EditorMessage.MARK_NOT_KEPT -> R.string.editor_mark_not_kept
         })
         val length = when (shown) {
             EditorMessage.EDITS_NOT_RESTORED, EditorMessage.FRAME_SAVED_HDR -> MessageLength.LONG
             EditorMessage.EXPORT_CANCELLED, EditorMessage.FRAME_SAVED -> MessageLength.SHORT
-            EditorMessage.CONSENT_DENIED, EditorMessage.CONSENT_UNAVAILABLE, EditorMessage.FRAME_FAILED -> MessageLength.MEDIUM
+            EditorMessage.CONSENT_DENIED, EditorMessage.CONSENT_UNAVAILABLE, EditorMessage.FRAME_FAILED,
+            EditorMessage.MARK_NOT_KEPT -> MessageLength.MEDIUM
         }
         messages.launch { snackbar.show(text, length) }
         onMessageShown()
