@@ -31,12 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.LeadingIconTab
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -75,9 +70,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mudlej.mjgallery.design.MessageLength
 import com.mudlej.mjgallery.design.MjOverflowItem
 import com.mudlej.mjgallery.design.MjOverflowMenu
+import com.mudlej.mjgallery.design.MjSnackbarHost
 import com.mudlej.mjgallery.design.MjTooltip
+import com.mudlej.mjgallery.design.show
 import kotlinx.coroutines.launch
 
 @Composable
@@ -103,7 +101,8 @@ fun EditorRoute(model: EditorViewModel, onClose: (EditorResult?) -> Unit) {
             EditorLoad.Ready -> EditorWorkspace(state, preview, model, controls)
         }
     }
-    EditorCommitUi(state.commit, state.source?.let { SaveFacts(state.plan?.warnings ?: it.warnings, state.replace, video = false, state.replaceLocation, state.metadata) },
+    EditorCommitUi(state.commit, state.source?.let { SaveFacts(state.plan?.warnings ?: it.warnings, state.replace, video = false, state.replaceLocation, state.metadata,
+        hidden = state.recipe?.hides.orEmpty().map { hide -> hide.style }.toSet()) },
         state.confirmingDiscard, model)
 }
 
@@ -132,9 +131,19 @@ internal fun EditorShell(exit: EditorExit?, message: EditorMessage?, history: Hi
             EditorMessage.CONSENT_UNAVAILABLE -> R.string.editor_consent_unavailable
             EditorMessage.EXPORT_CANCELLED -> R.string.editor_export_cancelled
             EditorMessage.EDITS_NOT_RESTORED -> R.string.editor_edits_not_restored
+            EditorMessage.FRAME_SAVED -> R.string.editor_frame_saved
+            EditorMessage.FRAME_SAVED_HDR -> R.string.editor_frame_saved_hdr
+            EditorMessage.FRAME_FAILED -> R.string.editor_frame_failed
+            EditorMessage.MARK_NOT_KEPT -> R.string.editor_mark_not_kept
+            EditorMessage.PREVIEW_FAILED -> R.string.editor_preview_failed
         })
-        val duration = if (shown == EditorMessage.EDITS_NOT_RESTORED) SnackbarDuration.Long else SnackbarDuration.Short
-        messages.launch { snackbar.showSnackbar(text, duration = duration) }
+        val length = when (shown) {
+            EditorMessage.EDITS_NOT_RESTORED, EditorMessage.FRAME_SAVED_HDR -> MessageLength.LONG
+            EditorMessage.EXPORT_CANCELLED, EditorMessage.FRAME_SAVED -> MessageLength.SHORT
+            EditorMessage.CONSENT_DENIED, EditorMessage.CONSENT_UNAVAILABLE, EditorMessage.FRAME_FAILED,
+            EditorMessage.MARK_NOT_KEPT, EditorMessage.PREVIEW_FAILED -> MessageLength.MEDIUM
+        }
+        messages.launch { snackbar.show(text, length) }
         onMessageShown()
     }
     var announcement by remember { mutableStateOf("") }
@@ -161,7 +170,7 @@ internal fun EditorShell(exit: EditorExit?, message: EditorMessage?, history: Hi
             liveRegion = LiveRegionMode.Polite
             contentDescription = announcement
         })
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        MjSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -192,7 +201,7 @@ private fun EditorWorkspace(state: EditorState, preview: EditorPreview?, model: 
                 model::requestSave, showOriginal) { showOriginal = it }
             val previewPane: @Composable (Modifier) -> Unit = { modifier ->
                 EditorPreviewPane(state, preview, showOriginal, active.wholePicture, { display, crop -> active.Overlay(display, crop) },
-                    modifier)
+                    modifier) { model.viewArea(it?.area, it?.width ?: 0, it?.height ?: 0) }
             }
             val panel: @Composable (Modifier) -> Unit = { modifier ->
                 EditorPanel(state.tool, modifier) { active.Panel() }
@@ -262,25 +271,7 @@ private fun BarAction(icon: ImageVector, label: String, enabled: Boolean, onClic
 
 internal class ToolTab(val label: String, val icon: ImageVector)
 
-@Composable
-internal fun EditorToolTabs(tabs: List<ToolTab>, selected: Int, onSelect: (Int) -> Unit) {
-    PrimaryTabRow(selectedTabIndex = selected, containerColor = Color.Black, divider = {}, modifier = Modifier.testTag("editor-tools")) {
-        val stacked = LocalDensity.current.fontScale > STACKED_TABS_FONT
-        tabs.forEachIndexed { index, tab ->
-            val text: @Composable () -> Unit = { Text(tab.label, textAlign = TextAlign.Center, maxLines = 1, softWrap = false) }
-            val icon: @Composable () -> Unit = { Icon(tab.icon, null) }
-            val active = MaterialTheme.colorScheme.primary
-            val idle = MaterialTheme.colorScheme.onSurfaceVariant
-            if (stacked) Tab(selected = index == selected, onClick = { onSelect(index) }, selectedContentColor = active,
-                unselectedContentColor = idle, text = text, icon = icon)
-            else LeadingIconTab(selected = index == selected, onClick = { onSelect(index) }, selectedContentColor = active,
-                unselectedContentColor = idle, text = text, icon = icon)
-        }
-    }
-}
-
 private const val PANEL_SHARE = 0.4f
 private const val LARGE_FONT = 1.5f
-private const val STACKED_TABS_FONT = 1.3f
 
 private const val ANNOUNCEMENT_TOGGLE = "\u200B"

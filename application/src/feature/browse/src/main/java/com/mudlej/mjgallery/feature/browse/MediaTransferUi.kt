@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mudlej.mjgallery.design.MessageLength
+import com.mudlej.mjgallery.design.show
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.library.*
 import java.text.NumberFormat
@@ -156,7 +158,7 @@ fun MediaTransferFeedback(model: MediaTransferViewModel, hostConsent: Boolean = 
             val number = NumberFormat.getIntegerInstance(locale).format(count)
             val message = context.resources.getQuantityString(if (op.kind == TransferKind.COPY)
                 R.plurals.browse_transfer_copied else R.plurals.browse_transfer_moved, count, number)
-            feedbackScope.launch { snackbar?.showSnackbar(message) }
+            feedbackScope.launch { snackbar?.show(message, MessageLength.SHORT) }
         }
     }
 

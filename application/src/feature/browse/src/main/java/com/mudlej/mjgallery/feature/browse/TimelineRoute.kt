@@ -8,6 +8,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
+import com.mudlej.mjgallery.design.MessageLength
+import com.mudlej.mjgallery.design.MjSnackbarHost
+import com.mudlej.mjgallery.design.show
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.preferences.MediaGridSurface
 import com.mudlej.mjgallery.preferences.MediaSortSurface
@@ -19,7 +22,6 @@ import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -203,7 +205,7 @@ fun TimelineRoute(
             model.updateGridColumns(profile, choice).also { result ->
                 if (result == TimelineGridPreferenceWriteResult.FAILED) {
                     scope.launch {
-                        snackbar.showSnackbar(preferenceUpdateFailed)
+                        snackbar.show(preferenceUpdateFailed, MessageLength.MEDIUM)
                     }
                 }
             }
@@ -292,7 +294,7 @@ fun TimelineRoute(
             } ?: TimelineChrome(sort = sort, onSearch = onOpenSearch),
         )
         Box(Modifier.fillMaxSize()) {
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+            MjSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
     }
     albumDetails?.let { AlbumDetailsSheet(it) }

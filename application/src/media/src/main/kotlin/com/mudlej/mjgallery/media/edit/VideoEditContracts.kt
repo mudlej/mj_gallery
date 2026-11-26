@@ -7,28 +7,75 @@ import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 
 const val VIDEO_FULL_VOLUME = 100
 const val VIDEO_MAX_VOLUME = 200
 
-data class VideoEdit(
-    val trimStartMs: Long,
-    val trimEndMs: Long,
-    val muted: Boolean = false,
-    val volume: Int = VIDEO_FULL_VOLUME,
-) {
+const val VIDEO_MAX_PARTS = 20
+
+data class VideoRange(val startMs: Long, val endMs: Long) {
     init {
-        require(trimStartMs >= 0 && trimEndMs > trimStartMs && volume in 0..VIDEO_MAX_VOLUME)
+        require(startMs >= 0 && endMs > startMs)
     }
 
-    val lengthMs: Long get() = trimEndMs - trimStartMs
-
-    fun isIdentity(durationMs: Long) =
-        trimStartMs == 0L && trimEndMs == durationMs && !muted && volume == VIDEO_FULL_VOLUME
+    val lengthMs: Long get() = endMs - startMs
 }
 
-fun minimumTrimMs(frameDurationMs: Double): Long = max(100L, ceil(2 * frameDurationMs).toLong())
+@JvmInline
+value class VideoSpeed(val hundredths: Int) {
+    init {
+        require(hundredths in STEPS)
+    }
+
+    val factor: Double get() = hundredths / 100.0
+
+    fun outputUs(sourceUs: Long): Long = if (hundredths == 100) sourceUs else floor(sourceUs * 100.0 / hundredths).toLong()
+
+    companion object {
+        val STEPS = listOf(25, 50, 75, 100, 125, 150, 200, 300, 400)
+        val NORMAL = VideoSpeed(100)
+    }
+}
+
+data class VideoEdit(
+    val parts: List<VideoRange>,
+    val muted: Boolean = false,
+    val volume: Int = VIDEO_FULL_VOLUME,
+    val speed: VideoSpeed = VideoSpeed.NORMAL,
+) {
+    constructor(trimStartMs: Long, trimEndMs: Long, muted: Boolean = false, volume: Int = VIDEO_FULL_VOLUME) :
+        this(listOf(VideoRange(trimStartMs, trimEndMs)), muted, volume)
+
+    init {
+        require(parts.size in 1..VIDEO_MAX_PARTS && parts.zipWithNext().all { (a, b) -> a.endMs <= b.startMs } &&
+            volume in 0..VIDEO_MAX_VOLUME)
+    }
+
+    val trimStartMs: Long get() = parts.first().startMs
+    val trimEndMs: Long get() = parts.last().endMs
+
+    val lengthMs: Long get() = parts.sumOf { it.lengthMs }
+
+    val kept: List<VideoRange> get() = keptRanges(parts)
+
+    fun isIdentity(durationMs: Long) =
+        kept.singleOrNull() == VideoRange(0, durationMs) && !muted && volume == VIDEO_FULL_VOLUME && speed == VideoSpeed.NORMAL
+}
+
+internal fun videoRecipeRefusal(recipe: EditRecipe): EditError? =
+    if (recipe.parts.isNotEmpty()) EditError(EditFailure.UNSUPPORTED) else null
+
+fun keptRanges(parts: List<VideoRange>): List<VideoRange> = buildList {
+    for (part in parts) {
+        val last = lastOrNull()
+        if (last != null && last.endMs >= part.startMs) set(lastIndex, VideoRange(last.startMs, maxOf(last.endMs, part.endMs))) else add(part)
+    }
+}
+
+fun minimumTrimMs(frameDurationMs: Double, speed: VideoSpeed = VideoSpeed.NORMAL): Long =
+    max(ceil(100 * speed.factor).toLong(), ceil(2 * frameDurationMs).toLong())
 
 data class VideoSource(
     val width: Int,
@@ -42,7 +89,8 @@ data class VideoSource(
 
 enum class VideoPictures { COPIED, JOINED, REENCODED }
 
-data class VideoSavePlan(val warnings: Set<EditWarning>, val mimeType: String, val videoMimeType: String, val audioMimeType: String?)
+data class VideoSavePlan(val warnings: Set<EditWarning>, val mimeType: String, val videoMimeType: String, val audioMimeType: String?,
+    val frameRate: Int? = null)
 
 fun videoFormatName(mimeType: String): String = when (mimeType.lowercase()) {
     "video/mp4" -> "MP4"
@@ -66,9 +114,17 @@ interface VideoEditSession : TrimPreview, AutoCloseable {
     val source: VideoSource
     override val durationMs: Long get() = source.durationMs
 
-    fun setRange(startMs: Long, endMs: Long)
+    fun setParts(parts: List<VideoRange>)
+
+    fun setRange(startMs: Long, endMs: Long) = setParts(listOf(VideoRange(startMs, endMs)))
 
     fun setAudio(muted: Boolean, volume: Int)
+
+    fun setSpeed(speed: VideoSpeed) = Unit
+
+    fun setTone(tone: ToneColor) = Unit
+
+    suspend fun shownFrameUs(): Long? = null
 
     suspend fun suspendForExport()
 
@@ -94,6 +150,9 @@ interface VideoEditEngine {
     suspend fun planSave(item: MediaTile, recipe: EditRecipe) = planSave(EditSubject.Library(item), recipe)
     suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy, onProgress: (Int?) -> Unit) =
         export(EditSubject.Library(item), recipe, metadata, onProgress)
+
+    suspend fun exportFrame(subject: EditSubject, recipe: EditRecipe, frameUs: Long): Either<EditError, StagedFrame> =
+        Either.Left(EditError(EditFailure.UNSUPPORTED))
 
     suspend fun discard(staged: StagedEdit)
 }

@@ -104,6 +104,8 @@ enum class EditWarning {
     LOCATION_NOT_KEPT,
     TRANSPARENCY_AS_PNG,
     TRANSPARENCY_NOT_KEPT,
+    SPEED_REENCODED,
+    FRAMES_DROPPED,
 }
 
 data class StillSource(
@@ -154,8 +156,22 @@ interface StillEditSession : AutoCloseable {
     val source: StillSource
     val original: Bitmap
 
-    suspend fun render(tone: ToneColor): Bitmap
+    suspend fun render(recipe: EditRecipe, finish: Boolean = true): Bitmap
+
+    suspend fun renderDraft(recipe: EditRecipe, finish: Boolean = true): Bitmap = render(recipe, finish)
+
+    suspend fun renderArea(recipe: EditRecipe, area: EditCrop, width: Int, height: Int, finish: Boolean = true): StillAreaView? = null
+
+    fun leaveArea() = Unit
+
+    suspend fun renderLooks(recipe: EditRecipe, looks: List<EditRecipe>, side: Int): List<Bitmap> = emptyList()
+
+    fun useContents(contents: EditContents) = Unit
 }
+
+class StillAreaView(val area: EditCrop, val bitmap: Bitmap, val original: Bitmap)
+
+fun stillPreviewKey(recipe: EditRecipe, finish: Boolean): Any = StillPipeline.key(recipe, finish)
 
 interface StillEditEngine {
     fun supports(mimeType: String): Boolean
@@ -171,6 +187,10 @@ interface StillEditEngine {
     suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy,
         output: StillOutputChoice = StillOutputChoice.PLANNED, onProgress: (Int?) -> Unit = {}) =
         export(EditSubject.Library(item), recipe, metadata, output, onProgress)
+
+    suspend fun export(subject: EditSubject, recipe: EditRecipe, contents: EditContents, metadata: EditMetadataPolicy,
+        output: StillOutputChoice = StillOutputChoice.PLANNED, onProgress: (Int?) -> Unit = {}): Either<EditError, StagedEdit> =
+        export(subject, recipe, metadata, output, onProgress)
 
     suspend fun discard(staged: StagedEdit)
 }

@@ -10,7 +10,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,7 +17,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mudlej.mjgallery.design.MessageLength
 import com.mudlej.mjgallery.design.MjRootLayoutRegion
+import com.mudlej.mjgallery.design.MjSnackbarHost
+import com.mudlej.mjgallery.design.show
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.library.MediaAccessKind
 import com.mudlej.mjgallery.library.permissionsForMediaAccessRequest
@@ -111,7 +113,7 @@ fun AlbumsRoute(
                     when (preferenceStore.updateMediaGridDensity(MediaGridSurface.ALBUMS, profile, density)) {
                         is Either.Right -> TimelineGridPreferenceWriteResult.SAVED
                         is Either.Left -> {
-                            scope.launch { snackbar.showSnackbar(writeFailed) }
+                            scope.launch { snackbar.show(writeFailed, MessageLength.MEDIUM) }
                             TimelineGridPreferenceWriteResult.FAILED
                         }
                     }
@@ -125,13 +127,13 @@ fun AlbumsRoute(
                             CollectionLayout.LIST -> CollectionLayout.GRID
                         }
                         if (preferenceStore.updateAlbumsLayout(next) is Either.Left) {
-                            snackbar.showSnackbar(writeFailed)
+                            snackbar.show(writeFailed, MessageLength.MEDIUM)
                         }
                     }
                 }
             },
         )
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        MjSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
     AlbumDetailsSheet(details)
     val hiding = hideRequest

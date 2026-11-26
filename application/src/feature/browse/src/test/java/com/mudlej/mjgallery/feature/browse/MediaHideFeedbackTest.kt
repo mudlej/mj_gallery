@@ -124,7 +124,7 @@ class MediaHideFeedbackTest {
     }
 
     @Test
-    fun `an album hide and a hide that closed the viewer offer the tip too`() {
+    fun `a hide made elsewhere and a hide that closed the viewer offer the tip too`() {
         val requests = HideTipRequests()
         val model = MediaHideViewModel(Hidden(), TipStore(AppPreferences(hideTipShown = 2)), requests)
         val tips = collect(model.tips)
@@ -138,24 +138,26 @@ class MediaHideFeedbackTest {
     }
 
     @Test
-    fun `an album hide offers the tip on success and only the failure otherwise`() {
+    fun `an album hide says where the album went on success, even with the tip turned off, and only the failure otherwise`() {
         val album = AlbumId("external_primary", "Pictures/Trips/")
         val hidden = Hidden()
-        val model = MediaHideViewModel(hidden, TipStore())
+        val model = MediaHideViewModel(hidden, TipStore(AppPreferences(hideTipEnabled = false)))
         val tips = collect(model.tips)
+        val albums = collect(model.albumHidden)
         val failures = collect(model.hideFailed)
         model.hideAlbum(album)
         assertEquals(listOf(album), hidden.albums)
-        assertEquals(listOf(HideTip(false)), tips.values)
+        assertEquals(1, albums.values.size)
+        assertTrue(tips.values.isEmpty())
         assertTrue(failures.values.isEmpty())
 
         val failing = MediaHideViewModel(Hidden(fail = true), TipStore())
-        val failedTips = collect(failing.tips)
+        val failedAlbums = collect(failing.albumHidden)
         val failed = collect(failing.hideFailed)
         failing.hideAlbum(album)
         assertEquals(1, failed.values.size)
-        assertTrue(failedTips.values.isEmpty())
-        listOf(tips, failures, failedTips, failed).forEach { it.stop() }
+        assertTrue(failedAlbums.values.isEmpty())
+        listOf(tips, albums, failures, failedAlbums, failed).forEach { it.stop() }
         model.viewModelScope.cancel()
         failing.viewModelScope.cancel()
     }

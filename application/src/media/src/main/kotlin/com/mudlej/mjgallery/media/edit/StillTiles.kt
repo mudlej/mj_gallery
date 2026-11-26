@@ -26,12 +26,10 @@ internal interface StillTiles : AutoCloseable {
     fun region(rect: EditCrop): StillRegion
 }
 
-internal interface StillRegion : AutoCloseable {
+internal interface StillRegion : SweepRegion {
     val rect: EditCrop
     val alpha: Boolean
     val premultiplied: Boolean
-
-    fun read(part: EditCrop, into: IntArray)
 }
 
 internal class StillHeader(val width: Int, val height: Int, val mimeType: String, val colorSpace: ColorSpace)
@@ -118,6 +116,19 @@ internal class RegionTiles private constructor(
         return Region(rect, area, bitmap)
     }
 
+    fun sampled(rect: EditCrop, sample: Int): AreaPixels {
+        require(rect.left >= 0 && rect.top >= 0 && rect.right <= width && rect.bottom <= height && rect.width > 0 && rect.height > 0)
+        val bitmap = decode(EditGeometry.toSource(rect, storedWidth, storedHeight, layout), sample)
+        try {
+            val raw = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(raw, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            val size = EditGeometry.displaySize(bitmap.width, bitmap.height, layout)
+            return AreaPixels(rect, size.width, size.height, if (layout.isIdentity) raw else EditGeometry.orient(raw, bitmap.width, bitmap.height, layout))
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     private fun aligned(start: Int): Int = max(0, start) / policy.align * policy.align
 
     private fun decode(area: EditCrop, sample: Int): Bitmap {
@@ -201,23 +212,25 @@ internal class RegionTiles private constructor(
         fun alignment(container: ImageContainer): Int = policy(container)?.align ?: 1
 
         fun open(resolver: ContentResolver, uri: Uri, container: ImageContainer, header: StillHeader, policy: RegionPolicy): RegionTiles? {
-            val descriptor = resolver.openFileDescriptor(uri, "r") ?: return null
+            var descriptor: ParcelFileDescriptor? = null
             try {
+                val opened = resolver.openFileDescriptor(uri, "r") ?: return null
+                descriptor = opened
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFileDescriptor(descriptor.fileDescriptor, null, bounds)
-                if (bounds.outConfig != Bitmap.Config.ARGB_8888) return close(descriptor)
-                val layout = layout(descriptor, container) ?: return close(descriptor)
+                BitmapFactory.decodeFileDescriptor(opened.fileDescriptor, null, bounds)
+                if (bounds.outConfig != Bitmap.Config.ARGB_8888) return close(opened)
+                val layout = layout(opened, container) ?: return close(opened)
                 val upright = EditGeometry.displaySize(bounds.outWidth, bounds.outHeight, layout)
-                if (upright.width != header.width || upright.height != header.height) return close(descriptor)
-                FileInputStream(descriptor.fileDescriptor).channel.position(0)
-                val decoder = newDecoder(descriptor) ?: return close(descriptor)
+                if (upright.width != header.width || upright.height != header.height) return close(opened)
+                FileInputStream(opened.fileDescriptor).channel.position(0)
+                val decoder = newDecoder(opened) ?: return close(opened)
                 if (decoder.width != bounds.outWidth || decoder.height != bounds.outHeight) {
                     decoder.recycle()
-                    return close(descriptor)
+                    return close(opened)
                 }
-                return RegionTiles(descriptor, decoder, header, layout, policy)
+                return RegionTiles(opened, decoder, header, layout, policy)
             } catch (failure: Throwable) {
-                descriptor.close()
+                descriptor?.close()
                 if (failure is Refusal) throw failure
                 return null
             }

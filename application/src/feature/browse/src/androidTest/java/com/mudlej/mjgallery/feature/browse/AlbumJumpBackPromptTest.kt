@@ -4,7 +4,6 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +31,7 @@ import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.design.MjGalleryTheme
+import com.mudlej.mjgallery.design.MjSnackbarHost
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.AlbumLastVisited
@@ -136,7 +136,7 @@ class AlbumJumpBackPromptTest {
                     Box(Modifier.size(360.dp, 500.dp)) {
                         TimelineScreen(current, items, current.generationIdentity, GRID, callbacks, EMPTY_PREVIEW, EMPTY_PREFETCH,
                             Modifier.fillMaxSize())
-                        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+                        MjSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
                         AlbumJumpBackPrompt(model, album, visible, snackbar, null) { position ->
                             jumped = position
                             val ordinal = values.indexOfFirst { it.position == position }

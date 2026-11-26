@@ -33,8 +33,9 @@ import kotlinx.coroutines.withContext
 import androidx.exifinterface.media.ExifInterface as X
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class StillEditCore(private val context: Context) {
+internal class StillEditCore(private val context: Context, private val fonts: MarkFonts = MarkFonts.PHONE) {
     private val resolver = context.contentResolver
+    private val painter by lazy { AndroidMarkText(fonts) }
     private val renderer = StillRender(resolver)
     private val exports: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val staging: File by lazy {
@@ -50,16 +51,19 @@ internal class StillEditCore(private val context: Context) {
                 val (format, plan) = format(uri)
                 val metadata = EditMetadata.read(resolver, uri, original)
                 currentCoroutineContext().ensureActive()
+                val header = StillHeaders.read(ImageDecoder.createSource(resolver, uri))
                 val keep = carries(format, plan.output, uri) && Build.VERSION.SDK_INT >= 34 &&
-                    StillHeaders.read(ImageDecoder.createSource(resolver, uri)).let { UltraHdrMaps.prepare(resolver, uri, it.width, it.height) } != null
-                val decoded = StillDecoder.decode(resolver, uri, max(1, maxWidth), max(1, maxHeight), keepGainmap = keep)
-                session(decoded, inspect(format, plan, metadata, decoded, uri, keep && decoded.gainMap))
+                    UltraHdrMaps.prepare(resolver, uri, header.width, header.height) != null
+                val box = StillPreviewBudget.box(header.width, header.height, max(1, maxWidth), max(1, maxHeight))
+                val decoded = StillDecoder.decode(resolver, uri, box.width, box.height, keepGainmap = keep)
+                session(decoded, inspect(format, plan, metadata, decoded, uri, keep && decoded.gainMap),
+                    StillAreaReader(resolver, uri, format.container, header))
             }
         }
 
     suspend fun export(uri: Uri, original: Uri?, recipe: EditRecipe, dateTaken: Long? = null,
         policy: EditMetadataPolicy = EditMetadataPolicy.KEEP, choice: StillOutputChoice = StillOutputChoice.PLANNED,
-        onProgress: (Int?) -> Unit = {}, recheck: suspend () -> EditError? = { null }): Either<EditError, StagedEdit> =
+        contents: EditContents = EditContents.NONE, onProgress: (Int?) -> Unit = {}, recheck: suspend () -> EditError? = { null }): Either<EditError, StagedEdit> =
         withContext(exports) {
             stillRecipeRefusal(recipe)?.let { return@withContext it.left() }
             recheck()?.let { return@withContext it.left() }
@@ -81,7 +85,8 @@ internal class StillEditCore(private val context: Context) {
                     val progress = StillProgress(output, onProgress)
                     val carry = carries(format, output, uri)
                     val writer = StillWriters.of(output)
-                    val rendered = renderer.render(uri, format, recipe, output, availableMemory(), ::admit, progress, carry) { bitmap ->
+                    val rendered = renderer.render(uri, format, recipe, output, availableMemory(), ::admit, progress, carry,
+                        MarkSource(contents, painter)) { bitmap ->
                         val space = bitmap.colorSpace ?: StillDecoder.srgb()
                         if (output.heifFamily && bitmap.hasAlpha()) throw Refusal(EditFailure.ENCODE_FAILED)
                         phase(EditFailure.ENCODE_FAILED) { writer.write(bitmap, space, file, exif) }
@@ -98,6 +103,7 @@ internal class StillEditCore(private val context: Context) {
                         phase(EditFailure.VERIFY_FAILED) { verify(file, output, size, metadata, offset?.let { dateTaken }) }
                     } else phase(EditFailure.VERIFY_FAILED) { verifyClean(file, output, size, map != null) }
                     phase(EditFailure.VERIFY_FAILED) { verifyMap(file, size, map) }
+                    phase(EditFailure.VERIFY_FAILED) { verifyHides(uri, file, output, recipe, contents) }
                     val staged = StagedEdit(file, output.mimeType, output.extension, size.width, size.height, file.length(),
                         phase(EditFailure.VERIFY_FAILED) { sha256(file) }, policy)
                     recheck()?.let { throw Refusal(it) }
@@ -145,7 +151,7 @@ internal class StillEditCore(private val context: Context) {
             warnings, plan.jpegOnFailure, plan.oddSizes, plan.maxSide)
     }
 
-    private fun session(decoded: DecodedStill, source: StillSource): StillEditSession {
+    private fun session(decoded: DecodedStill, source: StillSource, areas: StillAreaRead): StillEditSession {
         val bitmap = decoded.bitmap
         val width = bitmap.width
         val height = bitmap.height
@@ -161,7 +167,7 @@ internal class StillEditCore(private val context: Context) {
                 }
             }
             StillDecoder.relabel(original, decoded.colorSpace)
-            return StillPreviewSession(source, original, pixels, width, height, decoded.colorSpace)
+            return StillPreviewSession(source, original, pixels, width, height, decoded.colorSpace, areas, painter)
         } catch (failure: Throwable) {
             bitmap.recycle()
             throw failure
@@ -213,6 +219,14 @@ internal class StillEditCore(private val context: Context) {
         if (!UltraHdrMaps.sameMetadata(expected.metadata, UltraHdrMaps.describe(source.metadata))) fail()
         val actual = UltraHdrMaps.read(resolver, uri, source) ?: fail()
         if (!UltraHdrMaps.matches(expected.plane, actual)) fail()
+    }
+
+    private suspend fun verifyHides(uri: Uri, file: File, output: StillOutput, recipe: EditRecipe, contents: EditContents) {
+        if (recipe.hides.none { it.style == HideStyle.REDACT }) return
+        val header = StillHeaders.read(ImageDecoder.createSource(resolver, uri))
+        val source = PixelSize(header.width, header.height)
+        val marks = if (recipe.marks.isEmpty()) null else MarkSource(contents, painter).library { it }.of(recipe)
+        HideCheck.verify(resolver, file, output, recipe, source, MarkCovers.of(recipe, source, marks))
     }
 
     private fun decodes(file: File, output: StillOutput, size: PixelSize) {

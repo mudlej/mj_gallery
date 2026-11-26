@@ -84,6 +84,70 @@ internal object VideoReadBack {
             output.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
     }
 
+    fun onsets(file: File, level: Double = 0.05, quietMs: Int = 15): List<Long> {
+        val extractor = MediaExtractor()
+        extractor.setDataSource(file.path)
+        val track = (0 until extractor.trackCount).first { extractor.getTrackFormat(it).mime().startsWith("audio/") }
+        val format = extractor.getTrackFormat(track)
+        extractor.selectTrack(track)
+        val codec = MediaCodec.createDecoderByType(format.mime())
+        codec.configure(format, null, null, 0)
+        codec.start()
+        val info = MediaCodec.BufferInfo()
+        val onsets = ArrayList<Long>()
+        var output = codec.outputFormat
+        var quiet = 0
+        var inputDone = false
+        try {
+            while (true) {
+                if (!inputDone) {
+                    val input = codec.dequeueInputBuffer(10_000)
+                    if (input >= 0) {
+                        val size = extractor.readSampleData(checkNotNull(codec.getInputBuffer(input)), 0)
+                        if (size < 0) {
+                            codec.queueInputBuffer(input, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            codec.queueInputBuffer(input, 0, size, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val index = codec.dequeueOutputBuffer(info, 10_000)
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) output = codec.outputFormat
+                if (index >= 0) {
+                    if (info.size > 0) {
+                        val channels = output.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        val rate = output.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        val window = rate / 1000
+                        val shorts = checkNotNull(codec.getOutputBuffer(index)).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                        val frames = shorts.remaining() / channels
+                        var frame = 0
+                        while (frame + window <= frames) {
+                            var sum = 0.0
+                            for (at in frame until frame + window) {
+                                val value = shorts.get(at * channels) / Short.MAX_VALUE.toDouble()
+                                sum += value * value
+                            }
+                            if (sqrt(sum / window) > level) {
+                                if (quiet >= quietMs) onsets += info.presentationTimeUs + frame * 1_000_000L / rate
+                                quiet = 0
+                            } else quiet++
+                            frame += window
+                        }
+                    }
+                    codec.releaseOutputBuffer(index, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                }
+            }
+        } finally {
+            codec.stop()
+            codec.release()
+            extractor.release()
+        }
+        return onsets
+    }
+
     @OptIn(UnstableApi::class)
     fun presentationTimes(file: File): List<Long> = RandomAccessFile(file, "r").use { access ->
         val channel = access.channel

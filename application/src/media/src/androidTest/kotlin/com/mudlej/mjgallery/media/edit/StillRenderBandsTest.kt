@@ -25,6 +25,7 @@ class StillRenderBandsTest {
     private val fixtures = StillFixtures(context)
     private val orientations = (0..3).flatMap { listOf(EditOrientation(it, false), EditOrientation(it, true)) }
     private val tone = ToneColor(exposure = 20, contrast = 25, shadows = 30, saturation = -15, warmth = 20)
+    private val finish = EditFinish(vignette = 45, grain = 30, grainSeed = 11)
 
     @After fun cleanUp() = fixtures.cleanUp()
 
@@ -48,8 +49,8 @@ class StillRenderBandsTest {
         val source = reference(file)
         val crop = EditCrop(source.width / 7, source.height / 5, source.width - source.width / 9, source.height - 3)
         for (orientation in orientations) {
-            val recipe = EditRecipe(crop, orientation, tone)
-            val expected = source.crop(crop).toned(tone).oriented(orientation)
+            val recipe = EditRecipe(crop, orientation, tone, finish = finish)
+            val expected = source.staged(recipe)
             val actual = render(file, recipe, band)
             assertEquals("$name $orientation size", expected.width to expected.height, actual.width to actual.height)
             assertArrayEquals("$name $orientation", expected.values, actual.values)

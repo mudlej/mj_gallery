@@ -1,6 +1,5 @@
 package com.mudlej.mjgallery.feature.browse
 
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
@@ -8,11 +7,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.mudlej.mjgallery.design.MessageLength
+import com.mudlej.mjgallery.design.show
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
@@ -25,7 +25,6 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 @HiltViewModel
 internal class AlbumJumpBackViewModel @Inject constructor(
@@ -81,18 +80,13 @@ internal fun AlbumJumpBackPrompt(
     LaunchedEffect(model, viewerReturn) { viewerReturn?.let { model.returned(album, it) } }
     val message = stringResource(R.string.browse_jump_back_message)
     val yes = stringResource(R.string.browse_jump_back_yes)
-    val timeout = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(JUMP_BACK_TIMEOUT_MILLIS,
-        containsIcons = true, containsText = true, containsControls = true) ?: JUMP_BACK_TIMEOUT_MILLIS
     val jump by rememberUpdatedState(onJump)
     LaunchedEffect(model, viewerReturn == null) {
         if (viewerReturn != null || !model.offering) return@LaunchedEffect
         visibleMedia.awaitLaidOut()
         val position = model.offer(album) { key -> key in visibleMedia.awaitLaidOut() } ?: return@LaunchedEffect
-        val result = withTimeoutOrNull(timeout) {
-            snackbar.showSnackbar(message, yes, withDismissAction = true, duration = SnackbarDuration.Indefinite)
-        }
+        val result = snackbar.show(message, MessageLength.MEDIUM, yes, withDismissAction = true)
         if (result == SnackbarResult.ActionPerformed) jump(position)
     }
 }
 
-internal const val JUMP_BACK_TIMEOUT_MILLIS = 5_000L

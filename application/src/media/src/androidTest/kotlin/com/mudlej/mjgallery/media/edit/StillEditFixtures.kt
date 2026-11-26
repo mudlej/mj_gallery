@@ -21,6 +21,15 @@ internal class Pixels(val width: Int, val height: Int, val values: IntArray, val
     }
 
     fun toned(tone: ToneColor) = Pixels(width, height, values.copyOf().also { ToneColorTables.of(tone).apply(it, 0, it.size) }, colorSpace)
+
+    fun staged(recipe: EditRecipe): Pixels {
+        val picture = PixelSize(width, height)
+        val frame = StageFrame.of(EditCrop(0, 0, width, height), width, height, picture, recipe.crop)
+        val result = kotlinx.coroutines.runBlocking {
+            runStages(StillPipeline(recipe, picture).stages, IntArray(values.size), frame, IntArray(values.size), values).copyOf()
+        }
+        return Pixels(width, height, result, colorSpace).crop(recipe.crop).oriented(recipe.orientation)
+    }
 }
 
 internal class StillFixtures(private val context: Context) {
@@ -157,3 +166,6 @@ internal class StillFixtures(private val context: Context) {
 internal fun <T> Either<EditError, T>.value(): T = fold({ throw AssertionError("Expected success, got $it") }, { it })
 
 internal fun <T> Either<EditError, T>.failure(): EditFailure = fold({ it.failure }, { throw AssertionError("Expected failure, got $it") })
+
+internal suspend fun StillEditSession.render(tone: ToneColor): Bitmap =
+    render(EditRecipe(EditCrop(0, 0, source.width, source.height), tone = tone))

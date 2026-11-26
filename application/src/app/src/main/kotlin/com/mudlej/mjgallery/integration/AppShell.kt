@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.foundation.layout.heightIn
@@ -54,12 +53,15 @@ import androidx.window.layout.FoldingFeature
 import arrow.core.Either
 import com.mudlej.mjgallery.R
 import com.mudlej.mjgallery.design.AdaptiveRootNavigation
+import com.mudlej.mjgallery.design.MessageLength
 import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjLayoutBounds
 import com.mudlej.mjgallery.design.MjPalette
 import com.mudlej.mjgallery.design.MjRootDestination
+import com.mudlej.mjgallery.design.MjSnackbarHost
 import com.mudlej.mjgallery.design.MjThemeMode
+import com.mudlej.mjgallery.design.show
 import com.mudlej.mjgallery.diagnostics.PROCESS_SUMMARY_MINIMUM_ATTEMPT_INTERVAL_MILLIS
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryController
 import com.mudlej.mjgallery.diagnostics.ProcessSummaryUpdate
@@ -178,7 +180,7 @@ internal fun AppShell(
         lastViewedWrite = scope.launch {
             val store = lastViewed ?: return@launch
             while (store.record(key) is Either.Left) {
-                val retry = snackbar.showSnackbar(activity.getString(R.string.mj_preference_update_failed),
+                val retry = snackbar.show(activity.getString(R.string.mj_preference_update_failed), MessageLength.LONG,
                     actionLabel = activity.getString(com.mudlej.mjgallery.design.R.string.design_retry))
                 if (retry != SnackbarResult.ActionPerformed) break
             }
@@ -186,8 +188,8 @@ internal fun AppShell(
     }
     LaunchedEffect(lastViewedState.value) {
         val failed = lastViewedState.value as? LastViewedMediaState.Failed ?: return@LaunchedEffect
-        val retry = snackbar.showSnackbar(activity.getString(R.string.mj_preference_load_failed,
-            BidiFormatter.getInstance().unicodeWrap(failed.failure.diagnosticId.value)),
+        val retry = snackbar.show(activity.getString(R.string.mj_preference_load_failed,
+            BidiFormatter.getInstance().unicodeWrap(failed.failure.diagnosticId.value)), MessageLength.LONG,
             actionLabel = activity.getString(com.mudlej.mjgallery.design.R.string.design_retry))
         if (retry == SnackbarResult.ActionPerformed) lastViewed?.retryRead()
     }
@@ -220,7 +222,7 @@ internal fun AppShell(
                         owner.accept(accepted.stack)
                     }
                     if (result.latestWriteFailed) {
-                        snackbar.showSnackbar(activity.getString(R.string.mj_preference_update_failed))
+                        snackbar.show(activity.getString(R.string.mj_preference_update_failed), MessageLength.MEDIUM)
                     }
                 }
             }
@@ -485,8 +487,8 @@ private fun SnackbarHosts(messages: SnackbarHostState, corrections: SnackbarHost
         com.mudlej.mjgallery.design.LocalMjActionBarObstruction.current.heightPx.toDp()
     }
     Column(modifier.padding(bottom = actionBar), horizontalAlignment = Alignment.CenterHorizontally) {
-        SnackbarHost(messages)
-        SnackbarHost(corrections)
+        MjSnackbarHost(messages)
+        MjSnackbarHost(corrections)
     }
 }
 

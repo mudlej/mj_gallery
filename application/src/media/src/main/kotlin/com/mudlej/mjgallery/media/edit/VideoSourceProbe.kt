@@ -119,6 +119,16 @@ internal object VideoSourceProbe {
         null.also { Log.w(TAG, "sample table unreadable, every picture is re-encoded", failure) }
     }
 
+    fun sampleTimes(context: Context, uri: Uri): SampleTimes? = try {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+            FileInputStream(descriptor.fileDescriptor).channel.use { VideoExtraction.sampleTimes(it) }
+        }
+    } catch (failure: IOException) {
+        null.also { Log.w(TAG, "picture times unreadable", failure) }
+    } catch (failure: RuntimeException) {
+        null.also { Log.w(TAG, "picture times unreadable", failure) }
+    }
+
     private fun probe(channel: FileChannel, read: Uri, located: Boolean): ProbedVideo {
         val media = try {
             VideoExtraction.read(channel)

@@ -39,7 +39,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalContext
+import java.text.NumberFormat
+import java.util.Locale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -56,6 +59,7 @@ import com.mudlej.mjgallery.library.EditCommitFailure
 import com.mudlej.mjgallery.library.EditCommitMode
 import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditWarning
+import com.mudlej.mjgallery.media.edit.HideStyle
 import com.mudlej.mjgallery.media.edit.VideoSavePlan
 import com.mudlej.mjgallery.media.edit.videoFormatName
 
@@ -87,6 +91,7 @@ internal class SaveFacts(
     val location: ReplaceLocation = ReplaceLocation.NONE,
     val metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP,
     val output: VideoSavePlan? = null,
+    val hidden: Set<HideStyle> = emptySet(),
 )
 
 @Composable
@@ -174,7 +179,7 @@ private fun MetadataSwitch(policy: EditMetadataPolicy, onChange: (EditMetadataPo
     }
 }
 
-private fun SaveFacts.replaceDetail(denied: Boolean, granted: Boolean): Int = when (val offer = replace) {
+private fun SaveFacts.replaceDetail(denied: Boolean, granted: Boolean): Int? = when (val offer = replace) {
     ReplaceOffer.Checking -> R.string.editor_replace_checking
     ReplaceOffer.CopyOnly -> R.string.editor_copy_only
     is ReplaceOffer.Unavailable ->
@@ -187,7 +192,7 @@ private fun SaveFacts.replaceDetail(denied: Boolean, granted: Boolean): Int = wh
     } else when {
         denied -> R.string.editor_replace_location_denied
         !granted -> R.string.editor_replace_location_needed
-        else -> R.string.editor_replace_detail
+        else -> null
     }
 }
 
@@ -215,7 +220,8 @@ private fun EditorCommitSheet(facts: SaveFacts, actions: CommitActions) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(warning.text(facts.video), facts.named(warning)), Modifier.testTag("editor-warning-${warning.name}"),
+                        Text(stringResource(warning.text(facts.video), facts.named(warning, LocalResources.current.configuration.locales[0])),
+                            Modifier.testTag("editor-warning-${warning.name}"),
                             style = MaterialTheme.typography.bodyMedium)
                         if (warning == EditWarning.LOCATION_NOT_READABLE) {
                             Text(stringResource(if (facts.video) R.string.editor_video_location_message
@@ -228,31 +234,28 @@ private fun EditorCommitSheet(facts: SaveFacts, actions: CommitActions) {
                     }
                 }
             }
+            HideSaveNote(facts)
             MetadataSwitch(facts.metadata, actions::setMetadata)
-            CommitChoice(stringResource(R.string.editor_save_copy), stringResource(if (facts.video)
-                R.string.editor_video_save_copy_detail else R.string.editor_save_copy_detail),
-                enabled = true, tag = "editor-save-copy", onClick = actions::chooseCopy)
-            if (facts.replace == ReplaceOffer.CopyOnly) {
-                Text(stringResource(R.string.editor_copy_only), Modifier.testTag("editor-copy-only"), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                CommitChoice(stringResource(R.string.editor_replace), stringResource(facts.replaceDetail(facts.location == ReplaceLocation.DENIED,
-                    granted), facts.formatName()), enabled = facts.replace is ReplaceOffer.Available, tag = "editor-replace",
-                    onClick = { actions.chooseReplace(granted) })
+            val copyOnly = facts.replace == ReplaceOffer.CopyOnly
+            CommitButtons(Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = actions::chooseCopy, modifier = Modifier.testTag("editor-save-copy")) {
+                    Text(stringResource(R.string.editor_save_copy))
+                }
+                if (!copyOnly) {
+                    OutlinedButton(onClick = { actions.chooseReplace(granted) }, enabled = facts.replace is ReplaceOffer.Available,
+                        modifier = Modifier.testTag("editor-replace")) { Text(stringResource(R.string.editor_replace)) }
+                }
+            }
+            val note = if (copyOnly) stringResource(R.string.editor_copy_only) else facts.replaceDetail(facts.location == ReplaceLocation.DENIED,
+                granted)?.let { stringResource(it, facts.formatName()) }
+            if (note != null) {
+                Text(note, Modifier.testTag(if (copyOnly) "editor-copy-only" else "editor-replace-detail"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick = actions::dismissCommit, Modifier.align(Alignment.End).testTag("editor-commit-cancel")) {
                 Text(stringResource(R.string.editor_cancel))
             }
         }
-    }
-}
-
-@Composable
-private fun CommitChoice(title: String, detail: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth().testTag(tag)) { Text(title) }
-        Text(detail, Modifier.testTag("$tag-detail"), style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -311,7 +314,8 @@ private fun EditorFailureDialog(stage: EditorCommitStage.Failed, video: Boolean,
         })
 }
 
-private fun SaveFacts.named(warning: EditWarning): String {
+private fun SaveFacts.named(warning: EditWarning, locale: Locale): String {
+    if (warning == EditWarning.FRAMES_DROPPED) return ltrIsolated(NumberFormat.getIntegerInstance(locale).format(output?.frameRate ?: 0))
     val mimeType = when (warning) {
         EditWarning.FORMAT_CONVERSION -> output?.mimeType
         EditWarning.VIDEO_REENCODED -> output?.videoMimeType
@@ -338,6 +342,8 @@ internal fun EditWarning.text(video: Boolean = false): Int = when (this) {
     EditWarning.LOCATION_NOT_KEPT -> R.string.editor_video_warning_location_lost
     EditWarning.TRANSPARENCY_AS_PNG -> R.string.editor_warning_transparency_png
     EditWarning.TRANSPARENCY_NOT_KEPT -> R.string.editor_warning_transparency_lost
+    EditWarning.SPEED_REENCODED -> R.string.editor_video_warning_speed
+    EditWarning.FRAMES_DROPPED -> R.string.editor_video_warning_frames
 }
 
 private fun EditFailure.text(video: Boolean): Int = when (this) {

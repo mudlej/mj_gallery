@@ -19,6 +19,10 @@
     <string name="browse_hidden_album_loading">Loading album…</string>
     <string name="browse_hidden_album_moved">Moved or renamed</string>
     <string name="browse_hidden_album_moved_message">Its folder has no photos or videos now. If another app moved or renamed it, its items show again outside Hidden. Hide the album again under its new name.</string>
+    <plurals name="browse_album_hidden_tip">
+        <item quantity="one">Album hidden. To open %1$s, tap %2$s %3$s time.</item>
+        <item quantity="other">Album hidden. To open %1$s, tap %2$s %3$s times.</item>
+    </plurals>
     <string name="browse_hiding_album">Hiding album…</string>
     <string name="browse_unhiding_album">Unhiding album…</string>
 </resources>

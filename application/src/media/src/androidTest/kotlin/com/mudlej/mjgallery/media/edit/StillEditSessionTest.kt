@@ -47,6 +47,36 @@ class StillEditSessionTest {
         }
     }
 
+    @Test fun previewAndZoomedAreasEqualTheExportWithEveryStage() = runBlocking {
+        val values = fixtures.photo(800, 600, 30)
+        val file = fixtures.write("finish.png", 800, 600, values, Bitmap.CompressFormat.PNG)
+        val uri = fixtures.uri(file)
+        val tone = ToneColor(exposure = 10, contrast = 25, saturation = -20)
+        val crop = EditCrop(60, 40, 760, 590)
+        val recipe = EditRecipe(crop, EditOrientation(1, true), tone, finish = EditFinish(vignette = 65, grain = 45, grainSeed = 31))
+        val exported = fixtures.read(core.export(uri, null, recipe).value().file)
+        val whole = core.open(uri, null, 4096, 4096).value().use { session ->
+            fixtures.pixels(session.render(recipe)).also { rendered ->
+                assertArrayEquals(exported.values, rendered.crop(crop).oriented(recipe.orientation).values)
+                assertArrayEquals(Pixels(800, 600, values, null).staged(recipe).values, exported.values)
+                val unfinished = fixtures.pixels(session.render(recipe, finish = false))
+                assertArrayEquals(Pixels(800, 600, values, null).toned(tone).values, unfinished.values)
+            }
+        }
+        core.open(uri, null, 200, 200).value().use { session ->
+            assertEquals(200 to 150, session.original.width to session.original.height)
+            val area = EditCrop(100, 50, 500, 350)
+            val view = checkNotNull(session.renderArea(recipe, area, 400, 300))
+            assertEquals(area, view.area)
+            assertArrayEquals(whole.crop(area).values, fixtures.pixels(view.bitmap).values)
+            assertArrayEquals(Pixels(800, 600, values, null).crop(area).values, fixtures.pixels(view.original).values)
+            val reduced = checkNotNull(session.renderArea(recipe, area, 150, 120))
+            assertEquals(200 to 150, reduced.bitmap.width to reduced.bitmap.height)
+            session.leaveArea()
+            assertArrayEquals(whole.crop(area).values, fixtures.pixels(checkNotNull(session.renderArea(recipe, area, 400, 300)).bitmap).values)
+        }
+    }
+
     @Test fun previewFitsTheBoxWithoutUpscaling() = runBlocking {
         val file = fixtures.write("large.jpg", 1600, 900, fixtures.photo(1600, 900, 11), Bitmap.CompressFormat.JPEG, 90)
         core.open(fixtures.uri(file), null, 800, 800).value().use {

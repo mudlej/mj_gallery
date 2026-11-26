@@ -21,6 +21,35 @@ object EditGeometry {
         return normalized(a, b)
     }
 
+    fun toDisplay(x: Double, y: Double, sourceWidth: Int, sourceHeight: Int, orientation: EditOrientation): PlanePoint {
+        val mx = if (orientation.mirrored) sourceWidth - x else x
+        return when (orientation.quarterTurns) {
+            0 -> PlanePoint(mx, y)
+            1 -> PlanePoint(sourceHeight - y, mx)
+            2 -> PlanePoint(sourceWidth - mx, sourceHeight - y)
+            else -> PlanePoint(y, sourceWidth - mx)
+        }
+    }
+
+    fun toSource(x: Double, y: Double, sourceWidth: Int, sourceHeight: Int, orientation: EditOrientation): PlanePoint {
+        val (sx, sy) = when (orientation.quarterTurns) {
+            0 -> x to y
+            1 -> y to sourceHeight - x
+            2 -> sourceWidth - x to sourceHeight - y
+            else -> sourceWidth - y to x
+        }
+        return PlanePoint(if (orientation.mirrored) sourceWidth - sx else sx, sy)
+    }
+
+    fun toDisplay(plane: HalfPlane, sourceWidth: Int, sourceHeight: Int, orientation: EditOrientation): HalfPlane {
+        val origin = toDisplay(0.0, 0.0, sourceWidth, sourceHeight, orientation)
+        val ex = toDisplay(1.0, 0.0, sourceWidth, sourceHeight, orientation)
+        val ey = toDisplay(0.0, 1.0, sourceWidth, sourceHeight, orientation)
+        val a = plane.a * (ex.x - origin.x) + plane.b * (ey.x - origin.x)
+        val b = plane.a * (ex.y - origin.y) + plane.b * (ey.y - origin.y)
+        return HalfPlane(a, b, plane.c + a * origin.x + b * origin.y)
+    }
+
     fun orient(pixels: IntArray, width: Int, height: Int, orientation: EditOrientation): IntArray =
         IntArray(width * height).also { orientInto(pixels, width, height, orientation, it) }
 

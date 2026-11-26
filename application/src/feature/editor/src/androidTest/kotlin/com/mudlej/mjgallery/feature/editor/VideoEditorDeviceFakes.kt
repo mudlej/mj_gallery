@@ -37,7 +37,7 @@ internal class DeviceVideoSession(override val source: VideoSource) : VideoEditS
     override val playback = MutableStateFlow(PreviewPlayback(ready = true))
     val seeks: MutableList<Long> = Collections.synchronizedList(mutableListOf())
 
-    override fun setRange(startMs: Long, endMs: Long) = Unit
+    override fun setParts(parts: List<com.mudlej.mjgallery.media.edit.VideoRange>) = Unit
 
     override fun seekTo(positionMs: Long) {
         seeks += positionMs
@@ -49,6 +49,12 @@ internal class DeviceVideoSession(override val source: VideoSource) : VideoEditS
     override fun pause() { playback.value = playback.value.copy(playing = false) }
 
     override fun setAudio(muted: Boolean, volume: Int) = Unit
+
+    val tones: MutableList<com.mudlej.mjgallery.media.edit.ToneColor> = Collections.synchronizedList(mutableListOf())
+
+    override fun setTone(tone: com.mudlej.mjgallery.media.edit.ToneColor) { tones += tone }
+
+    override suspend fun shownFrameUs(): Long? = playback.value.positionMs * 1000
 
     override suspend fun suspendForExport() = Unit
 
@@ -69,7 +75,8 @@ internal class DeviceVideoSession(override val source: VideoSource) : VideoEditS
 }
 
 internal class DeviceVideoEngine(private val source: VideoSource, private val warnings: Set<EditWarning> = emptySet(),
-    private val output: String = "video/mp4", private val openFailure: EditError? = null) : VideoEditEngine {
+    private val output: String = "video/mp4", private val openFailure: EditError? = null, private val frameRate: Int? = null) :
+    VideoEditEngine {
     lateinit var session: DeviceVideoSession
 
     override fun supports(mimeType: String) = true
@@ -80,7 +87,7 @@ internal class DeviceVideoEngine(private val source: VideoSource, private val wa
         openFailure?.left() ?: DeviceVideoSession(source).also { session = it }.right()
 
     override suspend fun planSave(item: EditSubject, recipe: EditRecipe): Either<EditError, VideoSavePlan> =
-        VideoSavePlan(warnings, output, "video/x-vnd.on2.vp9", "audio/opus").right()
+        VideoSavePlan(warnings, output, "video/x-vnd.on2.vp9", "audio/opus", frameRate).right()
 
     var cancelledOutside = false
 

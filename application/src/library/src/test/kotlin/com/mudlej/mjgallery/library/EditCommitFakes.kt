@@ -2,6 +2,7 @@ package com.mudlej.mjgallery.library
 
 import android.content.IntentSender
 import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
@@ -44,10 +45,12 @@ internal class FakeEditJournal : EditJournal {
     override fun interrupted(): Flow<List<EditCommitEntity>> = rows.map { all -> all.values.filter { it.phase in setOf("WRITING", "VERIFYING", "RESTORING", "NEEDS_RESTORE") } }
 }
 
-internal class FakeCopy(val id: Long, var name: String, var bytes: ByteArray, var pending: Boolean)
+internal class FakeCopy(val id: Long, var name: String, var bytes: ByteArray, var pending: Boolean, val kind: MediaKind = MediaKind.IMAGE,
+    val dateTaken: Long? = null)
 
 internal class FakeEditStorage(private val root: File, original: ByteArray) : EditStorage {
-    val key = MediaKey.create("external_primary", MediaKind.IMAGE, 7).getOrNull()!!
+    var key = MediaKey.create("external_primary", MediaKind.IMAGE, 7).getOrNull()!!
+    var name = "IMG_1.jpg"
     var bytes = original
     var generation = 10L
     var version = "v1"
@@ -70,7 +73,7 @@ internal class FakeEditStorage(private val root: File, original: ByteArray) : Ed
     private var nextId = 100L
 
     fun tile(generation: Long = this.generation, size: Long = bytes.size.toLong()) =
-        MediaTile(key, "IMG_1.jpg", mimeType, 10, 10, 0, 1, 1, generation, size)
+        MediaTile(key, name, mimeType, 10, 10, 0, 1, 1, generation, size)
 
     fun pending() = copies.filter { it.pending }
     fun operationDirectories() = File(root, "ops").list()?.toList() ?: emptyList()
@@ -108,7 +111,8 @@ internal class FakeEditStorage(private val root: File, original: ByteArray) : Ed
     override suspend fun discard(id: String) { if (dead) throw ProcessDeath(); File(root, "ops/$id").deleteRecursively() }
 
     override suspend fun createCopy(row: EditCommitEntity) = step("createCopy") {
-        val copy = FakeCopy(nextId++, row.stagingPrefix() + row.extension, ByteArray(0), true)
+        val copy = FakeCopy(nextId++, row.stagingPrefix() + row.extension, ByteArray(0), true, row.outputMediaKind,
+            row.sourceDateTaken.takeIf { row.policy == EditMetadataPolicy.KEEP })
         copies += copy
         Either.Right(EditOutput("content://media/external_primary/images/media/${copy.id}", copy.id))
     }
@@ -129,13 +133,13 @@ internal class FakeEditStorage(private val root: File, original: ByteArray) : Ed
         val taken = copies.filter { !it.pending }.map { it.name }.toSet()
         copy.name = (0..100).map { numberedTransferName(base, it) }.first { it !in taken }
         copy.pending = false
-        val output = MediaKey.create("external_primary", MediaKind.IMAGE, copy.id).getOrNull()!!
+        val output = MediaKey.create("external_primary", copy.kind, copy.id).getOrNull()!!
         projected += output
         Either.Right(output)
     }
     override suspend fun publishedCopy(row: EditCommitEntity) = step("publishedCopy") {
         val copy = copies.firstOrNull { it.id == row.outputId && !it.pending && digestOf(it.bytes) == row.staged }
-        Either.Right(copy?.let { MediaKey.create("external_primary", MediaKind.IMAGE, it.id).getOrNull()!! })
+        Either.Right(copy?.let { MediaKey.create("external_primary", it.kind, it.id).getOrNull()!! })
     }
     override suspend fun discardCopy(row: EditCommitEntity) = step("discardCopy") {
         copies.removeAll { it.id == row.outputId }

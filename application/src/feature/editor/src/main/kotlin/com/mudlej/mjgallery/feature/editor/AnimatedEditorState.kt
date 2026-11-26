@@ -56,12 +56,3 @@ internal fun ListedFrames.wholeSpan() = TrimSpan(0, durationMs)
 internal fun ListedFrames.accepts(span: TrimSpan): Boolean =
     span.startMs >= 0 && span.endMs <= durationMs && span.startMs < span.endMs &&
         span.endMs >= stepEnd(span.startMs, ANIMATED_MINIMUM_STEPS)
-
-internal fun List<TrimSpan>.toLongs(): LongArray = flatMap { listOf(it.startMs, it.endMs) }.toLongArray()
-
-internal fun LongArray.toSpans(frames: ListedFrames): List<TrimSpan>? {
-    if (size % 2 != 0) return null
-    return (0 until size / 2).map { index ->
-        TrimSpan(this[2 * index], this[2 * index + 1]).takeIf(frames::accepts) ?: return null
-    }
-}

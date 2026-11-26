@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_tool_audio">الصوت</string>
+    <string name="editor_mute">كتم الصوت</string>
+    <string name="editor_mute_detail">يزيل الصوت من الفيديو المحفوظ.</string>
+    <string name="editor_volume">مستوى الصوت</string>
+    <string name="editor_volume_limited">الأجزاء العالية محدودة</string>
+    <string name="editor_volume_limited_spoken">تُخفَّض الأجزاء العالية لتجنّب التشويه.</string>
+    <string name="editor_no_audio">لا يحتوي هذا الفيديو على صوت.</string>
+</resources>

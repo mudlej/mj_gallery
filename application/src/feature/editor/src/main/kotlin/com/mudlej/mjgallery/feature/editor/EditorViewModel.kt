@@ -11,19 +11,22 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.EditCommitCoordinator
 import com.mudlej.mjgallery.library.MutationCoordinator
 import com.mudlej.mjgallery.media.edit.ContentHash
+import com.mudlej.mjgallery.media.edit.EditContents
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EDIT_ADJUSTMENT_LIMIT
 import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditRecipe
+import com.mudlej.mjgallery.media.edit.EditWarp
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.StillEditEngine
 import com.mudlej.mjgallery.media.edit.StillEditSession
 import com.mudlej.mjgallery.media.edit.StillOutputChoice
-import com.mudlej.mjgallery.media.edit.ToneColor
+import com.mudlej.mjgallery.media.edit.stillPreviewKey
 import com.mudlej.mjgallery.media.edit.session.EditSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
@@ -55,15 +58,28 @@ class EditorViewModel @Inject constructor(
     private val mutablePreview = MutableStateFlow<EditorPreview?>(null)
     val preview = mutablePreview.asStateFlow()
 
-    private class RenderRequest(val session: StillEditSession, val tone: ToneColor)
+    private class RenderRequest(val session: StillEditSession, val recipe: EditRecipe, val finish: Boolean, val area: EditorAreaRequest?,
+        val draft: Boolean) {
+        val key: Any = listOf(stillPreviewKey(recipe, finish), draft)
+    }
 
     private val renders = MutableStateFlow<RenderRequest?>(null)
     private var session: StillEditSession? = null
     private val retiring = mutableListOf<StillEditSession>()
     private val edits = PhotoEditSession(saved, sessions)
+    private val kept = ConcurrentHashMap<ContentHash, ByteArray>()
+
+    val contents = EditContents { hash -> kept[hash] ?: edits.content(hash)?.also { kept[hash] = it } }
     private var viewport: Int? = null
     private var opening: Job? = null
     private var generation = 0L
+    private var area: EditorAreaRequest? = null
+    private var cropMoving = false
+    private var warpDrawn: EditWarp? = null
+    private var drafting = false
+    private var holdsArea = false
+    private var requested: Any? = null
+    internal val lookThumbnails = LookThumbnails(viewModelScope) { session }
     private val crop = CropControl(1, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
         { state.value.aspect }, ::setAspectChoice, ::live, ::commit)
     private val commits = EditCommitFlow(viewModelScope, saved, coordinator, mutations, { state.value.item },
@@ -77,7 +93,7 @@ class EditorViewModel @Inject constructor(
             val item = state.value.item
             val recipe = edits.history?.committed?.recipe
             if (item == null || recipe == null) EditError(EditFailure.UNREADABLE).left()
-            else engine.export(item, recipe, metadata, state.value.output, onProgress)
+            else engine.export(item, recipe, contents, metadata, state.value.output, onProgress)
         },
         discard = engine::discard,
         jpegOffer = { failure -> failure in JPEG_OFFERED && state.value.plan?.mimeType == state.value.source?.outputMimeType &&
@@ -122,28 +138,67 @@ class EditorViewModel @Inject constructor(
                 val previous = session
                 if (previous != null) retire(previous)
                 session = opened
+                opened.useContents(contents)
                 val source = opened.source
                 val kept = edits.open(source.width, source.height)
                 val restored = checkNotNull(edits.history)
-                val recipe = state.value.recipe?.takeIf { previous != null } ?: restored.committed.recipe
+                val recipe = state.value.recipe?.takeIf { previous != null } ?: crop.inside(restored.committed.recipe, source.width, source.height)
                 mutableState.update { it.copy(load = EditorLoad.Ready, source = source, recipe = recipe,
                     canUndo = restored.canUndo, canRedo = restored.canRedo,
                     message = if (kept) it.message else EditorMessage.EDITS_NOT_RESTORED) }
-                renders.value = RenderRequest(opened, recipe.tone)
+                request(force = true)
             })
         }
     }
 
     private suspend fun render(request: RenderRequest) {
-        if (request.session !== session) return
-        val bitmap = try {
-            request.session.render(request.tone)
+        val current = request.session
+        if (current !== session) return
+        val shown = mutablePreview.value?.takeIf { it.original === current.original && it.key == request.key }
+        val view = try {
+            val bitmap = shown?.bitmap ?: if (request.draft) current.renderDraft(request.recipe, request.finish)
+                else current.render(request.recipe, request.finish)
+            val zoomed = request.area?.takeIf { !request.draft }?.let {
+                holdsArea = true
+                current.renderArea(request.recipe, it.area, it.width, it.height, request.finish)
+            }
+            if (request.area == null && !request.draft && holdsArea) {
+                holdsArea = false
+                current.leaveArea()
+            }
+            bitmap to zoomed
         } catch (cancelled: CancellationException) {
             currentCoroutineContext().ensureActive()
             return
+        } catch (failure: Throwable) {
+            if (holdsArea) {
+                holdsArea = false
+                runCatching { current.leaveArea() }
+            }
+            mutableState.update { it.copy(message = EditorMessage.PREVIEW_FAILED) }
+            return
         }
-        if (request.session !== session) return
-        mutablePreview.value = EditorPreview(bitmap, request.session.original, request.tone, ++generation)
+        if (current !== session) return
+        mutablePreview.value = EditorPreview(view.first, current.original, request.recipe, request.key, ++generation, view.second)
+    }
+
+    private fun request(force: Boolean = false) {
+        val current = session ?: return
+        val recipe = state.value.recipe?.let { shown -> warpDrawn?.let { shown.copy(warp = it) } ?: shown } ?: return
+        val next = RenderRequest(current, recipe, finishShown(), area, drafting)
+        val key = listOf(next.key, area)
+        if (!force && key == requested) return
+        requested = key
+        renders.value = next
+    }
+
+    private fun finishShown(): Boolean = !(cropMoving && state.value.tool == EditorTool.CROP)
+
+    fun viewArea(area: EditCrop?, width: Int, height: Int) {
+        val next = area?.let { EditorAreaRequest(it, width.coerceAtLeast(1), height.coerceAtLeast(1)) }
+        if (next == this.area) return
+        this.area = next
+        request()
     }
 
     private fun retire(old: StillEditSession) {
@@ -158,6 +213,7 @@ class EditorViewModel @Inject constructor(
     fun selectTool(tool: EditorTool) {
         saved[TOOL] = tool.id
         mutableState.update { it.copy(tool = tool) }
+        request()
     }
 
     fun setTone(field: ToneField, value: Int) {
@@ -175,10 +231,25 @@ class EditorViewModel @Inject constructor(
         if (changed != recipe) live(changed)
     }
 
-    fun finishChange() = commit()
+    fun finishChange() {
+        commit()
+        if (drafting) {
+            drafting = false
+            request()
+        }
+    }
+
+    fun draftChange(transform: (EditRecipe) -> EditRecipe) {
+        drafting = true
+        change(transform)
+    }
 
     fun keepContent(bytes: ByteArray, onKept: (ContentHash?) -> Unit) {
-        viewModelScope.launch { onKept(edits.keep(bytes)) }
+        viewModelScope.launch {
+            val hash = edits.keep(bytes)
+            if (hash == null) mutableState.update { it.copy(message = EditorMessage.MARK_NOT_KEPT) } else kept[hash] = bytes
+            onKept(hash)
+        }
     }
 
     override fun rotateLeft() = crop.rotateLeft()
@@ -191,13 +262,34 @@ class EditorViewModel @Inject constructor(
 
     override fun setAspect(aspect: EditorAspect) = crop.setAspect(aspect)
 
-    override fun cropEdge(edge: CropEdge, displayValue: Int) = crop.cropEdge(edge, displayValue)
+    override fun cropEdge(edge: CropEdge, displayValue: Int) = moving { crop.cropEdge(edge, displayValue) }
 
-    override fun nudgeEdge(edge: CropEdge, deltaPx: Int) = crop.nudgeEdge(edge, deltaPx)
+    override fun nudgeEdge(edge: CropEdge, deltaPx: Int) = moving { crop.nudgeEdge(edge, deltaPx) }
 
-    override fun cropDrag(handle: CropHandle, dx: Float, dy: Float) = crop.cropDrag(handle, dx, dy)
+    override fun cropDrag(handle: CropHandle, dx: Float, dy: Float) = moving { crop.cropDrag(handle, dx, dy) }
 
-    override fun commitCrop() = crop.commitCrop()
+    override fun commitCrop() {
+        cropMoving = false
+        crop.commitCrop()
+        request()
+    }
+
+    fun setWarp(shown: EditWarp) = moving {
+        if (warpDrawn == null) warpDrawn = mutablePreview.value?.recipe?.warp ?: state.value.recipe?.warp
+        crop.setWarp(shown)
+    }
+
+    fun commitWarp() {
+        cropMoving = false
+        warpDrawn = null
+        commit()
+        request()
+    }
+
+    private fun moving(change: () -> Unit) {
+        cropMoving = true
+        change()
+    }
 
     private fun setAspectChoice(aspect: EditorAspect) {
         saved[ASPECT] = aspect.name
@@ -212,6 +304,9 @@ class EditorViewModel @Inject constructor(
         val source = state.value.source ?: return
         val recipe = state.value.recipe ?: return
         crop.cancelDrag()
+        cropMoving = false
+        warpDrawn = null
+        drafting = false
         setAspectChoice(EditorAspect.FREE)
         live(EditRecipe(EditCrop(0, 0, source.width, source.height), version = recipe.version))
         commit()
@@ -220,6 +315,9 @@ class EditorViewModel @Inject constructor(
     private fun travel(step: () -> EditorEntry?) {
         if (edits.history == null) return
         crop.cancelDrag()
+        cropMoving = false
+        warpDrawn = null
+        drafting = false
         val entry = step() ?: return
         setAspectChoice(entry.aspect)
         live(entry.recipe)
@@ -227,10 +325,8 @@ class EditorViewModel @Inject constructor(
     }
 
     private fun live(recipe: EditRecipe) {
-        val previous = state.value.recipe
         mutableState.update { it.copy(recipe = recipe) }
-        val current = session
-        if (current != null && previous?.tone != recipe.tone) renders.value = RenderRequest(current, recipe.tone)
+        request()
     }
 
     private fun commit() {
@@ -247,6 +343,7 @@ class EditorViewModel @Inject constructor(
         val current = state.value
         if (!current.changed || current.load != EditorLoad.Ready || current.commit != EditorCommitStage.None) return
         commit()
+        viewArea(null, 0, 0)
         commits.choose()
     }
 

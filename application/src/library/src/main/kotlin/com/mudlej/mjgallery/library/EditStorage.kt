@@ -118,13 +118,18 @@ internal val EditCommitEntity.target get() = if (mode == EditCommitMode.REPLACE.
     else FolderId(targetVolume!!, targetPath!!)
 internal fun EditCommitEntity.asOriginal() = copy(stagedPath = backupPath!!, stagedBytes = originalSize, stagedSha256 = backupSha256!!,
     metadataPolicy = EditMetadataPolicy.KEEP.name)
+internal val EditCommitEntity.outputMediaKind: MediaKind get() = MediaKind.valueOf(outputKind ?: kind)
+internal val EditCommitEntity.frame: Boolean get() = outputKind != null && outputKind != kind
 internal fun EditCommitEntity.copyName(): String {
     val base = sourceName.lastIndexOf('.').takeIf { it > 0 }?.let { sourceName.substring(0, it) } ?: sourceName
     return when (EditCommitMode.valueOf(mode)) {
         EditCommitMode.REPLACE -> sourceName
         EditCommitMode.CONVERT -> "$base.$extension"
-        EditCommitMode.SAVE_COPY -> if (policy == EditMetadataPolicy.REMOVE) "MJ_edit_${operationId.filter { it.isLetterOrDigit() }.take(8)}.$extension"
-            else "${base}_edited.$extension"
+        EditCommitMode.SAVE_COPY -> when {
+            policy == EditMetadataPolicy.REMOVE -> "MJ_edit_${operationId.filter { it.isLetterOrDigit() }.take(8)}.$extension"
+            frame -> sourceName
+            else -> "${base}_edited.$extension"
+        }
     }
 }
 internal fun EditCommitEntity.stagingPrefix() = "mj-edit-$operationId."

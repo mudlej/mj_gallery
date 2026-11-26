@@ -88,7 +88,7 @@ internal fun cropSizeText(width: Int, height: Int): String {
 
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
-internal fun EditorCropPanel(aspect: EditorAspect, crop: EditCrop, stage: CropStage, modifier: Modifier = Modifier) {
+internal fun EditorCropPanel(aspect: EditorAspect, crop: EditCrop, stage: CropStage, modifier: Modifier = Modifier, warp: WarpControl? = null) {
     val actions = stage.actions
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -103,7 +103,9 @@ internal fun EditorCropPanel(aspect: EditorAspect, crop: EditCrop, stage: CropSt
             Text(cropSizeText(crop.width, crop.height), Modifier.padding(horizontal = 8.dp).testTag("editor-crop-size"),
                 style = numberStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        if (warp != null) CropModeChips(warp)
+        val field = warp?.mode?.field
+        if (warp != null && field != null) WarpSlider(warp, field) else CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 EdgeSegments(crop, stage, Modifier.weight(1f))
                 Spacer(Modifier.width(4.dp))
@@ -218,8 +220,14 @@ internal fun CropRulers(display: PixelSize, crop: EditCrop, stage: CropStage) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
-            val fit = with(density) { cropStageFit(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), display) }
+            val fit = with(density) {
+                cropStageFit(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), display, LocalZoomView.current)
+            }
+
             val image = fit.screen(EditCrop(0, 0, display.width, display.height))
+            val band = with(density) { RULER_BAND.toPx() }
+            val below = minOf(image.bottom, constraints.maxHeight - band)
+            val beside = minOf(image.right, constraints.maxWidth - band)
             val reach = with(density) { (RULER_BAND / 2).toPx() }
             val active = stage.active
             RangeRuler(vertical = false, range = display.width.toFloat(), start = crop.left.toFloat(), end = crop.right.toFloat(),
@@ -227,15 +235,15 @@ internal fun CropRulers(display: PixelSize, crop: EditCrop, stage: CropStage) {
                 startThumb = edgeThumb(CropEdge.LEFT, crop.left), endThumb = edgeThumb(CropEdge.RIGHT, crop.right),
                 selectedEnd = when (active) { CropEdge.LEFT -> false; CropEdge.RIGHT -> true; else -> null },
                 actions = rulerActions(stage, CropEdge.LEFT, CropEdge.RIGHT),
-                modifier = Modifier.offset { IntOffset(0, image.bottom.roundToInt()) }
-                    .width(with(density) { (image.right + reach).toDp() }).height(RULER_BAND).testTag("editor-horizontal"))
+                modifier = Modifier.offset { IntOffset(0, below.roundToInt()) }
+                    .width(with(density) { minOf(image.right + reach, beside + band).toDp() }).height(RULER_BAND).testTag("editor-horizontal"))
             RangeRuler(vertical = true, range = display.height.toFloat(), start = crop.top.toFloat(), end = crop.bottom.toFloat(),
                 trackStart = image.top, trackLength = image.height,
                 startThumb = edgeThumb(CropEdge.TOP, crop.top), endThumb = edgeThumb(CropEdge.BOTTOM, crop.bottom),
                 selectedEnd = when (active) { CropEdge.TOP -> false; CropEdge.BOTTOM -> true; else -> null },
                 actions = rulerActions(stage, CropEdge.TOP, CropEdge.BOTTOM),
-                modifier = Modifier.offset { IntOffset(image.right.roundToInt(), 0) }
-                    .width(RULER_BAND).height(with(density) { image.bottom.toDp() }).testTag("editor-vertical"))
+                modifier = Modifier.offset { IntOffset(beside.roundToInt(), 0) }
+                    .width(RULER_BAND).height(with(density) { minOf(image.bottom, below).toDp() }).testTag("editor-vertical"))
         }
     }
 }

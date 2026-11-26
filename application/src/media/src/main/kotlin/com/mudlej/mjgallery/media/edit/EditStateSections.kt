@@ -13,6 +13,12 @@ internal object EditStateSections {
             with(tone) { listOf(exposure, brightness, contrast, highlights, shadows, blackPoint, saturation, vibrance, warmth, tint) }
                 .forEach(::int)
         }
+        video?.let { edit ->
+            out.section(T.VIDEO) {
+                list(edit.parts) { long(it.startMs); long(it.endMs) }
+                bool(edit.muted); int(edit.volume); int(edit.speed.hundredths)
+            }
+        }
         if (!warp.isIdentity) out.section(T.WARP) { int(warp.straighten); int(warp.vertical); int(warp.horizontal) }
         if (!detail.isIdentity) out.section(T.DETAIL) { int(detail.sharpness); int(detail.clarity); int(detail.noiseReduction) }
         if (finish != EditFinish.NONE) out.section(T.FINISH) { int(finish.vignette); int(finish.grain); long(finish.grainSeed) }
@@ -37,6 +43,9 @@ internal object EditStateSections {
             val values = List(10) { signed(int()) }
             ToneColor(values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8], values[9])
         } ?: ToneColor.IDENTITY
+        val video = of(T.VIDEO) {
+            VideoEdit(list { VideoRange(long(), long()) }, bool(), int(VIDEO_FULL_VOLUME), VideoSpeed(int(VideoSpeed.NORMAL.hundredths)))
+        }
         val warp = of(T.WARP) {
             EditWarp(int().also { check(it in -EditWarp.STRAIGHTEN_LIMIT..EditWarp.STRAIGHTEN_LIMIT) }, signed(int()), signed(int()))
         } ?: EditWarp.NONE
@@ -48,7 +57,7 @@ internal object EditStateSections {
             list { ErasePatch(long(), EditCrop(int(), int(), int(), int()).also { check(it.width > 0 && it.height > 0) }, hash()) }
         }.orEmpty()
         check(unique(hides.map { it.id }) && unique(marks.map { it.id }) && unique(patches.map { it.id }))
-        return core.copy(tone = tone, warp = warp, detail = detail, finish = finish, hides = hides, marks = marks, patches = patches)
+        return core.copy(tone = tone, video = video, warp = warp, detail = detail, finish = finish, hides = hides, marks = marks, patches = patches)
     }
 
     private fun EditFieldWriter.hide(area: HideArea) {
@@ -66,7 +75,8 @@ internal object EditStateSections {
             is StrokeMark -> { hash(mark.points); rect(mark.bounds); float(mark.width) }
             is LineMark -> { point(mark.start); point(mark.end); float(mark.width) }
             is ShapeMark -> { rect(mark.frame); float(mark.width) }
-            is TextMark -> { hash(mark.body); point(mark.center); float(mark.size); string(mark.font); byte(mark.look.ordinal); byte(mark.align.ordinal) }
+            is TextMark -> { hash(mark.body); point(mark.center); float(mark.size); string(mark.font); byte(mark.look.ordinal);
+                byte(mark.align.ordinal); byte(mark.upright.quarterTurns); bool(mark.upright.mirrored) }
         }
     }
 
@@ -80,7 +90,8 @@ internal object EditStateSections {
             MarkKind.RECTANGLE, MarkKind.ELLIPSE ->
                 ShapeMark(id, if (kind == MarkKind.ELLIPSE) EditShape.ELLIPSE else EditShape.RECTANGLE, rect(), size(), color)
             MarkKind.TEXT -> TextMark(id, hash(), point(), size(), color, string(), enum(TextLook.entries, TextLook.PLAIN),
-                enum(MarkTextAlign.entries, MarkTextAlign.CENTER))
+                enum(MarkTextAlign.entries, MarkTextAlign.CENTER),
+                EditOrientation(byte().also { check(it in 0..3) }, bool()))
         }
     }
 

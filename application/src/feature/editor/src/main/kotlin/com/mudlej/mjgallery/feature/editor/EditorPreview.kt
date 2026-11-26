@@ -10,6 +10,14 @@ import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
@@ -34,6 +42,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -48,12 +57,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.EditRecipe
+import com.mudlej.mjgallery.media.edit.EditWarp
+import com.mudlej.mjgallery.media.edit.PictureWarp
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.StillSource
 import kotlin.math.abs
@@ -70,20 +82,35 @@ internal fun previewFit(box: Size, display: PixelSize, region: EditCrop, inset: 
         (box.height - region.height * scale) / 2 - region.top * scale)
 }
 
-internal fun previewMatrix(bitmapWidth: Int, bitmapHeight: Int, source: StillSource, recipe: EditRecipe, fit: PreviewFit) =
-    Matrix().apply {
+internal fun previewMatrix(bitmapWidth: Int, bitmapHeight: Int, source: StillSource, recipe: EditRecipe, fit: PreviewFit,
+    drawn: EditWarp = recipe.warp) = placed(Matrix().apply {
         setScale(source.width.toFloat() / bitmapWidth, source.height.toFloat() / bitmapHeight)
-        var width = source.width.toFloat()
-        var height = source.height.toFloat()
-        if (recipe.orientation.mirrored) { postScale(-1f, 1f); postTranslate(width, 0f) }
-        repeat(recipe.orientation.quarterTurns) {
-            postRotate(90f)
-            postTranslate(height, 0f)
-            width = height.also { height = width }
-        }
-        postScale(fit.scale, fit.scale)
-        postTranslate(fit.originX, fit.originY)
+        warped(drawn, recipe.warp, source)
+    }, source, recipe, fit)
+
+internal fun areaMatrix(bitmapWidth: Int, bitmapHeight: Int, area: EditCrop, source: StillSource, recipe: EditRecipe, fit: PreviewFit,
+    drawn: EditWarp = recipe.warp) = placed(Matrix().apply {
+        setScale(area.width.toFloat() / bitmapWidth, area.height.toFloat() / bitmapHeight)
+        postTranslate(area.left.toFloat(), area.top.toFloat())
+        warped(drawn, recipe.warp, source)
+    }, source, recipe, fit)
+
+private fun Matrix.warped(from: EditWarp, to: EditWarp, source: StillSource) {
+    PictureWarp.relative(from, to, source.width, source.height)?.let { postConcat(Matrix().apply { setValues(it) }) }
+}
+
+private fun placed(matrix: Matrix, source: StillSource, recipe: EditRecipe, fit: PreviewFit) = matrix.apply {
+    var width = source.width.toFloat()
+    var height = source.height.toFloat()
+    if (recipe.orientation.mirrored) { postScale(-1f, 1f); postTranslate(width, 0f) }
+    repeat(recipe.orientation.quarterTurns) {
+        postRotate(90f)
+        postTranslate(height, 0f)
+        width = height.also { height = width }
     }
+    postScale(fit.scale, fit.scale)
+    postTranslate(fit.originX, fit.originY)
+}
 
 internal fun cropHandleAt(point: Offset, crop: Rect, tolerance: Float): CropHandle? {
     val nearLeft = abs(point.x - crop.left) <= tolerance
@@ -128,6 +155,7 @@ internal fun EditorPreviewPane(
     wholePicture: Boolean,
     overlay: @Composable (display: PixelSize, crop: EditCrop) -> Unit,
     modifier: Modifier = Modifier,
+    onArea: (EditorAreaRequest?) -> Unit = {},
 ) {
     val source = state.source ?: return
     val recipe = state.recipe ?: return
@@ -135,32 +163,84 @@ internal fun EditorPreviewPane(
     val crop = state.displayCrop ?: return
     val cropTool = wholePicture
     var holding by remember { mutableStateOf(false) }
+    var zoom by rememberSaveable(stateSaver = PreviewZoom.Saver) { mutableStateOf(PreviewZoom.FIT) }
     val original = showOriginal || holding && !cropTool
     val description = stringResource(R.string.editor_preview_description, cropSizeText(crop.width, crop.height))
     val showingOriginal = stringResource(R.string.editor_preview_original)
-    Box(modifier.background(Color.Black)) {
-        Box(Modifier.fillMaxSize()) {
-            Canvas(Modifier.fillMaxSize().testTag("editor-preview")
-                .semantics { contentDescription = if (original) "$description. $showingOriginal" else description }
-                .pointerInput(cropTool) {
-                    if (!cropTool) detectTapGestures(onPress = { holding = true; tryAwaitRelease(); holding = false })
-                }) {
-                val frame = preview ?: return@Canvas
-                val bitmap = if (original) frame.original else frame.bitmap
-                if (bitmap.isRecycled) return@Canvas
-                val fit = if (cropTool) cropStageFit(size.width, size.height, display)
-                    else previewFit(size, display, crop, PREVIEW_INSET.toPx())
-                val matrix = previewMatrix(bitmap.width, bitmap.height, source, recipe, fit)
-                val rect = fit.screen(crop)
-                if (cropTool) drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, matrix, BITMAP_PAINT) }
-                else clipRect(rect.left, rect.top, rect.right, rect.bottom) {
-                    drawIntoCanvas { it.nativeCanvas.drawBitmap(bitmap, matrix, BITMAP_PAINT) }
+    val upright = PixelSize(source.width, source.height)
+    val view = remember(zoom, upright, recipe.orientation) { ZoomView(zoom, upright, recipe.orientation) }
+    val density = LocalDensity.current
+    var shownScale by remember { mutableFloatStateOf(1f) }
+    var largest by remember { mutableFloatStateOf(1f) }
+    Column(modifier.background(Color.Black)) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val width = constraints.maxWidth.toFloat()
+            val height = constraints.maxHeight.toFloat()
+            val region = if (cropTool) EditCrop(0, 0, display.width, display.height) else crop
+            val base = with(density) { if (cropTool) cropStageFit(width, height, display) else previewFit(Size(width, height), display, crop, PREVIEW_INSET.toPx()) }
+            val window = with(density) { previewWindow(width, height, cropTool) }
+            val fit = zoomedFit(base, region, window, view)
+            val current by rememberUpdatedState(Placed(base, fit, view, region, window))
+            val previewScale = preview?.let { it.original.width.toFloat() / source.width } ?: 1f
+            LaunchedEffect(zoom, width, height, cropTool, crop, recipe.orientation, previewScale) {
+                if (!zoom.zoomed) onArea(null) else {
+                    delay(AREA_DELAY_MS)
+                    onArea(visibleArea(fit, window, region, upright, recipe.orientation, previewScale))
                 }
             }
-            if (preview != null) overlay(display, crop)
-            if (preview == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+            CompositionLocalProvider(LocalZoomView provides view) {
+                Box(Modifier.fillMaxSize().pointerInput(cropTool) {
+                    previewGestures(onePointer = { !cropTool && current.view.zoom.zoomed },
+                        onHold = if (cropTool) null else { shown -> holding = shown }) { centroid, pan, change ->
+                        val placed = current
+                        zoom = placed.view.transformed(placed.base, placed.fit, placed.region, placed.window, centroid, pan, change)
+                    }
+                }) {
+                    Canvas(Modifier.fillMaxSize().clipToBounds().testTag("editor-preview")
+                        .semantics {
+                            contentDescription = if (original) "$description. $showingOriginal" else description
+                            if (zoom.zoomed) scrollBy { dx, dy ->
+                                zoom = view.transformed(base, fit, region, window, window.center, Offset(-dx, -dy), 1f)
+                                true
+                            }
+                        }) {
+                        val frame = preview ?: return@Canvas
+                        val bitmap = if (original) frame.original else frame.bitmap
+                        if (bitmap.isRecycled) return@Canvas
+                        val rect = fit.screen(crop)
+                        val draw = {
+                            drawIntoCanvas { canvas ->
+                                canvas.nativeCanvas.drawBitmap(bitmap, previewMatrix(bitmap.width, bitmap.height, source, recipe, fit,
+                                    if (original) EditWarp.NONE else frame.recipe.warp), BITMAP_PAINT)
+                                frame.area?.takeIf { zoom.zoomed }?.let { area ->
+                                    val sharp = if (original) area.original else area.bitmap
+                                    if (!sharp.isRecycled) canvas.nativeCanvas.drawBitmap(sharp,
+                                        areaMatrix(sharp.width, sharp.height, area.area, source, recipe, fit, frame.recipe.warp), BITMAP_PAINT)
+                                }
+                            }
+                        }
+                        val clip = if (cropTool) fit.screen(EditCrop(0, 0, display.width, display.height)) else rect
+                        clipRect(clip.left, clip.top, clip.right, clip.bottom) { draw() }
+                    }
+                    if (preview != null) overlay(display, crop)
+                    if (preview == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+                }
+            }
+            SideEffect {
+                shownScale = fit.scale
+                largest = largestZoom(base)
+            }
         }
+        ZoomBar(zoom, shownScale, largest) { zoom = it }
     }
+}
+
+private class Placed(val base: PreviewFit, val fit: PreviewFit, val view: ZoomView, val region: EditCrop, val window: Rect)
+
+internal fun Density.previewWindow(width: Float, height: Float, cropTool: Boolean): Rect {
+    val inset = PREVIEW_INSET.toPx()
+    return if (cropTool) Rect(inset, inset, width - RULER_BAND.toPx(), height - RULER_BAND.toPx())
+    else Rect(inset, inset, width - inset, height - inset)
 }
 
 @Composable
@@ -168,17 +248,25 @@ internal fun CropOverlay(display: PixelSize, crop: EditCrop, stage: CropStage, m
     val currentCrop by rememberUpdatedState(crop)
     val currentDisplay by rememberUpdatedState(display)
     val current by rememberUpdatedState(stage)
+    val zoom = LocalZoomView.current
+    val currentZoom by rememberUpdatedState(zoom)
     val accent = MaterialTheme.colorScheme.primary
-    Canvas(modifier.fillMaxSize().testTag("editor-crop-overlay").pointerInput(Unit) {
+    Canvas(modifier.fillMaxSize().clipToBounds().testTag("editor-crop-overlay").pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            val fit = cropStageFit(size.width.toFloat(), size.height.toFloat(), currentDisplay)
+            val fit = cropStageFit(size.width.toFloat(), size.height.toFloat(), currentDisplay, currentZoom)
             val handle = cropHandleAt(down.position, fit.screen(currentCrop), HANDLE_TOLERANCE.toPx()) ?: return@awaitEachGesture
-            val slop = awaitTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+            val slop = awaitTouchSlopOrCancellation(down.id) { change, _ ->
+                if (currentEvent.changes.count { it.pressed } == 1) change.consume()
+            } ?: return@awaitEachGesture
+            if (currentEvent.changes.count { it.pressed } > 1) return@awaitEachGesture
             handle.edge?.let { current.onActive(it) }
             try {
                 current.actions.cropDrag(handle, (slop.position.x - down.position.x) / fit.scale, (slop.position.y - down.position.y) / fit.scale)
-                drag(slop.id) { change ->
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == slop.id } ?: break
+                    if (!change.pressed || event.changes.count { it.pressed } > 1) break
                     change.consume()
                     current.actions.cropDrag(handle, (change.position.x - down.position.x) / fit.scale,
                         (change.position.y - down.position.y) / fit.scale)
@@ -188,7 +276,7 @@ internal fun CropOverlay(display: PixelSize, crop: EditCrop, stage: CropStage, m
             }
         }
     }) {
-        val fit = cropStageFit(size.width, size.height, display)
+        val fit = cropStageFit(size.width, size.height, display, zoom)
         drawCropOverlay(fit.screen(crop), fit.screen(EditCrop(0, 0, display.width, display.height)), stage.active, accent)
     }
 }
@@ -201,10 +289,12 @@ private val CropHandle.edge: CropEdge? get() = when (this) {
     else -> null
 }
 
-internal fun Density.cropStageFit(width: Float, height: Float, display: PixelSize): PreviewFit {
+internal fun Density.cropStageFit(width: Float, height: Float, display: PixelSize, zoom: ZoomView? = null): PreviewFit {
     val inset = PREVIEW_INSET.toPx()
     val band = RULER_BAND.toPx() - inset
-    return previewFit(Size(width - band, height - band), display, EditCrop(0, 0, display.width, display.height), inset)
+    val whole = EditCrop(0, 0, display.width, display.height)
+    val fit = previewFit(Size(width - band, height - band), display, whole, inset)
+    return zoomedFit(fit, whole, previewWindow(width, height, cropTool = true), zoom)
 }
 
 private fun DrawScope.drawCropOverlay(crop: Rect, image: Rect, active: CropEdge, accent: Color) {
@@ -241,3 +331,4 @@ private fun DrawScope.drawCropOverlay(crop: Rect, image: Rect, active: CropEdge,
 private val BITMAP_PAINT = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 internal val PREVIEW_INSET = 16.dp
 private val HANDLE_TOLERANCE = 24.dp
+private const val AREA_DELAY_MS = 120L

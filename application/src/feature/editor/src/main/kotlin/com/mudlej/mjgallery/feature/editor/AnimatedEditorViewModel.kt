@@ -15,8 +15,10 @@ import com.mudlej.mjgallery.media.edit.AnimatedEditEngine
 import com.mudlej.mjgallery.media.edit.AnimatedEditSession
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditFailure
-import com.mudlej.mjgallery.media.edit.ListedFrames
+import com.mudlej.mjgallery.media.edit.EditRecipe
+import com.mudlej.mjgallery.media.edit.EditStateFormat
 import com.mudlej.mjgallery.media.edit.PreviewPlayback
+import com.mudlej.mjgallery.media.edit.session.EditSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -38,6 +40,7 @@ class AnimatedEditorViewModel @Inject constructor(
     private val engine: AnimatedEditEngine,
     private val coordinator: EditCommitCoordinator,
     private val mutations: MutationCoordinator,
+    store: EditSessionStore? = null,
 ) : ViewModel(), CommitActions, TrimActions {
     private val mutableState = MutableStateFlow(AnimatedEditorState(item = editorItem { saved["$ITEM.$it"] }))
     val state = mutableState.asStateFlow()
@@ -47,7 +50,7 @@ class AnimatedEditorViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, PreviewPlayback())
 
     private val session: AnimatedEditSession? get() = sessions.value
-    private var history: UndoHistory<TrimSpan>? = null
+    private val edits = EditSession<EditRecipe>(saved, store, { EditStateFormat.encode(it) })
     private var opening: Job? = null
     private var warningsLoad: Job? = null
     private var planned: IntRange? = null
@@ -97,23 +100,20 @@ class AnimatedEditorViewModel @Inject constructor(
                 mutableState.update { it.copy(load = AnimatedLoad.Failed(failure)) }
             }, { opened ->
                 val frames = opened.frames
-                val restored = history ?: restoredHistory(frames)
-                history = restored
-                val span = restored.committed
+                val source = opened.source
                 sessions.value = opened
-                mutableState.update { it.copy(load = AnimatedLoad.Ready, source = opened.source, frames = frames, trim = span,
-                    canUndo = restored.canUndo, canRedo = restored.canRedo) }
+                val kept = edits.open(AnimatedEntryFormat.recipe(frames.wholeSpan(), source)) {
+                    AnimatedEntryFormat.decode(it, source, frames)
+                }
+                val restored = checkNotNull(edits.history)
+                val span = AnimatedEntryFormat.span(restored.committed)
+                mutableState.update { it.copy(load = AnimatedLoad.Ready, source = source, frames = frames, trim = span,
+                    canUndo = restored.canUndo, canRedo = restored.canRedo,
+                    message = if (kept) it.message else EditorMessage.EDITS_NOT_RESTORED) }
                 opened.setRange(span.startMs, span.endMs)
                 if (span.startMs > 0) opened.seekTo(frames.startPreview(span.startMs))
             })
         }
-    }
-
-    private fun restoredHistory(frames: ListedFrames): UndoHistory<TrimSpan> {
-        val committed = saved.get<LongArray>(SPAN)?.toSpans(frames)?.singleOrNull() ?: return UndoHistory(frames.wholeSpan())
-        val undo = saved.get<LongArray>(UNDO)?.toSpans(frames).orEmpty()
-        val redo = saved.get<LongArray>(REDO)?.toSpans(frames).orEmpty()
-        return UndoHistory(committed, undo, redo)
     }
 
     override fun loadThumbnails(count: Int, heightPx: Int) = trimming.loadThumbnails(count, heightPx)
@@ -145,9 +145,9 @@ class AnimatedEditorViewModel @Inject constructor(
         session?.setRange(span.startMs, span.endMs)
     }
 
-    fun undo() = travel { it.undo() }
+    fun undo() = travel(edits::undo)
 
-    fun redo() = travel { it.redo() }
+    fun redo() = travel(edits::redo)
 
     fun reset() {
         val frames = state.value.frames ?: return
@@ -156,25 +156,21 @@ class AnimatedEditorViewModel @Inject constructor(
         commit()
     }
 
-    private fun travel(step: (UndoHistory<TrimSpan>) -> TrimSpan?) {
-        val history = history ?: return
-        if (locked) return
-        val span = step(history) ?: return
-        live(span)
-        persist()
+    private fun travel(step: () -> EditRecipe?) {
+        if (edits.history == null || locked) return
+        val recipe = step() ?: return
+        live(AnimatedEntryFormat.span(recipe))
+        publishHistory()
     }
 
     private fun commit() {
-        val history = history ?: return
         val span = state.value.trim ?: return
-        if (history.commit(span)) persist()
+        val source = state.value.source ?: return
+        if (edits.commit(AnimatedEntryFormat.recipe(span, source))) publishHistory()
     }
 
-    private fun persist() {
-        val history = history ?: return
-        saved[SPAN] = listOf(history.committed).toLongs()
-        saved[UNDO] = history.undoEntries.takeLast(SAVED_HISTORY_LIMIT).toLongs()
-        saved[REDO] = history.redoEntries.takeLast(SAVED_HISTORY_LIMIT).toLongs()
+    private fun publishHistory() {
+        val history = edits.history ?: return
         mutableState.update { it.copy(canUndo = history.canUndo, canRedo = history.canRedo) }
     }
 
@@ -262,6 +258,7 @@ class AnimatedEditorViewModel @Inject constructor(
     override fun keepEditing() = mutableState.update { it.copy(confirmingDiscard = false) }
 
     override fun onCleared() {
+        edits.close(discard = state.value.exit != null)
         val current = session
         sessions.value = null
         current?.close()
@@ -269,8 +266,5 @@ class AnimatedEditorViewModel @Inject constructor(
 
     private companion object {
         const val ITEM = "editor.item"
-        const val SPAN = "animated.span"
-        const val UNDO = "animated.undo"
-        const val REDO = "animated.redo"
     }
 }

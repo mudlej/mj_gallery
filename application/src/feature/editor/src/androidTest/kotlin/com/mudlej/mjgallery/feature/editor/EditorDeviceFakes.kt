@@ -56,7 +56,7 @@ internal class DeviceEngine(private val source: StillSource, private val exportR
             override val source = this@DeviceEngine.source
             override val original = bitmap(Color.DKGRAY)
             private val rendered = bitmap(Color.GRAY)
-            override suspend fun render(tone: ToneColor) = rendered
+            override suspend fun render(recipe: EditRecipe, finish: Boolean) = rendered
             override fun close() = Unit
         }.right()
 

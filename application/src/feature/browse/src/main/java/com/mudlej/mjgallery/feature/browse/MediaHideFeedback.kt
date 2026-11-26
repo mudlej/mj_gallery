@@ -17,6 +17,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import com.mudlej.mjgallery.design.MessageLength
+import com.mudlej.mjgallery.design.TimedSnackbarVisuals
+import com.mudlej.mjgallery.design.show
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.library.HiddenMedia
@@ -62,6 +65,8 @@ class MediaHideViewModel @Inject constructor(
     internal val hideFailed: Flow<Unit> = failures.receiveAsFlow()
     private val offers = Channel<HideTip>(Channel.CONFLATED)
     internal val tips: Flow<HideTip> = offers.receiveAsFlow()
+    private val hiddenAlbums = Channel<Unit>(Channel.CONFLATED)
+    internal val albumHidden: Flow<Unit> = hiddenAlbums.receiveAsFlow()
     private val mutableWorking = MutableStateFlow(false)
     internal val working: StateFlow<Boolean> = mutableWorking.asStateFlow()
 
@@ -93,7 +98,7 @@ class MediaHideViewModel @Inject constructor(
             } finally {
                 mutableWorking.value = false
             }
-            offerTip()
+            hiddenAlbums.trySend(Unit)
         }
     }
 
@@ -118,12 +123,14 @@ class MediaHideViewModel @Inject constructor(
 fun MediaHideFeedback(model: MediaHideViewModel, snackbar: SnackbarHostState) {
     val message = stringResource(R.string.browse_hide_failed)
     val tip = hideTipMessage()
+    val albumTip = albumHiddenMessage()
     val optOut = stringResource(R.string.browse_hide_tip_opt_out)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(model, snackbar, message) { model.hideFailed.collect { snackbar.showSnackbar(message) } }
+    LaunchedEffect(model, snackbar, message) { model.hideFailed.collect { snackbar.show(message, MessageLength.MEDIUM) } }
     SlowChangeNotice(model.working, snackbar, stringResource(R.string.browse_hiding_album))
-    LaunchedEffect(model, snackbar, tip, optOut, lifecycle) {
+    LaunchedEffect(model, snackbar, tip, albumTip, optOut, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch { model.albumHidden.collect { snackbar.showSnackbar(HideTipVisuals(albumTip, null)) } }
             model.tips.collect { offer ->
                 val visuals = HideTipVisuals(tip, optOut.takeIf { offer.offersOptOut })
                 if (snackbar.showCounted(visuals, model::tipShown) == SnackbarResult.ActionPerformed) model.disableTip()
@@ -140,9 +147,18 @@ private fun hideTipMessage(): String = pluralStringResource(
     NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(HIDDEN_ENTRY_TAP_COUNT),
 )
 
-internal class HideTipVisuals(override val message: String, override val actionLabel: String?) : SnackbarVisuals {
+@Composable
+private fun albumHiddenMessage(): String = pluralStringResource(
+    R.plurals.browse_album_hidden_tip,
+    HIDDEN_ENTRY_TAP_COUNT,
+    stringResource(R.string.browse_title_hidden),
+    stringResource(com.mudlej.mjgallery.design.R.string.design_nav_trash),
+    NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(HIDDEN_ENTRY_TAP_COUNT),
+)
+
+internal class HideTipVisuals(override val message: String, override val actionLabel: String?) : TimedSnackbarVisuals {
     override val withDismissAction = true
-    override val duration = SnackbarDuration.Long
+    override val length = MessageLength.LONG
 }
 
 internal suspend fun SnackbarHostState.showCounted(visuals: SnackbarVisuals, onVisible: () -> Unit): SnackbarResult =

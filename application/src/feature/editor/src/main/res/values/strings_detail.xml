@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_tool_detail">Detail</string>
+    <string name="editor_sharpness">Sharpness</string>
+    <string name="editor_clarity">Clarity</string>
+    <string name="editor_noise_reduction">Noise reduction</string>
+    <string name="editor_vignette">Vignette</string>
+    <string name="editor_grain">Grain</string>
+    <string name="editor_detail_decrease">%1$s down one step</string>
+    <string name="editor_detail_increase">%1$s up one step</string>
+</resources>

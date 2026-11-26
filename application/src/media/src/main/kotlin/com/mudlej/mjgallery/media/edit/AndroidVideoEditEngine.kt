@@ -26,6 +26,7 @@ internal class AndroidVideoEditEngine @Inject constructor(
 ) : VideoEditEngine {
     private val core = VideoEditCore(context)
     private val subjects = EditSubjectReads(context)
+    private val frames = VideoFrameExport(context)
 
     override fun supports(mimeType: String): Boolean = mimeType.lowercase().startsWith("video/")
 
@@ -68,7 +69,23 @@ internal class AndroidVideoEditEngine @Inject constructor(
         }
     }
 
-    override suspend fun discard(staged: StagedEdit) = withContext(Dispatchers.IO) { core.discard(staged.file) }
+    override suspend fun exportFrame(subject: EditSubject, recipe: EditRecipe, frameUs: Long): Either<EditError, StagedFrame> {
+        if (subject.kind != MediaKind.VIDEO) return EditError(EditFailure.UNSUPPORTED).left()
+        val uri = subjects.uri(subject) ?: return EditError(EditFailure.UNREADABLE).left()
+        val state = subjects.state(subject)
+        subjects.check(subject, state)?.let { return it.left() }
+        val source = when (subject) {
+            is EditSubject.Library -> FrameSource(uri, subjects.original(subject, uri), subject.displayName, state?.dateTaken,
+                subject.tile.timelineInstant)
+            is EditSubject.Imported -> FrameSource(uri, subjects.original(subject, uri), subject.displayName, subject.capturedAtMillis, null)
+        }
+        return frames.export(source, recipe, frameUs) { subjects.unchanged(subject) }
+    }
+
+    override suspend fun discard(staged: StagedEdit) = withContext(Dispatchers.IO) {
+        core.discard(staged.file)
+        frames.discard(staged.file)
+    }
 }
 
 @Module

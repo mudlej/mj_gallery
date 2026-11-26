@@ -25,6 +25,10 @@ internal interface PhotoToolController {
 
 internal val photoTools: List<PhotoTool> = listOf(
     cropTool,
+    looksTool,
     lightTool,
     colourTool,
+    detailTool,
+    markupTool,
+    hideTool,
 )

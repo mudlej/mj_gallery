@@ -14,22 +14,15 @@ import kotlin.math.abs
 import kotlin.math.max
 import androidx.annotation.OptIn
 import androidx.media3.common.C
-import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
-import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.container.Mp4LocationData
 import androidx.media3.container.Mp4OrientationData
 import androidx.media3.container.Mp4TimestampData
-import androidx.media3.effect.Crop
-import androidx.media3.effect.Presentation
-import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
-import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
-import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.InAppMp4Muxer
@@ -77,23 +70,34 @@ internal class VideoEditCore(private val context: Context, private val fastStart
 
     suspend fun open(uri: Uri, original: Uri?): Either<EditError, VideoEditSession> = probe(uri, original).flatMap { probed ->
         if (!probed.facts.videoDecodable) return@flatMap EditError(EditFailure.UNDECODABLE).left()
-        withContext(Dispatchers.Main.immediate) { VideoPreviewSession(context, probed.read, probed.source) }.right()
+        withContext(Dispatchers.Main.immediate) { VideoPreviewSession(context, probed.read, probed.source, probed.facts.hdr) }.right()
     }
 
     suspend fun planSave(uri: Uri, original: Uri?, recipe: EditRecipe): Either<EditError, VideoSavePlan> =
         probe(uri, original).flatMap { probed -> withContext(Dispatchers.IO) { resolve(probed, recipe) } }.map { (plan, _) ->
-            VideoSavePlan(plan.warnings, plan.format.mimeType, plan.videoMimeType, plan.audioMimeType)
+            VideoSavePlan(plan.warnings, plan.format.mimeType, plan.videoMimeType, plan.audioMimeType, plan.frameRate)
         }
 
     private fun resolve(probed: ProbedVideo, recipe: EditRecipe): Either<EditError, Pair<VideoExportPlan, VideoEncoderChoice?>> {
         val unavailable = HashSet<String>()
         val cut = cut(probed, recipe)
+        val video = recipe.video
+        val times = if ((video?.kept?.size ?: 1) > 1 || (video?.speed ?: VideoSpeed.NORMAL) != VideoSpeed.NORMAL) {
+            VideoSourceProbe.sampleTimes(context, probed.read)
+        } else null
+        var step = 1
         while (true) {
-            val plan = VideoExportPlanner.plan(probed.facts, recipe, unavailable, cut).getOrElse { return it.left() }
+            val plan = VideoExportPlanner.plan(probed.facts, recipe, unavailable, cut, times?.pictures, times?.sounds, step)
+                .getOrElse { return it.left() }
             if (!plan.transcodeVideo) return (plan to null).right()
             val encoder = VideoEncoders.choose(plan.videoMimeType, plan.width, plan.height,
                 probed.hdrColor.takeIf { plan.hdr == VideoHdrMode.KEEP }, plan.portrait)
-            if (encoder != null) return (VideoExportPlanner.forEncoder(plan, encoder.bitrates) to encoder).right()
+            if (encoder != null) {
+                val needed = VideoExportPlanner.frameStep(probed.facts, plan.speed, encoder.frameRate)
+                if (needed == step) return (VideoExportPlanner.forEncoder(plan, encoder.bitrates) to encoder).right()
+                step = needed
+                continue
+            }
             if (!unavailable.add(plan.videoMimeType)) return EditError(EditFailure.UNSUPPORTED).left()
         }
     }
@@ -126,10 +130,11 @@ internal class VideoEditCore(private val context: Context, private val fastStart
                 val result = transform(probed, plan, encoder, file, onProgress, policy)
                 val (ran, sha) = withContext(Dispatchers.IO) {
                     phase(EditFailure.VERIFY_FAILED) {
-                        VideoExportVerifier.verify(file, probed, plan, result, policy) to sha256(file)
+                        VideoExportVerifier.verify(context, file, probed, plan, recipe, result, policy) to sha256(file)
                     }
                 }
-                Log.i(TAG, "pictures planned ${plan.pictures}, written $ran, trim optimisation ${result.optimizationResult}")
+                Log.i(TAG, "pictures planned ${plan.pictures}, written $ran, trim optimisation ${result.optimizationResult}, speed " +
+                    "${plan.speed.hundredths}, frame step ${plan.frameStep}")
                 recheck()?.let { throw Refusal(it) }
                 kept = true
                 StagedEdit(file, plan.format.mimeType, plan.format.extension, plan.width, plan.height, file.length(), sha, policy, ran)
@@ -148,19 +153,21 @@ internal class VideoEditCore(private val context: Context, private val fastStart
         class Failed(val error: EditError) : Outcome
     }
 
-    private class Capturing(private val delegate: Codec.EncoderFactory, private val transcode: Boolean) :
+    private class Capturing(private val delegate: Codec.EncoderFactory, private val transcode: Boolean, private val frameRate: Float?) :
         Codec.EncoderFactory by delegate {
         @Volatile var video: Format? = null
 
         override fun videoNeedsEncoding(): Boolean = transcode
 
         override fun createForVideoEncoding(format: Format, logSessionId: LogSessionId?): Codec =
-            delegate.createForVideoEncoding(format, logSessionId).also { video = it.configurationFormat }
+            delegate.createForVideoEncoding(frameRate?.let { format.buildUpon().setFrameRate(it).build() } ?: format, logSessionId)
+                .also { video = it.configurationFormat }
     }
 
     private suspend fun transform(probed: ProbedVideo, plan: VideoExportPlan, encoder: VideoEncoderChoice?, file: File,
         onProgress: (Int?) -> Unit, policy: EditMetadataPolicy): ExportResult {
-        val encoders = Capturing(encoders(plan, encoder), plan.pictures == VideoPictures.REENCODED)
+        val encoders = Capturing(encoders(plan, encoder), plan.pictures == VideoPictures.REENCODED,
+            VideoExportPlanner.outputFrameRate(probed.facts, plan.speed, plan.frameStep).toFloat().takeIf { plan.speed != VideoSpeed.NORMAL })
         val thread = HandlerThread("mj-video-export").apply { start() }
         val handler = Handler(thread.looper)
         val outcome = CompletableDeferred<Outcome>()
@@ -218,6 +225,8 @@ internal class VideoEditCore(private val context: Context, private val fastStart
                     if (encoder != null) {
                         val configured = encoders.video?.averageBitrate
                         val expected = checkNotNull(plan.videoBitrate)
+                        Log.i(TAG, "encoder ${encoder.info.name} at $configured bps, ${encoders.video?.frameRate} fps, lists " +
+                            "${encoder.frameRate} fps")
                         if (result.videoEncoderName != encoder.info.name || configured == null ||
                             abs(configured - expected) > max(BITRATE_TOLERANCE, expected / 100)) {
                             Log.w(TAG, "encoder ${result.videoEncoderName} at $configured, planned ${encoder.info.name} at $expected")
@@ -283,31 +292,22 @@ internal class VideoEditCore(private val context: Context, private val fastStart
     }
 
     private fun fromStart(probed: ProbedVideo, plan: VideoExportPlan) =
-        plan.clipStartUs > 0 && probed.facts.containerMimeType in VideoSources.SEARCHED
+        (plan.clipStartUs > 0 || plan.clips.any { it.startUs > 0 }) && probed.facts.containerMimeType in VideoSources.SEARCHED
 
     private fun composition(probed: ProbedVideo, plan: VideoExportPlan): Composition {
-        val clipping = MediaItem.ClippingConfiguration.Builder()
-            .setStartPositionUs(plan.clipStartUs)
-            .setAllowUnseekableMedia(!probed.seekable || fromStart(probed, plan))
-            .setStartsAtKeyFrame(plan.startsAtKeyFrame)
-            .apply { plan.clipEndUs?.let(::setEndPositionUs) }
-            .build()
-        val item = MediaItem.Builder().setUri(probed.read).setClippingConfiguration(clipping).build()
-        val effects: List<Effect> = plan.effects.map { step ->
-            when (step) {
-                is VideoEffectStep.Crop -> Crop(step.left, step.right, step.bottom, step.top)
-                VideoEffectStep.Mirror -> ScaleAndRotateTransformation.Builder().setScale(-1f, 1f).build()
-                is VideoEffectStep.Rotate -> ScaleAndRotateTransformation.Builder().setRotationDegrees(step.counterClockwiseDegrees.toFloat()).build()
-                is VideoEffectStep.Size -> Presentation.createForWidthAndHeight(step.width, step.height, Presentation.LAYOUT_STRETCH_TO_FIT)
-            }
+        val ranges = plan.clips.map { it.startUs to it.endUs }.ifEmpty { listOf(plan.clipStartUs to plan.clipEndUs) }
+        val items = ranges.mapIndexed { index, (startUs, endUs) ->
+            val clipping = MediaItem.ClippingConfiguration.Builder()
+                .setStartPositionUs(startUs)
+                .setAllowUnseekableMedia(!probed.seekable || fromStart(probed, plan))
+                .setStartsAtKeyFrame(plan.startsAtKeyFrame)
+                .apply { endUs?.let(::setEndPositionUs) }
+                .build()
+            VideoEditedItems.edited(plan, MediaItem.Builder().setUri(probed.read).setClippingConfiguration(clipping).build(),
+                plan.clips.getOrNull(index), probed.facts.durationMs * 1000)
         }
-        val audio: List<AudioProcessor> = plan.gain?.let { listOf(VolumeProcessor(it)) }.orEmpty()
-        val edited = EditedMediaItem.Builder(item)
-            .setRemoveAudio(plan.audio == VideoAudioMode.REMOVED)
-            .setEffects(Effects(audio, effects))
-            .build()
         val tracks = if (plan.audio == VideoAudioMode.REMOVED) setOf(C.TRACK_TYPE_VIDEO) else setOf(C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_VIDEO)
-        return Composition.Builder(EditedMediaItemSequence.Builder(tracks).addItem(edited).build())
+        return Composition.Builder(EditedMediaItemSequence.Builder(tracks).addItems(items).build())
             .setHdrMode(if (plan.hdr == VideoHdrMode.KEEP) Composition.HDR_MODE_KEEP_HDR else Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
     }

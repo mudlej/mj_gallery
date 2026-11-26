@@ -155,10 +155,10 @@ internal object VideoSampleTables {
         return (listOf(band(image)) + grid).toIntArray()
     }
 
-    fun keep(context: android.content.Context, file: File, name: String) {
+    fun keep(context: android.content.Context, file: File, name: String, folder: String = "mj-s4b") {
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
-            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download/mj-s4b")
+            put(android.provider.MediaStore.Downloads.RELATIVE_PATH, "Download/$folder")
         }
         val resolver = context.contentResolver
         val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return

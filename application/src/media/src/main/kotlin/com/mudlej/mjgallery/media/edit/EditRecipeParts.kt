@@ -104,6 +104,7 @@ data class TextMark(
     val font: String = "",
     val look: TextLook = TextLook.PLAIN,
     val align: MarkTextAlign = MarkTextAlign.CENTER,
+    val upright: EditOrientation = EditOrientation(),
 ) : MarkItem {
     override val kind: MarkKind get() = MarkKind.TEXT
 }
@@ -112,7 +113,7 @@ data class ErasePatch(val id: Long, val frame: EditCrop, val content: ContentHas
 
 enum class EditPart { WARP, DETAIL, FINISH, HIDES, MARKS, PATCHES }
 
-internal val STILL_BUILT_PARTS: Set<EditPart> = emptySet()
+internal val STILL_BUILT_PARTS: Set<EditPart> = setOf(EditPart.WARP, EditPart.DETAIL, EditPart.FINISH, EditPart.HIDES, EditPart.MARKS)
 
 internal fun stillRecipeRefusal(recipe: EditRecipe): EditError? =
     if ((recipe.parts - STILL_BUILT_PARTS).isEmpty()) null else EditError(EditFailure.UNSUPPORTED)

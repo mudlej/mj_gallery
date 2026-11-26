@@ -55,7 +55,7 @@ class EditRecipePartsTest {
         return stillExportMemory(size.width.toLong() * size.height, output, read)
     }
 
-    @Test fun `each new field makes a change, and the still export refuses it with a typed failure until its stage is built`() {
+    @Test fun `each new field makes a change, and the still export refuses it with a typed failure unless its stage is built`() {
         val base = EditRecipe(EditCrop(0, 0, 4000, 3000))
         val changed = mapOf(
             EditPart.WARP to base.copy(warp = EditWarp(straighten = 1)),
@@ -70,9 +70,9 @@ class EditRecipePartsTest {
             assertEquals(setOf(part), recipe.parts)
             assertFalse(recipe.isIdentity(4000, 3000), "$part")
             assertNotEquals(base, recipe)
-            assertEquals(EditError(EditFailure.UNSUPPORTED), stillRecipeRefusal(recipe), "$part")
+            assertEquals(if (part in STILL_BUILT_PARTS) null else EditError(EditFailure.UNSUPPORTED), stillRecipeRefusal(recipe), "$part")
         }
-        assertTrue(STILL_BUILT_PARTS.isEmpty())
+        assertEquals(setOf(EditPart.WARP, EditPart.DETAIL, EditPart.FINISH, EditPart.HIDES, EditPart.MARKS), STILL_BUILT_PARTS)
     }
 
     @Test fun `a grain seed alone changes nothing in the picture`() {

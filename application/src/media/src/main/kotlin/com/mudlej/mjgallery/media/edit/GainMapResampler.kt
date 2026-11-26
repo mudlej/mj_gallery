@@ -28,6 +28,32 @@ internal object GainMapResampler {
         return GainPlane(size.width, size.height, cropped.channels, turned)
     }
 
+    fun carry(map: GainPlane, pictureWidth: Int, pictureHeight: Int, crop: EditCrop, orientation: EditOrientation, warp: PictureWarp?): GainPlane {
+        if (warp == null) return carry(map, pictureWidth, pictureHeight, crop, orientation)
+        val warped = warped(map, pictureWidth, pictureHeight, crop, warp)
+        if (orientation.isIdentity) return warped
+        val size = EditGeometry.displaySize(warped.width, warped.height, orientation)
+        val turned = IntArray(size.width * size.height)
+        EditGeometry.orientInto(warped.pixels, warped.width, warped.height, orientation, turned)
+        return GainPlane(size.width, size.height, warped.channels, turned)
+    }
+
+    fun warped(map: GainPlane, pictureWidth: Int, pictureHeight: Int, area: EditCrop, warp: PictureWarp): GainPlane {
+        val width = span(area.width, pictureWidth, map.width)
+        val height = span(area.height, pictureHeight, map.height)
+        val sx = map.width.toDouble() / pictureWidth
+        val sy = map.height.toDouble() / pictureHeight
+        val out = IntArray(width * height)
+        for (y in 0 until height) {
+            val py = area.top + (y + 0.5) * area.height / height
+            for (x in 0 until width) {
+                val point = warp.toSource(area.left + (x + 0.5) * area.width / width, py)
+                out[y * width + x] = if (point == null) sample(map, 0.0, 0.0) else sample(map, point.x * sx - 0.5, point.y * sy - 0.5)
+            }
+        }
+        return GainPlane(width, height, map.channels, out)
+    }
+
     private fun crop(map: GainPlane, pictureWidth: Int, pictureHeight: Int, crop: EditCrop): GainPlane {
         val width = span(crop.width, pictureWidth, map.width)
         val height = span(crop.height, pictureHeight, map.height)

@@ -95,4 +95,6 @@ internal sealed interface VideoEffectStep {
     data class Rotate(val counterClockwiseDegrees: Int) : VideoEffectStep
 
     data class Size(val width: Int, val height: Int) : VideoEffectStep
+
+    data class Tone(val tone: ToneColor) : VideoEffectStep
 }

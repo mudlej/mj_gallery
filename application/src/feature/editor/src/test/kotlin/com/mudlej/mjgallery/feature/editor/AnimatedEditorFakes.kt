@@ -19,6 +19,7 @@ import com.mudlej.mjgallery.media.edit.GIF_MIME_TYPE
 import com.mudlej.mjgallery.media.edit.ListedFrames
 import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import com.mudlej.mjgallery.media.edit.StagedEdit
+import com.mudlej.mjgallery.media.edit.session.EditSessionStore
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,5 +108,5 @@ internal class FakeAnimatedEngine : AnimatedEditEngine {
 }
 
 internal fun Models.animated(engine: FakeAnimatedEngine, coordinator: FakeCoordinator, saved: SavedStateHandle = SavedStateHandle(),
-    mutations: FakeMutations = FakeMutations()) =
-    create(AnimatedEditorViewModel::class.java) { AnimatedEditorViewModel(saved, engine, coordinator, mutations) }
+    mutations: FakeMutations = FakeMutations(), sessions: EditSessionStore = sessions()) =
+    create(AnimatedEditorViewModel::class.java) { AnimatedEditorViewModel(saved, engine, coordinator, mutations, sessions) }

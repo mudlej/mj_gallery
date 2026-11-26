@@ -3,6 +3,9 @@ package com.mudlej.mjgallery.feature.browse
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import com.mudlej.mjgallery.design.MessageLength
+import com.mudlej.mjgallery.design.MjSnackbarHost
+import com.mudlej.mjgallery.design.show
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
@@ -18,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -157,7 +159,7 @@ fun FoldersRoute(
                     when (preferenceStore.updateMediaGridDensity(MediaGridSurface.FOLDER_MEDIA, profile, density)) {
                         is Either.Right -> TimelineGridPreferenceWriteResult.SAVED
                         is Either.Left -> {
-                            scope.launch { snackbar.showSnackbar(writeFailed) }
+                            scope.launch { snackbar.show(writeFailed, MessageLength.MEDIUM) }
                             TimelineGridPreferenceWriteResult.FAILED
                         }
                     }
@@ -172,6 +174,6 @@ fun FoldersRoute(
             sort = sort,
             onOpenSearch = onOpenSearch,
         )
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        MjSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }

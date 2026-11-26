@@ -14,12 +14,18 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.EditWarning
+import com.mudlej.mjgallery.media.edit.FrameDate
 import com.mudlej.mjgallery.media.edit.StagedEdit
+import com.mudlej.mjgallery.media.edit.StagedFrame
 import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import com.mudlej.mjgallery.media.edit.VideoEditSession
 import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import com.mudlej.mjgallery.media.edit.VideoSavePlan
 import com.mudlej.mjgallery.media.edit.VideoSource
+import com.mudlej.mjgallery.media.edit.ToneColor
+import com.mudlej.mjgallery.media.edit.VideoRange
+import com.mudlej.mjgallery.media.edit.VideoSpeed
+import com.mudlej.mjgallery.media.edit.session.EditSessionStore
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,8 +53,14 @@ internal class FakeVideoSession(override val source: VideoSource, private val ev
     var pauses = 0
     var livePosition: Long? = null
     var closed = false
+    var shownFrame: Long? = 4_566_667
 
-    override fun setRange(startMs: Long, endMs: Long) { ranges += startMs to endMs }
+    val parts = mutableListOf<List<VideoRange>>()
+
+    override fun setParts(parts: List<VideoRange>) {
+        this.parts += parts
+        ranges += parts.first().startMs to parts.last().endMs
+    }
 
     override fun seekTo(positionMs: Long) {
         seeks += positionMs
@@ -63,6 +75,16 @@ internal class FakeVideoSession(override val source: VideoSource, private val ev
     }
 
     override fun setAudio(muted: Boolean, volume: Int) { audio += muted to volume }
+
+    val speeds = mutableListOf<VideoSpeed>()
+
+    override fun setSpeed(speed: VideoSpeed) { speeds += speed }
+
+    val tones = mutableListOf<ToneColor>()
+
+    override fun setTone(tone: ToneColor) { tones += tone }
+
+    override suspend fun shownFrameUs(): Long? = shownFrame
 
     override suspend fun suspendForExport() { events += "suspend" }
 
@@ -134,9 +156,22 @@ internal class FakeVideoEngine : VideoEditEngine {
         return exportResult.map { it.copy(metadata = metadata) }
     }
 
+    var frameResult: Either<EditError, StagedFrame> = StagedFrame(
+        StagedEdit(File("frame.jpg"), "image/jpeg", "jpg", 1920, 1080, 2048, "abc", EditMetadataPolicy.KEEP),
+        "VID_8_0m04s566.jpg", FrameDate(1_600_000_004_566L, 1_600_003_604_566L, 3_600_000L), hdr = false, located = true).right()
+    var frameGate: CompletableDeferred<Unit>? = null
+    val frames = mutableListOf<Pair<EditRecipe, Long>>()
+
+    override suspend fun exportFrame(subject: EditSubject, recipe: EditRecipe, frameUs: Long): Either<EditError, StagedFrame> {
+        subjects += subject
+        frames += recipe to frameUs
+        frameGate?.await()
+        return frameResult
+    }
+
     override suspend fun discard(staged: StagedEdit) { discarded += staged }
 }
 
 internal fun Models.video(engine: FakeVideoEngine, coordinator: FakeCoordinator, saved: SavedStateHandle = SavedStateHandle(),
-    mutations: FakeMutations = FakeMutations()) =
-    create(VideoEditorViewModel::class.java) { VideoEditorViewModel(saved, engine, coordinator, mutations) }
+    mutations: FakeMutations = FakeMutations(), sessions: EditSessionStore = sessions()) =
+    create(VideoEditorViewModel::class.java) { VideoEditorViewModel(saved, engine, coordinator, mutations, sessions) }

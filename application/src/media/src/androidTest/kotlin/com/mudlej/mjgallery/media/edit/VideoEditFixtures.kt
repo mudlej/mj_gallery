@@ -53,9 +53,10 @@ internal class VideoFixtures(private val context: Context) {
     fun stagedFiles(): List<File> = staging.listFiles()?.toList().orEmpty()
 
     fun clip(name: String, width: Int = 640, height: Int = 360, frames: Int = 120, fps: Int = 30, audio: Boolean = true,
-        rotation: Int = 0, location: Pair<Float, Float>? = null, createdUtcSeconds: Long? = null, encoding: Encoding = Encoding()): File {
+        rotation: Int = 0, location: Pair<Float, Float>? = null, createdUtcSeconds: Long? = null, encoding: Encoding = Encoding(),
+        pulseEvery: Int = 0): File {
         val video = encodeVideo(width, height, frames, fps, encoding)
-        val tone = if (audio) encodeAudio(frames * 1_000_000L / fps) else null
+        val tone = if (audio) encodeAudio(frames * 1_000_000L / fps, pulseEvery, fps) else null
         val target = file(name)
         val muxer = MediaMuxer(target.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         val videoTrack = muxer.addTrack(video.format)
@@ -126,7 +127,7 @@ internal class VideoFixtures(private val context: Context) {
     private class Encoded(val format: MediaFormat, val samples: List<Sample>)
 
     class Encoding(val mime: String = MediaFormat.MIMETYPE_VIDEO_AVC, val profile: Int? = null, val colour: Boolean = false,
-        val keySeconds: Int = 1)
+        val keySeconds: Int = 1, val noise: Boolean = false)
 
     private fun encodeVideo(width: Int, height: Int, frames: Int, fps: Int, encoding: Encoding): Encoded {
         val format = MediaFormat.createVideoFormat(encoding.mime, width, height).apply {
@@ -161,7 +162,7 @@ internal class VideoFixtures(private val context: Context) {
                             codec.queueInputBuffer(input, 0, 0, next * 1_000_000L / fps, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         } else {
                             val image = checkNotNull(codec.getInputImage(input))
-                            fill(image, base, width, height, next)
+                            fill(image, base, width, height, next, encoding.noise)
                             codec.queueInputBuffer(input, 0, width * height * 3 / 2, next * 1_000_000L / fps, 0)
                         }
                         next++
@@ -217,7 +218,8 @@ internal class VideoFixtures(private val context: Context) {
         return Planes(y, u, v)
     }
 
-    private fun fill(image: android.media.Image, base: Planes, width: Int, height: Int, frame: Int) {
+    private fun fill(image: android.media.Image, base: Planes, width: Int, height: Int, frame: Int, noise: Boolean = false) {
+        var seed = frame * 7919 + 1
         val (top, bottom) = band(height)
         val planes = image.planes
         fun write(plane: android.media.Image.Plane, values: ByteArray, w: Int, h: Int, value: (Int, Int, Byte) -> Byte) {
@@ -227,7 +229,11 @@ internal class VideoFixtures(private val context: Context) {
             }
         }
         write(planes[0], base.y, width, height) { x, y, original ->
-            if (y in top until bottom) (if (bit(frame, x, width)) 235 else 16).toByte() else original
+            if (y in top until bottom) (if (bit(frame, x, width)) 235 else 16).toByte()
+            else if (noise) {
+                seed = seed * 1103515245 + 12345
+                ((original.toInt() and 0xff) + (seed ushr 16 and 63) - 32).coerceIn(16, 235).toByte()
+            } else original
         }
         write(planes[1], base.u, width / 2, height / 2) { _, y, original -> if (y * 2 in top until bottom) 128.toByte() else original }
         write(planes[2], base.v, width / 2, height / 2) { _, y, original -> if (y * 2 in top until bottom) 128.toByte() else original }
@@ -235,7 +241,7 @@ internal class VideoFixtures(private val context: Context) {
 
     private fun bit(frame: Int, x: Int, width: Int): Boolean = (frame shr (7 - x * 8 / width)) and 1 == 1
 
-    private fun encodeAudio(durationUs: Long): Encoded {
+    private fun encodeAudio(durationUs: Long, pulseEvery: Int = 0, fps: Int = 30): Encoded {
         val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, SAMPLE_RATE, CHANNELS).apply {
             setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
@@ -265,7 +271,9 @@ internal class VideoFixtures(private val context: Context) {
                             val buffer = checkNotNull(codec.getInputBuffer(input)).order(ByteOrder.LITTLE_ENDIAN)
                             buffer.clear()
                             for (i in 0 until count) {
-                                val value = (TONE_AMPLITUDE * Short.MAX_VALUE * sin(2 * PI * TONE_HZ * (written + i) / SAMPLE_RATE)).toInt()
+                                val sample = written + i
+                                val on = pulseEvery <= 0 || (sample * fps / SAMPLE_RATE) % pulseEvery == 0L
+                                val value = if (!on) 0 else (TONE_AMPLITUDE * Short.MAX_VALUE * sin(2 * PI * TONE_HZ * sample / SAMPLE_RATE)).toInt()
                                 repeat(CHANNELS) { buffer.putShort(value.toShort()) }
                             }
                             codec.queueInputBuffer(input, 0, count * CHANNELS * 2, time, 0)

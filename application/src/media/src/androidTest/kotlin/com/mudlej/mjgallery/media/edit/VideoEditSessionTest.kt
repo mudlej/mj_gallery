@@ -22,14 +22,16 @@ class VideoEditSessionTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val fixtures = VideoFixtures(context)
     private val core = VideoEditCore(context)
+    private val shown = ArrayList<ShownSession>()
 
     @After fun cleanUp() {
+        shown.forEach(ShownSession::close)
         fixtures.cleanUp()
     }
 
     private suspend fun session(): VideoEditSession {
         val source = fixtures.clip("session.mp4")
-        return core.open(fixtures.uri(source), null).value()
+        return core.open(fixtures.uri(source), null).value().also { shown += ShownSession(it) }
     }
 
     private suspend fun <T> main(block: () -> T): T = withContext(Dispatchers.Main) { block() }

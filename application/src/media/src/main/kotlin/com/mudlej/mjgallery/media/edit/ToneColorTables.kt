@@ -91,3 +91,20 @@ internal class ToneColorTables private constructor(
         private fun sigmoid(x: Double) = 1 / (1 + exp(-x))
     }
 }
+
+internal object ToneTablesStage : PictureStageFactory {
+    override val slot = PictureSlot.TABLES
+
+    override fun create(recipe: EditRecipe, picture: PixelSize): PictureStage? {
+        val tables = ToneColorTables.of(recipe.tone).takeUnless { it.isIdentity } ?: return null
+        return object : PictureStage {
+            override val slot = PictureSlot.TABLES
+            override fun on(frame: StageFrame): StageRows {
+                val width = frame.width
+                return StageRows { pixels, from, to -> tables.apply(pixels, from * width, (to - from) * width) }
+            }
+        }
+    }
+
+    override fun key(recipe: EditRecipe): Any = recipe.tone
+}

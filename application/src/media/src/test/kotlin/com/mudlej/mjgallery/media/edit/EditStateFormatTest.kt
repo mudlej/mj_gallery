@@ -6,7 +6,6 @@ import java.nio.ByteBuffer
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -35,7 +34,7 @@ class EditStateFormatTest {
             LineMark(13, true, ImagePoint(-1f, 2f), ImagePoint(4f, -8f), 0f, 0),
             ShapeMark(14, EditShape.RECTANGLE, frame, 0.03f, 5),
             ShapeMark(15, EditShape.ELLIPSE, frame, 0.04f, 6),
-            TextMark(16, hash, ImagePoint(500f, 600f), 0.08f, 7, "rubik", TextLook.OUTLINE, MarkTextAlign.END),
+            TextMark(16, hash, ImagePoint(500f, 600f), 0.08f, 7, "rubik", TextLook.OUTLINE, MarkTextAlign.END, EditOrientation(1, true)),
             TextMark(17, other, ImagePoint(1f, 1f), 1f, 8, "عربي", TextLook.PLATE, MarkTextAlign.START),
         ),
         patches = listOf(ErasePatch(20, EditCrop(0, 0, 64, 32), hash), ErasePatch(21, EditCrop(5, 6, 7, 8), other)),
@@ -124,10 +123,6 @@ class EditStateFormatTest {
         assertEquals(EditShape.RECTANGLE.ordinal, bytes[shapeAt].toInt())
         assertTrue(EditStateFormat.decode(bytes) != null)
         assertNull(EditStateFormat.decode(bytes.copyOf().also { it[shapeAt] = 9 }))
-    }
-
-    @Test fun `a video recipe is not written in this format yet`() {
-        assertThrows(IllegalArgumentException::class.java) { EditStateFormat.encode(EditRecipe(crop, video = VideoEdit(0, 10))) }
     }
 
     private fun core(version: Int = EDIT_RECIPE_VERSION, turns: Int = 0, extra: Int? = null): ByteArray = bytes {
