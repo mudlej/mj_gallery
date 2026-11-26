@@ -1,7 +1,6 @@
 package com.mudlej.mjgallery.design
 
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -58,8 +57,14 @@ import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -75,6 +80,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
@@ -104,6 +110,7 @@ private val NavigationIndicatorShape = RoundedCornerShape(percent = 50)
 private val IndicatorLeadSpring = spring<Float>(dampingRatio = 0.72f, stiffness = 900f)
 private val IndicatorTrailSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 340f)
 private val PressSpring = spring<Float>(dampingRatio = 0.6f, stiffness = 1200f)
+private val SelectSpring = spring<Float>(dampingRatio = 0.42f, stiffness = 520f)
 
 @Immutable
 internal data class RootIndicatorBounds(
@@ -240,7 +247,7 @@ fun AdaptiveRootNavigation(
                 }
                 .selectableGroup()
                 .focusGroup(),
-            color = if (light) MaterialTheme.colorScheme.surfaceContainerLowest else MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = containerShape,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (light) 0.45f else 0.3f)),
             tonalElevation = 0.dp,
@@ -259,6 +266,43 @@ fun AdaptiveRootNavigation(
                     },
                 contentAlignment = AbsoluteAlignment.TopLeft,
             ) {
+                val rows: @Composable (Boolean, RootIndicatorBounds?) -> Unit = { overlay, indicatorBounds ->
+                    val cutout: (MjRootDestination) -> RootIndicatorBounds? = { destination ->
+                        val item = indicatorItemBounds[destination]
+                        if (indicatorBounds == null || item == null) null else RootIndicatorBounds(
+                            indicatorBounds.left - item.left, indicatorBounds.top - item.top,
+                            indicatorBounds.right - item.left, indicatorBounds.bottom - item.top,
+                        )
+                    }
+                    val row: @Composable (List<MjRootDestination>, Modifier, Boolean) -> Unit = { destinations, rowModifier, byLabel ->
+                        NavigationRow(
+                            destinations = destinations,
+                            selected = selected,
+                            highlighted = highlighted,
+                            onSelect = onSelect,
+                            minimumHeightDp = decision.navigationItemHeightDp,
+                            focusRequesters = focusRequesters,
+                            onKeyboardFocus = markKeyboardFocus,
+                            modifier = rowModifier,
+                            weightItemsByLabel = byLabel,
+                            onPositioned = if (overlay) { _, _ -> } else ::updateIndicatorBounds,
+                            overlay = overlay,
+                            cutout = cutout,
+                        )
+                    }
+                    when (decision.layout) {
+                        MjNavigationLayout.BOTTOM_REFLOW -> Column(
+                            modifier = Modifier.padding(MjSizes.navigationVerticalPadding),
+                            verticalArrangement = Arrangement.spacedBy(MjSizes.navigationItemGap),
+                        ) {
+                            row(MjRootDestination.entries.take(3), Modifier, true)
+                            row(MjRootDestination.entries.drop(3), Modifier, true)
+                        }
+                        MjNavigationLayout.BOTTOM_ROW ->
+                            row(MjRootDestination.entries, Modifier.padding(MjSizes.navigationVerticalPadding), false)
+                    }
+                }
+                var overlayBounds: RootIndicatorBounds? = null
                 if (indicatorTarget != null) {
                     val indicator = remember { IndicatorEdges(indicatorTarget) }
                     val shown = remember { arrayOf(indicatorTarget) }
@@ -288,48 +332,13 @@ fun AdaptiveRootNavigation(
                                 height = with(density) { animatedBounds.height.toDp() },
                             )
                             .clip(NavigationIndicatorShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = if (light) 0.11f else 0.18f)),
+                            .background(MaterialTheme.colorScheme.primary),
                     )
+                    overlayBounds = animatedBounds
                 }
-                when (decision.layout) {
-                    MjNavigationLayout.BOTTOM_REFLOW -> Column(
-                        modifier = Modifier.padding(MjSizes.navigationVerticalPadding),
-                        verticalArrangement = Arrangement.spacedBy(MjSizes.navigationItemGap),
-                    ) {
-                        NavigationRow(
-                            destinations = MjRootDestination.entries.take(3),
-                            selected = selected,
-                            highlighted = highlighted,
-                            onSelect = onSelect,
-                            minimumHeightDp = decision.navigationItemHeightDp,
-                            focusRequesters = focusRequesters,
-                            onKeyboardFocus = markKeyboardFocus,
-                            onPositioned = ::updateIndicatorBounds,
-                            weightItemsByLabel = true,
-                        )
-                        NavigationRow(
-                            destinations = MjRootDestination.entries.drop(3),
-                            selected = selected,
-                            highlighted = highlighted,
-                            onSelect = onSelect,
-                            minimumHeightDp = decision.navigationItemHeightDp,
-                            focusRequesters = focusRequesters,
-                            onKeyboardFocus = markKeyboardFocus,
-                            onPositioned = ::updateIndicatorBounds,
-                            weightItemsByLabel = true,
-                        )
-                    }
-                    MjNavigationLayout.BOTTOM_ROW -> NavigationRow(
-                        destinations = MjRootDestination.entries,
-                        selected = selected,
-                        highlighted = highlighted,
-                        onSelect = onSelect,
-                        minimumHeightDp = decision.navigationItemHeightDp,
-                        focusRequesters = focusRequesters,
-                        onKeyboardFocus = markKeyboardFocus,
-                        onPositioned = ::updateIndicatorBounds,
-                        modifier = Modifier.padding(MjSizes.navigationVerticalPadding),
-                    )
+                rows(false, overlayBounds)
+                overlayBounds?.let { inside ->
+                    Box(Modifier.fillMaxSize().clearAndSetSemantics {}.indicatorClip(inside, ClipOp.Intersect)) { rows(true, null) }
                 }
             }
         }
@@ -348,6 +357,8 @@ private fun NavigationRow(
     modifier: Modifier = Modifier,
     weightItemsByLabel: Boolean = false,
     onPositioned: (MjRootDestination, LayoutCoordinates) -> Unit,
+    overlay: Boolean = false,
+    cutout: (MjRootDestination) -> RootIndicatorBounds? = { null },
 ) {
     val labelStyle = navigationLabelStyle()
     val textMeasurer = rememberTextMeasurer()
@@ -387,6 +398,8 @@ private fun NavigationRow(
                 onKeyboardFocus = onKeyboardFocus,
                 modifier = Modifier.weight(itemWeight),
                 onPositioned = onPositioned,
+                overlay = overlay,
+                cutout = cutout(destination),
             )
         }
     }
@@ -405,25 +418,32 @@ private fun RootNavigationItem(
     onKeyboardFocus: () -> Unit,
     modifier: Modifier = Modifier,
     onPositioned: (MjRootDestination, LayoutCoordinates) -> Unit,
+    overlay: Boolean = false,
+    cutout: RootIndicatorBounds? = null,
 ) {
     val isSelected = destination == selected
+    val active = destination == highlighted
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val focusModifier = if (focused) {
-        Modifier.border(MjSizes.focusStroke, MaterialTheme.colorScheme.primary, NavigationIndicatorShape)
+    val focusRingColor = if (active && focused) MaterialTheme.colorScheme.onPrimary
+        else MaterialTheme.colorScheme.primary
+    val focusModifier = if (focused && !overlay) {
+        Modifier.border(MjSizes.focusStroke, focusRingColor, NavigationIndicatorShape)
     } else {
         Modifier
     }
-    val active = destination == highlighted
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(if (pressed) 0.9f else 1f, PressSpring, label = "press")
-    val contentColor by animateColorAsState(
-        if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        label = "content",
-    )
-    Column(
-        modifier = modifier
-            .heightIn(min = minimumHeightDp.dp)
+    val iconScale by animateFloatAsState(if (active && overlay) 1.08f else 1f, SelectSpring, label = "select")
+    val contentColor = if (overlay) MaterialTheme.colorScheme.onPrimary
+        else MaterialTheme.colorScheme.onSurfaceVariant
+    val iconImage = if (active && overlay) destination.selectedIcon else destination.icon
+    val labelWeight = if (active && overlay) FontWeight.SemiBold else FontWeight.Medium
+    val baseModifier = modifier.heightIn(min = minimumHeightDp.dp)
+    val fullModifier = if (overlay) {
+        baseModifier.clearAndSetSemantics {}
+    } else {
+        baseModifier
             .onGloballyPositioned { onPositioned(destination, it) }
             .then(focusModifier)
             .focusRequester(focusRequester)
@@ -440,23 +460,30 @@ private fun RootNavigationItem(
             .semantics(mergeDescendants = true) {
                 this.traversalIndex = traversalIndex.toFloat()
             }
+            .indicatorClip(cutout, ClipOp.Difference)
             .graphicsLayer {
                 scaleX = pressScale
                 scaleY = pressScale
             }
+    }
+    Column(
+        modifier = fullModifier
             .padding(horizontal = MjSpacing.xxs, vertical = MjSizes.navigationItemVerticalPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(MjSizes.navigationLabelGap, Alignment.CenterVertically),
     ) {
         Icon(
-            imageVector = if (active) destination.selectedIcon else destination.icon,
+            imageVector = iconImage,
             contentDescription = null,
             tint = contentColor,
-            modifier = Modifier.size(MjSizes.navigationIcon),
+            modifier = Modifier.size(MjSizes.navigationIcon).graphicsLayer {
+                scaleX = iconScale
+                scaleY = iconScale
+            },
         )
         Text(
             text = label,
-            style = navigationLabelStyle().copy(fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium),
+            style = navigationLabelStyle().copy(fontWeight = labelWeight),
             color = contentColor,
             textAlign = TextAlign.Center,
             maxLines = 1,
@@ -504,3 +531,10 @@ private val MjRootDestination.selectedIcon: ImageVector
         MjRootDestination.MEMORIES -> Icons.Rounded.AutoAwesome
         MjRootDestination.TRASH -> Icons.Rounded.Delete
     }
+
+private fun Modifier.indicatorClip(bounds: RootIndicatorBounds?, op: ClipOp): Modifier = if (bounds == null) this else drawWithContent {
+    val path = Path().apply {
+        addRoundRect(RoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom, CornerRadius(bounds.height / 2f)))
+    }
+    clipPath(path, op) { this@drawWithContent.drawContent() }
+}

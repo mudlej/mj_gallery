@@ -2,6 +2,8 @@ package com.mudlej.mjgallery.feature.viewer
 
 import android.icu.text.NumberFormat
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
@@ -59,10 +61,16 @@ internal fun ViewerUnhideConfirmation(model: ViewerViewModel) {
     AlertDialog(
         onDismissRequest = model::cancelUnhide,
         modifier = Modifier.testTag("viewer-unhide-confirmation"),
-        title = { Text(stringResource(R.string.viewer_unhide_confirm_title)) },
+        title = {
+            Text(stringResource(R.string.viewer_unhide_confirm_title), style = MaterialTheme.typography.headlineSmallEmphasized)
+        },
         text = { Text(stringResource(R.string.viewer_unhide_confirm_message)) },
-        confirmButton = { TextButton(onClick = model::unhide) { Text(stringResource(R.string.viewer_unhide)) } },
-        dismissButton = { TextButton(onClick = model::cancelUnhide) { Text(stringResource(R.string.viewer_cancel)) } },
+        confirmButton = {
+            TextButton(onClick = model::unhide, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.viewer_unhide)) }
+        },
+        dismissButton = {
+            TextButton(onClick = model::cancelUnhide, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.viewer_cancel)) }
+        },
     )
 }
 

@@ -156,4 +156,10 @@
         <item quantity="one">%d column</item>
         <item quantity="other">%d columns</item>
     </plurals>
+    <string name="settings_section_behavior">Behavior</string>
+    <string name="settings_section_grids">Grid sizes</string>
+    <plurals name="settings_results">
+        <item quantity="one">%d result</item>
+        <item quantity="other">%d results</item>
+    </plurals>
 </resources>

@@ -12,6 +12,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.mudlej.mjgallery.design.MjGalleryTheme
@@ -28,13 +31,17 @@ import com.mudlej.mjgallery.feature.editor.EditorRoute
 import com.mudlej.mjgallery.feature.editor.EditorViewModel
 import com.mudlej.mjgallery.feature.editor.VideoEditorRoute
 import com.mudlej.mjgallery.feature.editor.VideoEditorViewModel
+import com.mudlej.mjgallery.integration.toMjPalette
 import com.mudlej.mjgallery.media.edit.EditInbox
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
 import com.mudlej.mjgallery.feature.editor.toBundle
 import com.mudlej.mjgallery.feature.editor.toEditorBundle
 import com.mudlej.mjgallery.feature.editor.toEditorItem
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -45,6 +52,8 @@ class EditorActivity : AppCompatActivity() {
     private val animated: AnimatedEditorViewModel by viewModels()
     @Inject lateinit var eligibility: EditorEligibility
     @Inject lateinit var inbox: EditInbox
+    @Inject lateinit var preferences: PreferenceStore
+    private var palette by mutableStateOf(MjPalette.DYNAMIC)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -84,8 +93,12 @@ class EditorActivity : AppCompatActivity() {
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
         }
+        lifecycleScope.launch {
+            val loaded = preferences.state.first { it !is PreferenceLoadState.Loading }
+            if (loaded is PreferenceLoadState.Ready) palette = loaded.preferences.palette.toMjPalette()
+        }
         setContent {
-            MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = MjPalette.VIOLET) {
+            MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = palette) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                     val close: (EditorResult?) -> Unit = { result ->
                         if (result == null) setResult(Activity.RESULT_CANCELED)

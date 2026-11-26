@@ -39,6 +39,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.design.MjLayoutBounds
+import com.mudlej.mjgallery.design.asShape
+import com.mudlej.mjgallery.design.MjShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.background
 
 @Composable
 fun MediaManagementGate(
@@ -69,12 +78,21 @@ fun MediaManagementGate(
             Box(regionModifier.padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(Modifier.widthIn(max = 480.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(120.dp).background(MaterialTheme.colorScheme.primaryContainer, MjShape.COOKIE9.asShape()))
+                        Box(Modifier.align(Alignment.TopEnd).size(44.dp)
+                            .background(MaterialTheme.colorScheme.tertiaryContainer, MjShape.FLOWER.asShape()))
+                        Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(52.dp),
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
                     Text(stringResource(R.string.browse_management_title),
-                        style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
+                        style = MaterialTheme.typography.headlineMediumEmphasized, modifier = Modifier.semantics { heading() })
                     Text(stringResource(R.string.browse_management_message), style = MaterialTheme.typography.bodyLarge)
                     if (state.settingsUnavailable) Text(stringResource(R.string.browse_management_unavailable),
                         color = MaterialTheme.colorScheme.error)
-                    Button(enabled = !state.openingSettings, onClick = {
+                    Button(enabled = !state.openingSettings, shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.heightIn(min = 56.dp),
+                        contentPadding = ButtonDefaults.contentPaddingFor(56.dp), onClick = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && model.beginRequest()) {
                             try {
                                 launcher.launch(Intent(Settings.ACTION_REQUEST_MANAGE_MEDIA,
@@ -82,7 +100,7 @@ fun MediaManagementGate(
                             } catch (_: ActivityNotFoundException) { model.launchFailed() }
                             catch (_: SecurityException) { model.launchFailed() }
                         }
-                    }) { Text(stringResource(R.string.browse_management_allow)) }
+                    }) { Text(stringResource(R.string.browse_management_allow), style = MaterialTheme.typography.titleMedium) }
                 }
             }
         }

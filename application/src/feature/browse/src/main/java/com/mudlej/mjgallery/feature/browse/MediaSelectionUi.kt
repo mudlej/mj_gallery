@@ -1,17 +1,17 @@
 package com.mudlej.mjgallery.feature.browse
 
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.Icons
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -50,6 +50,10 @@ import com.mudlej.mjgallery.library.MediaSelectionScope
 import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.media.PreviewRequest
 import com.mudlej.mjgallery.library.TransferKind
+import com.mudlej.mjgallery.design.MjSelectionBadge
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.animateFloatAsState
 
 typealias MediaTransferAction = (TransferKind, List<MediaTile>, () -> Unit) -> Unit
 typealias MediaHideAction = (List<MediaTile>, () -> Unit) -> Unit
@@ -89,19 +93,19 @@ internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, 
             val enabled = state.active && state.verified
             val overflow = buildList {
                 if (onTransfer != null) {
-                    add(MjOverflowItem(stringResource(R.string.browse_transfer_copy), enabled) {
+                    add(MjOverflowItem(stringResource(R.string.browse_transfer_copy), enabled, Icons.Rounded.ContentCopy) {
                         onTransfer(TransferKind.COPY, state.items.values.toList(), onClear)
                     })
-                    add(MjOverflowItem(stringResource(R.string.browse_transfer_move), enabled) {
+                    add(MjOverflowItem(stringResource(R.string.browse_transfer_move), enabled, Icons.AutoMirrored.Rounded.DriveFileMove) {
                         onTransfer(TransferKind.MOVE, state.items.values.toList(), onClear)
                     })
                 }
-                if (onHide != null) add(MjOverflowItem(stringResource(R.string.browse_hide), enabled) {
+                if (onHide != null) add(MjOverflowItem(stringResource(R.string.browse_hide), enabled, Icons.Rounded.VisibilityOff) {
                     onHide(state.items.values.toList(), onClear)
                 })
                 if (onDetails != null) {
                     val target = state.detailsTarget()
-                    add(MjOverflowItem(stringResource(R.string.browse_details), target != null) { target?.let(onDetails) })
+                    add(MjOverflowItem(stringResource(R.string.browse_details), target != null, Icons.Rounded.Info) { target?.let(onDetails) })
                 }
             }
             if (overflow.isNotEmpty()) MjOverflowMenu(overflow, inTopAppBar = true)
@@ -149,20 +153,23 @@ internal fun rememberSelectableMediaPreview(
                         toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
                     }
                 }.testTag("selectable-media:${tile.key.volumeName}:${tile.key.kind}:${tile.key.mediaStoreId}")) {
+                    val inset = if (active) animateFloatAsState(if (selected) 1f else 0f,
+                        MaterialTheme.motionScheme.fastSpatialSpec(), label = "selected").value else 0f
+                    if (active) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primaryContainer))
                     renderer(PreviewRequest(tile.toPreviewSource(settledTileEdgePx), contentDescription, failureDescription),
-                        Modifier.fillMaxSize().clearAndSetSemantics {})
-                    if (active) {
-                        val color = MaterialTheme.colorScheme.primary
-                        if (selected) Box(Modifier.fillMaxSize().background(color.copy(alpha = .18f)).border(3.dp, color))
-                        Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(24.dp)
-                            .background(if (selected) color else MaterialTheme.colorScheme.surface.copy(alpha = .8f), CircleShape)
-                            .border(1.dp, MaterialTheme.colorScheme.onSurface, CircleShape), contentAlignment = Alignment.Center) {
-                            if (selected) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(18.dp))
-                        }
-                    }
+                        Modifier.fillMaxSize().then(if (!active) Modifier else Modifier.graphicsLayer {
+                            val scale = 1f - SELECTED_INSET * inset
+                            scaleX = scale
+                            scaleY = scale
+                            shape = SelectedShape
+                            clip = inset > 0f
+                        }).clearAndSetSemantics {})
+                    if (active) MjSelectionBadge(selected, Modifier.align(Alignment.TopEnd).padding(6.dp))
                 }
             }
         }
     }
 }
+
+private const val SELECTED_INSET = 0.16f
+private val SelectedShape = RoundedCornerShape(14.dp)

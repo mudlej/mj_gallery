@@ -63,9 +63,11 @@ internal fun viewerReturnScrollOffset(
     viewportStart: Int,
     viewportEnd: Int,
     rowHeight: Int,
+    headerOffset: Int = 0,
 ): Int? {
-    if (rowTop != null && rowBottom != null && rowTop >= viewportStart && rowBottom <= viewportEnd) return null
-    val centeredTop = viewportStart + (viewportEnd - viewportStart - rowHeight).coerceAtLeast(0) / 2
+    val usableEnd = viewportEnd - headerOffset
+    if (rowTop != null && rowBottom != null && rowTop >= viewportStart && rowBottom <= usableEnd) return null
+    val centeredTop = viewportStart + (usableEnd - viewportStart - rowHeight).coerceAtLeast(0) / 2
     return -centeredTop
 }
 

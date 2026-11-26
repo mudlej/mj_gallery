@@ -125,10 +125,10 @@ internal class TimelineProductInteractionFixture {
                         val handle = nodes().singleOrNull { it.tag == HANDLE }?.bounds ?: return@await false
                         val screenshot = requireNotNull(automation.takeScreenshot())
                         try {
-                            val sampleX = if (rtl) handle.left + 4 else handle.right - 4
+                            val sampleX = if (rtl) handle.left + 26 else handle.right - 27
                             val color = screenshot.getPixel(sampleX, handle.top + 22)
                             val rows = (handle.top until handle.bottom).filter { y -> screenshot.getPixel(sampleX, y) == color }
-                            val drawn = rows.size in 42..44 && rows.first() in handle.top..handle.top + 1 &&
+                            val drawn = rows.size in 34..44 && rows.first() in handle.top..handle.top + 4 &&
                                 rows.last() - rows.first() + 1 == rows.size
                             val stable = drawn && previousThumbColor == color
                             previousThumbColor = color.takeIf { drawn }
@@ -262,15 +262,16 @@ internal class TimelineProductInteractionFixture {
         val screenshot = requireNotNull(automation.takeScreenshot())
         try {
             val rows = (handle.top until handle.bottom).filter { y ->
-                screenshot.getPixel(if (rtl) handle.left + 4 else handle.right - 4, y) == thumbColor
+                screenshot.getPixel(if (rtl) handle.left + 26 else handle.right - 27, y) == thumbColor
             }
             assertTrue(
-                "Expected one 44px thumb: 42 fill rows inside its 1px edges, 41 at a subpixel offset; got rows=$rows",
-                rows.size in 41..44,
+                "Expected one 44px pill: its rounded ends leave 34 to 44 fill rows in the sampled column; got rows=$rows",
+                rows.size in 34..44,
             )
             assertEquals("Thumb fill must be contiguous", rows.size, rows.last() - rows.first() + 1)
-            return Rect(if (rtl) handle.left else handle.right - 32, rows.first(),
-                if (rtl) handle.left + 32 else handle.right, rows.last() + 1)
+            val top = rows.first() - (44 - rows.size) / 2
+            return Rect(if (rtl) handle.left else handle.right - 32, top,
+                if (rtl) handle.left + 32 else handle.right, top + 44)
         } finally { screenshot.recycle() }
     }
     fun dayRows(): Map<String, Float> {

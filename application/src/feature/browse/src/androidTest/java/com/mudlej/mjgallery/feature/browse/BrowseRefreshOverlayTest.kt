@@ -57,6 +57,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
+import com.mudlej.mjgallery.design.MJ_LARGE_HEADER_TAG
 
 @RunWith(Parameterized::class)
 @OptIn(ExperimentalTestApi::class)
@@ -111,6 +112,7 @@ class BrowseRefreshOverlayTest(private val arabicExpanded: Boolean) {
         }
         val grid = compose.onNodeWithTag("albums-grid").assertIsDisplayed()
         val beforeBounds = grid.fetchSemanticsNode().boundsInRoot
+        val bodyTop = compose.onNodeWithTag(MJ_LARGE_HEADER_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
         val beforePixels = grid.captureToImage().toPixelMap()
         compose.onNodeWithTag("browse-refresh-glow").assertDoesNotExist()
 
@@ -125,7 +127,7 @@ class BrowseRefreshOverlayTest(private val arabicExpanded: Boolean) {
         ))
         assertEquals(beforeBounds, grid.fetchSemanticsNode().boundsInRoot)
         val glowBounds = glow.fetchSemanticsNode().boundsInRoot
-        assertEquals(beforeBounds.top, glowBounds.top)
+        assertEquals(bodyTop, glowBounds.top)
         assertTrue(glowBounds.height <= 8f)
         val pixels = glow.captureToImage().toPixelMap()
         assertNotEquals(beforePixels[beforePixels.width / 2, 0], pixels[pixels.width / 2, 0])
@@ -146,7 +148,7 @@ class BrowseRefreshOverlayTest(private val arabicExpanded: Boolean) {
             .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val failedBounds = grid.fetchSemanticsNode().boundsInRoot
         assertEquals(beforeBounds.copy(top = failedBounds.top), failedBounds)
-        assertTrue(failedBounds.top >= notice.bottom && notice.top >= beforeBounds.top)
+        assertTrue(failedBounds.top >= notice.bottom && notice.top >= bodyTop)
         compose.onNodeWithText("Trips", substring = true).assertIsDisplayed()
 
         compose.runOnIdle {

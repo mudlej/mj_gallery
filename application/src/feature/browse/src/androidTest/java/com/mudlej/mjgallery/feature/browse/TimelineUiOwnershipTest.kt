@@ -89,10 +89,10 @@ class TimelineUiOwnershipTest {
         assertFalse("An index/offset match is not placement evidence", reader.prematureAcknowledgement)
         instrumentation.runOnMainSync { reader.holdLayout.value = false }
         await("Actual requested header and MediaKey are laid out") {
-            model.content().navigationRequest?.status == TimelineNavigationStatus.PLACED && reader.targetTop == reader.screenTop + 64 + 4 + 44
+            model.content().navigationRequest?.status == TimelineNavigationStatus.PLACED && reader.targetTop == reader.screenTop + 64 + 2 + 46
         }
         assertFalse(reader.prematureAcknowledgement)
-        assertEquals(reader.screenTop + 64 + 4 + 44, reader.targetTop)
+        assertEquals(reader.screenTop + 64 + 2 + 46, reader.targetTop)
         assertEquals(original, model.content().generationIdentity)
         assertEquals(listOf(TimelineTarget.Start), reader.targets.toList())
     }
@@ -153,7 +153,7 @@ class TimelineUiOwnershipTest {
                 assertEquals(listOf(true, true), reader.ordinalUsedIssuedSnapshot)
                 val grid = bounds(node("timeline-grid"))
                 val media = allNodes().first { it.contentDescription?.toString()?.startsWith("ownership-12,") == true }
-                val expectedTop = if (header) grid.top + 4 + 44 - offset else grid.top
+                val expectedTop = if (header) grid.top + 2 + 46 - offset else grid.top
                 assertEquals("Header-at-top and pixel offset survive the actual Retry button", expectedTop, bounds(media).top)
             }
         }
@@ -199,7 +199,7 @@ class TimelineUiOwnershipTest {
                                 TimelineCallbacks({}, {}, model::retry, {}, { _, _ -> TimelineGridPreferenceWriteResult.SAVED },
                                       model::requestReflow, model::updateViewportAnchor, { id, measured ->
                                          if (reader.checkPlacement && (measured.position.key != reader.values[36].media.key ||
-                                             measured.globalOrdinal != 36 || measured.pixelOffset != 4 + 40)) reader.prematureAcknowledgement = true
+                                             measured.globalOrdinal != 36 || measured.pixelOffset != 2 + 44)) reader.prematureAcknowledgement = true
                                          model.acknowledgePlacementFromRoute(null, id, measured)
                                     }, model::rejectPlacement, model::navigate),
                                 TimelinePreview { tile, _, _, _, modifier -> Box(modifier.onGloballyPositioned {
@@ -304,9 +304,10 @@ class TimelineUiOwnershipTest {
     private fun thumbOrNull(handle: Rect): Rect? {
         val bitmap = requireNotNull(automation.takeScreenshot())
         try {
-            val colors = (handle.top until handle.bottom).groupBy { bitmap.getPixel(handle.right - 4, it) }
-            val rows = colors.values.singleOrNull { it.size in 41..44 && it.last() - it.first() + 1 == it.size } ?: return null
-            return Rect(handle.right - 32, rows.first(), handle.right, rows.last() + 1)
+            val colors = (handle.top until handle.bottom).groupBy { bitmap.getPixel(handle.right - 27, it) }
+            val rows = colors.values.singleOrNull { it.size in 34..44 && it.last() - it.first() + 1 == it.size } ?: return null
+            val top = rows.first() - (44 - rows.size) / 2
+            return Rect(handle.right - 32, top, handle.right, top + 44)
         } finally { bitmap.recycle() }
     }
     private fun gesture(x: Float, y: Float, endX: Float = x, endY: Float = y) {

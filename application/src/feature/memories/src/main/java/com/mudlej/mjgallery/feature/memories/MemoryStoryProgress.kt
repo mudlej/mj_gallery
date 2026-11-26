@@ -22,14 +22,17 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.mudlej.mjgallery.design.MjMediaOverlay
 
 const val MEMORY_STORY_PROGRESS_TEST_TAG = "memory-story-progress"
 
 internal const val STORY_SEGMENT_LIMIT = 30
 private const val SETTLE_FRAMES = 30
-private val Track = Color.White.copy(alpha = 0.35f)
-private val TrackHeight = 3.dp
-private val SegmentGap = 3.dp
+private val Played = MjMediaOverlay.content
+private val Track = MjMediaOverlay.content.copy(alpha = 0.35f)
+private val TrackHeight = 4.dp
+private val CurrentHeight = 6.dp
+private val SegmentGap = 4.dp
 
 @Composable
 internal fun MemoryStoryProgress(
@@ -51,26 +54,27 @@ internal fun MemoryStoryProgress(
     val total = count.coerceAtLeast(1)
     val current = ordinal.coerceIn(0, total - 1)
     Canvas(
-        modifier.fillMaxWidth().height(TrackHeight).testTag(MEMORY_STORY_PROGRESS_TEST_TAG).clearAndSetSemantics {
+        modifier.fillMaxWidth().height(CurrentHeight).testTag(MEMORY_STORY_PROGRESS_TEST_TAG).clearAndSetSemantics {
             contentDescription = description
             progressBarRangeInfo = ProgressBarRangeInfo((current + 1).toFloat(), 1f..total.toFloat().coerceAtLeast(1f))
         },
     ) {
         val item = fraction.floatValue.coerceIn(0f, 1f)
+        val thin = TrackHeight.toPx()
         if (total > STORY_SEGMENT_LIMIT) {
-            bar(0f, size.width, Track, rtl)
-            bar(0f, size.width * ((current + item) / total), Color.White, rtl)
+            bar(0f, size.width, thin, Track, rtl)
+            bar(0f, size.width * ((current + item) / total), thin, Played, rtl)
         } else {
             val gap = SegmentGap.toPx()
             val width = ((size.width - gap * (total - 1)) / total).coerceAtLeast(0f)
             repeat(total) { index ->
                 val start = index * (width + gap)
                 when {
-                    index < current -> bar(start, width, Color.White, rtl)
-                    index > current -> bar(start, width, Track, rtl)
+                    index < current -> bar(start, width, thin, Played, rtl)
+                    index > current -> bar(start, width, thin, Track, rtl)
                     else -> {
-                        bar(start, width, Track, rtl)
-                        if (item > 0f) bar(start, (width * item).coerceAtLeast(size.height.coerceAtMost(width)), Color.White, rtl)
+                        bar(start, width, size.height, Track, rtl)
+                        if (item > 0f) bar(start, (width * item).coerceAtLeast(size.height.coerceAtMost(width)), size.height, Played, rtl)
                     }
                 }
             }
@@ -78,12 +82,12 @@ internal fun MemoryStoryProgress(
     }
 }
 
-private fun DrawScope.bar(start: Float, width: Float, color: Color, rtl: Boolean) {
+private fun DrawScope.bar(start: Float, width: Float, thickness: Float, color: Color, rtl: Boolean) {
     if (width <= 0f) return
     drawRoundRect(
         color = color,
-        topLeft = Offset(if (rtl) size.width - start - width else start, 0f),
-        size = Size(width, size.height),
-        cornerRadius = CornerRadius(size.height / 2f),
+        topLeft = Offset(if (rtl) size.width - start - width else start, (size.height - thickness) / 2f),
+        size = Size(width, thickness),
+        cornerRadius = CornerRadius(thickness / 2f),
     )
 }

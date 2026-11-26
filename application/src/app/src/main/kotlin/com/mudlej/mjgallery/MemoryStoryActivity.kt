@@ -16,12 +16,14 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.mudlej.mjgallery.design.MjGalleryTheme
@@ -36,15 +38,20 @@ import com.mudlej.mjgallery.feature.browse.MediaShareViewModel
 import com.mudlej.mjgallery.feature.memories.MemoryStoryLaunch
 import com.mudlej.mjgallery.feature.memories.MemoryStoryRoute
 import com.mudlej.mjgallery.feature.memories.MemoryStoryViewModel
+import com.mudlej.mjgallery.integration.toMjPalette
 import com.mudlej.mjgallery.media.PreviewLoader
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MemoryStoryActivity : AppCompatActivity() {
     @Inject lateinit var images: PreviewLoader
+    @Inject lateinit var preferences: PreferenceStore
     private val model: MemoryStoryViewModel by viewModels()
     private val sharing: MediaShareViewModel by viewModels()
 
@@ -78,18 +85,19 @@ class MemoryStoryActivity : AppCompatActivity() {
         }
         if (switchedDay) holdFirstDrawUntilShown()
         setContent {
-            MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = MjPalette.VIOLET) {
-                MaterialTheme(colorScheme = darkColorScheme(), typography = MaterialTheme.typography) {
-                    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
-                        MemoryStoryRoute(
-                            model = model,
-                            images = images,
-                            onShare = { sharing.review(listOf(it)) },
-                            onOpenInViewer = ::openInViewer,
-                            onExited = ::exit,
-                        )
-                        MediaShareDialogs(sharing)
-                    }
+            val palette by remember {
+                preferences.state.mapNotNull { (it as? PreferenceLoadState.Ready)?.preferences?.palette?.toMjPalette() }
+            }.collectAsStateWithLifecycle(MjPalette.DYNAMIC)
+            MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = palette) {
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                    MemoryStoryRoute(
+                        model = model,
+                        images = images,
+                        onShare = { sharing.review(listOf(it)) },
+                        onOpenInViewer = ::openInViewer,
+                        onExited = ::exit,
+                    )
+                    MediaShareDialogs(sharing)
                 }
             }
         }

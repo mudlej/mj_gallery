@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.browse
 
+import kotlin.math.roundToInt
 import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.preferences.CollectionLayout
 import com.mudlej.mjgallery.preferences.MediaGridDensity
@@ -35,13 +36,13 @@ class CollectionGridProfileTest {
     @Test
     fun `startup album cover edge matches the grid columns padding and layout`() {
         val phone = AppPreferences()
-        assertEquals(resolveTimelineTileEdgePx(1_080, 2, 42, 32), albumsCoverEdgePx(1_080, 2.625f, phone))
-        assertEquals(resolveTimelineTileEdgePx(1_080, 3, 42, 32),
+        assertEquals(coverEdge(resolveTimelineTileEdgePx(1_080, 2, 42, 32)), albumsCoverEdgePx(1_080, 2.625f, phone))
+        assertEquals(coverEdge(resolveTimelineTileEdgePx(1_080, 3, 42, 32)),
             albumsCoverEdgePx(1_080, 2.625f, AppPreferences(albumsGridDensity = MediaGridDensity.THREE)))
         assertEquals(168, albumsCoverEdgePx(1_080, 2.625f, AppPreferences(albumsLayout = CollectionLayout.LIST)))
         assertEquals(168, folderCoverEdgePx(2.625f))
-        assertEquals(resolveTimelineTileEdgePx(2_400, 5, 32, 24), albumsCoverEdgePx(2_400, 2f, phone))
-        assertEquals(resolveTimelineTileEdgePx(2_400, 7, 32, 24),
+        assertEquals(coverEdge(resolveTimelineTileEdgePx(2_400, 5, 32, 24)), albumsCoverEdgePx(2_400, 2f, phone))
+        assertEquals(coverEdge(resolveTimelineTileEdgePx(2_400, 7, 32, 24)),
             albumsCoverEdgePx(2_400, 2f, AppPreferences(expandedAlbumsGridDensity = MediaGridDensity.SEVEN)))
     }
 
@@ -50,9 +51,9 @@ class CollectionGridProfileTest {
         val preferences = AppPreferences()
         val columns = resolveTimelineColumnCount(1_080 / 2.625f,
             TimelineGridConfiguration(TimelineGridProfile.COMPACT, preferences.timelineGridColumns(TimelineGridProfile.COMPACT)))
-        val edge = resolveTimelineTileEdgePx(1_080, columns, 11, 11)
+        val edge = resolveTimelineTileEdgePx(1_080, columns, 11, 5)
         assertEquals(edge, timelineTileEdgePx(1_080, 2.625f, preferences))
-        assertEquals(columns * 2 * ((2_000 + edge + 10) / (edge + 11)), timelineStartTileCount(1_080, 2_000, 2.625f, preferences))
+        assertEquals(columns * 2 * ((2_000 + edge + 4) / (edge + 5)), timelineStartTileCount(1_080, 2_000, 2.625f, preferences))
     }
 
     @Test
@@ -85,16 +86,16 @@ class CollectionGridProfileTest {
         val preferences = AppPreferences(albumsGridDensity = MediaGridDensity.TEN,
             expandedAlbumsGridDensity = MediaGridDensity.TEN)
         for ((width, columns) in listOf(320 to 5, 360 to 5, 411 to 6, 600 to 9, 620 to 10)) {
-            assertEquals(resolveTimelineTileEdgePx(width, columns, ALBUM_GRID_SIDE_PADDING_DP, ALBUM_GRID_GAP_DP),
+            assertEquals(coverEdge(resolveTimelineTileEdgePx(width, columns, ALBUM_GRID_SIDE_PADDING_DP, ALBUM_GRID_GAP_DP)),
                 albumsCoverEdgePx(width, 1f, preferences), "width=$width")
         }
     }
 
     @Test
-    fun `Timeline and Folder media retain their original four dp geometry`() {
+    fun `Timeline and Folder media share the two dp grid geometry`() {
         val preferences = AppPreferences(folderMediaGridDensity = MediaGridDensity.TEN,
             expandedFolderMediaGridDensity = MediaGridDensity.TEN)
-        for ((width, expected) in listOf(320f to 6, 360f to 6, 411f to 7, 600f to 10)) {
+        for ((width, expected) in listOf(320f to 6, 360f to 7, 411f to 8, 600f to 10)) {
             assertEquals(expected, resolveMediaGridColumnCount(width,
                 preferences.collectionGridConfiguration(MediaGridSurface.FOLDER_MEDIA, width)), "Folder width=$width")
             val profile = resolveTimelineGridProfile(width)
@@ -106,4 +107,6 @@ class CollectionGridProfileTest {
             assertEquals(expected, resolveMediaGridColumnCount(width, MediaGridConfiguration(MediaGridDensity.AUTOMATIC)))
         }
     }
+
+    private fun coverEdge(tileWidth: Int) = (tileWidth / ALBUM_COVER_ASPECT_RATIO).roundToInt()
 }

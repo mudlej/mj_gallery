@@ -56,12 +56,12 @@ class TimelinePlacementAndGeometryTest {
             index,
             TimelineDirection.NEWEST_FIRST,
             3,
-            115f,
+            116f,
             436f,
-            4f,
-            4f,
-            40f,
-            4f,
+            2f,
+            2f,
+            44f,
+            2f,
         )
         assertEquals(model.viewportFraction(75_000, false, 0f), range.current, 0.000001f)
     }
@@ -87,12 +87,12 @@ class TimelinePlacementAndGeometryTest {
             index,
             TimelineDirection.NEWEST_FIRST,
             3,
-            115f,
+            116f,
             436f,
-            4f,
-            4f,
-            40f,
-            4f,
+            2f,
+            2f,
+            44f,
+            2f,
         )
         val target = model.target(0.875f)
         compose.onNodeWithTag("timeline-row:${target.globalOrdinal}").assertIsDisplayed()
@@ -265,6 +265,6 @@ class TimelinePlacementAndGeometryTest {
         )
 
         compose.waitUntil(5_000) { requestedEdge.get() > 0 }
-        assertEquals(115, requestedEdge.get())
+        assertEquals(116, requestedEdge.get())
     }
 }

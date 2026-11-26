@@ -22,11 +22,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,9 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -47,13 +48,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mudlej.mjgallery.design.MjMediaOverlay
+import com.mudlej.mjgallery.design.MjShape
+import com.mudlej.mjgallery.design.MjShapeIcon
 import java.time.LocalDate
 
 const val MEMORY_STORY_END_TEST_TAG = "memory-story-end"
 
-private val EndScrim = Color.Black.copy(alpha = 0.72f)
-private val DayContainer = Color(0xFF3A3C41)
-private val Secondary = Color.White.copy(alpha = 0.8f)
+private const val END_SCRIM_ALPHA = 0.72f
+private const val BADGE_MIN_HEIGHT_DP = 480
+private val Secondary = MjMediaOverlay.content.copy(alpha = 0.8f)
 private val EndWidth = 560.dp
 
 @Composable
@@ -73,7 +77,8 @@ internal fun MemoryStoryEnd(
     LaunchedEffect(first) { first.requestFocus() }
     val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
     Box(
-        modifier.fillMaxSize().testTag(MEMORY_STORY_END_TEST_TAG).background(EndScrim)
+        modifier.fillMaxSize().testTag(MEMORY_STORY_END_TEST_TAG)
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = END_SCRIM_ALPHA))
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
             .semantics { paneTitle = title }
             .windowInsetsPadding(insets).padding(24.dp),
@@ -84,15 +89,24 @@ internal fun MemoryStoryEnd(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            if (LocalConfiguration.current.screenHeightDp >= BADGE_MIN_HEIGHT_DP) {
+                MjShapeIcon(
+                    icon = Icons.Rounded.AutoAwesome,
+                    shape = MjShape.SOFT_BURST,
+                    size = 80.dp,
+                    iconSize = 36.dp,
+                )
+                Spacer(Modifier.size(4.dp))
+            }
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                color = Color.White,
+                style = MaterialTheme.typography.headlineMediumEmphasized,
+                color = MjMediaOverlay.content,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { heading() },
             )
             state.cohort?.let {
-                Text(formats.targetDate(it.targetDate), style = MaterialTheme.typography.bodyMedium, color = Secondary, textAlign = TextAlign.Center)
+                Text(formats.targetDate(it.targetDate), style = MaterialTheme.typography.bodyLarge, color = Secondary, textAlign = TextAlign.Center)
             }
             Spacer(Modifier.size(12.dp))
             if (earlier != null || later != null) {
@@ -118,13 +132,13 @@ internal fun MemoryStoryEnd(
                     )
                 }
             }
-            OutlinedButton(
+            Button(
                 onClick = onClose,
-                modifier = Modifier.heightIn(min = 48.dp).widthIn(min = 120.dp)
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.heightIn(min = 56.dp).widthIn(min = 160.dp)
                     .then(if (earlier == null && later == null) Modifier.focusRequester(first) else Modifier),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
             ) {
-                Text(stringResource(R.string.memories_story_close))
+                Text(stringResource(R.string.memories_story_close), style = MaterialTheme.typography.titleMediumEmphasized)
             }
         }
     }
@@ -141,20 +155,21 @@ private fun DayButton(
     modifier: Modifier,
 ) {
     val description = stringResource(R.string.memories_story_day_description, label, formats.targetDate(day))
-    Button(
+    val content = MaterialTheme.colorScheme.onSecondaryContainer
+    FilledTonalButton(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 64.dp).semantics { contentDescription = description },
-        colors = ButtonDefaults.buttonColors(containerColor = DayContainer, contentColor = Color.White),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        shapes = ButtonDefaults.shapes(),
+        modifier = modifier.heightIn(min = 72.dp).semantics { contentDescription = description },
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     ) {
         if (leading) Icon(icon, null, Modifier.size(24.dp))
         Column(
             Modifier.weight(1f).padding(horizontal = 4.dp),
             horizontalAlignment = if (leading) Alignment.Start else Alignment.End,
         ) {
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(formats.shortTargetDate(day), style = MaterialTheme.typography.bodySmall, color = Secondary, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+            Text(label, style = MaterialTheme.typography.labelLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(formats.shortTargetDate(day), style = MaterialTheme.typography.bodySmall, color = content.copy(alpha = 0.8f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (!leading) Icon(icon, null, Modifier.size(24.dp))
     }

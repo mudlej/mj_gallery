@@ -4,6 +4,7 @@
     <string name="viewer_loading">Loading image. You can go back at any time.</string>
     <string name="viewer_poster_unavailable">Video preview unavailable. You can still try Play.</string>
     <string name="viewer_load_failed">Could not load this media. It may be unavailable or unsupported.</string>
+    <string name="viewer_load_failed_title">Can’t show this item</string>
     <string name="viewer_retry">Retry</string>
     <string name="viewer_cancel">Cancel</string>
     <string name="viewer_position">%1$d of %2$d</string>

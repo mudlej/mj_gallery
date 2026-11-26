@@ -50,16 +50,28 @@ class MjThemeTest {
     }
 
     @Test
-    fun `standard typography remains untouched outside Arabic`() {
+    fun `every text style uses the bundled face and Arabic drops letter spacing`() {
         val standard = Typography()
         val english = resolveTypography("en")
         val arabic = resolveTypography("ar")
-
-        assertEquals(standard.bodyLarge, english.bodyLarge)
-        assertEquals(standard.labelMedium, english.labelMedium)
+        val styles: List<(Typography) -> androidx.compose.ui.text.TextStyle> = listOf(
+            { it.displayLarge }, { it.displayMedium }, { it.displaySmall },
+            { it.headlineLarge }, { it.headlineMedium }, { it.headlineSmall },
+            { it.titleLarge }, { it.titleMedium }, { it.titleSmall },
+            { it.bodyLarge }, { it.bodyMedium }, { it.bodySmall },
+            { it.labelLarge }, { it.labelMedium }, { it.labelSmall },
+            { it.displaySmallEmphasized }, { it.headlineSmallEmphasized }, { it.titleLargeEmphasized },
+            { it.bodyLargeEmphasized }, { it.labelLargeEmphasized },
+        )
+        styles.forEach { style ->
+            assertSame(MjDisplayFont, style(english).fontFamily)
+            assertSame(MjDisplayFont, style(arabic).fontFamily)
+            assertEquals(style(standard).fontSize, style(english).fontSize)
+            assertEquals(style(standard).lineHeight, style(english).lineHeight)
+            assertEquals(0.sp, style(arabic).letterSpacing)
+        }
         assertNotEquals(0.sp, english.bodyLarge.letterSpacing)
-        assertEquals(0.sp, arabic.bodyLarge.letterSpacing)
-        assertEquals(0.sp, arabic.labelMedium.letterSpacing)
+        assertTrue(english.displaySmallEmphasized.fontWeight!!.weight > english.displaySmall.fontWeight!!.weight)
     }
 
     @Test
@@ -209,28 +221,28 @@ class MjThemeTest {
             "RoseDark" to RoseDarkColorScheme,
         )
         val expectedFingerprints = mapOf(
-            "VioletLight" to "a039c9b6dac016f2da35cd3cc07af3305cd55fe05737d609d1289788a5d677c4",
-            "VioletDark" to "b7ef83dfd9d8ad6b69b82a3bde4d3f6a8610353a993c682de3e4a6dc4eed32b9",
-            "IndigoLight" to "fb4e4558b431b0b9d34ad7c1d0929398e404152e0ca7ea8e670bd50bd7e39a3b",
-            "IndigoDark" to "492848cb9b64c7c76a6ea8a23ab26a0c97e0bccd8f775ef33dc3b61ee6ff5a9d",
-            "BlueLight" to "4c6e8f2a2737745c0003791ff33bb48544cb6221b0ccd920d949d3def30e9892",
-            "BlueDark" to "d1b6e9218fdf26eaf8d6f89f22445149056ca26db1ea51c7f4f5c620c1081517",
-            "OceanLight" to "3afb59cb08d8399ba59228aa8cf915187e5e989c08912a00cd7148d50b60681c",
-            "OceanDark" to "191d00ac41dff628f76725234645afcbecf201d7ed3f5aed91f84407652bd2fd",
-            "TealLight" to "f9ec1fd9a5ab0d1663d8c3ae586349d4d1e6bb33b50070371de811e2fbee1ea2",
-            "TealDark" to "ef9bc210d5a0a2b8ebadf53af0592b3614df78f89802bcde82df4b036da9d1c5",
-            "ForestLight" to "772de0b5a6ca074c6b2d470924d8136d8d39483b39501addde7cd7e6b64df919",
-            "ForestDark" to "018c47ce3f69e7cc6a07b90c7547c37ceb44911b3de07c40ec47ee0dac8d3068",
-            "LimeLight" to "69053c397a18e5d3d6cd8e7a4f55d758b56cd688f0c2d09eae91f52d08c0a33c",
-            "LimeDark" to "953b60cce350c5cb54cfdfbe66f14d5bf89c8585f68076571d03eec5fc11598f",
-            "AmberLight" to "4e32cdacec57f94efd2c6787c11947a15bd0fccef828a29b3f673adc1a9a4905",
-            "AmberDark" to "ec720070f109b6253a626b3994b4364774fabe8d7f4e2fdd8a4b3c9d17a153e7",
-            "OrangeLight" to "c8589c81af0e9656c03b45f90a600568c8b3ba55a1d8a3e3d19b91bb99b9b8a8",
-            "OrangeDark" to "50b3f719536db94ff6d996c9739b3e6daef940dc828ff6f5a340ae956f981f09",
-            "RedLight" to "9fa3d8546e025313cc299f621143069e33eef390c652cc6496a2c45f7639b6d0",
-            "RedDark" to "4f6ebbd59ba810a05994878e72324aad30f508325b8d335fee39a1e6b217682e",
-            "RoseLight" to "6909ab8c533fa9c2b50337b947601dd20c084f5655bb6f3579eff508bbd69254",
-            "RoseDark" to "5bc67608517fa1a03c1b06029c5aee69a41387d816b0ffff7af3c2b00549c4eb",
+            "VioletLight" to "cdc429bde127a245a7f4105efbe2e097d85fd6f7a72d576946ea584d80d04d36",
+            "VioletDark" to "cf0683539383682c0e3abf5e42f4e05d5ff3ec946d00d37077219ac32fdb9931",
+            "IndigoLight" to "15a6dc1ba351d464511463da43e3ebaeec617abcfa76e4562e2e63369314ec7e",
+            "IndigoDark" to "8d1694a9c92900922d0e0babcb1e38f6a1fdc84d59860f5df9238bad5327c535",
+            "BlueLight" to "f317d021b96e9949e7a682901672f96f5cfbf54cd8724ca6deb6aa85b25aea4f",
+            "BlueDark" to "7df4da75f5c1ee066a19862d1a39efbe9b094f3f3d73f2f0b0c52b10f9669f73",
+            "OceanLight" to "832687e84641c0fc290027d1a4f691cc24d9011486bb84b359cbdf141e5a35f4",
+            "OceanDark" to "e6dc5b352ce8a2b22f4a0527219e82300b85f482748064a96c6ccdfaf286bfa9",
+            "TealLight" to "f390d42cbdbed75f94a07efd2fa96c6b1f6c5f3e494f5baa67cc8178dba779ad",
+            "TealDark" to "343d37ec4dcf64897f1fe45cf6090cfd6458c4db5a66d3e97ac2177e081a85bd",
+            "ForestLight" to "0fc1cc8a5f475af39af63482a57ed286a910b948315513723401ae1b01028abd",
+            "ForestDark" to "f3db8275e2f758861f76631dc16e07495e901fe8deec465ab66cfda9fbdbd333",
+            "LimeLight" to "2ec8dd4a0a8e785c35739b760407b182df599e9d162d64c1d27a6632b1e80315",
+            "LimeDark" to "cc65cb2b847517a33a1358f6c1c87b5b956c2a08ca3c0756607eaf457ecd8b7e",
+            "AmberLight" to "1b22ed2cb7e7d76d02025ff6b34f2b7f0ff345609891b9deff45d4653d2768a0",
+            "AmberDark" to "148b7f5c56625a2785b39151b5180d254e4ee01d8c36d20a4bd57f73d710754c",
+            "OrangeLight" to "2f7ea54a58c4be59e0dd89318534f8b9a9fbd44754a5c64e1795ceab08fb892e",
+            "OrangeDark" to "285d3d2d332faf189f70bc7af6833470b5d509c71de70503d4b8ef25a72c4e13",
+            "RedLight" to "de8ef76094253bbec8d3924e26a0c2463151b9609a728cc6ef1a684149420aee",
+            "RedDark" to "4d0ac54826ccf7d14e6a58dde55183fd645cc5b8a717d04c6f124024ed4c6868",
+            "RoseLight" to "d7e709be3fc53eaa5059cad596a48e6abed565804168ae73621ca5c32cb40235",
+            "RoseDark" to "8b2698165a7320b99d68b4cc90f187dedd5f398c3e81be017e765980ec537534",
         )
     }
 }

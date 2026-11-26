@@ -187,7 +187,7 @@ class TimelineWheelRegressionTest {
             )
             val header = compose.onNodeWithTag("timeline-day:${AUGUST_12.toEpochDay()}").fetchSemanticsNode().boundsInRoot
             val grid = compose.onNodeWithTag("timeline-grid").fetchSemanticsNode().boundsInRoot
-            assertEquals("Selected date header is actually placed at the top", grid.top + 4, header.top, 1f)
+            assertEquals("Selected date header is actually placed at the top", grid.top + 2, header.top, 1f)
         } finally {
             root.performTouchInput { up() }
         }
@@ -285,7 +285,7 @@ class TimelineWheelRegressionTest {
         val index = TimelineDayIndex.Builder(7, "UTC").apply {
             dates.asReversed().forEach { append(it.toEpochDay(), 1) }
         }.build()
-        val navigation = TimelineNavigation(index, TimelineDirection.NEWEST_FIRST, 3, 115f, 360f, 4f, 4f, 40f, 4f)
+        val navigation = TimelineNavigation(index, TimelineDirection.NEWEST_FIRST, 3, 116f, 360f, 2f, 2f, 44f, 2f)
         assertEquals(1f, navigation.fraction(3))
         assertTrue(navigation.target(1f).epochDay != dates[3].toEpochDay())
         val restoration = StateRestorationTester(compose)

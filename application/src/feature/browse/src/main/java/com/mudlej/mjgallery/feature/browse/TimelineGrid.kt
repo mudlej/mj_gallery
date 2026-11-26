@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
+import com.mudlej.mjgallery.design.MjHeaderScroll
+import com.mudlej.mjgallery.design.mjLargeHeaderHeight
 import com.mudlej.mjgallery.design.LocalMjVerticalHinge
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.domain.media.TimelineDirection
@@ -57,6 +59,9 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.mudlej.mjgallery.design.mjUnderHeader
+import com.mudlej.mjgallery.design.MjHeaderSettle
+import kotlin.math.roundToInt
 
 @Composable
 internal fun TimelineGrid(
@@ -73,9 +78,14 @@ internal fun TimelineGrid(
     modifier: Modifier,
     neighborLookup: PreviewNeighborLookup? = null,
     returnedKey: MediaKey? = null,
+    headerScroll: MjHeaderScroll? = null,
+    largeHeader: (@Composable () -> Unit)? = null,
 ) {
     val localLayout = windowLayout.forGeneration(content.generationIdentity)
     val gridState = rememberLazyListState()
+    MjHeaderSettle(headerScroll, gridState)
+    val headerHeight = if (largeHeader == null) 0.dp else mjLargeHeaderHeight()
+    fun headerOffsetPx(): Int = headerScroll?.let { (it.heightPx - it.collapsedPx).roundToInt() } ?: 0
     val scope = rememberCoroutineScope()
     val currentCallbacks by rememberUpdatedState(callbacks)
     val currentContent by rememberUpdatedState(content)
@@ -113,19 +123,20 @@ internal fun TimelineGrid(
         val gutter = resolveTimelineGutter(LocalMjVerticalHinge.current, constraints.maxWidth, columns, padding, gap,
             density.density, layoutDirection)
         val edge = gutter?.tileEdgePx ?: resolveTimelineTileEdgePx(constraints.maxWidth, columns, padding, gap)
-        val bottom = with(density) { (if (bottomOverlayClearanceDp > 0) bottomOverlayClearanceDp else 4f).dp.roundToPx() }
-        val header = with(density) { 40.dp.roundToPx() }
+        val bottom = with(density) { (if (bottomOverlayClearanceDp > 0) bottomOverlayClearanceDp else TIMELINE_GRID_ITEM_GAP_DP).dp.roundToPx() }
+        val top = gap
+        val header = with(density) { TIMELINE_DAY_HEADER_HEIGHT.roundToPx() }
         val index = content.navigationIndex
         val direction = content.generationIdentity.query.direction
         val grouped = content.generationIdentity.query.field.grouped
         val textMeasurer = rememberTextMeasurer(cacheSize = 0)
-        val headerStyle = MaterialTheme.typography.titleSmall
+        val headerStyle = timelineDayHeaderStyle()
         val today = stringResource(R.string.browse_timeline_today)
         val yesterday = stringResource(R.string.browse_timeline_yesterday)
         var prepared by remember { mutableStateOf<TimelineNavigation?>(null) }
-        LaunchedEffect(index, direction, columns, edge, constraints.maxHeight, density, bottom, locale, headerStyle, grouped, gutter) {
+        LaunchedEffect(index, direction, columns, edge, constraints.maxHeight, density, bottom, top, locale, headerStyle, grouped, gutter) {
             if (index == null || index.size == 0) return@LaunchedEffect
-            val width = ((gutter?.startWidthPx ?: (constraints.maxWidth - 2 * padding)) - with(density) { 16.dp.roundToPx() })
+            val width = ((gutter?.startWidthPx ?: (constraints.maxWidth - 2 * padding)) - with(density) { (TIMELINE_DAY_HEADER_INSET * 2).roundToPx() })
                 .coerceAtLeast(1)
             prepared = withContext(Dispatchers.Default) {
                 val heights = if (!grouped) null else IntArray(index.size) { displayDay ->
@@ -137,26 +148,27 @@ internal fun TimelineGrid(
                     ).size.height)
                 }
                 TimelineNavigation(index, direction, columns, edge.toFloat(), constraints.maxHeight.toFloat(),
-                    gap.toFloat(), bottom.toFloat(), header.toFloat(), gap.toFloat(), headerHeightsPx = heights, grouped = grouped)
+                    top.toFloat(), bottom.toFloat(), header.toFloat(), gap.toFloat(), headerHeightsPx = heights, grouped = grouped)
             }
         }
         val fullGeometry = prepared?.takeIf {
             it.days.presentationRevision == content.presentationRevision && it.direction == direction && it.grouped == grouped &&
                 it.columns == columns && it.tileEdgePx == edge.toFloat() && it.viewportHeightPx == constraints.maxHeight.toFloat() &&
-                it.bottomPaddingPx == bottom.toFloat()
+                it.bottomPaddingPx == bottom.toFloat() && it.topPaddingPx == top.toFloat()
         }
-        val fallback = remember(localLayout, columns, edge, constraints.maxHeight, bottom, header, direction, grouped) {
+        val fallback = remember(localLayout, columns, edge, constraints.maxHeight, bottom, top, header, direction, grouped) {
             val values = localLayout.slots.filterIsInstance<TimelineLocalSlot.Media>().map { it.item }
             if (values.isEmpty()) null else {
                 val builder = TimelineDayIndex.Builder(content.presentationRevision, content.generationIdentity.query.dayZoneId)
                 values.groupingBy { it.epochDay }.eachCount().toSortedMap().forEach { (day, count) -> builder.append(day, count) }
                 TimelineNavigation(builder.build(), direction, columns, edge.toFloat(), constraints.maxHeight.toFloat(),
-                    gap.toFloat(), bottom.toFloat(), header.toFloat(), gap.toFloat(), values.first().globalOrdinal, grouped = grouped)
+                    top.toFloat(), bottom.toFloat(), header.toFloat(), gap.toFloat(), values.first().globalOrdinal, grouped = grouped)
             }
         }
         val navigation = fullGeometry ?: fallback
+        largeHeader?.invoke()
         if (navigation == null) {
-            TimelineSkeletonGrid(gridConfiguration, bottomOverlayClearanceDp, Modifier.fillMaxSize())
+            TimelineSkeletonGrid(gridConfiguration, bottomOverlayClearanceDp, Modifier.fillMaxSize(), headerHeight)
             return@BoxWithConstraints
         }
         val currentNavigation by rememberUpdatedState(navigation)
@@ -236,7 +248,7 @@ internal fun TimelineGrid(
                 val info = gridState.layoutInfo
                 val row = info.visibleItemsInfo.firstOrNull { it.index == targetLine }
                 viewerReturnScrollOffset(row?.offset, row?.let { it.offset + it.size },
-                    info.viewportStartOffset, info.viewportEndOffset, edge)?.let { centered ->
+                    info.viewportStartOffset, info.viewportEndOffset, edge, headerOffsetPx())?.let { centered ->
                     gridState.scrollToItem(targetLine, centered)
                     framePlacement.measurement?.forceRemeasure()
                 }
@@ -271,14 +283,15 @@ internal fun TimelineGrid(
             val mediaLine = navigation.lineAt(ordinal)
             val measuredRow = snapshotFlow {
                 val info = gridState.layoutInfo
+                val shown = headerOffsetPx()
                 val placementRow = info.visibleItemsInfo.firstOrNull { it.index == placementLine }
                 val mediaRow = info.visibleItemsInfo.firstOrNull { it.index == mediaLine }
                 mediaRow?.takeIf {
                     placementRow != null &&
                         (if (requested.viewerReturn) {
                             viewerReturnScrollOffset(it.offset, it.offset + it.size,
-                                info.viewportStartOffset, info.viewportEndOffset, it.size) == null ||
-                                it.size > info.viewportEndOffset - info.viewportStartOffset
+                                info.viewportStartOffset, info.viewportEndOffset, it.size, shown) == null ||
+                                it.size > info.viewportEndOffset - shown - info.viewportStartOffset
                         } else placementRow.offset == requested.pixelOffset || !gridState.canScrollForward)
                 } to (requested.viewerReturn || gridState.isScrollInProgress)
             }.onEach { (row, busy) ->
@@ -341,7 +354,8 @@ internal fun TimelineGrid(
             val first = model.ordinalAtLine(row.index)
             val ordinal = (first + column).coerceAtMost(model.ordinal(model.dayAtLine(row.index) + 1) - 1)
             val item = currentLayout.mediaSlot(ordinal)?.let(currentLayout::mediaAtSlot) ?: return null
-            return TimelineReflowTarget(TimelineViewportAnchor(item.position, item.presentationRevision, row.offset,
+            val shown = headerOffsetPx()
+            return TimelineReflowTarget(TimelineViewportAnchor(item.position, item.presentationRevision, row.offset + shown,
                 currentContent.generationIdentity, ordinal), ordinal)
         }
         TimelineRows(navigation, gridState, content.itemCount,
@@ -352,7 +366,7 @@ internal fun TimelineGrid(
                         ?: slot.item
                 }
             }, preview, locale, timelineContentPadding(bottomOverlayClearanceDp),
-            Modifier.fillMaxSize().then(framePlacement).pointerInput(gridState, constraints.maxWidth, layoutDirection) {
+            Modifier.fillMaxSize().mjUnderHeader(headerScroll).then(framePlacement).pointerInput(gridState, constraints.maxWidth, layoutDirection) {
                 try {
                     detectDiscreteGridZoom(
                         profileAtStart = { currentConfiguration.profile }, renderedColumns = { currentColumns },

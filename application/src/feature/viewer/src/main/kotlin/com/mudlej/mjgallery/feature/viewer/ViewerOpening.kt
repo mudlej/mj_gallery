@@ -2,6 +2,8 @@ package com.mudlej.mjgallery.feature.viewer
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -129,9 +131,18 @@ fun ViewerOpening(model: ViewerOpeningViewModel, onLaunch: (ViewerLaunch) -> Uni
     if (state.failed) {
         AlertDialog(
             onDismissRequest = model::cancelPending,
-            title = { Text(stringResource(R.string.viewer_load_failed)) },
-            confirmButton = { TextButton(onClick = { model.retry()?.let(onLaunch) }) { Text(stringResource(R.string.viewer_retry)) } },
-            dismissButton = { TextButton(onClick = model::cancelPending) { Text(stringResource(R.string.viewer_cancel)) } },
+            title = { Text(stringResource(R.string.viewer_load_failed_title), style = MaterialTheme.typography.headlineSmallEmphasized) },
+            text = { Text(stringResource(R.string.viewer_load_failed)) },
+            confirmButton = {
+                TextButton(onClick = { model.retry()?.let(onLaunch) }, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.viewer_retry))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = model::cancelPending, shapes = ButtonDefaults.shapes()) {
+                    Text(stringResource(R.string.viewer_cancel))
+                }
+            },
         )
     }
 }

@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace = "com.mudlej.mjgallery.benchmark.test"
-    compileSdk = 36
+    compileSdk = 37
     buildToolsVersion = "36.0.0"
     resourcePrefix = "benchmark_"
     targetProjectPath = ":app"

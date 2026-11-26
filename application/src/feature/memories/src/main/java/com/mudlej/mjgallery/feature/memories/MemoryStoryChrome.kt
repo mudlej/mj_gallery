@@ -1,7 +1,5 @@
 package com.mudlej.mjgallery.feature.memories
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,14 +18,11 @@ import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -36,11 +31,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -60,14 +53,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.mudlej.mjgallery.design.MjMediaOverlay
+import com.mudlej.mjgallery.design.MjPlayPauseButton
 import com.mudlej.mjgallery.design.MjTooltip
 
 const val MEMORY_STORY_COUNTER_TEST_TAG = "memory-story-counter"
 
-private val Disabled = Color.White.copy(alpha = 0.38f)
-private val PlayGlyph = Color(0xFF1C1B1F)
-private val TopScrim = Color.Black.copy(alpha = 0.55f)
-private val BottomScrim = Color.Black.copy(alpha = 0.6f)
+private val Disabled = MjMediaOverlay.content.copy(alpha = 0.38f)
+private val StepContainer = MjMediaOverlay.content.copy(alpha = 0.16f)
+private const val TOP_SCRIM_ALPHA = 0.55f
+private const val BOTTOM_SCRIM_ALPHA = 0.6f
 private val ScrimFade = 48.dp
 private val ControlsWidth = 560.dp
 private val NoProgress: () -> Float = { 0f }
@@ -91,7 +86,8 @@ internal fun MemoryStoryHeader(
 ) {
     val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
         .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-    Column(modifier.fillMaxWidth().storyScrim(TopScrim, top = true).windowInsetsPadding(insets).padding(top = 8.dp)) {
+    val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = TOP_SCRIM_ALPHA)
+    Column(modifier.fillMaxWidth().storyScrim(scrim, top = true).windowInsetsPadding(insets).padding(top = 8.dp)) {
         MemoryStoryProgress(
             ordinal = state.ordinal,
             count = state.count,
@@ -101,28 +97,28 @@ internal fun MemoryStoryHeader(
             progress = if (state.unavailable) NoProgress else progress,
             modifier = Modifier.padding(horizontal = 12.dp),
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
                     text = labels.milestone,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    color = MjMediaOverlay.content,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = labels.dateTime,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MjMediaOverlay.content,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
                 text = labels.counter,
-                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                color = Color.White,
+                style = MaterialTheme.typography.labelLargeEmphasized.copy(fontFeatureSettings = "tnum"),
+                color = MjMediaOverlay.content,
                 maxLines = 1,
                 modifier = Modifier.padding(start = 12.dp, end = 4.dp).testTag(MEMORY_STORY_COUNTER_TEST_TAG),
             )
@@ -154,8 +150,9 @@ internal fun MemoryStoryControls(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val present = state.item != null
     val actionable = present && !state.unavailable
+    val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = BOTTOM_SCRIM_ALPHA)
     Box(
-        modifier.fillMaxWidth().storyScrim(BottomScrim, top = false).windowInsetsPadding(insets).padding(bottom = 12.dp),
+        modifier.fillMaxWidth().storyScrim(scrim, top = false).windowInsetsPadding(insets).padding(bottom = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.widthIn(max = ControlsWidth).fillMaxWidth().padding(horizontal = 4.dp)) {
@@ -165,17 +162,17 @@ internal fun MemoryStoryControls(
             )
             Row(
                 modifier = Modifier.align(Alignment.Center),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 StoryIconButton(
                     Icons.Rounded.SkipPrevious, stringRes(R.string.memories_story_previous), onClick = onPrevious,
-                    enabled = present, iconSize = 28.dp, mirrored = rtl,
+                    enabled = present, iconSize = 28.dp, mirrored = rtl, container = StepContainer,
                 )
                 StoryPlayButton(state.playing, actionable, onTogglePlay)
                 StoryIconButton(
                     Icons.Rounded.SkipNext, stringRes(R.string.memories_story_next), onClick = onNext,
-                    enabled = present, iconSize = 28.dp, mirrored = rtl,
+                    enabled = present, iconSize = 28.dp, mirrored = rtl, container = StepContainer,
                 )
             }
             StoryIconButton(
@@ -190,21 +187,7 @@ internal fun MemoryStoryControls(
 private fun StoryPlayButton(playing: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val label = stringRes(if (playing) R.string.memories_story_pause else R.string.memories_story_play)
     Box(Modifier.storyControl(label, enabled, onClick)) {
-        MjTooltip(label) {
-            Box(
-                Modifier.size(56.dp).clip(CircleShape).background(if (enabled) Color.White else Disabled)
-                    .clickable(
-                        enabled = enabled,
-                        role = Role.Button,
-                        interactionSource = null,
-                        indication = ripple(color = PlayGlyph),
-                        onClick = onClick,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(28.dp), tint = PlayGlyph)
-            }
-        }
+        MjTooltip(label) { MjPlayPauseButton(playing, onClick, label, enabled = enabled) }
     }
 }
 
@@ -217,14 +200,21 @@ private fun StoryIconButton(
     enabled: Boolean = true,
     iconSize: Dp = 24.dp,
     mirrored: Boolean = false,
+    container: Color = Color.Transparent,
 ) {
     Box(modifier.storyControl(label, enabled, onClick)) {
         MjTooltip(label) {
             IconButton(
                 onClick = onClick,
+                shapes = IconButtonDefaults.shapes(),
                 enabled = enabled,
                 modifier = Modifier.size(48.dp),
-                colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White, disabledContentColor = Disabled),
+                colors = IconButtonDefaults.iconButtonColors(
+                    containerColor = container,
+                    contentColor = MjMediaOverlay.content,
+                    disabledContainerColor = container,
+                    disabledContentColor = Disabled,
+                ),
             ) {
                 Icon(icon, null, Modifier.size(iconSize).graphicsLayer { scaleX = if (mirrored) -1f else 1f })
             }

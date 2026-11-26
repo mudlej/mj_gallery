@@ -1,5 +1,8 @@
 package com.mudlej.mjgallery.feature.browse
 
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.Icons
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -281,9 +284,9 @@ fun TimelineRoute(
                 TimelineChrome(title, stringResource(R.string.browse_album_title_description, title, it.displayContext()),
                     onBack, stringResource(R.string.browse_back_to_albums),
                     listOfNotNull(
-                        MjOverflowItem(stringResource(R.string.browse_details)) { albumDetails?.show(it, title) },
+                        MjOverflowItem(stringResource(R.string.browse_details), icon = Icons.Rounded.Info) { albumDetails?.show(it, title) },
                         onHideAlbum?.let { _ ->
-                            MjOverflowItem(stringResource(R.string.browse_hide_album)) {
+                            MjOverflowItem(stringResource(R.string.browse_hide_album), icon = Icons.Rounded.VisibilityOff) {
                                 hideRequest = AlbumChangeRequest(it, title, content?.itemCount ?: 0)
                             }
                         },

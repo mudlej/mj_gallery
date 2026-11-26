@@ -57,7 +57,7 @@ case "$JAVA_VERSION_OUTPUT" in
 esac
 REQUIRED_PATHS=(
   "$SDK_DIR/platform-tools/adb"
-  "$SDK_DIR/platforms/android-36/android.jar"
+  "$SDK_DIR/platforms/android-37.0/android.jar"
   "$SDK_DIR/build-tools/36.0.0/aapt2"
   "$SDK_DIR/build-tools/36.0.0/apksigner"
   "$SDK_DIR/cmdline-tools/latest/bin/apkanalyzer"

@@ -1,9 +1,9 @@
 package com.mudlej.mjgallery.feature.settings
 
 import android.text.BidiFormatter
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,24 +11,39 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjErrorState
+import com.mudlej.mjgallery.design.MjGroupPosition
+import com.mudlej.mjgallery.design.MjGroupRowGap
 import com.mudlej.mjgallery.design.MjLoadingState
+import com.mudlej.mjgallery.design.MjShape
+import com.mudlej.mjgallery.design.MjShapeIcon
 import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.design.MjSpacing
+import com.mudlej.mjgallery.design.mjGroupPosition
 import com.mudlej.mjgallery.diagnostics.DiagnosticExportExcludedCategory
 import com.mudlej.mjgallery.diagnostics.DiagnosticExportIncludedCategory
 
@@ -57,106 +72,150 @@ fun DiagnosticsScreen(
 
 @Composable
 private fun DiagnosticsSummary(content: DiagnosticsContent.Ready, callbacks: DiagnosticsCallbacks) {
-    LazyColumn(
-        contentPadding = PaddingValues(MjSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(MjSpacing.md),
-    ) {
-        item {
-            SettingsCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(MjSpacing.md),
-                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+    val scheme = MaterialTheme.colorScheme
+    LazyColumn(contentPadding = SettingsPagePadding) {
+        content.failureMessage?.let { message ->
+            item {
+                SettingsPanel(
+                    modifier = Modifier.padding(bottom = MjSpacing.sm),
+                    container = scheme.errorContainer,
                 ) {
-                    content.failureMessage?.let { message ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                        ) {
-                            Text(
-                                text = isolate(message),
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.weight(1f),
-                            )
-                            OutlinedButton(
-                                onClick = callbacks.onRetry,
-                                enabled = !content.actionInProgress,
-                            ) { Text(stringResource(R.string.settings_try_again)) }
-                        }
-                    }
-                    DiagnosticFact(
-                        stringResource(R.string.settings_diagnostic_health),
-                        stringResource(
+                    Text(text = isolate(message), color = scheme.onErrorContainer)
+                    OutlinedButton(
+                        onClick = callbacks.onRetry,
+                        shapes = ButtonDefaults.shapes(),
+                        enabled = !content.actionInProgress,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.onErrorContainer),
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .heightIn(min = MjSizes.minimumTouchTarget),
+                    ) { Text(stringResource(R.string.settings_try_again)) }
+                }
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(MjGroupRowGap)) {
+                SettingsRow(
+                    position = MjGroupPosition.FIRST,
+                    leading = { HealthIcon(content.health) },
+                ) {
+                    FactLabel(stringResource(R.string.settings_diagnostic_health))
+                    Text(
+                        text = stringResource(
                             when (content.health) {
                                 DiagnosticHealth.HEALTHY -> R.string.settings_health_healthy
                                 DiagnosticHealth.DEGRADED -> R.string.settings_health_degraded
                                 DiagnosticHealth.UNAVAILABLE -> R.string.settings_health_unavailable
                             },
                         ),
-                    )
-                    DiagnosticFact(stringResource(R.string.settings_retained_period), content.retainedPeriod)
-                    DiagnosticFact(stringResource(R.string.settings_retained_size), content.retainedSize)
-                    DiagnosticFact(
-                        stringResource(R.string.settings_last_exit),
-                        content.lastExitCategory ?: stringResource(R.string.settings_no_exit),
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        color = scheme.onSurface,
                     )
                 }
+                DiagnosticFact(
+                    stringResource(R.string.settings_retained_period),
+                    content.retainedPeriod,
+                    MjGroupPosition.MIDDLE,
+                )
+                DiagnosticFact(
+                    stringResource(R.string.settings_retained_size),
+                    content.retainedSize,
+                    MjGroupPosition.MIDDLE,
+                )
+                DiagnosticFact(
+                    stringResource(R.string.settings_last_exit),
+                    content.lastExitCategory ?: stringResource(R.string.settings_no_exit),
+                    MjGroupPosition.LAST,
+                )
             }
         }
         item {
-            SettingsCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(MjSpacing.md),
-                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                ) {
-                    Text(
-                        stringResource(R.string.settings_event_counts),
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    content.eventCounts.forEach { count ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(isolate(count.label), modifier = Modifier.weight(1f))
-                            Text(isolate(count.localizedCount), style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            SettingsCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.padding(MjSpacing.md),
-                    horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                ) {
-                    OutlinedButton(
-                        onClick = callbacks.onClear,
-                        enabled = content.clearEnabled,
-                        modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
-                    ) { Text(stringResource(R.string.settings_clear_diagnostics)) }
-                    Button(
-                        onClick = callbacks.onReviewExport,
-                        enabled = content.exportEnabled,
-                        modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
-                    ) { Text(stringResource(R.string.settings_review_export)) }
-                }
+            Row(
+                modifier = Modifier.padding(top = MjSpacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+            ) {
+                OutlinedButton(
+                    onClick = callbacks.onClear,
+                    shapes = ButtonDefaults.shapes(),
+                    enabled = content.clearEnabled,
+                    modifier = Modifier.weight(1f).heightIn(min = MjSizes.preferredTouchTarget),
+                ) { Text(stringResource(R.string.settings_clear_diagnostics), textAlign = TextAlign.Center) }
+                Button(
+                    onClick = callbacks.onReviewExport,
+                    shapes = ButtonDefaults.shapes(),
+                    enabled = content.exportEnabled,
+                    modifier = Modifier.weight(1f).heightIn(min = MjSizes.preferredTouchTarget),
+                ) { Text(stringResource(R.string.settings_review_export), textAlign = TextAlign.Center) }
             }
         }
         if (content.actionInProgress) {
             item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(MjSizes.minimumTouchTarget))
-                    Text(stringResource(R.string.settings_diagnostics_action_in_progress))
+                SettingsProgress(
+                    message = stringResource(R.string.settings_diagnostics_action_in_progress),
+                    modifier = Modifier.padding(top = MjSpacing.sm),
+                )
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(MjGroupRowGap)) {
+                SettingsSectionTitle(stringResource(R.string.settings_event_counts))
+                content.eventCounts.forEachIndexed { index, count ->
+                    SettingsRow(
+                        position = mjGroupPosition(index, content.eventCounts.size),
+                        trailing = { CountPill(isolate(count.localizedCount)) },
+                    ) {
+                        Text(
+                            text = isolate(count.label),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = scheme.onSurface,
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun HealthIcon(health: DiagnosticHealth) {
+    val scheme = MaterialTheme.colorScheme
+    val icon: ImageVector
+    val shape: MjShape
+    val container: Color
+    val tint: Color
+    when (health) {
+        DiagnosticHealth.HEALTHY -> {
+            icon = Icons.Rounded.Favorite
+            shape = MjShape.COOKIE9
+            container = scheme.primaryContainer
+            tint = scheme.onPrimaryContainer
+        }
+        DiagnosticHealth.DEGRADED -> {
+            icon = Icons.Rounded.WarningAmber
+            shape = MjShape.SOFT_BURST
+            container = scheme.tertiaryContainer
+            tint = scheme.onTertiaryContainer
+        }
+        DiagnosticHealth.UNAVAILABLE -> {
+            icon = Icons.Rounded.ErrorOutline
+            shape = MjShape.SOFT_BURST
+            container = scheme.errorContainer
+            tint = scheme.onErrorContainer
+        }
+    }
+    MjShapeIcon(icon = icon, shape = shape, container = container, content = tint, size = 52.dp, iconSize = 26.dp)
+}
+
+@Composable
+private fun CountPill(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLargeEmphasized,
+        color = MaterialTheme.colorScheme.onSecondaryContainer,
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape)
+            .padding(horizontal = MjSpacing.sm, vertical = MjSpacing.xxs),
+    )
 }
 
 @Composable
@@ -165,45 +224,51 @@ fun DiagnosticExportReviewScreen(
     callbacks: DiagnosticExportReviewCallbacks,
     modifier: Modifier = Modifier,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Column(modifier = modifier.fillMaxSize()) {
         SettingsHeader(stringResource(R.string.settings_export_title), callbacks.onCancel)
         DiagnosticExportReviewFooter(state, callbacks)
         LazyColumn(
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(MjSpacing.md),
-            verticalArrangement = Arrangement.spacedBy(MjSpacing.md),
+            contentPadding = SettingsPagePadding,
+            verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
         ) {
             item {
-                SettingsCard(modifier = Modifier.fillMaxWidth()) {
+                SettingsRow(
+                    position = MjGroupPosition.SINGLE,
+                    leading = {
+                        MjShapeIcon(
+                            icon = Icons.Rounded.Shield,
+                            shape = MjShape.COOKIE7,
+                            container = scheme.tertiaryContainer,
+                            content = scheme.onTertiaryContainer,
+                            size = 44.dp,
+                        )
+                    },
+                ) {
                     Text(
                         stringResource(R.string.settings_export_explanation),
                         style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(MjSpacing.md),
+                        color = scheme.onSurface,
                     )
                 }
             }
             item {
-                SettingsCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(MjSpacing.md),
-                        verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                    ) {
-                        CategoryHeading(stringResource(R.string.settings_included))
+                SettingsPanel {
+                    SettingsPanelTitle(stringResource(R.string.settings_included))
+                    Column {
                         state.review.includedCategories.forEach { category ->
-                            CategoryRow(stringResource(category.labelResource))
+                            CategoryRow(stringResource(category.labelResource), Icons.Rounded.Check, scheme.primary)
                         }
                     }
                 }
             }
             item {
-                SettingsCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(MjSpacing.md),
-                        verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                    ) {
-                        CategoryHeading(stringResource(R.string.settings_excluded))
+                SettingsPanel {
+                    SettingsPanelTitle(stringResource(R.string.settings_excluded))
+                    Column {
                         state.review.excludedCategories.forEach { category ->
-                            CategoryRow(stringResource(category.labelResource))
+                            CategoryRow(stringResource(category.labelResource), Icons.Rounded.Block, scheme.outline)
                         }
                     }
                 }
@@ -217,182 +282,206 @@ private fun DiagnosticExportReviewFooter(
     state: DiagnosticExportReviewState,
     callbacks: DiagnosticExportReviewCallbacks,
 ) {
-    SettingsCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = MjSpacing.md, vertical = MjSpacing.sm),
+    val scheme = MaterialTheme.colorScheme
+    val failed = state.phase in FailedPhases
+    SettingsPanel(
+        modifier = Modifier.padding(horizontal = MjSpacing.md, vertical = MjSpacing.xs),
+        container = if (failed) scheme.errorContainer else scheme.surfaceContainerHigh,
     ) {
-        Column(modifier = Modifier.padding(MjSpacing.md)) {
-            when (state.phase) {
-                DiagnosticExportPhase.REVIEW -> ExportReviewActions(
-                    primaryLabel = stringResource(R.string.settings_create_export),
-                    onPrimary = callbacks.onCreateExport,
+        val detail = if (failed) scheme.onErrorContainer else scheme.onSurfaceVariant
+        when (state.phase) {
+            DiagnosticExportPhase.REVIEW -> ExportReviewActions(
+                primaryLabel = stringResource(R.string.settings_create_export),
+                onPrimary = callbacks.onCreateExport,
+                onCancel = callbacks.onCancel,
+            )
+            DiagnosticExportPhase.CREATING -> {
+                ExportProgress(stringResource(R.string.settings_creating_export))
+                OutlinedButton(
+                    onClick = callbacks.onCancel,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .heightIn(min = MjSizes.minimumTouchTarget),
+                ) {
+                    Text(stringResource(R.string.settings_cancel))
+                }
+            }
+            DiagnosticExportPhase.READY_TO_SHARE -> {
+                FooterTitle(stringResource(R.string.settings_export_ready), scheme.onSurface)
+                ExportReviewActions(
+                    primaryLabel = stringResource(R.string.settings_share),
+                    onPrimary = callbacks.onShare,
                     onCancel = callbacks.onCancel,
                 )
-                DiagnosticExportPhase.CREATING -> Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                ) {
-                    CircularProgressIndicator()
-                    Text(stringResource(R.string.settings_creating_export))
-                    OutlinedButton(
-                        onClick = callbacks.onCancel,
-                        modifier = Modifier.heightIn(min = MjSizes.minimumTouchTarget),
-                    ) {
-                        Text(stringResource(R.string.settings_cancel))
-                    }
+            }
+            DiagnosticExportPhase.VALIDATING_SHARE -> ExportProgress(
+                stringResource(R.string.settings_validating_export),
+            )
+            DiagnosticExportPhase.HANDED_OFF -> {
+                Text(stringResource(R.string.settings_export_handed_off), color = scheme.onSurface)
+                state.failureMessage?.let {
+                    Text(isolate(it), color = scheme.error)
                 }
-                DiagnosticExportPhase.READY_TO_SHARE -> Column(
-                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                ) {
-                    Text(stringResource(R.string.settings_export_ready))
-                    ExportReviewActions(
-                        primaryLabel = stringResource(R.string.settings_share),
-                        onPrimary = callbacks.onShare,
-                        onCancel = callbacks.onCancel,
-                    )
-                }
-                DiagnosticExportPhase.VALIDATING_SHARE -> ExportProgress(
-                    stringResource(R.string.settings_validating_export),
+                Button(
+                    onClick = callbacks.onCancel,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = MjSizes.minimumTouchTarget),
+                ) { Text(stringResource(R.string.settings_done)) }
+            }
+            DiagnosticExportPhase.CREATE_FAILED,
+            DiagnosticExportPhase.SHARE_FAILED,
+            -> {
+                FooterTitle(
+                    stringResource(
+                        if (state.phase == DiagnosticExportPhase.CREATE_FAILED) {
+                            R.string.settings_export_failed
+                        } else {
+                            R.string.settings_export_share_failed
+                        },
+                    ),
+                    scheme.onErrorContainer,
                 )
-                DiagnosticExportPhase.HANDED_OFF -> Column(
-                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                ) {
-                    Text(stringResource(R.string.settings_export_handed_off))
-                    state.failureMessage?.let {
-                        Text(isolate(it), color = MaterialTheme.colorScheme.error)
-                    }
-                    Button(
-                        onClick = callbacks.onCancel,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = MjSizes.minimumTouchTarget),
-                    ) { Text(stringResource(R.string.settings_done)) }
+                state.failureMessage?.let {
+                    Text(isolate(it), color = detail)
                 }
-                DiagnosticExportPhase.CREATE_FAILED,
-                DiagnosticExportPhase.SHARE_FAILED,
-                -> Column(
-                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                ) {
-                    Text(
-                        stringResource(
-                            if (state.phase == DiagnosticExportPhase.CREATE_FAILED) {
-                                R.string.settings_export_failed
-                            } else {
-                                R.string.settings_export_share_failed
-                            },
-                        ),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    state.failureMessage?.let {
-                        Text(isolate(it), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    ExportReviewActions(
-                        primaryLabel = stringResource(R.string.settings_try_again),
-                        onPrimary = callbacks.onRetry,
-                        onCancel = callbacks.onCancel,
-                    )
-                }
-                DiagnosticExportPhase.EXITING -> ExportProgress(
-                    stringResource(R.string.settings_leaving_export),
+                ExportReviewActions(
+                    primaryLabel = stringResource(R.string.settings_try_again),
+                    onPrimary = callbacks.onRetry,
+                    onCancel = callbacks.onCancel,
+                    onError = true,
                 )
-                DiagnosticExportPhase.CLEANUP_FAILED -> Column(
-                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                ) {
-                    Text(
-                        stringResource(R.string.settings_cleanup_failed),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    state.failureMessage?.let {
-                        Text(isolate(it), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                    ) {
-                        OutlinedButton(
-                            onClick = callbacks.onLeaveAnyway,
-                            modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
-                        ) { Text(stringResource(R.string.settings_leave_anyway)) }
-                        Button(
-                            onClick = callbacks.onRetry,
-                            modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
-                        ) { Text(stringResource(R.string.settings_retry_cleanup)) }
-                    }
+            }
+            DiagnosticExportPhase.EXITING -> ExportProgress(
+                stringResource(R.string.settings_leaving_export),
+            )
+            DiagnosticExportPhase.CLEANUP_FAILED -> {
+                FooterTitle(stringResource(R.string.settings_cleanup_failed), scheme.onErrorContainer)
+                state.failureMessage?.let {
+                    Text(isolate(it), color = detail)
                 }
-                DiagnosticExportPhase.NAVIGATION_FAILED -> Column(
-                    verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                ) {
-                    Text(
-                        stringResource(R.string.settings_navigation_failed),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                    if (state.cleanupLeftToExpiry) {
-                        Text(stringResource(R.string.settings_cleanup_left_to_expiry))
-                    }
-                    Button(
-                        onClick = callbacks.onRetry,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = MjSizes.minimumTouchTarget),
-                    ) { Text(stringResource(R.string.settings_try_back_again)) }
+                ExportReviewActions(
+                    primaryLabel = stringResource(R.string.settings_retry_cleanup),
+                    onPrimary = callbacks.onRetry,
+                    onCancel = callbacks.onLeaveAnyway,
+                    cancelLabel = stringResource(R.string.settings_leave_anyway),
+                    onError = true,
+                )
+            }
+            DiagnosticExportPhase.NAVIGATION_FAILED -> {
+                FooterTitle(stringResource(R.string.settings_navigation_failed), scheme.onErrorContainer)
+                if (state.cleanupLeftToExpiry) {
+                    Text(stringResource(R.string.settings_cleanup_left_to_expiry), color = detail)
                 }
+                Button(
+                    onClick = callbacks.onRetry,
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = MjSizes.minimumTouchTarget),
+                ) { Text(stringResource(R.string.settings_try_back_again)) }
             }
         }
     }
 }
 
+private val FailedPhases = setOf(
+    DiagnosticExportPhase.CREATE_FAILED,
+    DiagnosticExportPhase.SHARE_FAILED,
+    DiagnosticExportPhase.CLEANUP_FAILED,
+    DiagnosticExportPhase.NAVIGATION_FAILED,
+)
+
+@Composable
+private fun FooterTitle(text: String, color: Color) {
+    Text(text, style = MaterialTheme.typography.titleMediumEmphasized, color = color)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ExportProgress(message: String) {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(MjSpacing.xs),
     ) {
-        CircularProgressIndicator()
-        Text(message)
+        LoadingIndicator(modifier = Modifier.size(56.dp))
+        Text(message, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun ExportReviewActions(primaryLabel: String, onPrimary: () -> Unit, onCancel: () -> Unit) {
+private fun ExportReviewActions(
+    primaryLabel: String,
+    onPrimary: () -> Unit,
+    onCancel: () -> Unit,
+    cancelLabel: String = stringResource(R.string.settings_cancel),
+    onError: Boolean = false,
+) {
+    val scheme = MaterialTheme.colorScheme
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm)) {
-        OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget)) {
-            Text(stringResource(R.string.settings_cancel))
+        OutlinedButton(
+            onClick = onCancel,
+            shapes = ButtonDefaults.shapes(),
+            colors = if (onError) {
+                ButtonDefaults.outlinedButtonColors(contentColor = scheme.onErrorContainer)
+            } else {
+                ButtonDefaults.outlinedButtonColors()
+            },
+            modifier = Modifier.weight(1f).heightIn(min = MjSizes.preferredTouchTarget),
+        ) {
+            Text(cancelLabel, textAlign = TextAlign.Center)
         }
-        Button(onClick = onPrimary, modifier = Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget)) {
-            Text(primaryLabel)
+        Button(
+            onClick = onPrimary,
+            shapes = ButtonDefaults.shapes(),
+            colors = if (onError) {
+                ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError)
+            } else {
+                ButtonDefaults.buttonColors()
+            },
+            modifier = Modifier.weight(1f).heightIn(min = MjSizes.preferredTouchTarget),
+        ) {
+            Text(primaryLabel, textAlign = TextAlign.Center)
         }
     }
 }
 
 @Composable
-private fun DiagnosticFact(label: String, value: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(MjSpacing.xxs)) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(isolate(value), style = MaterialTheme.typography.bodyLarge)
+private fun DiagnosticFact(label: String, value: String, position: MjGroupPosition) {
+    SettingsRow(position = position) {
+        FactLabel(label)
+        Text(
+            text = isolate(value),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }
 
 @Composable
-private fun CategoryHeading(text: String) {
-    Text(text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+private fun FactLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 @Composable
-private fun CategoryRow(text: String) {
+private fun CategoryRow(text: String, icon: ImageVector, tint: Color) {
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = MjSizes.minimumTouchTarget),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(vertical = MjSpacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
     ) {
         Icon(
-            imageVector = Icons.Filled.Circle,
+            imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(MjSpacing.xs),
+            tint = tint,
+            modifier = Modifier.size(20.dp),
         )
-        Text(text, modifier = Modifier.weight(1f))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
