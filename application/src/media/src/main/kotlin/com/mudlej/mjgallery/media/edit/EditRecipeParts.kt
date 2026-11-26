@@ -104,6 +104,7 @@ data class TextMark(
     val font: String = "",
     val look: TextLook = TextLook.PLAIN,
     val align: MarkTextAlign = MarkTextAlign.CENTER,
+    val upright: EditOrientation = EditOrientation(),
 ) : MarkItem {
     override val kind: MarkKind get() = MarkKind.TEXT
 }

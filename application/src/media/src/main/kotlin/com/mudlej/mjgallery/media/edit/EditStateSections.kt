@@ -75,7 +75,8 @@ internal object EditStateSections {
             is StrokeMark -> { hash(mark.points); rect(mark.bounds); float(mark.width) }
             is LineMark -> { point(mark.start); point(mark.end); float(mark.width) }
             is ShapeMark -> { rect(mark.frame); float(mark.width) }
-            is TextMark -> { hash(mark.body); point(mark.center); float(mark.size); string(mark.font); byte(mark.look.ordinal); byte(mark.align.ordinal) }
+            is TextMark -> { hash(mark.body); point(mark.center); float(mark.size); string(mark.font); byte(mark.look.ordinal);
+                byte(mark.align.ordinal); byte(mark.upright.quarterTurns); bool(mark.upright.mirrored) }
         }
     }
 
@@ -89,7 +90,8 @@ internal object EditStateSections {
             MarkKind.RECTANGLE, MarkKind.ELLIPSE ->
                 ShapeMark(id, if (kind == MarkKind.ELLIPSE) EditShape.ELLIPSE else EditShape.RECTANGLE, rect(), size(), color)
             MarkKind.TEXT -> TextMark(id, hash(), point(), size(), color, string(), enum(TextLook.entries, TextLook.PLAIN),
-                enum(MarkTextAlign.entries, MarkTextAlign.CENTER))
+                enum(MarkTextAlign.entries, MarkTextAlign.CENTER),
+                EditOrientation(byte().also { check(it in 0..3) }, bool()))
         }
     }
 

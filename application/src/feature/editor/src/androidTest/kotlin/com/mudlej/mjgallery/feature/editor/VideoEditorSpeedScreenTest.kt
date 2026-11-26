@@ -140,7 +140,7 @@ class VideoEditorSpeedScreenTest {
         compose.waitForIdle()
         val first = chip(25).performScrollTo().fetchSemanticsNode()
         assertEquals("${number(0.25, arabicLocale)}×", withoutBidiControls(first.config[SemanticsProperties.Text].joinToString("")))
-        assertEquals("${number(0.25, arabicLocale)} من السرعة العادية", first.config[SemanticsProperties.ContentDescription].single())
+        assertEquals("السرعة العادية مضروبة في ${number(0.25, arabicLocale)}", first.config[SemanticsProperties.ContentDescription].single())
         val second = chip(50).fetchSemanticsNode()
         assertTrue("0.25 sits right of 0.5 in RTL", first.boundsInRoot.left > second.boundsInRoot.left)
         choose(50)

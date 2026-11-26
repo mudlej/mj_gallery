@@ -31,6 +31,7 @@ internal class VideoFrameFlow(
     private val update: (saving: Boolean, message: EditorMessage?) -> Unit,
 ) {
     private var job: Job? = null
+    private var handedOff = false
 
     fun restore() {
         val id = saved.get<String>(COMMIT_ID)?.let { OperationId.create(it).getOrNull() }
@@ -48,11 +49,11 @@ internal class VideoFrameFlow(
         val subject = item() ?: return
         val edit = recipe() ?: return
         val preview = session() ?: return
+        handedOff = false
         saved[EXPORTING] = true
         update(true, null)
         job = scope.launch {
             var staged: StagedFrame? = null
-            var handedOff = false
             try {
                 val frameUs = preview.shownFrameUs() ?: return@launch finish(EditorMessage.FRAME_FAILED)
                 val frame = engine.exportFrame(subject, edit, frameUs).fold({ return@launch finish(EditorMessage.FRAME_FAILED) }, { it })
@@ -72,6 +73,14 @@ internal class VideoFrameFlow(
                 if (leftover != null && !handedOff) withContext(NonCancellable) { engine.discard(leftover.staged) }
             }
         }
+    }
+
+    fun cancel(): Boolean {
+        if (job?.isActive != true || handedOff) return false
+        job?.cancel()
+        saved.remove<Boolean>(EXPORTING)
+        update(false, null)
+        return true
     }
 
     private suspend fun observe(id: OperationId, hdr: Boolean) {

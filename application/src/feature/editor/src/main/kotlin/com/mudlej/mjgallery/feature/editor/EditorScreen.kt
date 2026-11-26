@@ -135,12 +135,13 @@ internal fun EditorShell(exit: EditorExit?, message: EditorMessage?, history: Hi
             EditorMessage.FRAME_SAVED_HDR -> R.string.editor_frame_saved_hdr
             EditorMessage.FRAME_FAILED -> R.string.editor_frame_failed
             EditorMessage.MARK_NOT_KEPT -> R.string.editor_mark_not_kept
+            EditorMessage.PREVIEW_FAILED -> R.string.editor_preview_failed
         })
         val length = when (shown) {
             EditorMessage.EDITS_NOT_RESTORED, EditorMessage.FRAME_SAVED_HDR -> MessageLength.LONG
             EditorMessage.EXPORT_CANCELLED, EditorMessage.FRAME_SAVED -> MessageLength.SHORT
             EditorMessage.CONSENT_DENIED, EditorMessage.CONSENT_UNAVAILABLE, EditorMessage.FRAME_FAILED,
-            EditorMessage.MARK_NOT_KEPT -> MessageLength.MEDIUM
+            EditorMessage.MARK_NOT_KEPT, EditorMessage.PREVIEW_FAILED -> MessageLength.MEDIUM
         }
         messages.launch { snackbar.show(text, length) }
         onMessageShown()

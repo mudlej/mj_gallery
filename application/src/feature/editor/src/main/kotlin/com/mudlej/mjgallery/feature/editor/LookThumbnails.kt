@@ -38,6 +38,9 @@ internal class LookThumbnails(private val scope: CoroutineScope, private val ses
                 currentCoroutineContext().ensureActive()
                 if (wanted == key) wanted = null
                 return@launch
+            } catch (failure: Throwable) {
+                if (wanted == key) wanted = null
+                return@launch
             }
             if (wanted == key && drawn.size == looks.size) mutable.value = LookStrip(key, drawn)
         }

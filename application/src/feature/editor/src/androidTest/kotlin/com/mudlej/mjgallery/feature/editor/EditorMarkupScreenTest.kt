@@ -7,13 +7,17 @@ import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,7 +32,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjPalette
 import com.mudlej.mjgallery.design.MjThemeMode
+import com.mudlej.mjgallery.media.edit.EditCrop
+import com.mudlej.mjgallery.media.edit.LineMark
 import com.mudlej.mjgallery.media.edit.MarkTextBody
+import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.ShapeMark
 import com.mudlej.mjgallery.media.edit.StrokeMark
 import com.mudlej.mjgallery.media.edit.StrokePoints
@@ -98,6 +105,14 @@ class EditorMarkupScreenTest {
         compose.waitForIdle()
     }
 
+    private fun screenPoint(x: Float, y: Float): Offset {
+        val node = compose.onNodeWithTag("editor-markup-overlay").fetchSemanticsNode()
+        val inset = with(compose.density) { PREVIEW_INSET.toPx() }
+        val fit = previewFit(Size(node.size.width.toFloat(), node.size.height.toFloat()), PixelSize(400, 300), EditCrop(0, 0, 400, 300),
+            inset)
+        return Offset(fit.originX + x * fit.scale, fit.originY + y * fit.scale)
+    }
+
     @Test fun shapesAreAddedMovedResizedOrderedAndDeletedWithoutAGesture() {
         show()
         compose.onNodeWithTag("editor-mark-mode-RECTANGLE").performClick()
@@ -147,7 +162,7 @@ class EditorMarkupScreenTest {
         compose.onNodeWithTag("editor-mark-mode-PEN").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-mark-delete").assertDoesNotExist()
-        compose.onNodeWithTag("editor-markup-overlay").performTouchInput { click(center) }
+        compose.onNodeWithTag("editor-markup-overlay").performTouchInput { click(screenPoint(200f, 105f)) }
         compose.waitForIdle()
         compose.onNodeWithTag("editor-mark-delete").assertExists()
         compose.onNodeWithTag("editor-markup-overlay").performTouchInput { click(center - Offset(width * 0.4f, 0f)) }
@@ -192,5 +207,82 @@ class EditorMarkupScreenTest {
         assertTrue("actions mirror", left("editor-mark-edit-text") > left("editor-mark-delete"))
         more(R.string.editor_mark_place, arabic = true)
         assertTrue("left before right", left("editor-mark-left") < left("editor-mark-right"))
+    }
+
+    @Test fun aSecondShapeDrawnInsideTheFirstIsANewMark() {
+        show()
+        compose.onNodeWithTag("editor-mark-mode-RECTANGLE").performClick()
+        compose.onNodeWithTag("editor-markup-overlay").performTouchInput {
+            val from = center - Offset(width * 0.3f, height * 0.2f)
+            down(from)
+            moveTo(center + Offset(width * 0.3f, height * 0.2f))
+            up()
+        }
+        compose.waitUntil(5_000) { marks.size == 1 }
+        val first = marks.single() as ShapeMark
+        compose.onNodeWithTag("editor-markup-overlay").performTouchInput {
+            val from = center - Offset(width * 0.1f, height * 0.1f)
+            down(from)
+            moveTo(center + Offset(width * 0.1f, height * 0.1f))
+            up()
+        }
+        compose.waitUntil(5_000) { marks.size == 2 }
+        assertEquals(first.frame, (marks.first() as ShapeMark).frame)
+    }
+
+    @Test fun aTapOnASelectedShortTextEditsIt() {
+        show()
+        compose.onNodeWithTag("editor-mark-mode-TEXT").performClick()
+        compose.onNodeWithTag("editor-text-field").performTextInput("OK")
+        compose.onNodeWithTag("editor-text-ok").performClick()
+        compose.waitUntil(5_000) { marks.size == 1 }
+        compose.waitUntil(5_000) {
+            compose.onNodeWithTag("editor-markup-overlay").fetchSemanticsNode()
+                .config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { it.contains("OK") }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-markup-overlay").performTouchInput { click(center) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("editor-text-field").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("editor-text-field").assertExists()
+    }
+
+    @Test fun anArrowIsHeldByItsEnd() {
+        show()
+        compose.onNodeWithTag("editor-mark-mode-ARROW").performClick()
+        compose.onNodeWithTag("editor-mark-mode-ARROW").performClick()
+        compose.waitUntil(5_000) { marks.size == 1 }
+        val arrow = marks.single() as LineMark
+        val node = compose.onNodeWithTag("editor-markup-overlay").fetchSemanticsNode()
+        val width = node.size.width.toFloat()
+        val end = screenPoint(arrow.end.x, arrow.end.y)
+        compose.onNodeWithTag("editor-markup-overlay").performTouchInput {
+            down(end)
+            moveTo(end + Offset(width * 0.15f, 0f))
+            up()
+        }
+        compose.waitUntil(5_000) { (marks.single() as LineMark).end != arrow.end }
+        val held = marks.single() as LineMark
+        assertTrue("end moved", held.end != arrow.end)
+        assertEquals(arrow.start, held.start)
+    }
+
+    @Test fun withTheTextToolATapPutsTheTextThere() {
+        show()
+        compose.onNodeWithTag("editor-mark-mode-TEXT").performClick()
+        compose.onNodeWithTag("editor-text-field").performTextInput("First")
+        compose.onNodeWithTag("editor-text-ok").performClick()
+        compose.waitUntil(5_000) { marks.size == 1 }
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-markup-overlay").performTouchInput { click(center - Offset(width * 0.45f, 0f)) }
+        compose.waitForIdle()
+        assertTrue("the tap ended the selection", compose.onAllNodesWithTag("editor-mark-edit-text").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithTag("editor-markup-overlay").performTouchInput { click(center - Offset(width * 0.25f, 0f)) }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("editor-text-field").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("editor-text-field").performTextInput("Hi")
+        compose.onNodeWithTag("editor-text-ok").performClick()
+        compose.waitUntil(5_000) { marks.size == 2 }
+        val first = marks.first() as TextMark
+        val second = marks.last() as TextMark
+        assertTrue("second is further left", second.center.x < first.center.x)
     }
 }

@@ -38,7 +38,7 @@ internal object VideoFrameDecoder {
     private const val KEYS_PAST = 2
     private const val MIN_INPUT_BYTES = 4 shl 20
 
-    fun decode(channel: FileChannel, frameUs: Long, fromStart: Boolean): DecodedFrame? {
+    fun decode(channel: FileChannel, frameUs: Long, fromStart: Boolean, alive: () -> Unit = {}): DecodedFrame? {
         val size = channel.size()
         val candidates = VideoExtraction.extractors()
         val extractor = candidates.firstOrNull { sniffs(it, channel, size) }
@@ -50,6 +50,7 @@ internal object VideoFrameDecoder {
             val holder = PositionHolder()
             val reader = Reader(channel, size, extractor, holder)
             while (!output.prepared()) {
+                alive()
                 if (!reader.step() || reader.used > READ_BUDGET) return null
             }
             val seekMap = checkNotNull(output.seekMap)
@@ -68,7 +69,7 @@ internal object VideoFrameDecoder {
             start()
             val target = nearest(frameUs, next) ?: return null
             start()
-            return decode(checkNotNull(output.format), target, next)
+            return decode(checkNotNull(output.format), target, next, alive)
         } finally {
             runCatching { extractor.release() }
         }
@@ -89,7 +90,7 @@ internal object VideoFrameDecoder {
         return best
     }
 
-    private fun decode(format: Format, frameUs: Long, next: () -> Sample?): DecodedFrame? {
+    private fun decode(format: Format, frameUs: Long, next: () -> Sample?, alive: () -> Unit): DecodedFrame? {
         val media = MediaFormatUtil.createMediaFormatFromFormat(format).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, max(MIN_INPUT_BYTES, max(format.maxInputSize, format.width * format.height * 2)))
@@ -106,6 +107,7 @@ internal object VideoFrameDecoder {
             var keysPast = 0
             var idle = 0
             while (idle < IDLE_LIMIT) {
+                alive()
                 if (!inputDone) {
                     val index = codec.dequeueInputBuffer(TIMEOUT_US)
                     if (index >= 0) {

@@ -82,6 +82,7 @@ internal class MarkScreen(val fit: PreviewFit, val view: MarkView) {
 
 private class LiveMark(val lines: List<Pair<List<Offset>, Boolean>>, val color: Color, val width: Float, val alpha: Float) {
     var id: Long? = null
+    var kept = false
 }
 
 private sealed interface Gesture {
@@ -98,9 +99,11 @@ internal fun MarkupOverlay(markup: MarkupState, display: PixelSize, crop: EditCr
     val preview by markup.model.preview.collectAsState()
     val pending = remember { mutableStateListOf<LiveMark>() }
     var live by remember { mutableStateOf<LiveMark?>(null) }
-    LaunchedEffect(preview, pending.size) {
+    LaunchedEffect(preview, pending.size, markup.recipe.marks) {
         val shown = preview?.recipe?.marks.orEmpty()
-        pending.removeAll { mark -> mark.id != null && shown.any { it.id == mark.id } }
+        val kept = markup.recipe.marks
+        pending.forEach { mark -> if (kept.any { it.id == mark.id }) mark.kept = true }
+        pending.removeAll { mark -> mark.id != null && (shown.any { it.id == mark.id } || mark.kept && kept.none { it.id == mark.id }) }
     }
     val accent = MaterialTheme.colorScheme.primary
     val selected = markup.selected
@@ -170,12 +173,17 @@ private suspend fun PointerInputScope.markupGestures(markup: () -> MarkupState, 
     val selected = m.selected
     val box = selected?.let(m::box)
     val scale = s.scale(start)
-    val held = if (selected == null || box == null) -1 else s.handles(selected, box).indexOfFirst { (it - down.position).getDistance() <= handle }
     val onBody = when {
         box == null -> false
         selected is LineMark -> MarkupEdits.hit(m.recipe.copy(marks = listOf(selected)), m.picture, start, (handle / scale).toDouble()) { null } != null
         else -> start.x in box.left..box.right && start.y in box.top..box.bottom
     }
+    val reach = if (selected != null && box != null && selected !is LineMark && onBody) {
+        val corners = s.handles(selected, box)
+        val shorter = min((corners[1] - corners[0]).getDistance(), (corners[2] - corners[1]).getDistance())
+        min(handle, shorter / 4)
+    } else handle
+    val held = if (selected == null || box == null) -1 else s.handles(selected, box).indexOfFirst { (it - down.position).getDistance() <= reach }
     val gesture = when {
         held >= 0 -> Gesture.Resize(held)
         onBody -> Gesture.Move
@@ -264,6 +272,7 @@ private suspend fun PointerInputScope.markupGestures(markup: () -> MarkupState, 
         }
         gesture is Gesture.Resize || gesture == Gesture.Move -> when {
             moved -> m.model.finishChange()
+            tapped != null && tapped.id != selected?.id -> m.selectedId = tapped.id
             gesture == Gesture.Move && selected is TextMark -> m.text.open(selected, m.texts.bodies[selected.body]?.text.orEmpty())
         }
         gesture == Gesture.Draw && (moved || tapped == null && selected == null) -> {
@@ -284,7 +293,7 @@ private suspend fun PointerInputScope.markupGestures(markup: () -> MarkupState, 
             if (mark != null && extent != null && max(extent.width, extent.height) >= MarkupEdits.MIN_SIZE) {
                 val drawn = LiveMark(s.outline(mark), colour, strokeScreen, 1f)
                 pending += drawn
-                drawn.id = m.add { id -> if (mark is LineMark) mark.copy(id = id) else (mark as ShapeMark).copy(id = id) }
+                drawn.id = m.add(select = false) { id -> if (mark is LineMark) mark.copy(id = id) else (mark as ShapeMark).copy(id = id) }
             }
         }
         tapped != null -> m.selectedId = tapped.id

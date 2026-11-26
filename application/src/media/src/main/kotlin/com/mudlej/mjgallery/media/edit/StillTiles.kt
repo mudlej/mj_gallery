@@ -212,23 +212,25 @@ internal class RegionTiles private constructor(
         fun alignment(container: ImageContainer): Int = policy(container)?.align ?: 1
 
         fun open(resolver: ContentResolver, uri: Uri, container: ImageContainer, header: StillHeader, policy: RegionPolicy): RegionTiles? {
-            val descriptor = resolver.openFileDescriptor(uri, "r") ?: return null
+            var descriptor: ParcelFileDescriptor? = null
             try {
+                val opened = resolver.openFileDescriptor(uri, "r") ?: return null
+                descriptor = opened
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeFileDescriptor(descriptor.fileDescriptor, null, bounds)
-                if (bounds.outConfig != Bitmap.Config.ARGB_8888) return close(descriptor)
-                val layout = layout(descriptor, container) ?: return close(descriptor)
+                BitmapFactory.decodeFileDescriptor(opened.fileDescriptor, null, bounds)
+                if (bounds.outConfig != Bitmap.Config.ARGB_8888) return close(opened)
+                val layout = layout(opened, container) ?: return close(opened)
                 val upright = EditGeometry.displaySize(bounds.outWidth, bounds.outHeight, layout)
-                if (upright.width != header.width || upright.height != header.height) return close(descriptor)
-                FileInputStream(descriptor.fileDescriptor).channel.position(0)
-                val decoder = newDecoder(descriptor) ?: return close(descriptor)
+                if (upright.width != header.width || upright.height != header.height) return close(opened)
+                FileInputStream(opened.fileDescriptor).channel.position(0)
+                val decoder = newDecoder(opened) ?: return close(opened)
                 if (decoder.width != bounds.outWidth || decoder.height != bounds.outHeight) {
                     decoder.recycle()
-                    return close(descriptor)
+                    return close(opened)
                 }
-                return RegionTiles(descriptor, decoder, header, layout, policy)
+                return RegionTiles(opened, decoder, header, layout, policy)
             } catch (failure: Throwable) {
-                descriptor.close()
+                descriptor?.close()
                 if (failure is Refusal) throw failure
                 return null
             }

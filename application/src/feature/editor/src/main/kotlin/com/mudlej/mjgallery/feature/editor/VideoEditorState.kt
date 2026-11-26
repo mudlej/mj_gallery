@@ -78,7 +78,7 @@ data class VideoEditorState(
 
     fun allows(speed: VideoSpeed): Boolean {
         val source = source ?: return false
-        val minimum = source.minimumLengthMs(speed)
+        val minimum = if (speed == VideoSpeed.NORMAL) source.minimumLengthMs(speed) else minimumTrimMs(source.frameDurationMs, speed)
         return trim?.parts?.all { it.lengthMs >= minimum } ?: false
     }
 }

@@ -15,12 +15,13 @@ internal object MarkGainMap {
         val cover = MarkRaster.Cover()
         for (mark in recipe.marks) {
             if (mark is TextMark) {
-                val extent = set.texts[mark.body]?.second ?: continue
+                val extent = set.texts[mark.body to mark.font]?.second ?: continue
                 val box = TextPlacement.of(mark, extent, picture, space).bounds()
                 val grow = REACH.toInt()
                 for (y in max(0, box[1] - grow) until min(map.height, box[3] + grow)) {
-                    java.util.Arrays.fill(mask, y * map.width + max(0, box[0] - grow), y * map.width + max(max(0, box[0] - grow),
-                        min(map.width, box[2] + grow)), -1)
+                    val from = (box[0] - grow).coerceIn(0, map.width)
+                    val to = (box[2] + grow).coerceIn(from, map.width)
+                    if (from < to) java.util.Arrays.fill(mask, y * map.width + from, y * map.width + to, -1)
                 }
                 continue
             }

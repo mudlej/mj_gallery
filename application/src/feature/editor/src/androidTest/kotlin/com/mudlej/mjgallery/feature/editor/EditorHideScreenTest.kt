@@ -176,7 +176,7 @@ class EditorHideScreenTest {
         compose.onNodeWithTag("editor-hide-note").assertIsDisplayed()
         listOf("Save as copy keeps the original, with nothing hidden, where it is now.",
             "Replace original moves the original, with nothing hidden, to Trash.",
-            "Only Redact is checked in the saved file. Pixelate and blur are not.").forEach {
+            "Pixelate and Blur can sometimes be undone, so do not use them for text. Only Redact is verified in the saved file.").forEach {
             compose.onNode(hasText(it) and hasAnyAncestor(hasTestTag("editor-hide-note"))).assertIsDisplayed()
         }
     }

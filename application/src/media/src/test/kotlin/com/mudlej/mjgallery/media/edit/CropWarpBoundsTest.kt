@@ -100,6 +100,27 @@ class CropWarpBoundsTest {
         }
     }
 
+    @Test fun `the four corners of a fitted frame map back inside the source rectangle`() {
+        val random = Random(31)
+        repeat(300) { round ->
+            val width = random.nextInt(64, 3000)
+            val height = random.nextInt(64, 3000)
+            val warp = randomWarp(random)
+            val picture = PictureWarp.of(warp, width, height)
+            val orientation = orientations[round % 8]
+            val aspect = aspects[random.nextInt(aspects.size)]
+            val fitted = frame(width, height, warp, orientation, EditCrop(0, 0, width, height), aspect).fitted()
+            assertTrue(fitted.inside, "inside $warp $orientation")
+            val r = fitted.rect
+            for ((x, y) in listOf(r.left to r.top, r.right to r.top, r.left to r.bottom, r.right to r.bottom)) {
+                val shown = EditGeometry.toSource(x.toDouble(), y.toDouble(), width, height, orientation)
+                val source = picture?.let { checkNotNull(it.toSource(shown.x, shown.y)) { "outside $warp $orientation at $x, $y" } } ?: shown
+                assertTrue(source.x >= -0.01 && source.x <= width + 0.01, "x $warp $orientation at $x, $y is $source")
+                assertTrue(source.y >= -0.01 && source.y <= height + 0.01, "y $warp $orientation at $x, $y is $source")
+            }
+        }
+    }
+
     @Test fun `no warp leaves the frame as before`() {
         val plain = CropFrame(400, 300, EditCrop(10, 20, 390, 280))
         assertEquals(plain.moveEdge(CropEdge.LEFT, -40), plain.copy(bounds = emptyList()).moveEdge(CropEdge.LEFT, -40))

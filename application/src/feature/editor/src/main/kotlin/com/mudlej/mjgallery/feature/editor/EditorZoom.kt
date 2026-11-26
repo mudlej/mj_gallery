@@ -20,6 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -69,7 +70,7 @@ internal data class PreviewZoom(val factor: Float = 1f, val x: Float = Float.NaN
     }
 }
 
-internal class ZoomView(val zoom: PreviewZoom, val source: PixelSize, val orientation: EditOrientation)
+internal data class ZoomView(val zoom: PreviewZoom, val source: PixelSize, val orientation: EditOrientation)
 
 internal val LocalZoomView = staticCompositionLocalOf<ZoomView?> { null }
 
@@ -199,7 +200,9 @@ internal suspend fun PointerInputScope.previewGestures(onePointer: () -> Boolean
 
 @Composable
 internal fun ZoomBar(zoom: PreviewZoom, scale: Float, largest: Float, onZoom: (PreviewZoom) -> Unit) {
-    val percent = ltrIsolated(NumberFormat.getPercentInstance(LocalConfiguration.current.locales[0]).format(scale.toDouble()))
+    val locale = LocalConfiguration.current.locales[0]
+    val format = remember(locale) { NumberFormat.getPercentInstance(locale) }
+    val percent = ltrIsolated(format.format(scale.toDouble()))
     val level = stringResource(R.string.editor_zoom_level, percent)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("editor-zoom"), horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically) {

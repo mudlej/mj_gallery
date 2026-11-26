@@ -137,28 +137,32 @@ internal class HideTargets(recipe: EditRecipe, source: PixelSize, private val to
         return true
     }
 
-    private val spans = ArrayList<IntRange>()
+    private val rowSpans = HashMap<Int, List<IntRange>>()
 
-    private fun covered(x: Int, y: Int, margin: Int): Boolean {
-        if (above.isEmpty()) return false
-        spans.clear()
-        for (row in max(0, y - margin)..min(output.height - 1, y + margin)) for (cover in above) cover.spans(row, spans)
-        return spans.any { x >= it.first - margin && x <= it.last + margin }
+    private fun spansOf(row: Int): List<IntRange> = rowSpans.getOrPut(row) {
+        val spans = ArrayList<IntRange>()
+        for (cover in above) cover.spans(row, spans)
+        spans
     }
 
     fun judge(band: EditCrop, values: IntArray) {
+        rowSpans.clear()
         for (area in areas) {
             val color = area.place.color
             val top = max(band.top, area.box.top)
             val bottom = min(band.bottom, area.box.bottom)
-            for (y in top until bottom) for (x in span(area.index, area.box, y, area.margin)) {
-                if (!clear(area.index, x, y, area.margin) || covered(x, y, area.margin)) continue
-                val value = values[(y - band.top) * band.width + x - band.left]
-                val difference = if (value ushr 24 != 0xff) 255 else max(max(abs(((value shr 16) and 0xff) - ((color shr 16) and 0xff)),
-                    abs(((value shr 8) and 0xff) - ((color shr 8) and 0xff))), abs((value and 0xff) - (color and 0xff)))
-                area.checked++
-                area.sum += difference
-                area.largest = max(area.largest, difference)
+            for (y in top until bottom) {
+                val near = if (above.isEmpty()) emptyList()
+                else (max(0, y - area.margin)..min(output.height - 1, y + area.margin)).flatMap(::spansOf)
+                for (x in span(area.index, area.box, y, area.margin)) {
+                    if (!clear(area.index, x, y, area.margin) || near.any { x >= it.first - area.margin && x <= it.last + area.margin }) continue
+                    val value = values[(y - band.top) * band.width + x - band.left]
+                    val difference = if (value ushr 24 != 0xff) 255 else max(max(abs(((value shr 16) and 0xff) - ((color shr 16) and 0xff)),
+                        abs(((value shr 8) and 0xff) - ((color shr 8) and 0xff))), abs((value and 0xff) - (color and 0xff)))
+                    area.checked++
+                    area.sum += difference
+                    area.largest = max(area.largest, difference)
+                }
             }
         }
     }

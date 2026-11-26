@@ -406,6 +406,7 @@ class VideoEditorViewModel @Inject constructor(
 
     fun back() {
         when {
+            state.value.frameSaving && frameSaves.cancel() -> Unit
             state.value.preparingSave -> {
                 warningsLoad?.cancel()
                 mutableState.update { it.copy(preparingSave = false) }

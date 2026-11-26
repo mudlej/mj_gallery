@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.feature.editor
 import com.mudlej.mjgallery.media.edit.EditGeometry
 import com.mudlej.mjgallery.media.edit.EditOrientation
 import com.mudlej.mjgallery.media.edit.EditRecipe
+import com.mudlej.mjgallery.media.edit.EditShape
 import com.mudlej.mjgallery.media.edit.EditWarp
 import com.mudlej.mjgallery.media.edit.ImagePoint
 import com.mudlej.mjgallery.media.edit.ImageRect
@@ -57,6 +58,7 @@ internal class MarkView(val source: PixelSize, private val orientation: EditOrie
 
 internal object MarkupEdits {
     const val MIN_SIZE = 2f
+    const val MIN_TEXT_SIZE = 0.008f
 
     fun nextId(recipe: EditRecipe): Long = (recipe.marks.maxOfOrNull { it.id } ?: 0L) + 1
 
@@ -92,12 +94,14 @@ internal object MarkupEdits {
             is StrokeMark -> mark.copy(bounds = rect(mark.bounds))
             is LineMark -> mark.copy(start = point(mark.start), end = point(mark.end))
             is ShapeMark -> mark.copy(frame = rect(mark.frame))
-            is TextMark -> mark.copy(center = ImagePoint((to.left + to.right) / 2, (to.top + to.bottom) / 2), size = mark.size * when {
-                from.height > 0f && abs(to.height - from.height) > 1e-3f -> to.height / from.height
-                from.width > 0f -> to.width / from.width
-                else -> 1f
-            })
+            is TextMark -> mark.copy(center = ImagePoint((to.left + to.right) / 2, (to.top + to.bottom) / 2),
+                size = max(MIN_TEXT_SIZE, mark.size * diagonalRatio(from, to)))
         }
+    }
+
+    private fun diagonalRatio(from: ImageRect, to: ImageRect): Float {
+        val a = hypot(from.width.toDouble(), from.height.toDouble())
+        return if (a > 0) (hypot(to.width.toDouble(), to.height.toDouble()) / a).toFloat() else 1f
     }
 
     fun moved(mark: MarkItem, box: ImageRect, dx: Float, dy: Float): MarkItem =
@@ -128,13 +132,33 @@ internal object MarkupEdits {
             } * min(picture.width, picture.height) / 2.0
             when (mark) {
                 is LineMark -> segment(at, mark.start, mark.end) <= reach + half
-                is ShapeMark -> inside(mark.frame, at, reach + half)
+                is ShapeMark -> shaped(mark, at, reach + half)
                 else -> box(mark, picture, (mark as? TextMark)?.let(extent))?.let { inside(it, at, reach + half) } == true
             }
         }
 
     private fun inside(box: ImageRect, at: PlanePoint, reach: Double) =
         at.x >= box.left - reach && at.x <= box.right + reach && at.y >= box.top - reach && at.y <= box.bottom + reach
+
+    private fun shaped(mark: ShapeMark, at: PlanePoint, r: Double): Boolean = when (mark.shape) {
+        EditShape.RECTANGLE -> {
+            val frame = mark.frame
+            val grown = inside(frame, at, r)
+            val holed = frame.width > 2 * r && frame.height > 2 * r
+            grown && !(holed && at.x > frame.left + r && at.x < frame.right - r && at.y > frame.top + r && at.y < frame.bottom - r)
+        }
+        EditShape.ELLIPSE -> {
+            val cx = (mark.frame.left + mark.frame.right) / 2.0
+            val cy = (mark.frame.top + mark.frame.bottom) / 2.0
+            val rx = mark.frame.width / 2.0
+            val ry = mark.frame.height / 2.0
+            val outer = sq((at.x - cx) / (rx + r)) + sq((at.y - cy) / (ry + r)) <= 1.0
+            val hole = rx > r && ry > r
+            outer && (!hole || sq((at.x - cx) / (rx - r)) + sq((at.y - cy) / (ry - r)) >= 1.0)
+        }
+    }
+
+    private fun sq(value: Double) = value * value
 
     private fun segment(at: PlanePoint, a: ImagePoint, b: ImagePoint): Double {
         val dx = (b.x - a.x).toDouble()

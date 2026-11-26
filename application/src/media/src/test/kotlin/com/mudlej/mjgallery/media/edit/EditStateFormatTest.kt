@@ -34,7 +34,7 @@ class EditStateFormatTest {
             LineMark(13, true, ImagePoint(-1f, 2f), ImagePoint(4f, -8f), 0f, 0),
             ShapeMark(14, EditShape.RECTANGLE, frame, 0.03f, 5),
             ShapeMark(15, EditShape.ELLIPSE, frame, 0.04f, 6),
-            TextMark(16, hash, ImagePoint(500f, 600f), 0.08f, 7, "rubik", TextLook.OUTLINE, MarkTextAlign.END),
+            TextMark(16, hash, ImagePoint(500f, 600f), 0.08f, 7, "rubik", TextLook.OUTLINE, MarkTextAlign.END, EditOrientation(1, true)),
             TextMark(17, other, ImagePoint(1f, 1f), 1f, 8, "عربي", TextLook.PLATE, MarkTextAlign.START),
         ),
         patches = listOf(ErasePatch(20, EditCrop(0, 0, 64, 32), hash), ErasePatch(21, EditCrop(5, 6, 7, 8), other)),

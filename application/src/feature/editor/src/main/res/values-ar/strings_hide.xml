@@ -14,16 +14,16 @@
     <string name="editor_hide_make_rectangle">تحويلها إلى مستطيل</string>
     <string name="editor_hide_make_ellipse">تحويلها إلى شكل بيضاوي</string>
     <string name="editor_hide_earlier">إرجاع للخلف</string>
-    <string name="editor_hide_later">إحضار للأمام</string>
+    <string name="editor_hide_later">تقديم للأمام</string>
     <string name="editor_hide_delete">حذف المنطقة</string>
     <string name="editor_hide_color">اللون</string>
     <string name="editor_hide_black">أسود</string>
     <string name="editor_hide_grey">رمادي</string>
     <string name="editor_hide_white">أبيض</string>
-    <string name="editor_hide_strength">القوة</string>
-    <string name="editor_hide_strength_decrease">القوة خطوة إلى الأسفل</string>
-    <string name="editor_hide_strength_increase">القوة خطوة إلى الأعلى</string>
+    <string name="editor_hide_strength">الشدّة</string>
+    <string name="editor_hide_strength_decrease">الشدّة خطوة إلى الأسفل</string>
+    <string name="editor_hide_strength_increase">الشدّة خطوة إلى الأعلى</string>
     <string name="editor_hide_note_copy">الحفظ كنسخة يُبقي الأصل في مكانه دون إخفاء أي شيء منه.</string>
     <string name="editor_hide_note_trash">استبدال الأصل ينقل الأصل إلى المهملات دون إخفاء أي شيء منه.</string>
-    <string name="editor_hide_note_checked">يُتحقَّق من الطمس وحده في الملف المحفوظ، ولا يُتحقَّق من البكسلة والتمويه.</string>
+    <string name="editor_hide_note_checked">يمكن أحيانًا عكس التمويه والبكسلة، فلا تستخدمهما للنصوص. يتم التحقق من الطمس فقط في الملف المحفوظ.</string>
 </resources>

@@ -21,7 +21,7 @@
     <string name="editor_colour_purple">Purple</string>
     <string name="editor_mark_add">Add %1$s</string>
     <string name="editor_mark_draw_hint">Draw with one finger</string>
-    <string name="editor_mark_drag_hint">Drag to draw</string>
+    <string name="editor_mark_drag_hint">Drag to draw, or tap the tool again to add one</string>
     <string name="editor_mark_text_hint">Tap the photo to add text</string>
     <string name="editor_mark_items">Items</string>
     <string name="editor_mark_items_empty">Nothing is drawn yet</string>
@@ -34,8 +34,8 @@
     <string name="editor_mark_backward">Send backward</string>
     <string name="editor_mark_edit_text">Edit text</string>
     <string name="editor_mark_selected">%1$s selected</string>
-    <string name="editor_mark_across">Across</string>
-    <string name="editor_mark_down">Down</string>
+    <string name="editor_mark_across">Horizontal</string>
+    <string name="editor_mark_down">Vertical</string>
     <string name="editor_mark_left_edge">Left edge</string>
     <string name="editor_mark_right_edge">Right edge</string>
     <string name="editor_mark_top_edge">Top edge</string>
@@ -48,6 +48,7 @@
     <string name="editor_mark_larger">Larger</string>
     <string name="editor_mark_overlay">Markup on the photo</string>
     <string name="editor_mark_not_kept">The drawing could not be kept. Try again.</string>
+    <string name="editor_preview_failed">The preview could not be drawn. Undo the last change or reopen the photo.</string>
     <string name="editor_text_field">Text</string>
     <string name="editor_text_font">Font</string>
     <string name="editor_text_look">Style</string>

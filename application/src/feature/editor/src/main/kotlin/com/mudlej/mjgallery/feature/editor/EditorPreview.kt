@@ -168,7 +168,7 @@ internal fun EditorPreviewPane(
     val description = stringResource(R.string.editor_preview_description, cropSizeText(crop.width, crop.height))
     val showingOriginal = stringResource(R.string.editor_preview_original)
     val upright = PixelSize(source.width, source.height)
-    val view = ZoomView(zoom, upright, recipe.orientation)
+    val view = remember(zoom, upright, recipe.orientation) { ZoomView(zoom, upright, recipe.orientation) }
     val density = LocalDensity.current
     var shownScale by remember { mutableFloatStateOf(1f) }
     var largest by remember { mutableFloatStateOf(1f) }

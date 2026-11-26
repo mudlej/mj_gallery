@@ -56,16 +56,16 @@ class MarkupEditsTest {
         assertEquals(0.075f, bigger.size, 1e-5f)
         assertEquals(text.center, bigger.center)
         val wider = MarkupEdits.reframed(text, textBox, MarkupEdits.edge(textBox, MarkEdge.RIGHT, textBox.right + textBox.width)) as TextMark
-        assertEquals(0.1f, wider.size, 1e-5f)
+        assertEquals(0.0921954f, wider.size, 1e-5f)
         assertEquals(ImageRect(100f, 100f, 102f, 160f), MarkupEdits.edge(shape.frame, MarkEdge.RIGHT, 50f))
     }
 
     @Test fun `a tap picks the topmost mark near its line or inside its box`() {
         assertEquals(1L, MarkupEdits.hit(recipe, picture, PlanePoint(20.0, 25.5), 3.0) { null }?.id)
         assertNull(MarkupEdits.hit(recipe, picture, PlanePoint(20.0, 40.0), 3.0) { null })
-        assertEquals(2L, MarkupEdits.hit(recipe, picture, PlanePoint(150.0, 130.0), 3.0) { null }?.id)
+        assertEquals(2L, MarkupEdits.hit(recipe, picture, PlanePoint(150.0, 100.0), 3.0) { null }?.id)
         val over = recipe.copy(marks = recipe.marks + shape.copy(id = 9))
-        assertEquals(9L, MarkupEdits.hit(over, picture, PlanePoint(150.0, 130.0), 3.0) { null }?.id)
+        assertEquals(9L, MarkupEdits.hit(over, picture, PlanePoint(150.0, 100.0), 3.0) { null }?.id)
         assertNull(MarkupEdits.hit(recipe, picture, PlanePoint(300.0, 200.0), 3.0) { null })
         assertEquals(4L, MarkupEdits.hit(recipe, picture, PlanePoint(300.0, 200.0), 3.0) { extent }?.id)
     }
@@ -89,6 +89,37 @@ class MarkupEditsTest {
     @Test fun `pen points closer than the spacing are dropped but the ends stay`() {
         val points = listOf(ImagePoint(0f, 0f), ImagePoint(0.1f, 0f), ImagePoint(0.2f, 0.1f), ImagePoint(2f, 0f), ImagePoint(2.1f, 0f))
         assertEquals(listOf(ImagePoint(0f, 0f), ImagePoint(2f, 0f), ImagePoint(2.1f, 0f)), MarkupEdits.thinned(points, 1f))
+    }
+
+    @Test fun `a shape is hit near its outline, not across its middle, and a small one all over`() {
+        val rectangle = ShapeMark(10, EditShape.RECTANGLE, ImageRect(100f, 100f, 300f, 200f), 0.01f, -1)
+        val ellipse = ShapeMark(11, EditShape.ELLIPSE, ImageRect(100f, 100f, 300f, 200f), 0.01f, -1)
+        val small = ShapeMark(12, EditShape.RECTANGLE, ImageRect(350f, 250f, 353f, 252f), 0.01f, -1)
+        val shapes = EditRecipe(EditCrop(0, 0, 400, 300), marks = listOf(rectangle, ellipse, small))
+        assertNull(MarkupEdits.hit(shapes, picture, PlanePoint(200.0, 150.0), 3.0) { null })
+        assertEquals(10L, MarkupEdits.hit(shapes, picture, PlanePoint(150.0, 100.0), 3.0) { null }?.id)
+        assertEquals(11L, MarkupEdits.hit(shapes, picture, PlanePoint(270.7, 185.4), 3.0) { null }?.id)
+        assertEquals(12L, MarkupEdits.hit(shapes, picture, PlanePoint(351.5, 251.0), 3.0) { null }?.id)
+    }
+
+    @Test fun `resizing a text follows the ratio of the box diagonals and never goes below the smallest size`() {
+        val doubled = MarkupEdits.reframed(text, ImageRect(0f, 0f, 100f, 40f), ImageRect(0f, 0f, 200f, 80f)) as TextMark
+        assertEquals(0.1f, doubled.size, 1e-5f)
+        val stretched = MarkupEdits.reframed(text, ImageRect(0f, 0f, 100f, 40f), ImageRect(0f, 0f, 200f, 40.0001f)) as TextMark
+        assertTrue(stretched.size > 0.05f)
+        val shrunk = MarkupEdits.reframed(text, ImageRect(0f, 0f, 100f, 40f), ImageRect(0f, 0f, 10f, 4f)) as TextMark
+        assertEquals(MarkupEdits.MIN_TEXT_SIZE, shrunk.size, 1e-9f)
+    }
+
+    @Test fun `a mark is shown at the display point of each of the eight orientations`() {
+        assertEquals(PlanePoint(10.0, 20.0), MarkView(picture, EditOrientation(0, false), EditWarp.NONE).toDisplay(10.0, 20.0))
+        assertEquals(PlanePoint(390.0, 20.0), MarkView(picture, EditOrientation(0, true), EditWarp.NONE).toDisplay(10.0, 20.0))
+        assertEquals(PlanePoint(280.0, 10.0), MarkView(picture, EditOrientation(1, false), EditWarp.NONE).toDisplay(10.0, 20.0))
+        assertEquals(PlanePoint(280.0, 390.0), MarkView(picture, EditOrientation(1, true), EditWarp.NONE).toDisplay(10.0, 20.0))
+        assertEquals(PlanePoint(390.0, 280.0), MarkView(picture, EditOrientation(2, false), EditWarp.NONE).toDisplay(10.0, 20.0))
+        assertEquals(PlanePoint(10.0, 280.0), MarkView(picture, EditOrientation(2, true), EditWarp.NONE).toDisplay(10.0, 20.0))
+        assertEquals(PlanePoint(20.0, 390.0), MarkView(picture, EditOrientation(3, false), EditWarp.NONE).toDisplay(10.0, 20.0))
+        assertEquals(PlanePoint(20.0, 10.0), MarkView(picture, EditOrientation(3, true), EditWarp.NONE).toDisplay(10.0, 20.0))
     }
 
     @Test fun `the direction of a text is fixed from its first strong letter, or the screen's`() {

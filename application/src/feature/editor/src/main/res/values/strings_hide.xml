@@ -13,7 +13,7 @@
     <string name="editor_hide_ellipse">Ellipse</string>
     <string name="editor_hide_make_rectangle">Make it a rectangle</string>
     <string name="editor_hide_make_ellipse">Make it an ellipse</string>
-    <string name="editor_hide_earlier">Move back</string>
+    <string name="editor_hide_earlier">Send backward</string>
     <string name="editor_hide_later">Bring forward</string>
     <string name="editor_hide_delete">Delete area</string>
     <string name="editor_hide_color">Colour</string>
@@ -25,5 +25,5 @@
     <string name="editor_hide_strength_increase">Strength up one step</string>
     <string name="editor_hide_note_copy">Save as copy keeps the original, with nothing hidden, where it is now.</string>
     <string name="editor_hide_note_trash">Replace original moves the original, with nothing hidden, to Trash.</string>
-    <string name="editor_hide_note_checked">Only Redact is checked in the saved file. Pixelate and blur are not.</string>
+    <string name="editor_hide_note_checked">Pixelate and Blur can sometimes be undone, so do not use them for text. Only Redact is verified in the saved file.</string>
 </resources>

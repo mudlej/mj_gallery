@@ -78,6 +78,10 @@ private fun VideoSpeedPanel(speed: VideoSpeed, lengthMs: Long, frameRate: Double
             if (note != null) Text(note, Modifier.testTag("editor-speed-note"), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+        if (VideoSpeed.STEPS.any { !allows(VideoSpeed(it)) }) {
+            Text(stringResource(R.string.editor_speed_limit), Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("editor-speed-limit"),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

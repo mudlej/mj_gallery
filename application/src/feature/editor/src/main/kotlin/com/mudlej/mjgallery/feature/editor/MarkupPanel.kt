@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.editor
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +48,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +88,8 @@ internal fun MarkupPanel(markup: MarkupState) {
     var listing by rememberSaveable { mutableStateOf(false) }
     var placing by rememberSaveable { mutableStateOf<Long?>(null) }
     val selected = markup.selected
+    LaunchedEffect(selected?.id) { if (placing != selected?.id) placing = null }
+    BackHandler(enabled = selected != null) { if (placing != null) placing = null else markup.selectedId = null }
     Column(Modifier.fillMaxWidth().testTag("editor-markup"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (selected != null && placing == selected.id) {
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -106,22 +110,25 @@ internal fun MarkupPanel(markup: MarkupState) {
 
 @Composable
 private fun ToolRow(markup: MarkupState) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
-        .background(MaterialTheme.colorScheme.surfaceContainerHigh).selectableGroup().testTag("editor-mark-modes")) {
-        MarkupMode.entries.forEach { mode ->
-            val chosen = markup.mode == mode
-            val name = stringResource(mode.label)
-            val again = if (chosen && mode.dragged) stringResource(R.string.editor_mark_add, name) else null
-            IconChoice(name, chosen, "editor-mark-mode-${mode.name}", Modifier.weight(1f), again, {
-                when {
-                    mode == MarkupMode.TEXT -> {
-                        markup.mode = mode
-                        markup.text.open(null)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        val cell = max(48.dp, maxWidth / MarkupMode.entries.size)
+        Row(Modifier.horizontalScroll(rememberScrollState()).clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh).selectableGroup().testTag("editor-mark-modes")) {
+            MarkupMode.entries.forEach { mode ->
+                val chosen = markup.mode == mode
+                val name = stringResource(mode.label)
+                val again = if (chosen && mode.dragged) stringResource(R.string.editor_mark_add, name) else null
+                IconChoice(name, chosen, "editor-mark-mode-${mode.name}", Modifier.width(cell), again, {
+                    when {
+                        mode == MarkupMode.TEXT -> {
+                            markup.mode = mode
+                            markup.text.open(null)
+                        }
+                        chosen && mode.dragged -> markup.add { id -> defaultMark(markup, mode, id) }
+                        else -> markup.mode = mode
                     }
-                    chosen && mode.dragged -> markup.add { id -> defaultMark(markup, mode, id) }
-                    else -> markup.mode = mode
-                }
-            }) { Icon(mode.icon, null, Modifier.size(22.dp)) }
+                }) { Icon(mode.icon, null, Modifier.size(22.dp)) }
+            }
         }
     }
 }
@@ -168,7 +175,7 @@ private fun Swatch(colour: MarkColour, chosen: Boolean, cell: Dp, onClick: () ->
     Box(Modifier.size(cell, 48.dp).selectable(chosen, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = name }
         .testTag("editor-mark-colour-${colour.name}"), contentAlignment = Alignment.Center) {
         if (chosen) Box(Modifier.size(38.dp).border(2.5.dp, line, CircleShape))
-        Box(Modifier.size(fill).background(Color(colour.argb), CircleShape).border(1.dp, line.copy(alpha = 0.35f), CircleShape))
+        Box(Modifier.size(fill).background(Color(colour.argb), CircleShape).border(1.dp, line.copy(alpha = 0.55f), CircleShape))
     }
 }
 
@@ -345,8 +352,8 @@ private fun ItemsDialog(markup: MarkupState, onDismiss: () -> Unit) {
 internal fun itemName(markup: MarkupState, mark: MarkItem, number: Int): String {
     val kind = stringResource(modeOf(mark).label)
     if (mark is TextMark) {
-        val text = markup.texts.bodies[mark.body]?.text?.lineSequence()?.firstOrNull()?.take(24)
-        if (!text.isNullOrBlank()) return stringResource(R.string.editor_mark_item_text, kind, text)
+        val excerpt = markup.texts.bodies[mark.body]?.text?.lineSequence()?.firstOrNull()?.take(24)
+        if (!excerpt.isNullOrBlank()) return stringResource(R.string.editor_mark_item_text, kind, "\u2068$excerpt\u2069")
     }
     return stringResource(R.string.editor_mark_item, kind, integerFormat().format(number))
 }

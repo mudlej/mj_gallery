@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="editor_tool_markup">ترميز</string>
+    <string name="editor_tool_markup">رسم</string>
     <string name="editor_mark_pen">قلم</string>
     <string name="editor_mark_highlighter">قلم تمييز</string>
     <string name="editor_mark_line">خط</string>
@@ -21,7 +21,7 @@
     <string name="editor_colour_purple">بنفسجي</string>
     <string name="editor_mark_add">إضافة %1$s</string>
     <string name="editor_mark_draw_hint">ارسم بإصبع واحدة</string>
-    <string name="editor_mark_drag_hint">اسحب للرسم</string>
+    <string name="editor_mark_drag_hint">اسحب للرسم، أو انقر على الأداة مرة أخرى لإضافة شكل</string>
     <string name="editor_mark_text_hint">انقر على الصورة لإضافة نص</string>
     <string name="editor_mark_items">العناصر</string>
     <string name="editor_mark_items_empty">لم يُرسم شيء بعد</string>
@@ -44,10 +44,11 @@
     <string name="editor_mark_move_right">نقل إلى اليمين</string>
     <string name="editor_mark_move_up">نقل إلى الأعلى</string>
     <string name="editor_mark_move_down">نقل إلى الأسفل</string>
-    <string name="editor_mark_smaller">تصغير</string>
-    <string name="editor_mark_larger">تكبير</string>
-    <string name="editor_mark_overlay">الترميز على الصورة</string>
+    <string name="editor_mark_smaller">تصغير العنصر</string>
+    <string name="editor_mark_larger">تكبير العنصر</string>
+    <string name="editor_mark_overlay">الرسم على الصورة</string>
     <string name="editor_mark_not_kept">تعذّر حفظ الرسم. حاول مرة أخرى.</string>
+    <string name="editor_preview_failed">تعذّر رسم المعاينة. تراجع عن آخر تغيير أو أعد فتح الصورة.</string>
     <string name="editor_text_field">النص</string>
     <string name="editor_text_font">الخط</string>
     <string name="editor_text_look">النمط</string>

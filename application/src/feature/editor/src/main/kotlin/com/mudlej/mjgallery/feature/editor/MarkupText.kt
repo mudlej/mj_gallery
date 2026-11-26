@@ -21,6 +21,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
@@ -99,6 +100,12 @@ internal fun rememberMarkTextDraft() = MarkTextDraft(
 internal fun typedRightToLeft(text: String, screenRightToLeft: Boolean): Boolean =
     !Bidi(text, if (screenRightToLeft) Bidi.DIRECTION_DEFAULT_RIGHT_TO_LEFT else Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT).baseIsLeftToRight()
 
+private fun limited(text: String): String {
+    if (text.length <= MarkTextBody.MAX_CHARS) return text
+    val cut = text.take(MarkTextBody.MAX_CHARS)
+    return if (Character.isHighSurrogate(cut.last())) cut.dropLast(1) else cut
+}
+
 @Composable
 internal fun MarkTextDialog(markup: MarkupState) {
     val draft = markup.text
@@ -113,7 +120,7 @@ internal fun MarkTextDialog(markup: MarkupState) {
         } },
         confirmButton = {
             TextButton(enabled = draft.text.value.isNotBlank(), modifier = Modifier.testTag("editor-text-ok"), onClick = {
-                val typed = draft.text.value.take(MarkTextBody.MAX_CHARS)
+                val typed = limited(draft.text.value)
                 val body = MarkTextBody(typed, typedRightToLeft(typed, rtl), locale)
                 val editing = draft.id
                 val font = draft.font.value.key
@@ -131,7 +138,7 @@ internal fun MarkTextDialog(markup: MarkupState) {
                         val crop = recipe.crop
                         val centre = markup.view.fromPicture((crop.left + crop.right) / 2.0, (crop.top + crop.bottom) / 2.0)
                         TextMark(id, hash, at ?: ImagePoint(centre.x.toFloat(), centre.y.toFloat()), TEXT_SIZE,
-                            markup.colour.argb, font, look, align)
+                            markup.colour.argb, font, look, align, recipe.orientation)
                     }
                 }
             }) { Text(stringResource(R.string.editor_text_ok)) }
@@ -140,7 +147,7 @@ internal fun MarkTextDialog(markup: MarkupState) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 var field by remember { mutableStateOf(TextFieldValue(draft.text.value, TextRange(draft.text.value.length))) }
                 OutlinedTextField(field, {
-                    field = it.copy(text = it.text.take(MarkTextBody.MAX_CHARS))
+                    field = it.copy(text = limited(it.text))
                     draft.text.value = field.text
                 }, Modifier.fillMaxWidth().focusRequester(focus).testTag("editor-text-field"),
                     label = { Text(stringResource(R.string.editor_text_field)) }, minLines = 2, maxLines = 5)
@@ -159,7 +166,9 @@ internal fun MarkTextDialog(markup: MarkupState) {
                 val aligns = listOf(MarkTextAlign.START to R.string.editor_text_start, MarkTextAlign.CENTER to R.string.editor_text_center,
                     MarkTextAlign.END to R.string.editor_text_end)
                 val icons = listOf(Icons.AutoMirrored.Outlined.FormatAlignLeft, Icons.Outlined.FormatAlignCenter, Icons.AutoMirrored.Outlined.FormatAlignRight)
-                Choices(aligns, draft.align.value, "editor-text-align", stringResource(R.string.editor_text_align), icons) { draft.align.value = it }
+                CompositionLocalProvider(LocalLayoutDirection provides if (typedRightToLeft(draft.text.value, rtl)) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                    Choices(aligns, draft.align.value, "editor-text-align", stringResource(R.string.editor_text_align), icons) { draft.align.value = it }
+                }
             }
         })
 }

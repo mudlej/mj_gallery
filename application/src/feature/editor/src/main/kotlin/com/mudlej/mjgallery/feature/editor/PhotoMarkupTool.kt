@@ -124,11 +124,11 @@ internal class MarkupState(
         model.finishChange()
     }
 
-    fun add(make: (id: Long) -> MarkItem): Long? {
+    fun add(select: Boolean = true, make: (id: Long) -> MarkItem): Long? {
         val recipe = model.state.value.recipe ?: return null
         val mark = make(MarkupEdits.nextId(recipe))
         commit { MarkupEdits.added(it, mark) }
-        if (!mark.isStroke) selectedId = mark.id
+        if (select && !mark.isStroke) selectedId = mark.id
         return mark.id
     }
 

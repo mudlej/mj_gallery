@@ -19,7 +19,9 @@ import java.time.ZoneId
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import androidx.exifinterface.media.ExifInterface as X
 
@@ -48,7 +50,8 @@ internal class VideoFrameExport(private val context: Context, private val zone: 
                 crop.width < 1 || crop.height < 1) throw Refusal(EditFailure.UNSUPPORTED)
             val size = EditGeometry.displaySize(crop.width, crop.height, recipe.orientation)
             memory(3L * facts.width * facts.height * 4)
-            val shaped = shape(decode(probed.read, facts, frameUs), crop, recipe.orientation, recipe.tone)
+            val job = coroutineContext[Job]
+            val shaped = shape(decode(probed.read, facts, frameUs) { job?.ensureActive() }, crop, recipe.orientation, recipe.tone)
             val file = File(staging, "frame-${UUID.randomUUID()}.jpg")
             target = file
             if (staging.usableSpace < shaped.byteCount + SPACE_MARGIN) {
@@ -91,10 +94,10 @@ internal class VideoFrameExport(private val context: Context, private val zone: 
         if (file.parentFile == staging) file.delete()
     }
 
-    private fun decode(uri: Uri, facts: VideoFacts, frameUs: Long): DecodedFrame {
+    private fun decode(uri: Uri, facts: VideoFacts, frameUs: Long, check: () -> Unit): DecodedFrame {
         val fromStart = facts.containerMimeType in VideoSources.SEARCHED
         val coded = (context.contentResolver.openFileDescriptor(uri, "r") ?: throw Refusal(EditFailure.UNREADABLE)).use { descriptor ->
-            FileInputStream(descriptor.fileDescriptor).channel.use { VideoFrameDecoder.decode(it, frameUs, fromStart) }
+            FileInputStream(descriptor.fileDescriptor).channel.use { VideoFrameDecoder.decode(it, frameUs, fromStart, check) }
         } ?: throw Refusal(EditFailure.UNDECODABLE)
         if (coded.width != facts.codedWidth || coded.height != facts.codedHeight) throw Refusal(EditFailure.VERIFY_FAILED)
         if (facts.rotation == 0) return coded

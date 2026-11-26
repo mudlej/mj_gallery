@@ -170,6 +170,13 @@ class EditorViewModel @Inject constructor(
         } catch (cancelled: CancellationException) {
             currentCoroutineContext().ensureActive()
             return
+        } catch (failure: Throwable) {
+            if (holdsArea) {
+                holdsArea = false
+                runCatching { current.leaveArea() }
+            }
+            mutableState.update { it.copy(message = EditorMessage.PREVIEW_FAILED) }
+            return
         }
         if (current !== session) return
         mutablePreview.value = EditorPreview(view.first, current.original, request.recipe, request.key, ++generation, view.second)

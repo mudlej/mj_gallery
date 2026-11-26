@@ -175,7 +175,7 @@ class MarkStageTest {
         val text = fixtures.text(1, MarkTextBody("Tiles\nof text", false, "en"), ImagePoint(150f, 100f), 0.2f, blue, TextLook.PLATE)
         val recipe = EditRecipe(EditCrop(0, 0, w, h), warp = EditWarp(120, 0, 0), marks = listOf(text))
         val set = checkNotNull(fixtures.set(recipe))
-        val (body, extent) = checkNotNull(set.texts[text.body])
+        val (body, extent) = checkNotNull(set.texts[text.body to text.font])
         val frame = StageFrame.exact(EditCrop(0, 0, w, h), PixelSize(w, h), recipe.crop)
         val placement = TextPlacement.of(text, extent, PixelSize(w, h), MarkSpace.array(PictureWarp.of(recipe.warp, w, h), frame))
         fun drawn(rows: Int, cache: TileCache = TileCache()) = plain(w, h).also {
@@ -230,7 +230,7 @@ class MarkStageTest {
             val y = 40 + 220.0 * t / 100
             assertEquals(7, GainMapResampler.sample(map, x / 4 - 0.5, y / 4 - 0.5), "line at $t")
         }
-        val box = TextPlacement.box(text, checkNotNull(fixtures.set(recipe)).texts.getValue(text.body).second, PixelSize(w, h))
+        val box = TextPlacement.box(text, checkNotNull(fixtures.set(recipe)).texts.getValue(text.body to text.font).second, PixelSize(w, h))
         assertEquals(7, GainMapResampler.sample(map, box.left / 4.0, box.top / 4.0))
         assertEquals(7, GainMapResampler.sample(map, box.right / 4.0 - 1, box.bottom / 4.0 - 1))
         assertEquals(200, map.pixels[70 * 100 + 5])

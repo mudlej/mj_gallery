@@ -80,6 +80,38 @@ class HideStageTest {
         }
     }
 
+    @Test fun `an ellipse redact fills exactly its own ellipse and leaves every other pixel, in every orientation`() {
+        val w = 200
+        val h = 120
+        val photo = StillGoldenCases.photo(w, h, 17)
+        val hide = HideArea(1, EditShape.ELLIPSE, ImageRect(40f, 20f, 160f, 90f), HideStyle.REDACT)
+        for (turns in 0..3) for (mirrored in listOf(false, true)) {
+            val orientation = EditOrientation(turns, mirrored)
+            val recipe = EditRecipe(EditCrop(0, 0, w, h), orientation, hides = listOf(hide))
+            val out = StillArrays.export(photo, w, h, recipe, bandRows = 19).values
+            val bare = StillArrays.export(photo, w, h, recipe.copy(hides = emptyList()), bandRows = 19).values
+            val shown = EditGeometry.displaySize(w, h, orientation)
+            var inside = 0
+            var outside = 0
+            for (y in 0 until shown.height) for (x in 0 until shown.width) {
+                val source = EditGeometry.toSource(x + 0.5, y + 0.5, w, h, orientation)
+                val u = (source.x - 100.0) / 60.0
+                val v = (source.y - 55.0) / 35.0
+                val d = u * u + v * v
+                val value = out[y * shown.width + x]
+                if (d < 0.9) {
+                    inside++
+                    assertEquals(OPAQUE_BLACK, value, "$orientation inside at $x, $y")
+                } else if (d > 1.1) {
+                    outside++
+                    assertEquals(bare[y * shown.width + x], value, "$orientation outside at $x, $y")
+                }
+            }
+            assertTrue(inside > 4_000, "$orientation inside $inside")
+            assertTrue(outside > 4_000, "$orientation outside $outside")
+        }
+    }
+
     @Test fun `pixelate and blur keep cells of at least the stated size`() {
         assertEquals(100.0 / 8, HideRules.cell(100.0, 300.0, 0))
         assertEquals(1000.0 / 32, HideRules.cell(1000.0, 40.0, 0))

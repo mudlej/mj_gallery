@@ -31,14 +31,14 @@ internal class MarkLibrary(private val contents: EditContents, private val paint
         if (recipe.marks.isEmpty()) return null
         val missing = HashSet<ContentHash>()
         val points = HashMap<ContentHash, FloatArray>()
-        val bodies = HashMap<ContentHash, Pair<MarkTextBody, TextExtent>>()
+        val bodies = HashMap<Pair<ContentHash, String>, Pair<MarkTextBody, TextExtent>>()
         for (mark in recipe.marks) when (mark) {
             is StrokeMark -> (strokes[mark.points] ?: contents.read(mark.points)?.let(StrokePoints::decode)?.also { strokes[mark.points] = it })
                 ?.let { points[mark.points] = it } ?: missing.add(mark.points)
             is TextMark -> {
                 val body = texts[mark.body] ?: contents.read(mark.body)?.let(MarkTextBody::decode)?.also { texts[mark.body] = it }
                 if (body == null || painter == null) missing.add(mark.body)
-                else bodies[mark.body] = body to extents.getOrPut(mark.body to mark.font) { painter.measure(body, mark.font) }
+                else bodies[mark.body to mark.font] = body to extents.getOrPut(mark.body to mark.font) { painter.measure(body, mark.font) }
             }
             is LineMark, is ShapeMark -> Unit
         }
@@ -48,7 +48,7 @@ internal class MarkLibrary(private val contents: EditContents, private val paint
 
 internal class MarkSet(
     val points: Map<ContentHash, FloatArray>,
-    val texts: Map<ContentHash, Pair<MarkTextBody, TextExtent>>,
+    val texts: Map<Pair<ContentHash, String>, Pair<MarkTextBody, TextExtent>>,
     val missing: Set<ContentHash>,
     val painter: MarkTextPainter?,
     val ink: (Int) -> Int,
@@ -95,7 +95,7 @@ internal object MarksStage : PictureStageFactory {
         private fun drawn(mark: MarkItem, space: MarkSpace, frame: StageFrame, cache: TileCache): Any? {
             val color = set.ink(mark.color)
             if (mark is TextMark) {
-                val (body, extent) = set.texts[mark.body] ?: return null
+                val (body, extent) = set.texts[mark.body to mark.font] ?: return null
                 val painter = set.painter ?: return null
                 return TextTiles(painter, body, mark, color, TextPlacement.of(mark, extent, picture, space), frame.width, frame.height, cache)
             }

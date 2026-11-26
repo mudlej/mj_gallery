@@ -45,7 +45,11 @@ internal class TextPlacement(val matrix: DoubleArray, val extent: TextExtent) {
             val s = scale(mark, picture)
             val w = (extent.width * s / 2).toFloat()
             val h = (extent.height * s / 2).toFloat()
-            return ImageRect(mark.center.x - w, mark.center.y - h, mark.center.x + w, mark.center.y + h)
+            return if (mark.upright.swapsAxes) {
+                ImageRect(mark.center.x - h, mark.center.y - w, mark.center.x + h, mark.center.y + w)
+            } else {
+                ImageRect(mark.center.x - w, mark.center.y - h, mark.center.x + w, mark.center.y + h)
+            }
         }
 
         fun of(mark: TextMark, extent: TextExtent, picture: PixelSize, space: MarkSpace): TextPlacement {
@@ -58,10 +62,31 @@ internal class TextPlacement(val matrix: DoubleArray, val extent: TextExtent) {
             val x1 = space.map(cx + h, cy)
             val y0 = space.map(cx, cy - h)
             val y1 = space.map(cx, cy + h)
-            val a = (x1.x - x0.x) / (2 * h) * s
-            val d = (x1.y - x0.y) / (2 * h) * s
-            val b = (y1.x - y0.x) / (2 * h) * s
-            val e = (y1.y - y0.y) / (2 * h) * s
+            val jxx = (x1.x - x0.x) / (2 * h)
+            val jxy = (x1.y - x0.y) / (2 * h)
+            val jyx = (y1.x - y0.x) / (2 * h)
+            val jyy = (y1.y - y0.y) / (2 * h)
+            val upright = mark.upright
+            val a: Double
+            val d: Double
+            val b: Double
+            val e: Double
+            if (upright.isIdentity) {
+                a = jxx * s
+                d = jxy * s
+                b = jyx * s
+                e = jyy * s
+            } else {
+                val o = EditGeometry.toSource(0.0, 0.0, 2, 2, upright)
+                val px = EditGeometry.toSource(1.0, 0.0, 2, 2, upright)
+                val py = EditGeometry.toSource(0.0, 1.0, 2, 2, upright)
+                val vx = PlanePoint(px.x - o.x, px.y - o.y)
+                val vy = PlanePoint(py.x - o.x, py.y - o.y)
+                a = (jxx * vx.x + jyx * vx.y) * s
+                d = (jxy * vx.x + jyy * vx.y) * s
+                b = (jxx * vy.x + jyx * vy.y) * s
+                e = (jxy * vy.x + jyy * vy.y) * s
+            }
             val hw = extent.width / 2
             val hh = extent.height / 2
             return TextPlacement(doubleArrayOf(a, b, centre.x - a * hw - b * hh, d, e, centre.y - d * hw - e * hh), extent)

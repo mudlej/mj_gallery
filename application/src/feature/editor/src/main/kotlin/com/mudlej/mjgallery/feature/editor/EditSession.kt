@@ -5,6 +5,7 @@ import com.mudlej.mjgallery.media.edit.ContentHash
 import com.mudlej.mjgallery.media.edit.EditStateFormat
 import com.mudlej.mjgallery.media.edit.session.EditSessionRead
 import com.mudlej.mjgallery.media.edit.session.EditSessionStore
+import kotlin.coroutines.cancellation.CancellationException
 
 internal class EditSession<E : Any>(
     private val saved: SavedStateHandle,
@@ -76,11 +77,17 @@ internal class EditSession<E : Any>(
         val store = store ?: return null
         if (saved.get<Int>(FORMAT) != EditStateFormat.VERSION) return null
         val position = saved.get<Int>(POSITION) ?: return null
-        val read = store.read(id, decode) as? EditSessionRead.Restored ?: return null
-        val history = SessionHistory.restore(read.entries, position, same) ?: return null
-        val needed = read.entries.flatMapTo(HashSet()) { references(it.second) }
-        if (needed.isNotEmpty() && store.missing(id, needed).isNotEmpty()) return null
-        return history
+        return try {
+            val read = store.read(id, decode) as? EditSessionRead.Restored ?: return null
+            val history = SessionHistory.restore(read.entries, position, same) ?: return null
+            val needed = read.entries.flatMapTo(HashSet()) { references(it.second) }
+            if (needed.isNotEmpty() && store.missing(id, needed).isNotEmpty()) return null
+            history
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            null
+        }
     }
 
     private fun forget(old: String) {
