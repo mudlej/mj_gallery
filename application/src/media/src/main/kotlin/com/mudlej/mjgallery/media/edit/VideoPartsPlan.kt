@@ -5,6 +5,7 @@ import arrow.core.left
 import arrow.core.right
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 internal data class VideoClip(
@@ -18,26 +19,29 @@ internal data class VideoClip(
     val afterUs: Long?,
     val firstIndex: Int = 0,
     val soundUs: Long? = null,
+    val outputOffsetUs: Long = offsetUs,
 )
 
 internal object VideoPartsPlanner {
     const val JOIN_TOLERANCE_US = 2_000L
 
     fun plan(facts: VideoFacts, recipe: EditRecipe, kept: List<VideoRange>, unavailable: Set<String>, cut: VideoCut?,
-        pictures: LongArray?, sounds: LongArray? = null): Either<EditError, VideoExportPlan> {
+        pictures: LongArray?, sounds: LongArray? = null, frameStep: Int = 1): Either<EditError, VideoExportPlan> {
         val edit = checkNotNull(recipe.video)
-        if (kept.size > VIDEO_MAX_PARTS || kept.any { it.lengthMs < minimumTrimMs(facts.frameDurationMs) }) {
+        val speed = edit.speed
+        val sped = speed != VideoSpeed.NORMAL
+        if (kept.size > VIDEO_MAX_PARTS || kept.any { it.lengthMs < minimumTrimMs(facts.frameDurationMs, speed) }) {
             return EditError(EditFailure.UNSUPPORTED).left()
         }
         val crop = recipe.crop
         VideoExportPlanner.geometryError(facts, crop)?.let { return it.left() }
         val times = pictures?.takeIf { it.isNotEmpty() } ?: return EditError(EditFailure.UNSUPPORTED).left()
         val hidden = facts.videoHidden
-        val clips = clips(facts, kept, times, cut, sounds) ?: return EditError(EditFailure.UNSUPPORTED).left()
+        val clips = clips(facts, kept, times, cut, sounds, speed, frameStep) ?: return EditError(EditFailure.UNSUPPORTED).left()
         val cropped = !crop.isFull(facts.width, facts.height)
         val orientation = recipe.orientation
         val encoders = facts.encoders - unavailable
-        val audioChanged = facts.audioMimeType != null && !edit.muted && edit.volume != VIDEO_FULL_VOLUME
+        val audioChanged = facts.audioMimeType != null && !edit.muted && (edit.volume != VIDEO_FULL_VOLUME || sped)
         var audioBlocked = false
         val route = VideoOutputFormat.candidates(facts.containerMimeType).firstNotNullOfOrNull { format ->
             val audioMime = facts.audioMimeType?.takeUnless { edit.muted }
@@ -64,20 +68,25 @@ internal object VideoPartsPlanner {
         }
         val hdr = if (facts.hdr && !(facts.hdrEncoderAvailable && videoMime == facts.videoMimeType)) VideoHdrMode.TONE_MAP_TO_SDR
             else VideoHdrMode.KEEP
-        val bitrate = VideoExportPlanner.bitrate(facts, size.width, size.height)
+        val rate = VideoExportPlanner.outputFrameRate(facts, speed, frameStep)
+        val bitrate = VideoExportPlanner.bitrate(facts, size.width, size.height, rate)
         val first = clips.first()
         val last = clips.last()
         val sourceEndUs = facts.durationMs * 1000
-        val rangeUs = last.offsetUs + (last.endUs ?: sourceEndUs) - last.startUs
+        val rangeUs = last.outputOffsetUs + speed.outputUs((last.endUs ?: sourceEndUs) - last.startUs)
         val videoEndUs = min(last.endUs ?: Long.MAX_VALUE, facts.videoDurationUs.takeIf { it > 0 } ?: sourceEndUs)
         if (videoEndUs <= last.startUs) return EditError(EditFailure.UNSUPPORTED).left()
         val shifted = first.startUs == 0L && audio != VideoAudioMode.REMOVED
-        val firstVideoUs = if (shifted) 0 else (facts.videoStartUs - first.startUs).coerceAtLeast(0)
-        val tolerance = max(50_000L, (1.5 * facts.frameDurationMs * 1000).roundToLong()) + (clips.size - 1) * JOIN_TOLERANCE_US
+        val firstVideoUs = speed.outputUs(if (shifted) 0 else (facts.videoStartUs - first.startUs).coerceAtLeast(0))
+        val frameUs = VideoExportPlanner.outputFrameUs(facts, speed, frameStep)
+        val tolerance = max(50_000L, (1.5 * facts.frameDurationMs * 1000 * frameStep / speed.factor).roundToLong()) +
+            (clips.size - 1) * JOIN_TOLERANCE_US
         val warnings = buildSet {
             addAll(VideoExportPlanner.sourceWarnings(facts))
             if (format.mimeType != facts.containerMimeType) add(EditWarning.FORMAT_CONVERSION)
-            add(EditWarning.VIDEO_REENCODED)
+            if (!sped || videoMime != facts.videoMimeType) add(EditWarning.VIDEO_REENCODED)
+            if (sped) add(EditWarning.SPEED_REENCODED)
+            if (frameStep > 1) add(EditWarning.FRAMES_DROPPED)
             if (audio == VideoAudioMode.TRANSCODED && (audioMime != facts.audioMimeType || !audioChanged)) add(EditWarning.AUDIO_REENCODED)
             if (hdr == VideoHdrMode.TONE_MAP_TO_SDR) add(EditWarning.HDR_NOT_KEPT)
             if (format == VideoOutputFormat.WEBM && facts.dated) add(EditWarning.DATE_NOT_KEPT)
@@ -96,10 +105,10 @@ internal object VideoPartsPlanner {
             audioMimeType = audioMime,
             clipStartUs = first.startUs,
             clipEndUs = last.endUs,
-            expectedVideoDurationUs = last.offsetUs + videoEndUs - last.startUs - firstVideoUs,
+            expectedVideoDurationUs = last.outputOffsetUs + speed.outputUs(videoEndUs - last.startUs) - firstVideoUs,
             durationToleranceUs = tolerance,
             warnings = warnings,
-            stagingBytes = VideoExportPlanner.transcodeStaging(bitrate, rangeUs),
+            stagingBytes = VideoExportPlanner.transcodeStaging(bitrate, rangeUs, speed),
             isIdentity = false,
             rangeUs = rangeUs,
             firstVideoUs = firstVideoUs,
@@ -109,11 +118,17 @@ internal object VideoPartsPlanner {
             clips = clips,
             sourcePictures = times.size,
             sourceFirstUs = times.first(),
+            speed = speed,
+            frameStep = frameStep,
+            outputFrameUs = frameUs,
+            frameRate = rate.roundToInt().takeIf { frameStep > 1 },
         ).right()
     }
 
-    fun clips(facts: VideoFacts, kept: List<VideoRange>, times: LongArray, cut: VideoCut?, sounds: LongArray? = null): List<VideoClip>? {
+    fun clips(facts: VideoFacts, kept: List<VideoRange>, times: LongArray, cut: VideoCut?, sounds: LongArray? = null,
+        speed: VideoSpeed = VideoSpeed.NORMAL, frameStep: Int = 1): List<VideoClip>? {
         var offset = 0L
+        var output = 0L
         return kept.mapIndexed { index, range ->
             val fromUs = range.startMs * 1000
             val endUs = range.endMs * 1000
@@ -123,19 +138,23 @@ internal object VideoPartsPlanner {
             val known = cut?.firstKeptUs?.takeIf { index == 0 && it == firstUs }
             val startUs = if (index == 0 && fromUs == 0L && !facts.videoHidden) 0L else known ?: firstUs
             val afterIndex = if (open) times.size else ceiling(times, endUs)
+            val shown = afterIndex - firstIndex
             val clip = VideoClip(
                 startUs = startUs,
                 endUs = if (open) null else if (index < kept.lastIndex) times.getOrNull(afterIndex) ?: endUs else endUs,
                 offsetUs = offset,
                 firstUs = firstUs,
-                lastUs = times[afterIndex - 1],
-                pictures = afterIndex - firstIndex,
+                lastUs = times[firstIndex + (shown - 1) / frameStep * frameStep],
+                pictures = (shown + frameStep - 1) / frameStep,
                 beforeUs = times.getOrNull(firstIndex - 1)?.takeIf { it >= 0 },
                 afterUs = times.getOrNull(afterIndex),
                 firstIndex = firstIndex,
                 soundUs = sounds?.getOrNull(ceiling(sounds, startUs)),
+                outputOffsetUs = output,
             )
-            offset += (clip.endUs ?: (facts.durationMs * 1000)) - startUs
+            val lengthUs = (clip.endUs ?: (facts.durationMs * 1000)) - startUs
+            offset += lengthUs
+            output += speed.outputUs(lengthUs)
             clip
         }
     }

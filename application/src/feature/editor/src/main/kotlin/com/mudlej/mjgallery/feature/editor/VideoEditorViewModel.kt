@@ -22,6 +22,7 @@ import com.mudlej.mjgallery.media.edit.VIDEO_MAX_VOLUME
 import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import com.mudlej.mjgallery.media.edit.VideoEditSession
 import com.mudlej.mjgallery.media.edit.VideoRange
+import com.mudlej.mjgallery.media.edit.VideoSpeed
 import com.mudlej.mjgallery.media.edit.session.EditSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -69,7 +70,7 @@ class VideoEditorViewModel @Inject constructor(
     private val crop = CropControl(2, { state.value.source?.let { PixelSize(it.width, it.height) } }, { state.value.recipe },
         { state.value.aspect }, ::setAspectChoice, ::live, ::commit)
     private val frames = { state.value.source?.let { ConstantRateFrames(it.frameDurationMs, it.durationMs) } }
-    private val minimumMs = { state.value.source?.minimumLengthMs() ?: 0L }
+    private val minimumMs = { state.value.let { it.source?.minimumLengthMs(it.trim?.speed ?: VideoSpeed.NORMAL) ?: 0L } }
     private val trimming = TrimControl(viewModelScope, { session }, frames = frames, minimumMs = minimumMs,
         span = { state.value.chosen }, locked = { locked }, live = ::liveTrim, commit = ::commit,
         limits = { state.value.let { s -> s.parts?.let { TrimParts.limits(it, s.part, s.source?.durationMs ?: 0L) } } })
@@ -241,6 +242,14 @@ class VideoEditorViewModel @Inject constructor(
 
     fun commitVolume() = commit()
 
+    fun setSpeed(speed: VideoSpeed) {
+        val recipe = state.value.recipe ?: return
+        val video = recipe.video ?: return
+        if (video.speed == speed || locked || !state.value.allows(speed)) return
+        live(recipe.copy(video = video.copy(speed = speed)))
+        commit()
+    }
+
     override fun rotateLeft() = unlocked { crop.rotateLeft() }
 
     override fun rotateRight() = unlocked { crop.rotateRight() }
@@ -307,6 +316,7 @@ class VideoEditorViewModel @Inject constructor(
         val before = previous?.video
         if (before?.kept != video.kept) current.setParts(video.kept)
         if (before?.muted != video.muted || before.volume != video.volume) current.setAudio(video.muted, video.volume)
+        if (before?.speed != video.speed) current.setSpeed(video.speed)
     }
 
     private fun commit() {

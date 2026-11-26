@@ -34,10 +34,10 @@ internal object VideoJoinCheck {
             if (index == 0) {
                 check(first <= plan.firstVideoUs + plan.durationToleranceUs) { "first picture at $first" }
             } else {
-                val wanted = clip.offsetUs + clip.firstUs - clip.startUs
+                val wanted = clip.outputOffsetUs + plan.outputUs(clip.firstUs - clip.startUs)
                 check(abs(first - wanted) <= TIME_TOLERANCE_US) { "stretch $index starts at $first, expected $wanted" }
             }
-            val wantedLast = clip.offsetUs + clip.lastUs - clip.startUs
+            val wantedLast = clip.outputOffsetUs + plan.outputUs(clip.lastUs - clip.startUs)
             check(abs(last - wantedLast) <= TIME_TOLERANCE_US) {
                 "stretch $index ends at $last, expected $wantedLast"
             }

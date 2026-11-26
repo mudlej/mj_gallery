@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.PixelSize
+import com.mudlej.mjgallery.media.edit.VideoSpeed
 
 internal val videoTrimTool = VideoTool(VideoEditorTool.TRIM, Icons.Outlined.ContentCut, R.string.editor_tool_trim) { state, model ->
     var trimEnd by rememberSaveable { mutableStateOf(false) }
@@ -26,7 +27,8 @@ internal val videoTrimTool = VideoTool(VideoEditorTool.TRIM, Icons.Outlined.Cont
             val thumbnails by model.thumbnails.collectAsStateWithLifecycle()
             val direction = LocalLayoutDirection.current
             TrimPanel(source.durationMs, PixelSize(source.width, source.height), chosen, playback, thumbnails, trimEnd, { trimEnd = it },
-                model, TrimPartsUi(parts, state.part.coerceIn(0, parts.lastIndex), state.parted, model)) {
+                model, TrimPartsUi(parts, state.part.coerceIn(0, parts.lastIndex), state.parted, model),
+                state.trim?.speed ?: VideoSpeed.NORMAL) {
                 SaveFrameRow(direction, state.frameSaving, state.canSaveFrame && playback.ready, model::saveFrame)
             }
         }

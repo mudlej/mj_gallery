@@ -15,7 +15,7 @@ import java.io.RandomAccessFile
 import java.nio.channels.FileChannel
 import kotlin.math.abs
 
-internal class WrittenSample(val timeUs: Long, val sync: Boolean)
+internal class WrittenSample(val timeUs: Long, val sync: Boolean, val bytes: Long = 0)
 
 internal class Mp4PictureTrack(val samples: Int, val hiddenBefore: Boolean, val hiddenAfter: Boolean)
 
@@ -27,10 +27,13 @@ internal object VideoSampleCheck {
 
     fun check(file: File, plan: VideoExportPlan, ran: VideoPictures): List<WrittenSample> {
         val samples = structure(file, plan.format)
+        plan.expectedPictures?.let { expected -> check(samples.size == expected) { "pictures ${samples.size}, expected $expected" } }
         val cut = plan.cut ?: return samples
-        val endUs = minOf(cut.completeUs, plan.clipEndUs ?: Long.MAX_VALUE) - cut.firstKeptUs
+        val sourceEndUs = minOf(cut.completeUs, plan.clipEndUs ?: Long.MAX_VALUE) - cut.firstKeptUs
+        val endUs = if (sourceEndUs >= Long.MAX_VALUE / 8) Long.MAX_VALUE / 8 else plan.outputUs(sourceEndUs)
         val joinUs = cut.nextKeyUs?.minus(cut.firstKeptUs)
-        val expected = cut.timesUs.map { it - cut.firstKeptUs }.filter { it < endUs }
+        val expected = cut.timesUs.map { it - cut.firstKeptUs }.filterIndexed { index, _ -> index % plan.frameStep == 0 }
+            .map(plan::outputUs).filter { it < endUs }
         val sorted = samples.map { it.timeUs }.sorted()
         val written = sorted.filter { it < endUs + TIME_TOLERANCE_US }.take(expected.size + 1)
         check(written.size >= expected.size && expected.indices.all { abs(written[it] - expected[it]) <= TIME_TOLERANCE_US }) {
@@ -63,7 +66,8 @@ internal object VideoSampleCheck {
             extractor.selectTrack(track)
             val samples = ArrayList<WrittenSample>()
             while (extractor.sampleTrackIndex >= 0) {
-                samples += WrittenSample(extractor.sampleTime, extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0)
+                samples += WrittenSample(extractor.sampleTime, extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0,
+                    extractor.sampleSize)
                 extractor.advance()
             }
             return samples

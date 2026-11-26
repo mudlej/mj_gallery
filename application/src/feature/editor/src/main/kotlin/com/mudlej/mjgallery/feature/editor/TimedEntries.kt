@@ -16,7 +16,7 @@ internal object VideoEntryFormat {
         val aspect = EditorEntryFormat.aspect(record) ?: return null
         val recipe = record.recipe
         val video = recipe.video ?: return null
-        val minimum = source.minimumLengthMs()
+        val minimum = source.minimumLengthMs(video.speed)
         if (!recipe.crop.fits(source.width, source.height) || video.trimEndMs > source.durationMs ||
             video.parts.any { it.lengthMs < minimum }) return null
         return EditorEntry(recipe, aspect)

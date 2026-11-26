@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_tool_speed">السرعة</string>
+    <string name="editor_speed_value">%1$s×</string>
+    <string name="editor_speed_spoken">%1$s من السرعة العادية</string>
+    <string name="editor_speed_length">المدة بعد الحفظ %1$s</string>
+    <string name="editor_speed_slow_frames">مع الإبطاء يعرض الفيديو %1$s إطار/ثانية بدل %2$s، فتبدو الحركة أقل سلاسة.</string>
+    <string name="editor_speed_pitch">يحتفظ الصوت بطبقته.</string>
+    <string name="editor_video_warning_speed">تغيير السرعة يعيد ترميز الصورة والصوت، لذا قد تفقد بعض الجودة.</string>
+    <string name="editor_video_warning_frames">لا يستطيع هذا الهاتف حفظ هذا العدد من الإطارات في الثانية، لذا تُحذف بعضها ويُعرض الفيديو بمعدل %1$s إطار/ثانية.</string>
+</resources>

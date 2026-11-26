@@ -25,6 +25,7 @@ internal object VideoExportVerifier {
     private const val TAG = "VideoEditVerify"
     private const val LOCATION_TOLERANCE = 1.5e-4
     private const val FRAME_PROBE_SIZE = 320
+    private const val BITRATE_OVERSHOOT = 1.5
     private val CONFIGURED = setOf(VideoCodecs.AAC, VideoCodecs.OPUS, VideoCodecs.VORBIS)
 
     fun verify(context: Context, file: File, probed: ProbedVideo, plan: VideoExportPlan, recipe: EditRecipe, result: ExportResult,
@@ -41,6 +42,7 @@ internal object VideoExportVerifier {
         tracks(file, probed, plan)
         timeline(file, probed, plan)
         val samples = VideoSampleCheck.check(file, plan, ran)
+        if (ran == VideoPictures.REENCODED) bitrate(samples, plan)
         if (plan.clips.isNotEmpty()) {
             VideoJoinCheck.check(context, file, probed.read, plan, recipe, samples)
         }
@@ -122,10 +124,22 @@ internal object VideoExportVerifier {
         }
     }
 
+    private fun bitrate(samples: List<WrittenSample>, plan: VideoExportPlan) {
+        val planned = plan.videoBitrate ?: return
+        val times = samples.map { it.timeUs }.sorted()
+        if (times.size < 2) return
+        val lengthUs = times.last() - times.first() + plan.outputFrameUs
+        val keys = samples.filter { it.sync }.sumOf { it.bytes }
+        val measured = samples.sumOf { it.bytes } * 8 * 1_000_000.0 / lengthUs
+        val allowed = planned * BITRATE_OVERSHOOT + keys * 8 * 1_000_000.0 / lengthUs
+        Log.i(TAG, "bitrate measured ${measured.toLong()} bps over $lengthUs us, planned $planned, allowed ${allowed.toLong()}")
+        check(measured <= allowed) { "bitrate ${measured.toLong()} bps, planned $planned" }
+    }
+
     private fun timeline(file: File, probed: ProbedVideo, plan: VideoExportPlan) {
         val spans = VideoTimeline.read(file)
         val video = spans["video"] ?: return check(false) { "no video samples" }
-        val frameUs = (probed.facts.frameDurationMs * 1000).toLong()
+        val frameUs = plan.outputFrameUs
         val tolerance = plan.durationToleranceUs
         check(video.firstUs >= 0 && video.firstUs <= plan.firstVideoUs + max(tolerance, 3 * frameUs)) { "first picture at ${video.firstUs}" }
         val endUs = plan.firstVideoUs + plan.expectedVideoDurationUs
@@ -140,8 +154,11 @@ internal object VideoExportVerifier {
             }
             check(audio.endUs <= plan.firstVideoUs + plan.rangeUs + tolerance + packet) { "sound ends at ${audio.endUs}, kept ${plan.rangeUs}" }
             val available = if (plan.clips.isNotEmpty()) plan.rangeUs
-                else probed.facts.audioDurationUs.takeIf { it > 0 }?.let { it - plan.clipStartUs } ?: plan.rangeUs
+                else probed.facts.audioDurationUs.takeIf { it > 0 }?.let { plan.outputUs(it - plan.clipStartUs) } ?: plan.rangeUs
             check(audio.endUs >= minOf(plan.rangeUs, available) - tolerance - 3 * packet) { "sound ends at ${audio.endUs}, kept ${plan.rangeUs}" }
+            if (plan.speed != VideoSpeed.NORMAL && available >= plan.rangeUs) {
+                check(abs(audio.endUs - video.endUs) <= tolerance + 2 * packet) { "sound ends at ${audio.endUs}, pictures at ${video.endUs}" }
+            }
         }
         val longest = maxOf(video.endUs, audio?.endUs ?: 0)
         val stated = MediaMetadataRetriever().let { retriever ->
@@ -159,8 +176,7 @@ internal object VideoExportVerifier {
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(file.path)
-            val frameUs = (probed.facts.frameDurationMs * 1000).toLong()
-            val last = max(0L, plan.expectedVideoDurationUs - 2 * frameUs)
+            val last = max(0L, plan.expectedVideoDurationUs - 2 * plan.outputFrameUs)
             listOf(0L, plan.expectedVideoDurationUs / 2, last).forEach { time ->
                 val frame = retriever.getScaledFrameAtTime(time, MediaMetadataRetriever.OPTION_CLOSEST, FRAME_PROBE_SIZE, FRAME_PROBE_SIZE)
                 check(frame != null) { "no frame at $time" }

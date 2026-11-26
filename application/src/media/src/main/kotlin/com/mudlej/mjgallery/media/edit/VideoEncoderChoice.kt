@@ -11,7 +11,7 @@ import androidx.media3.transformer.EncoderUtil
 import kotlin.math.max
 import kotlin.math.min
 
-internal class VideoEncoderChoice(val info: MediaCodecInfo, val bitrates: IntRange)
+internal class VideoEncoderChoice(val info: MediaCodecInfo, val bitrates: IntRange, val frameRate: Double = Double.MAX_VALUE)
 
 @OptIn(UnstableApi::class)
 internal object VideoEncoders {
@@ -25,6 +25,12 @@ internal object VideoEncoders {
                 EncoderUtil.isBitrateModeSupported(encoder, mimeType, BITRATE_MODE_VBR)
         } ?: return null
         val range = EncoderUtil.getSupportedBitrateRange(info, mimeType)
-        return VideoEncoderChoice(info, range.lower..range.upper)
+        return VideoEncoderChoice(info, range.lower..range.upper, frameRate(info, mimeType, size))
+    }
+
+    private fun frameRate(info: MediaCodecInfo, mimeType: String, size: Size): Double {
+        val video = runCatching { info.getCapabilitiesForType(mimeType).videoCapabilities }.getOrNull() ?: return Double.MAX_VALUE
+        return runCatching { video.getSupportedFrameRatesFor(size.width, size.height).upper }.getOrNull()
+            ?: video.supportedFrameRates.upper.toDouble()
     }
 }

@@ -71,7 +71,8 @@ internal class DeviceVideoSession(override val source: VideoSource) : VideoEditS
 }
 
 internal class DeviceVideoEngine(private val source: VideoSource, private val warnings: Set<EditWarning> = emptySet(),
-    private val output: String = "video/mp4", private val openFailure: EditError? = null) : VideoEditEngine {
+    private val output: String = "video/mp4", private val openFailure: EditError? = null, private val frameRate: Int? = null) :
+    VideoEditEngine {
     lateinit var session: DeviceVideoSession
 
     override fun supports(mimeType: String) = true
@@ -82,7 +83,7 @@ internal class DeviceVideoEngine(private val source: VideoSource, private val wa
         openFailure?.left() ?: DeviceVideoSession(source).also { session = it }.right()
 
     override suspend fun planSave(item: EditSubject, recipe: EditRecipe): Either<EditError, VideoSavePlan> =
-        VideoSavePlan(warnings, output, "video/x-vnd.on2.vp9", "audio/opus").right()
+        VideoSavePlan(warnings, output, "video/x-vnd.on2.vp9", "audio/opus", frameRate).right()
 
     var cancelledOutside = false
 

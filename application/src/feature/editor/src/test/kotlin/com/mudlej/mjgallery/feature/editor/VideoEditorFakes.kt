@@ -23,6 +23,7 @@ import com.mudlej.mjgallery.media.edit.PreviewPlayback
 import com.mudlej.mjgallery.media.edit.VideoSavePlan
 import com.mudlej.mjgallery.media.edit.VideoSource
 import com.mudlej.mjgallery.media.edit.VideoRange
+import com.mudlej.mjgallery.media.edit.VideoSpeed
 import com.mudlej.mjgallery.media.edit.session.EditSessionStore
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -73,6 +74,10 @@ internal class FakeVideoSession(override val source: VideoSource, private val ev
     }
 
     override fun setAudio(muted: Boolean, volume: Int) { audio += muted to volume }
+
+    val speeds = mutableListOf<VideoSpeed>()
+
+    override fun setSpeed(speed: VideoSpeed) { speeds += speed }
 
     override suspend fun shownFrameUs(): Long? = shownFrame
 

@@ -138,8 +138,7 @@ class VideoRecipeFieldsTest {
         val hash = ContentHash("2".repeat(64))
         val area = ImageRect(1f, 1f, 9f, 9f)
         for (recipe in single) {
-            val unbuilt = VideoSpeed.STEPS.filter { it != 100 }.map { recipe.copy(video = checkNotNull(recipe.video).copy(speed = VideoSpeed(it))) } +
-                listOf(
+            val unbuilt = listOf(
                     recipe.copy(tone = ToneColor(exposure = 1)),
                     recipe.copy(tone = ToneColor(tint = -1)),
                     recipe.copy(warp = EditWarp(straighten = 1)),
@@ -156,6 +155,10 @@ class VideoRecipeFieldsTest {
             }
             assertTrue(VideoExportPlanner.plan(facts, recipe, pictures = pictures).isRight())
             assertTrue(VideoExportPlanner.plan(facts, recipe.copy(finish = EditFinish(grainSeed = 5)), pictures = pictures).isRight())
+            VideoSpeed.STEPS.map { recipe.copy(video = checkNotNull(recipe.video).copy(speed = VideoSpeed(it))) }.forEach { sped ->
+                assertNull(videoRecipeRefusal(sped))
+                assertTrue(VideoExportPlanner.plan(facts, sped, pictures = pictures).isRight(), sped.toString())
+            }
         }
     }
 

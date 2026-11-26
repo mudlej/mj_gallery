@@ -32,6 +32,7 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -58,6 +59,7 @@ internal class VideoPreviewSession(
     private val rangeEnd get() = parts.last().endMs
     private var muted = false
     private var volume = VIDEO_FULL_VOLUME
+    private var speed = VideoSpeed.NORMAL
     private var parked = 0L
     private var pinned: Long? = null
     private var messages: List<PlayerMessage> = emptyList()
@@ -67,10 +69,13 @@ internal class VideoPreviewSession(
     var volumeProcessor: VolumeProcessor? = null
         private set
 
+    internal var audioChain: PreviewAudioChain? = null
+        private set
+
     private val ticker = object : Runnable {
         override fun run() {
             sample()
-            if (players.value?.isPlaying == true) main.postDelayed(this, TICK_MS)
+            if (players.value?.isPlaying == true) main.postDelayed(this, tickMs())
         }
     }
 
@@ -80,9 +85,11 @@ internal class VideoPreviewSession(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             main.removeCallbacks(ticker)
             if (isPlaying) pinned = null
-            if (isPlaying) main.postDelayed(ticker, TICK_MS)
+            if (isPlaying) main.postDelayed(ticker, tickMs())
         }
     }
+
+    private fun tickMs() = (TICK_MS / speed.factor).roundToLong().coerceIn(MIN_TICK_MS, TICK_MS)
 
     init {
         check(Looper.myLooper() == Looper.getMainLooper())
@@ -91,12 +98,15 @@ internal class VideoPreviewSession(
 
     private fun create(position: Long) {
         val processor = VolumeProcessor(boost())
-        val player = ExoPlayer.Builder(context, Renderers(context, processor)).build()
+        val chain = PreviewAudioChain(processor)
+        val player = ExoPlayer.Builder(context, Renderers(context, chain)).build()
         player.setSeekParameters(SeekParameters.EXACT)
         player.setAudioAttributes(audio, true)
         player.repeatMode = Player.REPEAT_MODE_OFF
         player.volume = level()
+        player.setPlaybackSpeed(speed.factor.toFloat())
         volumeProcessor = processor
+        audioChain = chain
         player.addListener(listener)
         shownUs = C.TIME_UNSET
         player.setVideoFrameMetadataListener(frameTimes)
@@ -132,6 +142,7 @@ internal class VideoPreviewSession(
         val player = players.value ?: return
         if (closed || !player.playWhenReady) return
         player.pause()
+        stoppedPastEndMs = player.currentPosition - rangeEnd
         val last = lastRetained()
         if (player.currentPosition != last) player.seekTo(last)
         pinned = last
@@ -146,6 +157,9 @@ internal class VideoPreviewSession(
     }
 
     internal val playerPositionMs: Long? get() = players.value?.currentPosition
+
+    internal var stoppedPastEndMs: Long? = null
+        private set
 
     private fun lastRetained() = max(parts.last().startMs, rangeEnd - ceil(source.frameDurationMs).toLong())
 
@@ -206,6 +220,12 @@ internal class VideoPreviewSession(
         this.volume = volume.coerceIn(0, VIDEO_MAX_VOLUME)
         volumeProcessor?.gain = boost()
         players.value?.volume = level()
+    }
+
+    override fun setSpeed(speed: VideoSpeed) = onMain {
+        if (this.speed == speed) return@onMain
+        this.speed = speed
+        players.value?.setPlaybackSpeed(speed.factor.toFloat())
     }
 
     private fun boost() = volumeGain(max(volume, VIDEO_FULL_VOLUME))
@@ -284,6 +304,7 @@ internal class VideoPreviewSession(
         shownUs = C.TIME_UNSET
         players.value = null
         volumeProcessor = null
+        audioChain = null
         player.release()
         state.value = PreviewPlayback(positionMs = parked)
     }
@@ -296,18 +317,19 @@ internal class VideoPreviewSession(
         }
     }
 
-    private class Renderers(context: Context, private val processor: VolumeProcessor) : DefaultRenderersFactory(context) {
+    private class Renderers(context: Context, private val chain: PreviewAudioChain) : DefaultRenderersFactory(context) {
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean,
             enableAudioOutputPlaybackParams: Boolean): AudioSink =
             DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                .setAudioProcessors(arrayOf(processor))
+                .setEnableAudioOutputPlaybackParameters(false)
+                .setAudioProcessorChain(chain)
                 .build()
     }
 
     private companion object {
         const val TICK_MS = 150L
+        const val MIN_TICK_MS = 40L
         const val SHOWN_WAIT_MS = 20L
         const val SHOWN_WAIT_STEPS = 150
     }

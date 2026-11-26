@@ -26,8 +26,6 @@ class VideoPartRefusalTest {
         val base = EditRecipe(EditCrop(0, 0, 640, 360), video = VideoEdit(listOf(VideoRange(0, 1_000), VideoRange(2_000, 3_000))))
         val frame = ImageRect(1f, 1f, 9f, 9f)
         listOf(
-            base.copy(video = checkNotNull(base.video).copy(speed = VideoSpeed(200))),
-            base.copy(video = VideoEdit(listOf(VideoRange(500, 3_000)), speed = VideoSpeed(50))),
             base.copy(tone = ToneColor(exposure = 10)),
             base.copy(warp = EditWarp(straighten = 5)),
             base.copy(detail = EditDetail(sharpness = 5)),
@@ -41,5 +39,7 @@ class VideoPartRefusalTest {
             assertEquals(emptyList<java.io.File>(), fixtures.stagedFiles())
         }
         assertTrue(core.planSave(uri, uri, base).isRight())
+        assertTrue(core.planSave(uri, uri, base.copy(video = checkNotNull(base.video).copy(speed = VideoSpeed(200)))).isRight())
+        assertTrue(core.planSave(uri, uri, base.copy(video = VideoEdit(listOf(VideoRange(500, 3_000)), speed = VideoSpeed(50)))).isRight())
     }
 }

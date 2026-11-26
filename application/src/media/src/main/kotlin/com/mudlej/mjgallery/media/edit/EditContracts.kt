@@ -104,6 +104,8 @@ enum class EditWarning {
     LOCATION_NOT_KEPT,
     TRANSPARENCY_AS_PNG,
     TRANSPARENCY_NOT_KEPT,
+    SPEED_REENCODED,
+    FRAMES_DROPPED,
 }
 
 data class StillSource(

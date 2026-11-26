@@ -7,6 +7,7 @@ import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaTile
 import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 
 const val VIDEO_FULL_VOLUME = 100
@@ -27,6 +28,10 @@ value class VideoSpeed(val hundredths: Int) {
     init {
         require(hundredths in STEPS)
     }
+
+    val factor: Double get() = hundredths / 100.0
+
+    fun outputUs(sourceUs: Long): Long = if (hundredths == 100) sourceUs else floor(sourceUs * 100.0 / hundredths).toLong()
 
     companion object {
         val STEPS = listOf(25, 50, 75, 100, 125, 150, 200, 300, 400)
@@ -59,11 +64,8 @@ data class VideoEdit(
         kept.singleOrNull() == VideoRange(0, durationMs) && !muted && volume == VIDEO_FULL_VOLUME && speed == VideoSpeed.NORMAL
 }
 
-internal fun videoRecipeRefusal(recipe: EditRecipe): EditError? {
-    val speed = recipe.video?.speed ?: VideoSpeed.NORMAL
-    return if (speed != VideoSpeed.NORMAL || !recipe.tone.isIdentity || recipe.parts.isNotEmpty()) EditError(EditFailure.UNSUPPORTED)
-    else null
-}
+internal fun videoRecipeRefusal(recipe: EditRecipe): EditError? =
+    if (!recipe.tone.isIdentity || recipe.parts.isNotEmpty()) EditError(EditFailure.UNSUPPORTED) else null
 
 fun keptRanges(parts: List<VideoRange>): List<VideoRange> = buildList {
     for (part in parts) {
@@ -72,7 +74,8 @@ fun keptRanges(parts: List<VideoRange>): List<VideoRange> = buildList {
     }
 }
 
-fun minimumTrimMs(frameDurationMs: Double): Long = max(100L, ceil(2 * frameDurationMs).toLong())
+fun minimumTrimMs(frameDurationMs: Double, speed: VideoSpeed = VideoSpeed.NORMAL): Long =
+    max(ceil(100 * speed.factor).toLong(), ceil(2 * frameDurationMs).toLong())
 
 data class VideoSource(
     val width: Int,
@@ -86,7 +89,8 @@ data class VideoSource(
 
 enum class VideoPictures { COPIED, JOINED, REENCODED }
 
-data class VideoSavePlan(val warnings: Set<EditWarning>, val mimeType: String, val videoMimeType: String, val audioMimeType: String?)
+data class VideoSavePlan(val warnings: Set<EditWarning>, val mimeType: String, val videoMimeType: String, val audioMimeType: String?,
+    val frameRate: Int? = null)
 
 fun videoFormatName(mimeType: String): String = when (mimeType.lowercase()) {
     "video/mp4" -> "MP4"
@@ -115,6 +119,8 @@ interface VideoEditSession : TrimPreview, AutoCloseable {
     fun setRange(startMs: Long, endMs: Long) = setParts(listOf(VideoRange(startMs, endMs)))
 
     fun setAudio(muted: Boolean, volume: Int)
+
+    fun setSpeed(speed: VideoSpeed) = Unit
 
     suspend fun shownFrameUs(): Long? = null
 

@@ -10,6 +10,7 @@ import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.VideoEdit
 import com.mudlej.mjgallery.media.edit.VideoSavePlan
 import com.mudlej.mjgallery.media.edit.VideoSource
+import com.mudlej.mjgallery.media.edit.VideoSpeed
 import com.mudlej.mjgallery.media.edit.minimumTrimMs
 import kotlin.math.min
 
@@ -19,6 +20,7 @@ value class VideoEditorTool(val id: String) {
         val TRIM = VideoEditorTool("trim")
         val CROP = VideoEditorTool("crop")
         val AUDIO = VideoEditorTool("audio")
+        val SPEED = VideoEditorTool("speed")
     }
 }
 
@@ -71,8 +73,16 @@ data class VideoEditorState(
     val canSave: Boolean get() = changed && load == EditorLoad.Ready && commit == EditorCommitStage.None && !preparingSave && !frameSaving
 
     val canSaveFrame: Boolean get() = load == EditorLoad.Ready && commit == EditorCommitStage.None && !preparingSave && !frameSaving
+
+    val resultLengthMs: Long? get() = trim?.let { it.speed.outputUs(it.lengthMs * 1000) / 1000 }
+
+    fun allows(speed: VideoSpeed): Boolean {
+        val source = source ?: return false
+        val minimum = source.minimumLengthMs(speed)
+        return trim?.parts?.all { it.lengthMs >= minimum } ?: false
+    }
 }
 
-internal fun VideoSource.minimumLengthMs(): Long = min(minimumTrimMs(frameDurationMs), durationMs)
+internal fun VideoSource.minimumLengthMs(speed: VideoSpeed = VideoSpeed.NORMAL): Long = min(minimumTrimMs(frameDurationMs, speed), durationMs)
 
 internal fun VideoSource.fullRecipe(): EditRecipe = EditRecipe(EditCrop(0, 0, width, height), video = VideoEdit(0, durationMs))

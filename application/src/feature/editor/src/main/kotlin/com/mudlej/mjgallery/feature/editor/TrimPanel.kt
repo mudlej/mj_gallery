@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.ltrIsolated
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.PreviewPlayback
+import com.mudlej.mjgallery.media.edit.VideoSpeed
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -73,7 +74,7 @@ import kotlin.math.roundToLong
 @OptIn(ExperimentalLayoutApi::class)
 internal fun TrimPanel(durationMs: Long, frameSize: PixelSize, trim: TrimSpan, playback: PreviewPlayback, thumbnails: List<Bitmap>?,
     endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: TrimActions, parts: TrimPartsUi? = null,
-    extra: (@Composable () -> Unit)? = null) {
+    speed: VideoSpeed = VideoSpeed.NORMAL, extra: (@Composable () -> Unit)? = null) {
     val times = rememberTrimTimeFormat()
     val duration = durationMs
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -90,7 +91,7 @@ internal fun TrimPanel(durationMs: Long, frameSize: PixelSize, trim: TrimSpan, p
                         maxLines = 1, softWrap = false)
                 }
                 Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val length = parts?.let { TrimParts.lengthMs(it.parts) } ?: trim.lengthMs
+                    val length = speed.outputUs((parts?.let { TrimParts.lengthMs(it.parts) } ?: trim.lengthMs) * 1000) / 1000
                     Text(ltrIsolated(stringResource(R.string.editor_trim_length, ltrIsolated(times.format(length)))),
                         Modifier.padding(horizontal = 8.dp).testTag("editor-trim-length"), style = numberStyle(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)

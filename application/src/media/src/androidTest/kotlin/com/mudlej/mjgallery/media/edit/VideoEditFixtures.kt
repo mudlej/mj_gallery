@@ -127,7 +127,7 @@ internal class VideoFixtures(private val context: Context) {
     private class Encoded(val format: MediaFormat, val samples: List<Sample>)
 
     class Encoding(val mime: String = MediaFormat.MIMETYPE_VIDEO_AVC, val profile: Int? = null, val colour: Boolean = false,
-        val keySeconds: Int = 1)
+        val keySeconds: Int = 1, val noise: Boolean = false)
 
     private fun encodeVideo(width: Int, height: Int, frames: Int, fps: Int, encoding: Encoding): Encoded {
         val format = MediaFormat.createVideoFormat(encoding.mime, width, height).apply {
@@ -162,7 +162,7 @@ internal class VideoFixtures(private val context: Context) {
                             codec.queueInputBuffer(input, 0, 0, next * 1_000_000L / fps, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         } else {
                             val image = checkNotNull(codec.getInputImage(input))
-                            fill(image, base, width, height, next)
+                            fill(image, base, width, height, next, encoding.noise)
                             codec.queueInputBuffer(input, 0, width * height * 3 / 2, next * 1_000_000L / fps, 0)
                         }
                         next++
@@ -218,7 +218,8 @@ internal class VideoFixtures(private val context: Context) {
         return Planes(y, u, v)
     }
 
-    private fun fill(image: android.media.Image, base: Planes, width: Int, height: Int, frame: Int) {
+    private fun fill(image: android.media.Image, base: Planes, width: Int, height: Int, frame: Int, noise: Boolean = false) {
+        var seed = frame * 7919 + 1
         val (top, bottom) = band(height)
         val planes = image.planes
         fun write(plane: android.media.Image.Plane, values: ByteArray, w: Int, h: Int, value: (Int, Int, Byte) -> Byte) {
@@ -228,7 +229,11 @@ internal class VideoFixtures(private val context: Context) {
             }
         }
         write(planes[0], base.y, width, height) { x, y, original ->
-            if (y in top until bottom) (if (bit(frame, x, width)) 235 else 16).toByte() else original
+            if (y in top until bottom) (if (bit(frame, x, width)) 235 else 16).toByte()
+            else if (noise) {
+                seed = seed * 1103515245 + 12345
+                ((original.toInt() and 0xff) + (seed ushr 16 and 63) - 32).coerceIn(16, 235).toByte()
+            } else original
         }
         write(planes[1], base.u, width / 2, height / 2) { _, y, original -> if (y * 2 in top until bottom) 128.toByte() else original }
         write(planes[2], base.v, width / 2, height / 2) { _, y, original -> if (y * 2 in top until bottom) 128.toByte() else original }

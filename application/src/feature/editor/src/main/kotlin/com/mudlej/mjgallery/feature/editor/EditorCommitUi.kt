@@ -39,7 +39,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalContext
+import java.text.NumberFormat
+import java.util.Locale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -215,7 +218,8 @@ private fun EditorCommitSheet(facts: SaveFacts, actions: CommitActions) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(warning.text(facts.video), facts.named(warning)), Modifier.testTag("editor-warning-${warning.name}"),
+                        Text(stringResource(warning.text(facts.video), facts.named(warning, LocalResources.current.configuration.locales[0])),
+                            Modifier.testTag("editor-warning-${warning.name}"),
                             style = MaterialTheme.typography.bodyMedium)
                         if (warning == EditWarning.LOCATION_NOT_READABLE) {
                             Text(stringResource(if (facts.video) R.string.editor_video_location_message
@@ -307,7 +311,8 @@ private fun EditorFailureDialog(stage: EditorCommitStage.Failed, video: Boolean,
         })
 }
 
-private fun SaveFacts.named(warning: EditWarning): String {
+private fun SaveFacts.named(warning: EditWarning, locale: Locale): String {
+    if (warning == EditWarning.FRAMES_DROPPED) return ltrIsolated(NumberFormat.getIntegerInstance(locale).format(output?.frameRate ?: 0))
     val mimeType = when (warning) {
         EditWarning.FORMAT_CONVERSION -> output?.mimeType
         EditWarning.VIDEO_REENCODED -> output?.videoMimeType
@@ -334,6 +339,8 @@ internal fun EditWarning.text(video: Boolean = false): Int = when (this) {
     EditWarning.LOCATION_NOT_KEPT -> R.string.editor_video_warning_location_lost
     EditWarning.TRANSPARENCY_AS_PNG -> R.string.editor_warning_transparency_png
     EditWarning.TRANSPARENCY_NOT_KEPT -> R.string.editor_warning_transparency_lost
+    EditWarning.SPEED_REENCODED -> R.string.editor_video_warning_speed
+    EditWarning.FRAMES_DROPPED -> R.string.editor_video_warning_frames
 }
 
 private fun EditFailure.text(video: Boolean): Int = when (this) {
