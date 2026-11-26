@@ -4,27 +4,41 @@ import android.content.ClipData
 import android.os.Build
 import android.os.PersistableBundle
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -49,6 +63,10 @@ fun withoutBidiControls(text: String): String = text.filterNot {
 
 data class MjDetail(val label: String, val value: String?, val ltr: Boolean = false)
 
+private val DetailsMargin = 16.dp
+private val DetailsOuter = 28.dp
+private val DetailsInner = 8.dp
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MjDetailsSheet(
@@ -61,36 +79,86 @@ fun MjDetailsSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             Text(title, style = MaterialTheme.typography.headlineSmallEmphasized,
-                modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 8.dp).semantics { heading() })
+                modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 4.dp).semantics { heading() })
             content()
         }
     }
 }
 
 @Composable
-fun MjDetailsSection(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().padding(top = 12.dp)) {
-        Text(title, style = MaterialTheme.typography.labelLargeEmphasized, color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp).semantics { heading() })
+fun MjDetailsSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(MjGroupRowGap)) {
+        Row(Modifier.padding(horizontal = 24.dp).padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary)
+            Text(title, style = MaterialTheme.typography.titleSmallEmphasized, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics { heading() })
+        }
         content()
     }
 }
 
 @Composable
-fun MjDetailsSection(title: String, rows: List<MjDetail>, modifier: Modifier = Modifier) {
+fun MjDetailsSection(title: String, rows: List<MjDetail>, modifier: Modifier = Modifier, icon: ImageVector? = null) {
     val shown = rows.filter { !it.value.isNullOrBlank() }
     if (shown.isEmpty()) return
-    MjDetailsSection(title, modifier) {
-        shown.forEach { MjDetailsRow(it.label, it.value, ltr = it.ltr) }
+    val lines = detailLines(shown, pairs = LocalDensity.current.fontScale <= 1.3f)
+    MjDetailsSection(title, modifier, icon) {
+        lines.forEachIndexed { line, cells ->
+            Row(Modifier.padding(horizontal = DetailsMargin).fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(MjGroupRowGap)) {
+                cells.forEachIndexed { index, cell ->
+                    val top = line == 0
+                    val bottom = line == lines.lastIndex
+                    val start = index == 0
+                    val end = index == cells.lastIndex
+                    DetailsCell(cell.label, cell.value.orEmpty(), cell.ltr, RoundedCornerShape(
+                        topStart = if (top && start) DetailsOuter else DetailsInner,
+                        topEnd = if (top && end) DetailsOuter else DetailsInner,
+                        bottomEnd = if (bottom && end) DetailsOuter else DetailsInner,
+                        bottomStart = if (bottom && start) DetailsOuter else DetailsInner,
+                    ), Modifier.weight(1f).fillMaxHeight())
+                }
+            }
+        }
+    }
+}
+
+private fun MjDetail.short(): Boolean = label.length <= 16 && withoutBidiControls(value.orEmpty()).length <= 16
+
+internal fun detailLines(rows: List<MjDetail>, pairs: Boolean): List<List<MjDetail>> = buildList {
+    var index = 0
+    while (index < rows.size) {
+        val pair = pairs && index + 1 < rows.size && rows[index].short() && rows[index + 1].short()
+        add(if (pair) listOf(rows[index], rows[index + 1]) else listOf(rows[index]))
+        index += if (pair) 2 else 1
     }
 }
 
 @Composable
-fun MjDetailsRow(label: String, value: String?, modifier: Modifier = Modifier, ltr: Boolean = false) {
+fun MjDetailsRow(
+    label: String,
+    value: String?,
+    modifier: Modifier = Modifier,
+    ltr: Boolean = false,
+    position: MjGroupPosition = MjGroupPosition.SINGLE,
+) {
     if (value.isNullOrBlank()) return
+    DetailsCell(label, value, ltr, position.shape(), modifier.padding(horizontal = DetailsMargin).fillMaxWidth())
+}
+
+@Composable
+private fun DetailsCell(label: String, value: String, ltr: Boolean, shape: Shape, modifier: Modifier) {
     val clipboard = LocalClipboard.current
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
@@ -105,13 +173,17 @@ fun MjDetailsRow(label: String, value: String?, modifier: Modifier = Modifier, l
         }
         Unit
     }
-    Column(modifier.fillMaxWidth().heightIn(min = 48.dp)
+    Column(modifier.heightIn(min = 56.dp)
+        .clip(shape)
+        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
         .pointerInput(value) { detectTapGestures(onLongPress = { copy() }) }
         .semantics(mergeDescendants = true) {
             customActions = listOf(CustomAccessibilityAction(copyLabel) { copy(); true })
         }
-        .padding(horizontal = 24.dp, vertical = 6.dp)) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(if (ltr) ltrSegmentsIsolated(value) else value, style = MaterialTheme.typography.bodyLarge)
+        .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (ltr) ltrSegmentsIsolated(value) else value, style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface)
     }
 }

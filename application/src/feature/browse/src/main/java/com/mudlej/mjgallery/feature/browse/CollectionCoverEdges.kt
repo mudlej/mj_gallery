@@ -13,7 +13,7 @@ internal fun albumsGridConfiguration(configured: MediaGridConfiguration, widthDp
 
 internal const val ALBUM_GRID_SIDE_PADDING_DP = 16
 internal const val ALBUM_GRID_GAP_DP = 12
-internal const val ALBUM_GRID_ROW_GAP_DP = 16
+internal const val ALBUM_GRID_ROW_GAP_DP = 12
 internal const val ALBUM_COVER_ASPECT_RATIO = 1f
 
 internal fun folderCoverEdgePx(density: Float): Int = (64 * density).roundToInt()

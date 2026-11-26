@@ -147,7 +147,7 @@ class CollectionPrefetchInstalledTest {
                 device.pressBack()
                 device.waitForIdle()
                 scrollAndCheck("Albums", "Pictures/$prefix/") { card ->
-                    if (card.height() <= card.width()) null else android.graphics.Point(card.centerX(), card.top + card.width() / 2)
+                    if (card.height() * 10 < card.width() * 9) null else android.graphics.Point(card.centerX(), card.top + card.width() / 3)
                 }
                 root("Folders")
                 open("Pictures")

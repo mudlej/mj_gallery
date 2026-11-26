@@ -1,5 +1,7 @@
 package com.mudlej.mjgallery.feature.memories
 
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,7 +82,7 @@ fun MemoriesScreen(
                         contentDescription = stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
                         onClick = onOpenSettings,
                     )
-                    MjOverflowMenu(listOf(MjOverflowItem(chooseAlbums, onClick = onChooseAlbums)), inTopAppBar = true)
+                    MjOverflowMenu(listOf(MjOverflowItem(chooseAlbums, icon = Icons.Rounded.PhotoLibrary, onClick = onChooseAlbums)), inTopAppBar = true)
                 },
             )
         },

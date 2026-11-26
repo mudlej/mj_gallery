@@ -1,5 +1,10 @@
 package com.mudlej.mjgallery.feature.browse
 
+import androidx.compose.material.icons.rounded.Deselect
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.Icons
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -136,10 +141,10 @@ internal fun TrashScreen(
                 if (selection.active) TrashSelectionBar(selection, populated, onClearSelection, onRetrySelection, onSelectAll)
                 else {
                     val overflow = listOf(
-                        MjOverflowItem(stringResource(R.string.browse_trash_select_all), populated, onSelectAll),
+                        MjOverflowItem(stringResource(R.string.browse_trash_select_all), populated, Icons.Rounded.SelectAll, onClick = onSelectAll),
                         MjOverflowItem(stringResource(if (presentation.query.isEmpty()) R.string.browse_trash_empty_trash
-                            else R.string.browse_trash_delete_matches_description), populated, onEmptyTrash),
-                        MjOverflowItem(stringResource(com.mudlej.mjgallery.design.R.string.design_settings), onClick = onOpenSettings),
+                            else R.string.browse_trash_delete_matches_description), populated, Icons.Rounded.DeleteForever, destructive = true, onClick = onEmptyTrash),
+                        MjOverflowItem(stringResource(com.mudlej.mjgallery.design.R.string.design_settings), icon = Icons.Rounded.Settings, onClick = onOpenSettings),
                     )
                     if (searching) TrashSearchBar(presentation, overflow, closeSearch, onSearch, onSort)
                     else MjTopAppBar(title, collapsed = headerScroll::collapsed, actions = {
@@ -258,8 +263,8 @@ private fun TrashSelectionBar(state: MediaSelectionState, populated: Boolean, on
         }, actions = {
             if (state.failed) MjTopAppBarIconButton(MjIconGlyph.REFRESH, stringResource(R.string.browse_timeline_retry), onRetry)
             MjOverflowMenu(listOf(
-                MjOverflowItem(stringResource(R.string.browse_trash_select_all), populated, onSelectAll),
-                MjOverflowItem(stringResource(R.string.browse_trash_deselect_all), onClick = onClear),
+                MjOverflowItem(stringResource(R.string.browse_trash_select_all), populated, Icons.Rounded.SelectAll, onClick = onSelectAll),
+                MjOverflowItem(stringResource(R.string.browse_trash_deselect_all), icon = Icons.Rounded.Deselect, onClick = onClear),
             ), Modifier.testTag("trash-selection-overflow"), inTopAppBar = true)
         })
 }

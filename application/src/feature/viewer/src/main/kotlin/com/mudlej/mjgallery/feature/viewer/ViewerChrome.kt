@@ -1,5 +1,8 @@
 package com.mudlej.mjgallery.feature.viewer
 
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.ContentCopy
 import android.text.BidiFormatter
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -84,7 +87,8 @@ internal fun BoxScope.ViewerChrome(
     onClose: () -> Unit,
     onCommand: (ViewerCommand) -> Unit,
 ) {
-    val menu = commands.menu.map { command -> MjOverflowItem(command.label(), actionable) { onCommand(command) } }
+    val menu = commands.menu.map { command -> MjOverflowItem(command.label(), actionable, command.icon(),
+        command == ViewerCommand.DELETE_FOREVER || command == ViewerCommand.TRASH) { onCommand(command) } }
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         Row(Modifier.fillMaxWidth().align(Alignment.TopCenter).testTag("viewer-title")
             .titleScrim(TITLE_FADE)
@@ -146,7 +150,9 @@ private fun ViewerCommand.icon(): ImageVector? = when (this) {
     ViewerCommand.RESTORE -> Icons.Rounded.Restore
     ViewerCommand.DELETE_FOREVER -> Icons.Rounded.DeleteForever
     ViewerCommand.UNHIDE -> Icons.Rounded.Visibility
-    ViewerCommand.COPY, ViewerCommand.MOVE, ViewerCommand.HIDE -> null
+    ViewerCommand.COPY -> Icons.Rounded.ContentCopy
+    ViewerCommand.MOVE -> Icons.AutoMirrored.Rounded.DriveFileMove
+    ViewerCommand.HIDE -> Icons.Rounded.VisibilityOff
 }
 
 @Composable

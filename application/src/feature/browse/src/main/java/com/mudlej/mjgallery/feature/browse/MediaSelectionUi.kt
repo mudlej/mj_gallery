@@ -1,5 +1,10 @@
 package com.mudlej.mjgallery.feature.browse
 
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.Icons
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -88,19 +93,19 @@ internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, 
             val enabled = state.active && state.verified
             val overflow = buildList {
                 if (onTransfer != null) {
-                    add(MjOverflowItem(stringResource(R.string.browse_transfer_copy), enabled) {
+                    add(MjOverflowItem(stringResource(R.string.browse_transfer_copy), enabled, Icons.Rounded.ContentCopy) {
                         onTransfer(TransferKind.COPY, state.items.values.toList(), onClear)
                     })
-                    add(MjOverflowItem(stringResource(R.string.browse_transfer_move), enabled) {
+                    add(MjOverflowItem(stringResource(R.string.browse_transfer_move), enabled, Icons.AutoMirrored.Rounded.DriveFileMove) {
                         onTransfer(TransferKind.MOVE, state.items.values.toList(), onClear)
                     })
                 }
-                if (onHide != null) add(MjOverflowItem(stringResource(R.string.browse_hide), enabled) {
+                if (onHide != null) add(MjOverflowItem(stringResource(R.string.browse_hide), enabled, Icons.Rounded.VisibilityOff) {
                     onHide(state.items.values.toList(), onClear)
                 })
                 if (onDetails != null) {
                     val target = state.detailsTarget()
-                    add(MjOverflowItem(stringResource(R.string.browse_details), target != null) { target?.let(onDetails) })
+                    add(MjOverflowItem(stringResource(R.string.browse_details), target != null, Icons.Rounded.Info) { target?.let(onDetails) })
                 }
             }
             if (overflow.isNotEmpty()) MjOverflowMenu(overflow, inTopAppBar = true)

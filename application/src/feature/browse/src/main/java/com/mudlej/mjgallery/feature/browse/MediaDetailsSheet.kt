@@ -1,5 +1,13 @@
 package com.mudlej.mjgallery.feature.browse
 
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.Icons
 import android.Manifest
 import android.provider.MediaStore
 import android.text.BidiFormatter
@@ -77,7 +85,7 @@ private fun MediaDetailsSections(details: MediaDetails, primaryVolume: Boolean, 
     val dateTimes = rememberDetailsDateTimeFormat()
     val bidi = BidiFormatter.getInstance(locale)
     val file = details.file
-    MjDetailsSection(stringResource(R.string.browse_details_section_file), listOf(
+    MjDetailsSection(stringResource(R.string.browse_details_section_file), icon = Icons.AutoMirrored.Rounded.InsertDriveFile, rows = listOf(
         MjDetail(stringResource(R.string.browse_details_name), bidi.unicodeWrap(file.name)),
         MjDetail(stringResource(R.string.browse_details_folder), file.relativePath?.let(::folderText), ltr = true),
         MjDetail(stringResource(R.string.browse_details_storage), if (primaryVolume) stringResource(R.string.browse_details_storage_internal)
@@ -89,7 +97,7 @@ private fun MediaDetailsSections(details: MediaDetails, primaryVolume: Boolean, 
         }),
     ))
     details.image?.let { image ->
-        MjDetailsSection(stringResource(R.string.browse_details_section_image), listOf(
+        MjDetailsSection(stringResource(R.string.browse_details_section_image), icon = Icons.Rounded.Image, rows = listOf(
             MjDetail(stringResource(R.string.browse_details_resolution), resolution(image.width, image.height, integers), ltr = true),
             MjDetail(stringResource(R.string.browse_details_megapixels), image.width?.let { w -> image.height?.let { h ->
                 detailNumber(w.toLong() * h / 1_000_000.0, locale, 1) } }),
@@ -97,7 +105,7 @@ private fun MediaDetailsSections(details: MediaDetails, primaryVolume: Boolean, 
         ))
     }
     details.video?.let { video ->
-        MjDetailsSection(stringResource(R.string.browse_details_section_video), listOf(
+        MjDetailsSection(stringResource(R.string.browse_details_section_video), icon = Icons.Rounded.Videocam, rows = listOf(
             MjDetail(stringResource(R.string.browse_details_duration), video.durationMillis?.let {
                 DateUtils.formatElapsedTime(it / 1_000L) }, ltr = true),
             MjDetail(stringResource(R.string.browse_details_resolution), resolution(video.width, video.height, integers), ltr = true),
@@ -119,7 +127,7 @@ private fun MediaDetailsSections(details: MediaDetails, primaryVolume: Boolean, 
         ))
     }
     val dates = details.dates
-    MjDetailsSection(stringResource(R.string.browse_details_section_dates), listOf(
+    MjDetailsSection(stringResource(R.string.browse_details_section_dates), icon = Icons.Rounded.Event, rows = listOf(
         MjDetail(stringResource(R.string.browse_details_taken), dates.taken?.let {
             val (time, offset) = takenText(it, dateTimes)
             if (offset == null) time else stringResource(R.string.browse_details_taken_offset, time, ltrIsolated(offset))
@@ -128,7 +136,7 @@ private fun MediaDetailsSections(details: MediaDetails, primaryVolume: Boolean, 
         MjDetail(stringResource(R.string.browse_details_modified), dates.modifiedMillis?.let { dateTimeText(it, dateTimes, zone) }),
     ))
     details.camera?.let { camera ->
-        MjDetailsSection(stringResource(R.string.browse_details_section_camera), listOf(
+        MjDetailsSection(stringResource(R.string.browse_details_section_camera), icon = Icons.Rounded.PhotoCamera, rows = listOf(
             MjDetail(stringResource(R.string.browse_details_device), cameraName(camera.make, camera.model)?.let(bidi::unicodeWrap)),
             MjDetail(stringResource(R.string.browse_details_lens), camera.lens?.let(bidi::unicodeWrap)),
             MjDetail(stringResource(R.string.browse_details_aperture), camera.fNumber?.let {
@@ -144,11 +152,11 @@ private fun MediaDetailsSections(details: MediaDetails, primaryVolume: Boolean, 
         ))
     }
     when (val location = details.location) {
-        is LocationDetails.Coordinates -> MjDetailsSection(stringResource(R.string.browse_details_section_location), listOf(
+        is LocationDetails.Coordinates -> MjDetailsSection(stringResource(R.string.browse_details_section_location), icon = Icons.Rounded.Place, rows = listOf(
             MjDetail(stringResource(R.string.browse_details_coordinates), coordinatesText(location.latitude, location.longitude, locale), ltr = true),
         ))
-        LocationDetails.PermissionNeeded -> MjDetailsSection(stringResource(R.string.browse_details_section_location)) {
-            TextButton(onClick = onAllowLocation, modifier = Modifier.padding(horizontal = 12.dp)) {
+        LocationDetails.PermissionNeeded -> MjDetailsSection(stringResource(R.string.browse_details_section_location), icon = Icons.Rounded.Place) {
+            FilledTonalButton(onClick = onAllowLocation, modifier = Modifier.padding(horizontal = 16.dp)) {
                 Text(stringResource(R.string.browse_details_location_allow))
             }
         }

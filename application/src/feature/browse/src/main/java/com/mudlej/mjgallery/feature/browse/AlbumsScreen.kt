@@ -1,5 +1,16 @@
 package com.mudlej.mjgallery.feature.browse
 
+import com.mudlej.mjgallery.design.MjOverlayPill
+import com.mudlej.mjgallery.design.MjMediaOverlay
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.Icons
 import android.text.BidiFormatter
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.height
@@ -340,14 +351,6 @@ private fun AlbumsGrid(
                 placementAcknowledged && !content.catalogOutdated, prefetch, onWarmupAlbumPage)
         }
         val names = resolvedAlbumDisplayNames(content.nameCollisions)
-        val nameStyle = albumNameStyle()
-        val textMeasurer = rememberTextMeasurer()
-        val bidi = BidiFormatter.getInstance(LocalConfiguration.current.locales[0])
-        val labelWidthPx = with(density) {
-            (constraints.maxWidth - ALBUM_GRID_SIDE_PADDING_DP.dp.roundToPx() * 2 -
-                ALBUM_GRID_GAP_DP.dp.roundToPx() * (columns - 1)) / columns - 2 * AlbumLabelInset.roundToPx()
-        }.coerceAtLeast(1)
-        val laidOutLines = remember(labelWidthPx, nameStyle) { mutableStateMapOf<AlbumId, Int>() }
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
@@ -365,18 +368,6 @@ private fun AlbumsGrid(
                 count = pageValues.size,
                 key = { index -> pageValues.getOrNull(index)?.item?.summary?.id?.stableKey() ?: "album:$index" },
             ) { index ->
-                val rowNames = (index - index % columns).let { start ->
-                    pageValues.subList(start.coerceAtMost(pageValues.size), (start + columns).coerceAtMost(pageValues.size))
-                }.map { it.item.summary.id.let { id -> id to (names[id] ?: bidi.unicodeWrap(id.ordinaryDisplayName())) } }
-                val measuredLines = remember(rowNames, labelWidthPx, nameStyle, textMeasurer) {
-                    rowNames.map { (_, name) ->
-                        textMeasurer.measure(name, nameStyle, maxLines = 2,
-                            constraints = Constraints(maxWidth = labelWidthPx)).lineCount
-                    }
-                }
-                val nameLines = rowNames.indices.maxOfOrNull { i ->
-                    laidOutLines[rowNames[i].first] ?: measuredLines[i]
-                } ?: 1
                 val value = if (usingSeed || content.catalogOutdated || items.loadState.refresh is LoadState.Error) pageValues.getOrNull(index)
                     else pageValues.getOrNull(index).let { seed ->
                         items.liveOr(index, seed) { it.item.summary.id == seed?.item?.summary?.id }
@@ -391,18 +382,13 @@ private fun AlbumsGrid(
                         layout,
                         coverPreview,
                         content.visibility,
-                        nameLines,
-                        onNameLines = { laidOutLines[value.item.summary.id] = it },
                         listPosition = groupPosition(index, pageValues.size),
                         onDetails = onAlbumDetails,
                         onHide = onHideAlbum,
                     )
                 } else if (layout == CollectionLayout.GRID) {
-                    Column(verticalArrangement = Arrangement.spacedBy(AlbumLabelGap)) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(ALBUM_COVER_ASPECT_RATIO).clip(AlbumCoverShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow))
-                        AlbumCardLabel("", "", nameLines)
-                    }
+                    Box(Modifier.fillMaxWidth().aspectRatio(ALBUM_COVER_ASPECT_RATIO).clip(AlbumCoverShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow))
                 } else {
                     Box(Modifier.fillMaxWidth().height(80.dp))
                 }
@@ -421,8 +407,6 @@ private fun AlbumCard(
     layout: CollectionLayout,
     coverPreview: CollectionCoverPreview?,
     authority: com.mudlej.mjgallery.library.LibraryVisibility?,
-    nameLines: Int,
-    onNameLines: (Int) -> Unit,
     listPosition: GroupPosition,
     onDetails: (AlbumId, String) -> Unit,
     onHide: ((AlbumId, String, Int) -> Unit)?,
@@ -436,9 +420,9 @@ private fun AlbumCard(
         options = true
     }
     val optionItems = listOfNotNull(
-        MjOverflowItem(stringResource(R.string.browse_details)) { onDetails(item.summary.id, name) },
+        MjOverflowItem(stringResource(R.string.browse_details), icon = Icons.Rounded.Info) { onDetails(item.summary.id, name) },
         onHide?.let { hide ->
-            MjOverflowItem(stringResource(R.string.browse_hide_album)) { hide(item.summary.id, name, item.summary.itemCount) }
+            MjOverflowItem(stringResource(R.string.browse_hide_album), icon = Icons.Rounded.VisibilityOff) { hide(item.summary.id, name, item.summary.itemCount) }
         },
     )
     val count = NumberFormat.getIntegerInstance(locale).format(item.summary.itemCount)
@@ -467,53 +451,46 @@ private fun AlbumCard(
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed) 0.96f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "press")
     MjAnchoredMenu(options, { options = false }, optionItems) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .aspectRatio(ALBUM_COVER_ASPECT_RATIO)
                 .graphicsLayer {
                     scaleX = press
                     scaleY = press
                 }
                 .clip(AlbumCoverShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .combinedClickable(interaction, LocalIndication.current, role = Role.Button, onLongClickLabel = optionsLabel,
                     onLongClick = showOptions) {
                     onOpenAlbum(item.summary.id)
                 }
                 .focusable()
                 .semantics(mergeDescendants = true) { contentDescription = description },
-            verticalArrangement = Arrangement.spacedBy(AlbumLabelGap),
         ) {
-            Box(Modifier.fillMaxWidth().aspectRatio(ALBUM_COVER_ASPECT_RATIO).clip(AlbumCoverShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-                stablePreview(
-                    item.summary.cover,
-                    description,
-                    stringResource(R.string.browse_timeline_preview_unavailable),
-                    tileEdgePx,
-                    Modifier.fillMaxSize(),
-                )
-            }
-            AlbumCardLabel(name, countText, nameLines, onNameLines)
+            stablePreview(
+                item.summary.cover,
+                description,
+                stringResource(R.string.browse_timeline_preview_unavailable),
+                tileEdgePx,
+                Modifier.fillMaxSize(),
+            )
+            Box(Modifier.matchParentSize().drawWithCache {
+                val top = size.height * AlbumScrimStart
+                val scrim = Brush.verticalGradient(listOf(Color.Transparent, AlbumScrim), startY = top, endY = size.height)
+                onDrawBehind { drawRect(scrim, topLeft = Offset(0f, top), size = Size(size.width, size.height - top)) }
+            })
+            MjOverlayPill(countText, Modifier.align(Alignment.TopEnd).padding(12.dp))
+            Text(name, style = MaterialTheme.typography.titleMediumEmphasized, color = MjMediaOverlay.content,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 16.dp))
         }
     }
 }
 
 private val AlbumCoverShape = RoundedCornerShape(MjCorners.cover)
-private val AlbumLabelGap = 10.dp
-private val AlbumLabelInset = 6.dp
-
-@Composable
-private fun albumNameStyle() = MaterialTheme.typography.titleMediumEmphasized
-
-@Composable
-private fun AlbumCardLabel(name: String, countText: String, nameLines: Int, onNameLines: (Int) -> Unit = {}) {
-    Column(Modifier.padding(start = AlbumLabelInset, end = AlbumLabelInset, bottom = 4.dp)) {
-        Text(name, style = albumNameStyle(), minLines = nameLines, maxLines = 2,
-            overflow = TextOverflow.Ellipsis, onTextLayout = { onNameLines(it.lineCount) })
-        Text(countText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
+private val AlbumScrim = Color.Black.copy(alpha = 0.62f)
+private const val AlbumScrimStart = 0.45f
 
 internal fun AlbumId.displayName(): String = ordinaryDisplayName()
 
