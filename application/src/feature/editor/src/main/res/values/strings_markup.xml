@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="editor_tool_markup">Markup</string>
-    <string name="editor_mark_select">Select</string>
     <string name="editor_mark_pen">Pen</string>
     <string name="editor_mark_highlighter">Highlighter</string>
     <string name="editor_mark_line">Line</string>
@@ -21,12 +20,15 @@
     <string name="editor_colour_blue">Blue</string>
     <string name="editor_colour_purple">Purple</string>
     <string name="editor_mark_add">Add %1$s</string>
-    <string name="editor_mark_draw_hint">Draw on the photo with one finger</string>
+    <string name="editor_mark_draw_hint">Draw with one finger</string>
+    <string name="editor_mark_drag_hint">Drag to draw</string>
+    <string name="editor_mark_text_hint">Tap the photo to add text</string>
     <string name="editor_mark_items">Items</string>
     <string name="editor_mark_items_empty">Nothing is drawn yet</string>
     <string name="editor_mark_item">%1$s %2$s</string>
     <string name="editor_mark_item_text">%1$s: %2$s</string>
     <string name="editor_mark_done">Done</string>
+    <string name="editor_mark_place">Move and resize</string>
     <string name="editor_mark_delete">Delete</string>
     <string name="editor_mark_forward">Bring forward</string>
     <string name="editor_mark_backward">Send backward</string>
@@ -46,13 +48,12 @@
     <string name="editor_mark_larger">Larger</string>
     <string name="editor_mark_overlay">Markup on the photo</string>
     <string name="editor_mark_not_kept">The drawing could not be kept. Try again.</string>
-    <string name="editor_text_title">Text</string>
     <string name="editor_text_field">Text</string>
     <string name="editor_text_font">Font</string>
     <string name="editor_text_look">Style</string>
     <string name="editor_text_align">Alignment</string>
     <string name="editor_text_plain">Plain</string>
-    <string name="editor_text_plate">Plate</string>
+    <string name="editor_text_plate">Background</string>
     <string name="editor_text_outline">Outline</string>
     <string name="editor_text_start">Start</string>
     <string name="editor_text_center">Centre</string>

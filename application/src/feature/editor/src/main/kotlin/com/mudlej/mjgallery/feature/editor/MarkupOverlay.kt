@@ -44,6 +44,7 @@ import com.mudlej.mjgallery.media.edit.PlanePoint
 import com.mudlej.mjgallery.media.edit.ShapeMark
 import com.mudlej.mjgallery.media.edit.StrokeMark
 import com.mudlej.mjgallery.media.edit.StrokePoints
+import com.mudlej.mjgallery.media.edit.TextMark
 import kotlin.math.max
 import kotlin.math.min
 
@@ -56,6 +57,9 @@ internal class MarkScreen(val fit: PreviewFit, val view: MarkView) {
     }
 
     fun scale(at: PlanePoint): Float = fit.scale / view.sourceScale(at).toFloat()
+
+    fun handles(mark: MarkItem, box: ImageRect): List<Offset> = if (mark !is LineMark) corners(box) else
+        listOf(toScreen(mark.start.x.toDouble(), mark.start.y.toDouble()), toScreen(mark.end.x.toDouble(), mark.end.y.toDouble()))
 
     fun corners(box: ImageRect): List<Offset> = listOf(toScreen(box.left.toDouble(), box.top.toDouble()),
         toScreen(box.right.toDouble(), box.top.toDouble()), toScreen(box.right.toDouble(), box.bottom.toDouble()),
@@ -133,6 +137,13 @@ internal fun MarkupOverlay(markup: MarkupState, display: PixelSize, crop: EditCr
                 }
             }
             val box = selected?.let(markup::box) ?: return@Canvas
+            if (selected is LineMark) {
+                for (end in screen.handles(selected, box)) {
+                    drawCircle(Color.Black, 9.dp.toPx(), end, style = Stroke(5.dp.toPx()))
+                    drawCircle(Color.White, 9.dp.toPx(), end, style = Stroke(2.5.dp.toPx()))
+                }
+                return@Canvas
+            }
             val corners = screen.corners(box)
             val outline = Path().apply {
                 moveTo(corners[0].x, corners[0].y)
@@ -158,10 +169,16 @@ private suspend fun PointerInputScope.markupGestures(markup: () -> MarkupState, 
     val start = s.toSource(down.position) ?: return@awaitEachGesture
     val selected = m.selected
     val box = selected?.let(m::box)
+    val scale = s.scale(start)
+    val held = if (selected == null || box == null) -1 else s.handles(selected, box).indexOfFirst { (it - down.position).getDistance() <= handle }
+    val onBody = when {
+        box == null -> false
+        selected is LineMark -> MarkupEdits.hit(m.recipe.copy(marks = listOf(selected)), m.picture, start, (handle / scale).toDouble()) { null } != null
+        else -> start.x in box.left..box.right && start.y in box.top..box.bottom
+    }
     val gesture = when {
-        box != null && s.corners(box).indexOfFirst { (it - down.position).getDistance() <= handle }.let { it >= 0 } ->
-            Gesture.Resize(s.corners(box).indexOfFirst { (it - down.position).getDistance() <= handle })
-        box != null && start.x in box.left..box.right && start.y in box.top..box.bottom -> Gesture.Move
+        held >= 0 -> Gesture.Resize(held)
+        onBody -> Gesture.Move
         m.mode.freehand -> Gesture.Draw
         m.mode.dragged -> Gesture.Shape
         else -> Gesture.Tap
@@ -169,7 +186,6 @@ private suspend fun PointerInputScope.markupGestures(markup: () -> MarkupState, 
     if (gesture == Gesture.Draw || gesture == Gesture.Shape) m.selectedId = null
     val screenPoints = mutableListOf(down.position)
     val sourcePoints = mutableListOf(ImagePoint(start.x.toFloat(), start.y.toFloat()))
-    val scale = s.scale(start)
     val width = m.width.of(m.mode)
     val strokeScreen = MarkLayout.widthPixels(width, m.picture) * scale
     val colour = Color(m.colour.argb)
@@ -188,7 +204,10 @@ private suspend fun PointerInputScope.markupGestures(markup: () -> MarkupState, 
         val point = s.toSource(at) ?: return
         last = point
         when (gesture) {
-            is Gesture.Resize -> {
+            is Gesture.Resize -> if (selected is LineMark) {
+                val end = ImagePoint(point.x.toFloat(), point.y.toFloat())
+                m.model.change { MarkupEdits.replaced(it, if (gesture.corner == 0) selected.copy(start = end) else selected.copy(end = end)) }
+            } else {
                 val from = box ?: return
                 val fixed = when (gesture.corner) {
                     0 -> PlanePoint(from.right.toDouble(), from.bottom.toDouble())
@@ -235,13 +254,19 @@ private suspend fun PointerInputScope.markupGestures(markup: () -> MarkupState, 
         }
     }
     onLive(null)
+    val tapped = if (moved || cancelled) null else {
+        MarkupEdits.hit(m.recipe, m.picture, start, (handle / scale).toDouble()) { m.texts.extent(it) }?.takeUnless { m.mode.freehand && it is StrokeMark }
+    }
     when {
         cancelled -> if (gesture is Gesture.Resize || gesture == Gesture.Move) {
             m.model.change { MarkupEdits.replaced(it, checkNotNull(selected)) }
             m.model.finishChange()
         }
-        gesture is Gesture.Resize || gesture == Gesture.Move -> if (moved) m.model.finishChange()
-        gesture == Gesture.Draw -> {
+        gesture is Gesture.Resize || gesture == Gesture.Move -> when {
+            moved -> m.model.finishChange()
+            gesture == Gesture.Move && selected is TextMark -> m.text.open(selected, m.texts.bodies[selected.body]?.text.orEmpty())
+        }
+        gesture == Gesture.Draw && (moved || tapped == null && selected == null) -> {
             val spacing = (0.75f / scale).coerceAtLeast(0.25f)
             val points = MarkupEdits.thinned(sourcePoints, spacing).take(StrokePoints.MAX_POINTS)
             val drawn = LiveMark(listOf(screenPoints.toList() to false), colour, strokeScreen, alpha)
@@ -262,12 +287,9 @@ private suspend fun PointerInputScope.markupGestures(markup: () -> MarkupState, 
                 drawn.id = m.add { id -> if (mark is LineMark) mark.copy(id = id) else (mark as ShapeMark).copy(id = id) }
             }
         }
-        else -> {
-            val reach = handle / scale
-            val hit = MarkupEdits.hit(m.recipe, m.picture, start, reach.toDouble()) { m.texts.extent(it) }
-            m.selectedId = hit?.id
-            if (hit == null && m.mode == MarkupMode.TEXT) m.text.open(null)
-        }
+        tapped != null -> m.selectedId = tapped.id
+        selected != null -> m.selectedId = null
+        m.mode == MarkupMode.TEXT -> m.text.open(null, at = sourcePoints.first())
     }
 }
 

@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.editor
 
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -8,11 +9,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -20,12 +23,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.East
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.West
@@ -33,11 +35,14 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.FlipToFront
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.OpenWith
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -57,73 +63,97 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
+import com.mudlej.mjgallery.design.MjOverflowItem
+import com.mudlej.mjgallery.design.MjOverflowMenu
+import com.mudlej.mjgallery.design.MjTooltip
 import com.mudlej.mjgallery.media.edit.ImageRect
 import com.mudlej.mjgallery.media.edit.LineMark
 import com.mudlej.mjgallery.media.edit.MarkItem
 import com.mudlej.mjgallery.media.edit.ShapeMark
 import com.mudlej.mjgallery.media.edit.StrokeMark
 import com.mudlej.mjgallery.media.edit.TextMark
-import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 @Composable
 internal fun MarkupPanel(markup: MarkupState) {
     var listing by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().testTag("editor-markup"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        val selected = markup.selected
-        if (selected == null) ModeRow(markup)
-        else SelectedActions(markup, selected) { listing = true }
-        PaletteRow(markup, selected)
-        if (selected != null) SelectedPlace(markup, selected)
-        else Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            AddButton(markup)
-            if (markup.recipe.marks.isNotEmpty()) ItemsButton { listing = true }
+    var placing by rememberSaveable { mutableStateOf<Long?>(null) }
+    val selected = markup.selected
+    Column(Modifier.fillMaxWidth().testTag("editor-markup"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (selected != null && placing == selected.id) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.editor_mark_place), Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                TextButton(onClick = { placing = null }, modifier = Modifier.heightIn(min = 48.dp).testTag("editor-mark-done")) {
+                    Text(stringResource(R.string.editor_mark_done))
+                }
+            }
+            SelectedPlace(markup, selected)
+        } else {
+            ToolRow(markup)
+            ColourRow(markup, selected)
+            StyleRow(markup, selected, onList = { listing = true }, onPlace = { placing = selected?.id })
         }
     }
     if (listing) ItemsDialog(markup) { listing = false }
 }
 
 @Composable
-private fun ModeRow(markup: MarkupState) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp).selectableGroup()
-        .testTag("editor-mark-modes"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun ToolRow(markup: MarkupState) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(16.dp))
+        .background(MaterialTheme.colorScheme.surfaceContainerHigh).selectableGroup().testTag("editor-mark-modes")) {
         MarkupMode.entries.forEach { mode ->
-            FilterChip(selected = markup.mode == mode, onClick = { markup.mode = mode },
-                modifier = Modifier.heightIn(min = 48.dp).semantics { role = Role.RadioButton }.testTag("editor-mark-mode-${mode.name}"),
-                leadingIcon = { Icon(mode.icon, null, Modifier.size(18.dp)) },
-                label = { Text(stringResource(mode.label), maxLines = 1) })
+            val chosen = markup.mode == mode
+            val name = stringResource(mode.label)
+            val again = if (chosen && mode.dragged) stringResource(R.string.editor_mark_add, name) else null
+            IconChoice(name, chosen, "editor-mark-mode-${mode.name}", Modifier.weight(1f), again, {
+                when {
+                    mode == MarkupMode.TEXT -> {
+                        markup.mode = mode
+                        markup.text.open(null)
+                    }
+                    chosen && mode.dragged -> markup.add { id -> defaultMark(markup, mode, id) }
+                    else -> markup.mode = mode
+                }
+            }) { Icon(mode.icon, null, Modifier.size(22.dp)) }
         }
     }
 }
 
 @Composable
-private fun PaletteRow(markup: MarkupState, selected: MarkItem?) {
-    val colour = selected?.let { MarkColour.of(it.color) } ?: markup.colour.takeIf { selected == null }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.selectableGroup().testTag("editor-mark-palette")) {
+private fun IconChoice(name: String, chosen: Boolean, tag: String, modifier: Modifier, again: String? = null, onClick: () -> Unit,
+    content: @Composable () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Box(modifier) {
+        MjTooltip(name) {
+            Box(Modifier.fillMaxWidth().height(48.dp).selectable(chosen, role = Role.RadioButton, onClick = onClick)
+                .semantics {
+                    contentDescription = name
+                    if (again != null) onClick(again) { onClick(); true }
+                }.testTag(tag).padding(4.dp).clip(RoundedCornerShape(12.dp))
+                .background(if (chosen) scheme.primaryContainer else Color.Transparent), contentAlignment = Alignment.Center) {
+                CompositionLocalProvider(LocalContentColor provides if (chosen) scheme.onPrimaryContainer else scheme.onSurfaceVariant, content)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColourRow(markup: MarkupState, selected: MarkItem?) {
+    val colour = if (selected == null) markup.colour else MarkColour.of(selected.color)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        val cell = max(48.dp, maxWidth / MarkColour.entries.size)
+        Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup().testTag("editor-mark-palette")) {
             MarkColour.entries.forEach { entry ->
-                Swatch(entry, entry == colour) {
-                    if (selected == null) markup.colour = entry
-                    else markup.commit { MarkupEdits.replaced(it, recoloured(selected, entry.argb)) }
-                }
-            }
-        }
-        val width = selected?.let(::widthOf)
-        if (selected == null && markup.mode != MarkupMode.TEXT && markup.mode != MarkupMode.SELECT || width != null) {
-            Row(Modifier.padding(start = 8.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MarkWidth.entries.forEach { entry ->
-                    val chosen = if (selected == null) markup.width == entry else width == entry.of(modeOf(selected))
-                    FilterChip(selected = chosen, onClick = {
-                        if (selected == null) markup.width = entry
-                        else markup.commit { MarkupEdits.replaced(it, rewidened(selected, entry.of(modeOf(selected)))) }
-                    }, modifier = Modifier.heightIn(min = 48.dp).semantics { role = Role.RadioButton }.testTag("editor-mark-width-${entry.name}"),
-                        label = { Text(stringResource(entry.label), maxLines = 1) })
+                Swatch(entry, entry == colour, cell) {
+                    markup.colour = entry
+                    if (selected != null) markup.commit { MarkupEdits.replaced(it, recoloured(selected, entry.argb)) }
                 }
             }
         }
@@ -131,42 +161,72 @@ private fun PaletteRow(markup: MarkupState, selected: MarkItem?) {
 }
 
 @Composable
-private fun Swatch(colour: MarkColour, chosen: Boolean, onClick: () -> Unit) {
+private fun Swatch(colour: MarkColour, chosen: Boolean, cell: Dp, onClick: () -> Unit) {
     val name = stringResource(colour.label)
-    val ring = MaterialTheme.colorScheme.onSurface
-    Box(Modifier.size(48.dp).selectable(chosen, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = name }
+    val line = MaterialTheme.colorScheme.onSurface
+    val fill by animateDpAsState(if (chosen) 24.dp else 30.dp, label = "swatch")
+    Box(Modifier.size(cell, 48.dp).selectable(chosen, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = name }
         .testTag("editor-mark-colour-${colour.name}"), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(30.dp).background(Color(colour.argb), CircleShape)
-            .border(if (chosen) 3.dp else 1.dp, if (chosen) MaterialTheme.colorScheme.primary else ring.copy(alpha = 0.4f), CircleShape),
-            contentAlignment = Alignment.Center) {
-            if (chosen) Icon(Icons.Default.Check, null, Modifier.size(18.dp),
-                tint = if (colour == MarkColour.WHITE || colour == MarkColour.YELLOW) Color.Black else Color.White)
+        if (chosen) Box(Modifier.size(38.dp).border(2.5.dp, line, CircleShape))
+        Box(Modifier.size(fill).background(Color(colour.argb), CircleShape).border(1.dp, line.copy(alpha = 0.35f), CircleShape))
+    }
+}
+
+@Composable
+private fun StyleRow(markup: MarkupState, selected: MarkItem?, onList: () -> Unit, onPlace: () -> Unit) {
+    val marks = markup.recipe.marks
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        when {
+            selected is TextMark -> FilledTonalButton(onClick = { markup.text.open(selected, markup.texts.bodies[selected.body]?.text.orEmpty()) },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("editor-mark-edit-text")) {
+                Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
+                Text(stringResource(R.string.editor_mark_edit_text), Modifier.padding(start = 8.dp), maxLines = 1)
+            }
+            selected != null || markup.mode != MarkupMode.TEXT -> WidthChoices(markup, selected)
         }
+        if (selected == null) {
+            if (marks.isEmpty()) Text(stringResource(when {
+                markup.mode.freehand -> R.string.editor_mark_draw_hint
+                markup.mode.dragged -> R.string.editor_mark_drag_hint
+                else -> R.string.editor_mark_text_hint
+            }), Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+            else {
+                Spacer(Modifier.weight(1f))
+                Action(Icons.Outlined.Layers, stringResource(R.string.editor_mark_items), "editor-mark-items", onClick = onList)
+            }
+            return@Row
+        }
+        Spacer(Modifier.weight(1f))
+        Action(Icons.Outlined.Delete, stringResource(R.string.editor_mark_delete), "editor-mark-delete") {
+            markup.selectedId = null
+            markup.commit { MarkupEdits.removed(it, selected.id) }
+        }
+        val index = marks.indexOfFirst { it.id == selected.id }
+        MjOverflowMenu(listOf(
+            MjOverflowItem(stringResource(R.string.editor_mark_place), icon = Icons.Outlined.OpenWith, onClick = onPlace),
+            MjOverflowItem(stringResource(R.string.editor_mark_forward), enabled = index < marks.lastIndex, icon = Icons.Outlined.FlipToFront) {
+                markup.commit { MarkupEdits.reordered(it, selected.id, up = true) }
+            },
+            MjOverflowItem(stringResource(R.string.editor_mark_backward), enabled = index > 0, icon = Icons.Outlined.FlipToBack) {
+                markup.commit { MarkupEdits.reordered(it, selected.id, up = false) }
+            },
+            MjOverflowItem(stringResource(R.string.editor_mark_items), icon = Icons.Outlined.Layers, onClick = onList),
+        ), Modifier.testTag("editor-mark-more"))
     }
 }
 
 @Composable
-private fun AddButton(markup: MarkupState) {
-    val mode = markup.mode
-    if (mode.freehand || mode == MarkupMode.SELECT) {
-        if (mode.freehand) Text(stringResource(R.string.editor_mark_draw_hint), Modifier.padding(horizontal = 4.dp),
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
-    }
-    val label = stringResource(R.string.editor_mark_add, stringResource(mode.label))
-    OutlinedButton(onClick = {
-        if (mode == MarkupMode.TEXT) markup.text.open(null) else markup.add { id -> defaultMark(markup, mode, id) }
-    }, modifier = Modifier.heightIn(min = 48.dp).testTag("editor-mark-add")) {
-        Icon(Icons.Default.Add, null, Modifier.size(18.dp))
-        Text(label, Modifier.padding(start = 6.dp), maxLines = 1)
-    }
-}
-
-@Composable
-private fun ItemsButton(onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.heightIn(min = 48.dp).testTag("editor-mark-items")) {
-        Icon(Icons.AutoMirrored.Outlined.List, null, Modifier.size(18.dp))
-        Text(stringResource(R.string.editor_mark_items), Modifier.padding(start = 6.dp), maxLines = 1)
+private fun WidthChoices(markup: MarkupState, selected: MarkItem?) {
+    val width = selected?.let(::widthOf)
+    Row(Modifier.width(144.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).selectableGroup()) {
+        MarkWidth.entries.forEachIndexed { index, entry ->
+            val chosen = if (selected == null) markup.width == entry else width == entry.of(modeOf(selected))
+            IconChoice(stringResource(entry.label), chosen, "editor-mark-width-${entry.name}", Modifier.weight(1f), onClick = {
+                markup.width = entry
+                if (selected != null) markup.commit { MarkupEdits.replaced(it, rewidened(selected, entry.of(modeOf(selected)))) }
+            }) { Box(Modifier.size(WIDTH_DOTS[index]).background(LocalContentColor.current, CircleShape)) }
+        }
     }
 }
 
@@ -188,34 +248,9 @@ internal fun defaultMark(markup: MarkupState, mode: MarkupMode, id: Long): MarkI
 }
 
 @Composable
-private fun SelectedActions(markup: MarkupState, selected: MarkItem, onList: () -> Unit) {
-    val index = markup.recipe.marks.indexOfFirst { it.id == selected.id }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = { markup.selectedId = null }, modifier = Modifier.heightIn(min = 48.dp).testTag("editor-mark-done")) {
-            Icon(Icons.Default.Check, null, Modifier.size(18.dp))
-            Text(stringResource(R.string.editor_mark_done), Modifier.padding(start = 6.dp))
-        }
-        Action(Icons.AutoMirrored.Outlined.List, stringResource(R.string.editor_mark_items), "editor-mark-items", onClick = onList)
-        if (selected is TextMark) Action(Icons.Outlined.Edit, stringResource(R.string.editor_mark_edit_text), "editor-mark-edit-text") {
-            markup.text.open(selected, markup.texts.bodies[selected.body]?.text.orEmpty())
-        }
-        Action(Icons.Outlined.FlipToFront, stringResource(R.string.editor_mark_forward), "editor-mark-forward",
-            enabled = index < markup.recipe.marks.lastIndex) { markup.commit { MarkupEdits.reordered(it, selected.id, up = true) } }
-        Action(Icons.Outlined.FlipToBack, stringResource(R.string.editor_mark_backward), "editor-mark-backward", enabled = index > 0) {
-            markup.commit { MarkupEdits.reordered(it, selected.id, up = false) }
-        }
-        Action(Icons.Outlined.Delete, stringResource(R.string.editor_mark_delete), "editor-mark-delete") {
-            markup.selectedId = null
-            markup.commit { MarkupEdits.removed(it, selected.id) }
-        }
-    }
-}
-
-@Composable
-private fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tag: String, enabled: Boolean = true,
-    onClick: () -> Unit) {
-    com.mudlej.mjgallery.design.MjTooltip(label) {
-        androidx.compose.material3.IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag)) { Icon(icon, label) }
+private fun Action(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, tag: String, onClick: () -> Unit) {
+    MjTooltip(label) {
+        IconButton(onClick = onClick, modifier = Modifier.size(48.dp).testTag(tag)) { Icon(icon, label) }
     }
 }
 
@@ -225,7 +260,7 @@ private fun SelectedPlace(markup: MarkupState, selected: MarkItem) {
     val view = markup.view
     val turned = view.turned(box)
     val display = view.turnedSize
-    val step = max(1f, min(markup.picture.width, markup.picture.height) / STEPS)
+    val step = (min(markup.picture.width, markup.picture.height) / STEPS).coerceAtLeast(1f)
     fun apply(next: ImageRect) {
         val current = markup.selected ?: return
         val from = markup.box(current) ?: return
@@ -295,7 +330,6 @@ private fun ItemsDialog(markup: MarkupState, onDismiss: () -> Unit) {
             itemsIndexed(marks.asReversed()) { position, mark ->
                 val name = itemName(markup, mark, marks.size - position)
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(mark.id == markup.selectedId, role = Role.RadioButton) {
-                    markup.mode = MarkupMode.SELECT
                     markup.selectedId = mark.id
                     onDismiss()
                 }.testTag("editor-mark-item-${mark.id}").padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -345,5 +379,6 @@ private fun rewidened(mark: MarkItem, width: Float): MarkItem = when (mark) {
     is TextMark -> mark
 }
 
+private val WIDTH_DOTS = listOf(6.dp, 10.dp, 16.dp)
 private const val STEPS = 200f
 private const val SCALE_STEP = 1.05f

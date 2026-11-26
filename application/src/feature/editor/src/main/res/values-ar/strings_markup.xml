@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="editor_tool_markup">ترميز</string>
-    <string name="editor_mark_select">تحديد</string>
     <string name="editor_mark_pen">قلم</string>
     <string name="editor_mark_highlighter">قلم تمييز</string>
     <string name="editor_mark_line">خط</string>
@@ -21,12 +20,15 @@
     <string name="editor_colour_blue">أزرق</string>
     <string name="editor_colour_purple">بنفسجي</string>
     <string name="editor_mark_add">إضافة %1$s</string>
-    <string name="editor_mark_draw_hint">ارسم على الصورة بإصبع واحدة</string>
+    <string name="editor_mark_draw_hint">ارسم بإصبع واحدة</string>
+    <string name="editor_mark_drag_hint">اسحب للرسم</string>
+    <string name="editor_mark_text_hint">انقر على الصورة لإضافة نص</string>
     <string name="editor_mark_items">العناصر</string>
     <string name="editor_mark_items_empty">لم يُرسم شيء بعد</string>
     <string name="editor_mark_item">%1$s %2$s</string>
     <string name="editor_mark_item_text">%1$s: %2$s</string>
     <string name="editor_mark_done">تم</string>
+    <string name="editor_mark_place">تحريك وتغيير الحجم</string>
     <string name="editor_mark_delete">حذف</string>
     <string name="editor_mark_forward">تقديم للأمام</string>
     <string name="editor_mark_backward">إرجاع للخلف</string>
@@ -46,7 +48,6 @@
     <string name="editor_mark_larger">تكبير</string>
     <string name="editor_mark_overlay">الترميز على الصورة</string>
     <string name="editor_mark_not_kept">تعذّر حفظ الرسم. حاول مرة أخرى.</string>
-    <string name="editor_text_title">نص</string>
     <string name="editor_text_field">النص</string>
     <string name="editor_text_font">الخط</string>
     <string name="editor_text_look">النمط</string>

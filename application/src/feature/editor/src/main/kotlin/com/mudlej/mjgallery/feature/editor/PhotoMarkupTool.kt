@@ -6,11 +6,10 @@ import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.Draw
 import androidx.compose.material.icons.outlined.Gesture
-import androidx.compose.material.icons.outlined.Highlight
+import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material.icons.outlined.NorthEast
 import androidx.compose.material.icons.outlined.TextFields
-import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -36,9 +35,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal enum class MarkupMode(val icon: ImageVector, @StringRes val label: Int) {
-    SELECT(Icons.Outlined.TouchApp, R.string.editor_mark_select),
     PEN(Icons.Outlined.Draw, R.string.editor_mark_pen),
-    HIGHLIGHTER(Icons.Outlined.Highlight, R.string.editor_mark_highlighter),
+    HIGHLIGHTER(Icons.Outlined.BorderColor, R.string.editor_mark_highlighter),
     LINE(Icons.Outlined.HorizontalRule, R.string.editor_mark_line),
     ARROW(Icons.Outlined.NorthEast, R.string.editor_mark_arrow),
     RECTANGLE(Icons.Outlined.CropSquare, R.string.editor_mark_rectangle),

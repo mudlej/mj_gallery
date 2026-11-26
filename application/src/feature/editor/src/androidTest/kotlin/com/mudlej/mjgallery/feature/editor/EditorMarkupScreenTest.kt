@@ -13,7 +13,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -88,16 +90,30 @@ class EditorMarkupScreenTest {
         assertTrue("$tag $touch", touch.width >= target && touch.height >= target)
     }
 
+    private fun more(label: Int, arabic: Boolean = false) {
+        val context = if (!arabic) compose.activity else
+            compose.activity.createConfigurationContext(Configuration().apply { setLocale(Locale.forLanguageTag("ar")) })
+        compose.onNodeWithTag("editor-mark-more").performClick()
+        compose.onNodeWithText(context.getString(label)).performClick()
+        compose.waitForIdle()
+    }
+
     @Test fun shapesAreAddedMovedResizedOrderedAndDeletedWithoutAGesture() {
         show()
-        compose.onNodeWithTag("editor-mark-mode-RECTANGLE").performScrollTo().performClick()
-        listOf("editor-mark-mode-RECTANGLE", "editor-mark-colour-BLUE", "editor-mark-add").forEach(::assertTarget)
+        compose.onNodeWithTag("editor-mark-mode-RECTANGLE").performClick()
+        MarkupMode.entries.map { "editor-mark-mode-${it.name}" }.forEach(::assertTarget)
+        listOf("editor-mark-colour-BLUE", "editor-mark-width-THICK").forEach(::assertTarget)
         compose.onNodeWithTag("editor-mark-colour-BLUE").performScrollTo().performClick()
-        compose.onNodeWithTag("editor-mark-add").performClick()
+        compose.onNodeWithTag("editor-mark-mode-RECTANGLE").performClick()
         compose.waitForIdle()
         val added = marks.single() as ShapeMark
         assertEquals(MarkColour.BLUE.argb, added.color)
-        listOf("editor-mark-right", "editor-mark-larger", "editor-mark-delete").forEach(::assertTarget)
+        listOf("editor-mark-delete", "editor-mark-more").forEach(::assertTarget)
+        compose.onNodeWithTag("editor-mark-width-THICK").performClick()
+        compose.waitForIdle()
+        assertEquals(MarkWidth.THICK.fraction, (marks.single() as ShapeMark).width, 1e-6f)
+        more(R.string.editor_mark_place)
+        listOf("editor-mark-right", "editor-mark-larger", "editor-mark-done").forEach(::assertTarget)
         compose.onNodeWithTag("editor-mark-right").performClick()
         compose.waitForIdle()
         val moved = marks.single() as ShapeMark
@@ -110,12 +126,11 @@ class EditorMarkupScreenTest {
         compose.waitForIdle()
         assertEquals(380f, (marks.single() as ShapeMark).frame.right, 0.01f)
         compose.onNodeWithTag("editor-mark-done").performClick()
-        compose.onNodeWithTag("editor-mark-mode-ELLIPSE").performScrollTo().performClick()
-        compose.onNodeWithTag("editor-mark-add").performClick()
+        compose.onNodeWithTag("editor-mark-mode-ELLIPSE").performClick()
+        compose.onNodeWithTag("editor-mark-mode-ELLIPSE").performClick()
         compose.waitForIdle()
         assertEquals(2, marks.size)
-        compose.onNodeWithTag("editor-mark-backward").performClick()
-        compose.waitForIdle()
+        more(R.string.editor_mark_backward)
         assertEquals(listOf(2L, 1L), marks.map { it.id })
         compose.onNodeWithTag("editor-mark-delete").performClick()
         compose.waitForIdle()
@@ -125,9 +140,28 @@ class EditorMarkupScreenTest {
         assertEquals(listOf(2L, 1L), marks.map { it.id })
     }
 
+    @Test fun aTapSelectsAShapeAndATapElsewhereEndsTheSelection() {
+        show()
+        compose.onNodeWithTag("editor-mark-mode-RECTANGLE").performClick()
+        compose.onNodeWithTag("editor-mark-mode-RECTANGLE").performClick()
+        compose.onNodeWithTag("editor-mark-mode-PEN").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-mark-delete").assertDoesNotExist()
+        compose.onNodeWithTag("editor-markup-overlay").performTouchInput { click(center) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-mark-delete").assertExists()
+        compose.onNodeWithTag("editor-markup-overlay").performTouchInput { click(center - Offset(width * 0.4f, 0f)) }
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-mark-delete").assertDoesNotExist()
+        assertEquals(1, marks.size)
+        compose.onNodeWithTag("editor-markup-overlay").performTouchInput { click(center - Offset(width * 0.4f, 0f)) }
+        compose.waitUntil(5_000) { marks.size == 2 }
+        assertTrue(marks.last() is StrokeMark)
+    }
+
     @Test fun aPenDragBecomesAStrokeWhosePointsAreKept() {
         show()
-        compose.onNodeWithTag("editor-mark-mode-PEN").performScrollTo().performClick()
+        compose.onNodeWithTag("editor-mark-mode-PEN").performClick()
         compose.onNodeWithTag("editor-markup-overlay").performTouchInput {
             val from = center - Offset(width * 0.2f, 0f)
             down(from)
@@ -143,8 +177,7 @@ class EditorMarkupScreenTest {
 
     @Test fun inArabicATypedTextIsRightToLeftAndTheImageRowsStayLeftToRight() {
         show(arabic = true)
-        compose.onNodeWithTag("editor-mark-mode-TEXT").performScrollTo().performClick()
-        compose.onNodeWithTag("editor-mark-add").performClick()
+        compose.onNodeWithTag("editor-mark-mode-TEXT").performClick()
         compose.onNodeWithTag("editor-text-field").performTextInput("مرحبا ١٢٣")
         compose.onNodeWithTag("editor-text-font-SERIF").performScrollTo().performClick()
         compose.onNodeWithTag("editor-text-look-PLATE").performClick()
@@ -156,7 +189,8 @@ class EditorMarkupScreenTest {
         assertTrue(body.rightToLeft)
         assertEquals("ar", body.locale)
         compose.waitForIdle()
+        assertTrue("actions mirror", left("editor-mark-edit-text") > left("editor-mark-delete"))
+        more(R.string.editor_mark_place, arabic = true)
         assertTrue("left before right", left("editor-mark-left") < left("editor-mark-right"))
-        assertTrue("modes mirror", left("editor-mark-done") > left("editor-mark-delete"))
     }
 }
