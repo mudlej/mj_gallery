@@ -42,8 +42,8 @@ class TimelineContinuousScrollTest {
         val firstRow = compose.onNodeWithTag("timeline-row:0").fetchSemanticsNode().boundsInRoot
         val nextRow = compose.onNodeWithTag("timeline-row:3").fetchSemanticsNode().boundsInRoot
         val pitch = nextRow.top - firstRow.top
-        val headerPitch = firstRow.top - grid.top - 4f
-        val maximum = headerPitch + 400 * pitch + 4f - grid.height
+        val headerPitch = firstRow.top - grid.top - 2f
+        val maximum = headerPitch + 400 * pitch + 2f - compose.onNodeWithTag("timeline-grid").fetchSemanticsNode().size.height
         val rows = SemanticsMatcher("photo row") {
             it.config.getOrElse(SemanticsProperties.TestTag) { "" }.startsWith("timeline-row:")
         }
@@ -57,14 +57,15 @@ class TimelineContinuousScrollTest {
                 }
                 compose.mainClock.advanceTimeByFrame()
                 if (step > 0) compose.onNodeWithContentDescription("1, item 1 of 1200").assertIsNotDisplayed()
+                val placed = compose.onNodeWithTag("timeline-grid").fetchSemanticsNode().boundsInRoot
                 val visible = compose.onAllNodes(rows).fetchSemanticsNodes().filter {
                     it.boundsInRoot.height >= firstRow.height - 1 &&
-                        it.boundsInRoot.top >= grid.top && it.boundsInRoot.bottom <= grid.bottom
+                        it.boundsInRoot.top >= placed.top && it.boundsInRoot.bottom <= placed.bottom
                 }
                 assertTrue("A real row must be laid out even with blocked media", visible.isNotEmpty())
                 for (row in visible) {
                     val ordinal = row.config[SemanticsProperties.TestTag].substringAfter(':').toInt()
-                    val offset = grid.top + 4 + headerPitch + (ordinal / 3) * pitch - row.boundsInRoot.top
+                    val offset = placed.top + 2 + headerPitch + (ordinal / 3) * pitch - row.boundsInRoot.top
                     assertEquals("Row placement on the frame after input $fraction", maximum * fraction, offset, 1.1f)
                 }
                 val actualThumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot

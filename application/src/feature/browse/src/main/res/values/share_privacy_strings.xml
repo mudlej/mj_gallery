@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="browse_share_choice_notice">Original files can include location, the date taken, and camera details. Choose “Without metadata” to share copies with these removed.</string>
+    <string name="browse_share_choice_notice">Original files can include location, date and camera details.</string>
     <string name="browse_share_without_metadata">Without metadata</string>
     <string name="browse_share_stripping">Removing metadata… %1$s of %2$s</string>
     <string name="browse_share_private_partial">%1$s. %2$s. Share only the cleaned items?</string>

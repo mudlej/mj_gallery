@@ -42,7 +42,7 @@ class TimelineProportionalScrollTest {
         val index = TimelineDayIndex.Builder(REVISION, "UTC").apply {
             repeat(8) { append(DEFAULT_DAY - 7 + it, 31) }
         }.build()
-        val navigation = TimelineNavigation(index, TimelineDirection.NEWEST_FIRST, 3, 115f, 500f, 4f, 4f, 40f, 4f)
+        val navigation = TimelineNavigation(index, TimelineDirection.NEWEST_FIRST, 3, 116f, 500f, 2f, 2f, 44f, 2f)
         var sequence = 0L
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f), LocalLayoutDirection provides direction.value) {
@@ -109,9 +109,9 @@ class TimelineProportionalScrollTest {
         val first = compose.onNodeWithContentDescription("1, item 1 of ${values.size}").fetchSemanticsNode().boundsInRoot
         val secondRow = compose.onNodeWithContentDescription("4, item 4 of ${values.size}").fetchSemanticsNode().boundsInRoot
         val rowPitch = secondRow.top - first.top
-        val headerPitch = first.top - grid.top - 4f
+        val headerPitch = first.top - grid.top - 2f
         val dayOffsets = counts.runningFold(0f) { offset, count -> offset + headerPitch + ((count + 2) / 3) * rowPitch }
-        val maxScroll = dayOffsets.last() + 4f - grid.height
+        val maxScroll = dayOffsets.last() + 2f - compose.onNodeWithTag("timeline-grid").fetchSemanticsNode().size.height
         val travel = handleBounds.height - thumb.height
         val x = thumb.center.x - handleBounds.left
         val rows = SemanticsMatcher("photo row") {
@@ -125,14 +125,15 @@ class TimelineProportionalScrollTest {
                 if (physical) handle.performTouchInput { moveTo(Offset(x, thumb.height / 2 + travel * fraction)) }
                 else handle.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(fraction)) }
                 compose.mainClock.advanceTimeByFrame()
+                val placed = compose.onNodeWithTag("timeline-grid").fetchSemanticsNode().boundsInRoot
                 val visible = compose.onAllNodes(rows).fetchSemanticsNodes().first {
-                    it.boundsInRoot.top >= grid.top && it.boundsInRoot.bottom <= grid.bottom &&
+                    it.boundsInRoot.top >= placed.top && it.boundsInRoot.bottom <= placed.bottom &&
                         it.boundsInRoot.height >= first.height - 1
                 }
                 val ordinal = visible.config[SemanticsProperties.TestTag].substringAfter(':').toInt()
                 val day = days.indexOf(values[ordinal].epochDay)
                 val row = (ordinal - counts.take(day).sum()) / 3
-                val actualOffset = grid.top + 4 + dayOffsets[day] + headerPitch + row * rowPitch - visible.boundsInRoot.top
+                val actualOffset = placed.top + 2 + dayOffsets[day] + headerPitch + row * rowPitch - visible.boundsInRoot.top
                 assertEquals("Grid at $fraction while physical=$physical", fraction * maxScroll, actualOffset, 1.1f)
                 if (fraction == 1f) compose.onNodeWithContentDescription("${values.size}, item ${values.size} of ${values.size}").assertIsDisplayed()
                 if (fraction == 0f) compose.onNodeWithContentDescription("1, item 1 of ${values.size}").assertIsDisplayed()

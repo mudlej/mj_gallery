@@ -3,7 +3,7 @@
     <string name="browse_restore">استعادة</string>
     <string name="browse_permanent_delete">حذف نهائي</string>
     <string name="browse_mutation_review_count">العناصر المحددة: %1$s</string>
-    <string name="browse_mutation_trash_notice">ستنقل هذه العناصر إلى المهملات إلى أن يحذفها Android. يمكنك استعادتها من المهملات قبل انتهاء مدة الاحتفاظ بها.</string>
+    <string name="browse_mutation_trash_notice">تبقى العناصر في المهملات إلى أن يحذفها Android. يمكنك استعادتها قبل ذلك.</string>
     <string name="browse_mutation_restore_notice">هل تريد استعادة هذه العناصر إلى المعرض؟</string>
     <string name="browse_mutation_delete_notice">هل تريد حذف هذه العناصر نهائيًا؟ لا يمكن التراجع عن هذا الإجراء.</string>
     <plurals name="browse_mutation_wait">

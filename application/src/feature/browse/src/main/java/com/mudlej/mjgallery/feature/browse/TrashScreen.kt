@@ -1,5 +1,10 @@
 package com.mudlej.mjgallery.feature.browse
 
+import androidx.compose.material.icons.rounded.Deselect
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.Icons
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,6 +73,15 @@ import com.mudlej.mjgallery.library.TrashItem
 import com.mudlej.mjgallery.media.LocalPreviewDemandActive
 import java.text.NumberFormat
 import kotlinx.coroutines.delay
+import com.mudlej.mjgallery.design.rememberMjHeaderScroll
+import com.mudlej.mjgallery.design.mjLargeHeaderHeight
+import com.mudlej.mjgallery.design.MjLargeHeader
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.Arrangement
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -111,6 +125,15 @@ internal fun TrashScreen(
     BackHandler(enabled = visible && searching && !selection.active, onBack = closeSearch)
     val nowSeconds = rememberTrashClock()
     val populated = !permissionRequired && !presentation.failed && snapshot?.initialized == true && snapshot.count > 0
+    val title = stringResource(R.string.browse_title_trash)
+    val headerScroll = rememberMjHeaderScroll()
+    val large = !searching
+    var blockPx by remember { mutableIntStateOf(0) }
+    val blockHeight = when {
+        !large -> 0.dp
+        blockPx > 0 -> with(LocalDensity.current) { blockPx.toDp() }
+        else -> mjLargeHeaderHeight() + if (populated) 72.dp else 0.dp
+    }
     MjRegionAwareRootLayout(layoutRegions = layoutRegions, ready = false,
         modifier = modifier.semantics { testTagsAsResourceId = true },
         header = {
@@ -118,13 +141,13 @@ internal fun TrashScreen(
                 if (selection.active) TrashSelectionBar(selection, populated, onClearSelection, onRetrySelection, onSelectAll)
                 else {
                     val overflow = listOf(
-                        MjOverflowItem(stringResource(R.string.browse_trash_select_all), populated, onSelectAll),
+                        MjOverflowItem(stringResource(R.string.browse_trash_select_all), populated, Icons.Rounded.SelectAll, onClick = onSelectAll),
                         MjOverflowItem(stringResource(if (presentation.query.isEmpty()) R.string.browse_trash_empty_trash
-                            else R.string.browse_trash_delete_matches_description), populated, onEmptyTrash),
-                        MjOverflowItem(stringResource(com.mudlej.mjgallery.design.R.string.design_settings), onClick = onOpenSettings),
+                            else R.string.browse_trash_delete_matches_description), populated, Icons.Rounded.DeleteForever, destructive = true, onClick = onEmptyTrash),
+                        MjOverflowItem(stringResource(com.mudlej.mjgallery.design.R.string.design_settings), icon = Icons.Rounded.Settings, onClick = onOpenSettings),
                     )
                     if (searching) TrashSearchBar(presentation, overflow, closeSearch, onSearch, onSort)
-                    else MjTopAppBar(stringResource(R.string.browse_title_trash), actions = {
+                    else MjTopAppBar(title, collapsed = headerScroll::collapsed, actions = {
                         if (snapshot?.limitedAccess == true) MjTopAppBarIconButton(MjIconGlyph.MANAGE_ACCESS,
                             stringResource(R.string.browse_albums_change_access), onRequestAccess)
                         MjTopAppBarIconButton(MjIconGlyph.SEARCH, stringResource(R.string.browse_trash_search),
@@ -132,8 +155,8 @@ internal fun TrashScreen(
                         TrashSortMenu(presentation.field, presentation.direction, onSort)
                         MjOverflowMenu(overflow, Modifier.testTag("trash-overflow"), inTopAppBar = true)
                     })
-                    if (populated) TrashSummaryStrip(requireNotNull(snapshot), presentation.query.isNotEmpty(), nowSeconds,
-                        onEmptyTrash)
+                    if (populated && !large) TrashSummaryStrip(requireNotNull(snapshot), presentation.query.isNotEmpty(),
+                        nowSeconds, onEmptyTrash)
                 }
                 if (snapshot?.limitedAccess == true) Text(stringResource(R.string.browse_trash_access_limited),
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
@@ -144,16 +167,23 @@ internal fun TrashScreen(
             (snapshot.count == 0 || items.loadState.refresh is LoadState.Error)
         Column(regionModifier) {
         TrashTerminalLayout(presentation.generation, terminal, onTerminalPlaced, Modifier.weight(1f)) { bodyModifier ->
+            val below = bodyModifier.padding(top = blockHeight)
             when {
-                permissionRequired -> MjPermissionState(MjPermissionScope.IMAGES_AND_VIDEOS, onRequestAccess, bodyModifier)
-                presentation.failed -> MjErrorState(stringResource(R.string.browse_trash_unavailable), onRetry, bodyModifier)
-                snapshot?.initialized != true -> MjLoadingState(stringResource(R.string.browse_trash_loading), bodyModifier)
+                permissionRequired -> MjPermissionState(MjPermissionScope.IMAGES_AND_VIDEOS, onRequestAccess, below)
+                presentation.failed -> MjErrorState(stringResource(R.string.browse_trash_unavailable), onRetry, below)
+                snapshot?.initialized != true -> MjLoadingState(stringResource(R.string.browse_trash_loading), below)
                 snapshot.count == 0 -> MjEmptyState(
                     stringResource(if (presentation.query.isBlank()) R.string.browse_trash_empty else R.string.browse_trash_no_matches),
-                    stringResource(R.string.browse_trash_empty_message), bodyModifier)
+                    stringResource(R.string.browse_trash_empty_message), below)
                 items.loadState.refresh is LoadState.Error -> MjErrorState(stringResource(R.string.browse_trash_unavailable),
-                    items::retry, bodyModifier)
-                else -> TrashGrid(presentation, items, preview, bottom, nowSeconds, toggles, onPlaced, onAnchor, bodyModifier)
+                    items::retry, below)
+                else -> TrashGrid(presentation, items, preview, bottom, nowSeconds, toggles, onPlaced, onAnchor, bodyModifier,
+                    headerScroll.takeIf { large })
+            }
+            if (large) Column(Modifier.onSizeChanged { blockPx = it.height; headerScroll.resize(it.height.toFloat()) }
+                .graphicsLayer { translationY = -headerScroll.collapsedPx }) {
+                MjLargeHeader(title, null, headerScroll, travels = false)
+                if (populated) TrashSummaryStrip(requireNotNull(snapshot), false, nowSeconds, onEmptyTrash)
             }
         }
         if (selection.active) TrashActionBar(selection, onMutation)
@@ -180,7 +210,7 @@ private fun TrashSearchBar(presentation: TrashPresentation, overflow: List<MjOve
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (presentation.query.isEmpty()) focus.requestFocus() }
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         MjTopAppBarIconButton(MjIconGlyph.BACK, stringResource(R.string.browse_trash_close_search), onClose,
             Modifier.testTag("trash-search-close"))
         TextField(presentation.query, onSearch, placeholder = { Text(stringResource(R.string.browse_trash_search), maxLines = 1) },
@@ -188,7 +218,13 @@ private fun TrashSearchBar(presentation: TrashPresentation, overflow: List<MjOve
             trailingIcon = if (presentation.query.isEmpty()) null else {
                 { MjTopAppBarIconButton(MjIconGlyph.CLEAR, stringResource(R.string.browse_trash_clear_search), { onSearch("") }) }
             },
-            colors = TextFieldDefaults.colors(focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent))
+            shape = CircleShape,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+            ))
         TrashSortMenu(presentation.field, presentation.direction, onSort)
         MjOverflowMenu(overflow, Modifier.testTag("trash-overflow"), inTopAppBar = true)
     }
@@ -227,8 +263,8 @@ private fun TrashSelectionBar(state: MediaSelectionState, populated: Boolean, on
         }, actions = {
             if (state.failed) MjTopAppBarIconButton(MjIconGlyph.REFRESH, stringResource(R.string.browse_timeline_retry), onRetry)
             MjOverflowMenu(listOf(
-                MjOverflowItem(stringResource(R.string.browse_trash_select_all), populated, onSelectAll),
-                MjOverflowItem(stringResource(R.string.browse_trash_deselect_all), onClick = onClear),
+                MjOverflowItem(stringResource(R.string.browse_trash_select_all), populated, Icons.Rounded.SelectAll, onClick = onSelectAll),
+                MjOverflowItem(stringResource(R.string.browse_trash_deselect_all), icon = Icons.Rounded.Deselect, onClick = onClear),
             ), Modifier.testTag("trash-selection-overflow"), inTopAppBar = true)
         })
 }

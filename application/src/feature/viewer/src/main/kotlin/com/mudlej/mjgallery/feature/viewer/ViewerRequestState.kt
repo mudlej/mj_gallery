@@ -28,6 +28,7 @@ fun MediaViewingRequest.toViewerBundle(): Bundle = Bundle().apply {
             putString("trash.query", membership.query)
             putString("trash.order", membership.order.name)
         }
+        is MediaCollectionMembership.Search -> putString("search.query", membership.query)
         is MediaCollectionMembership.Album -> {
             putString("identity.volume", membership.album.volumeName)
             putString("identity.path", membership.album.relativePath)
@@ -59,7 +60,7 @@ fun Bundle.viewerRequest(): MediaViewingRequest? {
     if (REQUIRED_LONG_FIELDS.any { !containsKey(it) || rawValue(it) !is Long }) return null
     val membership = when (getInt("version")) {
         1 -> legacyMembership() ?: return null
-        2, 3, 4, MEDIA_COLLECTION_DESCRIPTOR_VERSION -> membership() ?: return null
+        2, 3, 4, 5, MEDIA_COLLECTION_DESCRIPTOR_VERSION -> membership() ?: return null
         else -> return null
     }
     val direction = TimelineDirection.entries.firstOrNull { it.name == getString("direction") } ?: return null
@@ -102,6 +103,8 @@ private fun Bundle.membership(): MediaCollectionMembership? = when (getString("m
     }
     MediaCollectionSurface.HIDDEN.name -> if (getString("identity.volume") == null && getString("identity.path") == null)
         MediaCollectionMembership.Hidden() else identity()?.let { (volume, path) -> MediaCollectionMembership.Hidden(AlbumId(volume, path)) }
+    MediaCollectionSurface.SEARCH.name -> if (getInt("version") >= 6 && getString("identity.volume") == null &&
+        getString("identity.path") == null) getString("search.query")?.let { MediaCollectionMembership.Search(it) } else null
     else -> null
 }
 
@@ -110,7 +113,7 @@ private fun Bundle.legacyMembership(): MediaCollectionMembership? {
     val volume = getString("directory.volume")
     val path = getString("directory.path")
     return when (surface) {
-        MediaCollectionSurface.TRASH, MediaCollectionSurface.HIDDEN -> null
+        MediaCollectionSurface.TRASH, MediaCollectionSurface.HIDDEN, MediaCollectionSurface.SEARCH -> null
         MediaCollectionSurface.TIMELINE -> if (volume == null && path == null) MediaCollectionMembership.Timeline else null
         MediaCollectionSurface.ALBUM -> legacyIdentity(volume, path)?.let { (validVolume, validPath) ->
             MediaCollectionMembership.Album(AlbumId(validVolume, validPath))

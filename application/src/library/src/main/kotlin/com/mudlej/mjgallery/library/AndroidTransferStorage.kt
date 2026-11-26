@@ -6,10 +6,7 @@ import android.content.Context
 import android.content.IntentSender
 import android.database.sqlite.SQLiteException
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.os.storage.StorageManager
-import android.os.Environment
 import android.provider.MediaStore
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.media.FolderId
@@ -21,10 +18,7 @@ import com.mudlej.mjgallery.library.db.TransferItemEntity
 import com.mudlej.mjgallery.diagnostics.*
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.File
 import java.io.FileOutputStream
-import java.nio.file.Files
-import java.nio.file.FileAlreadyExistsException
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
@@ -33,9 +27,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 
 internal class AndroidTransferStorage @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -49,27 +40,12 @@ internal class AndroidTransferStorage @Inject constructor(
     private val diagnostics: DiagnosticSink,
 ) : TransferStorage {
     private val resolver get() = context.contentResolver
+    private val exact = ExactMediaAccess(authority, media, mounts, permissions, gates, database)
+    private val placement = PendingPlacement(context)
 
-    override suspend fun source(key: MediaKey): Either<TransferFailure, MutationSource> {
-        repeat(3) {
-            if (key.volumeName !in volumes() || !permissions.currentScope().allows(key.kind)) return left(TransferFailure.UNAVAILABLE)
-            if (!waitForAuthority(key)) return left(TransferFailure.UNAVAILABLE)
-            val result = authority.source(MutationAction.TRASH, key)
-            if (result is Either.Right) return result
-            val failure = (result as Either.Left).value
-            if (failure.reason !in setOf(MutationReason.SOURCE_CHANGED, MutationReason.PROVIDER_UNAVAILABLE)) {
-                return left(if (failure.failure == MutationFailure.SOURCE_CHANGED) TransferFailure.CHANGED else TransferFailure.UNAVAILABLE)
-            }
-        }
-        return left(TransferFailure.CHANGED)
-    }
-    override suspend fun volumes() = mounts.currentSpecificVolumes()
-    override suspend fun writable(folder: FolderId, kinds: Set<MediaKind>): Boolean {
-        if (!validTransferDestination(folder, kinds) || folder.volumeName !in volumes()) return false
-        return context.getSystemService(StorageManager::class.java).storageVolumes.any {
-            it.mediaStoreVolumeName == folder.volumeName && it.state == Environment.MEDIA_MOUNTED
-        }
-    }
+    override suspend fun source(key: MediaKey): Either<TransferFailure, MutationSource> = exact.source(key).mapLeft { it.transfer() }
+    override suspend fun volumes() = exact.volumes()
+    override suspend fun writable(folder: FolderId, kinds: Set<MediaKind>): Boolean = placement.writable(folder, kinds, volumes())
 
     override suspend fun create(item: TransferItemEntity, folder: FolderId) = call {
         gates.withVolume(folder.volumeName) {
@@ -77,54 +53,25 @@ internal class AndroidTransferStorage @Inject constructor(
             val found = findStaging(item, folder)
             if (found is Either.Left) return@withVolume found
             (found as Either.Right).value?.let {
-                placePending(it, item, folder)
+                placement.place(Uri.parse(it.uri), folder, item.stagingPrefix())
                 return@withVolume Either.Right(it)
             }
             val version = fence(folder.volumeName)?.opaqueVersion ?: return@withVolume left(TransferFailure.UNAVAILABLE)
-            val uri = resolver.insert(collection(folder.volumeName, item.kind), ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, item.stagingName())
-                put(MediaStore.MediaColumns.MIME_TYPE, item.mimeType)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, TRANSFER_STAGING_PATH)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-                item.captureTime?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }
-            }) ?: return@withVolume left(TransferFailure.IO)
+            val uri = placement.allocate(folder.volumeName, MediaKind.valueOf(item.kind), item.stagingName(), item.mimeType,
+                item.captureTime) ?: return@withVolume left(TransferFailure.IO)
             val output = TransferOutput(key(uri, folder.volumeName, item.kind), uri.toString(), version)
-            placePending(output, item, folder)
+            placement.place(uri, folder, item.stagingPrefix())
             Either.Right(output)
         }
     }
 
-    private fun placePending(output: TransferOutput, item: TransferItemEntity, folder: FolderId) {
-        val uri = Uri.parse(output.uri)
-        if (!ownedPending(uri, item)) throw IOException("Staging identity changed")
-        val path = resolver.query(uri, arrayOf(MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0) else null
-        } ?: throw IOException("Staging path unavailable")
-        if (path == folder.relativePath) return
-        if (path != TRANSFER_STAGING_PATH) throw IOException("Unexpected staging path")
-        (resolver.openFileDescriptor(uri, "wa") ?: throw IOException("Staging unavailable")).close()
-        relocateGrantedFile(uri, folder, originalName = null)
-        if (!ownedPending(uri, item)) throw IOException("Staging publication changed")
-    }
-
     override suspend fun findStaging(item: TransferItemEntity, folder: FolderId) = call {
         val version = fence(folder.volumeName)?.opaqueVersion ?: return@call left(TransferFailure.UNAVAILABLE)
-        val args = Bundle().apply {
-            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
-            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
-            putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION,
-                "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? AND ${MediaStore.MediaColumns.OWNER_PACKAGE_NAME} = ?")
-            putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
-                arrayOf(item.stagingPrefix() + "%", context.packageName))
+        when (val found = placement.find(folder, MediaKind.valueOf(item.kind), item.stagingPrefix())) {
+            null -> left(TransferFailure.UNAVAILABLE)
+            is Either.Left -> left(TransferFailure.VERIFY)
+            is Either.Right -> Either.Right(found.value?.let { TransferOutput(key(it, folder.volumeName, item.kind), it.toString(), version) })
         }
-        val uri = collection(folder.volumeName, item.kind)
-        resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.IS_PENDING, MediaStore.MediaColumns.RELATIVE_PATH), args, null)?.use {
-            if (!it.moveToFirst()) return@call Either.Right(null)
-            val id = it.getLong(0)
-            if (it.getInt(1) != 1 || it.getString(2) !in setOf(folder.relativePath, TRANSFER_STAGING_PATH) || it.moveToNext()) return@call left(TransferFailure.VERIFY)
-            val result = ContentUris.withAppendedId(uri, id)
-            Either.Right(TransferOutput(key(result, folder.volumeName, item.kind), result.toString(), version))
-        } ?: left(TransferFailure.UNAVAILABLE)
     }
 
     override suspend fun copy(item: TransferItemEntity, output: TransferOutput, stop: suspend () -> Boolean) = call {
@@ -189,7 +136,7 @@ internal class AndroidTransferStorage @Inject constructor(
                 if (!ownedPending(uri, item)) return@withVolume left(TransferFailure.VERIFY)
                 resolver.update(uri, ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, uniqueTransferName(resolver, folder, item.sourceName, item.outputId,
-                        destinationDirectory(folder)))
+                        placement.directory(folder)))
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                     item.captureTime?.let { put(MediaStore.MediaColumns.DATE_TAKEN, it) }
                 }, null, null)
@@ -215,38 +162,11 @@ internal class AndroidTransferStorage @Inject constructor(
                 return@withVolume left(TransferFailure.CHANGED)
             }
             if (!writable(folder, setOf(MediaKind.valueOf(item.kind)))) return@withVolume left(TransferFailure.DESTINATION)
-            relocateGrantedFile(item.key().shareUri(), folder, item.sourceName)
+            placement.relocate(item.key().shareUri(), folder, item.sourceName)
             moved(item, folder)
         }
         if (result is Either.Left) return@call result
         projectMoved(item, folder)
-    }
-
-    private fun relocateGrantedFile(uri: Uri, folder: FolderId, originalName: String?) {
-        check(MediaStore.getVolumeName(uri) == folder.volumeName)
-        val source = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use {
-            if (it.moveToFirst() && !it.isNull(0)) File(it.getString(0)).canonicalFile else null
-        } ?: throw IOException("Source path unavailable")
-        val root = context.getSystemService(StorageManager::class.java).storageVolumes
-            .firstOrNull { it.mediaStoreVolumeName == folder.volumeName }?.directory?.canonicalFile
-            ?: throw IOException("Storage unavailable")
-        val destination = File(root, folder.relativePath).canonicalFile
-        if (!source.toPath().startsWith(root.toPath()) || !destination.toPath().startsWith(root.toPath()) || destination == root) {
-            throw IOException("Path outside selected storage")
-        }
-        Files.createDirectories(destination.toPath())
-        repeat(100) {
-            val name = originalName?.let { uniqueTransferName(resolver, folder, it, ContentUris.parseId(uri), destination) } ?: source.name
-            try {
-                val target = File(destination, name).canonicalFile
-                if (target.parentFile != destination) throw IOException("Filename outside destination")
-                Files.move(source.toPath(), target.toPath())
-                return
-            } catch (failure: FileAlreadyExistsException) {
-                if (originalName == null) throw failure
-            }
-        }
-        throw IOException("No unused destination")
     }
 
     override suspend fun checkMoved(item: TransferItemEntity, folder: FolderId) = call {
@@ -328,56 +248,13 @@ internal class AndroidTransferStorage @Inject constructor(
         Either.Right(request.intentSender)
     }
 
-    private suspend fun stable(key: MediaKey, version: String): Either<TransferFailure, StagedMedia?> {
-        if (key.volumeName !in volumes()) return left(TransferFailure.UNAVAILABLE)
-        val before = fence(key.volumeName) ?: return left(TransferFailure.UNAVAILABLE)
-        if (before.opaqueVersion != version) return left(TransferFailure.CHANGED)
-        val exact = media.queryExact(key)
-        if (exact is Either.Left) return left(TransferFailure.UNAVAILABLE)
-        val after = fence(key.volumeName) ?: return left(TransferFailure.UNAVAILABLE)
-        if (after.opaqueVersion != version || after.generation < before.generation) return left(TransferFailure.CHANGED)
-        return Either.Right((exact as Either.Right).value)
-    }
-
-    private suspend fun waitForAuthority(key: MediaKey): Boolean {
-        if (!permissions.currentScope().allows(key.kind) || key.volumeName !in volumes()) return false
-        return withTimeoutOrNull(2000) {
-            database.invalidationTracker.createFlow("access_state", "volume_checkpoint").map {
-                val snapshot = database.libraryDao().readPublishedProjection()
-                snapshot != null && snapshot.scope == permissions.currentScope() &&
-                    snapshot.checkpoints.any { it.volumeName == key.volumeName && it.isTimelineReady(snapshot.accessEpoch) }
-            }.first { it }
-        } == true
-    }
+    private suspend fun stable(key: MediaKey, version: String): Either<TransferFailure, StagedMedia?> =
+        exact.stable(key, version).mapLeft { it.transfer() }
 
     private suspend fun projectEventually(key: MediaKey, version: String,
         mismatch: TransferFailure = TransferFailure.VERIFY,
-        matches: (StagedMedia?) -> Boolean): Either<TransferFailure, StagedMedia?> {
-        repeat(3) {
-            if (!waitForAuthority(key)) return left(TransferFailure.UNAVAILABLE)
-            val result = gates.withVolume(key.volumeName) {
-                val read = stable(key, version)
-                if (read is Either.Left) return@withVolume read
-                val row = (read as Either.Right).value
-                if (!matches(row)) return@withVolume left(mismatch)
-                if (!project(row, key)) Either.Right(false to row) else Either.Right(true to row)
-            }
-            if (result is Either.Left) return result
-            val (published, row) = (result as Either.Right).value
-            if (published) return Either.Right(row)
-        }
-        return left(TransferFailure.UNAVAILABLE)
-    }
-
-    private suspend fun project(row: StagedMedia?, key: MediaKey): Boolean {
-        val scope = permissions.currentScope()
-        val projection = database.libraryDao().readPublishedProjection() ?: return false
-        val fence = fence(key.volumeName) ?: return false
-        val checkpoint = projection.checkpoints.firstOrNull { it.volumeName == key.volumeName } ?: return false
-        if (projection.scope != scope || checkpoint.opaqueVersion != fence.opaqueVersion) return false
-        return database.libraryDao().commitExact(projection.accessEpoch, scope, checkpoint.copy(durableGeneration = fence.generation),
-            row?.toMediaItem(projection.accessEpoch), key.kind, key.mediaStoreId, fileDated = row?.fileDated == true)
-    }
+        matches: (StagedMedia?) -> Boolean): Either<TransferFailure, StagedMedia?> =
+        exact.projectEventually(key, version, matches).mapLeft { if (it == ExactFailure.MISMATCH) mismatch else it.transfer() }
 
     private suspend fun carrySourceDate(item: TransferItemEntity, output: Uri, volume: String) = try {
         copySourceDate(item, output, volume)
@@ -398,52 +275,19 @@ internal class AndroidTransferStorage @Inject constructor(
     private fun modifiedSeconds(uri: Uri): Long? = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DATE_MODIFIED), null, null, null)
         ?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else null }
 
-    private suspend fun fence(volume: String) = media.currentFence(setOf(volume)).getOrNull()?.volumes?.get(volume)
+    private suspend fun fence(volume: String) = exact.fence(volume)
     private fun fullAccess(kind: MediaKind): Boolean = permissions.currentScope().let {
         (if (kind == MediaKind.IMAGE) it.images else it.videos) == MediaGrant.FULL
     }
-    private fun collection(volume: String, kind: String) = if (kind == MediaKind.IMAGE.name)
-        MediaStore.Images.Media.getContentUri(volume) else MediaStore.Video.Media.getContentUri(volume)
     private fun key(uri: Uri, volume: String, kind: String) = MediaKey.create(volume, MediaKind.valueOf(kind), ContentUris.parseId(uri)).getOrNull()!!
 
-    private fun ownedPending(uri: Uri, item: TransferItemEntity): Boolean = resolver.query(uri,
-        arrayOf(MediaStore.MediaColumns.OWNER_PACKAGE_NAME, MediaStore.MediaColumns.IS_PENDING, MediaStore.MediaColumns.DISPLAY_NAME),
-        Bundle().apply { putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE) }, null)?.use {
-        it.moveToFirst() && it.getString(0) == context.packageName && it.getInt(1) == 1 && it.getString(2).startsWith(item.stagingPrefix())
-    } == true
+    private fun ownedPending(uri: Uri, item: TransferItemEntity) = placement.ownedPending(uri, item.stagingPrefix())
 
-    private fun destinationDirectory(folder: FolderId): File {
-        val root = context.getSystemService(StorageManager::class.java).storageVolumes
-            .firstOrNull { it.mediaStoreVolumeName == folder.volumeName }?.directory
-            ?: throw IOException("Storage unavailable")
-        return File(root, folder.relativePath)
-    }
-
-    private suspend inline fun <T> original(uri: Uri, block: (InputStream) -> T): T {
-        val options = Bundle().apply {
-            if (Build.VERSION.SDK_INT >= 31) putBoolean(MediaStore.EXTRA_ACCEPT_ORIGINAL_MEDIA_FORMAT, true)
-        }
-        val asset = resolver.openTypedAssetFileDescriptor(MediaStore.setRequireOriginal(uri), "*/*", options)
-            ?: throw IOException("Source unavailable")
-        return asset.use {
-            it.createInputStream().use(block)
-        }
-    }
+    private inline fun <T> original(uri: Uri, block: (InputStream) -> T): T = resolver.readOriginal(uri, block)
     private suspend fun hash(uri: Uri, stop: suspend () -> Boolean = { false }): TransferDigest = original(uri) { input ->
-        val hash = MessageDigest.getInstance("SHA-256")
-        val bytes = ByteArray(256 * 1024)
-        var count = 0L
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            if (stop()) throw kotlinx.coroutines.CancellationException("Transfer cancelled")
-            val n = input.read(bytes)
-            if (n < 0) break
-            hash.update(bytes, 0, n)
-            count += n
-        }
-        TransferDigest(count, hash.digest().hex())
+        val (count, hash) = digestStream(input, stop)
+        TransferDigest(count, hash)
     }
-    private fun ByteArray.hex() = joinToString("") { "%02x".format(it.toInt() and 255) }
     private fun left(reason: TransferFailure) = Either.Left(reason)
     private fun externalFailure(reason: TransferFailure, code: DiagnosticExternalFailureCode): Either.Left<TransferFailure> {
         diagnostics.record(DiagnosticEvent.ExternalFailure(DiagnosticComponent.MEDIA_STORE, code,
@@ -461,4 +305,4 @@ internal class AndroidTransferStorage @Inject constructor(
     }
 }
 
-private const val TRANSFER_STAGING_PATH = "Pictures/"
+private fun ExactFailure.transfer() = if (this == ExactFailure.CHANGED) TransferFailure.CHANGED else TransferFailure.UNAVAILABLE

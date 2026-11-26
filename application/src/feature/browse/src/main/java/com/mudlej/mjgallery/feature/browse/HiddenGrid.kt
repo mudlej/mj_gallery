@@ -21,7 +21,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -113,7 +113,7 @@ internal fun HiddenGrid(
                 is HiddenGridEntry.Section -> Text(stringResource(when (entry.section) {
                     HiddenSection.ALBUMS -> R.string.browse_hidden_section_albums
                     HiddenSection.ITEMS -> R.string.browse_hidden_section_items
-                }), style = MaterialTheme.typography.titleMedium,
+                }), style = MaterialTheme.typography.titleMediumEmphasized,
                     modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 4.dp)
                         .semantics { heading() })
                 is HiddenGridEntry.Album -> HiddenAlbumTile(entry.album,
@@ -121,7 +121,7 @@ internal fun HiddenGrid(
                     onOpenAlbum(entry.album.album)
                 }
                 is HiddenGridEntry.Header -> Text(entry.album?.let { names[it] ?: it.isolatedDisplayName() } ?: noAlbum,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp).semantics { heading() })
                 is HiddenGridEntry.Media -> HiddenMediaTile(entry.media, entry.index, content.items.size, preview, tilePx, locale)
             }
@@ -159,7 +159,8 @@ private fun HiddenGridLayout(
         val tilePx = with(LocalDensity.current) { (maxWidth / columns).roundToPx() }.coerceAtLeast(1)
         LazyVerticalGrid(GridCells.Fixed(columns), state = grid, modifier = Modifier.fillMaxSize().testTag("hidden-grid"),
             contentPadding = PaddingValues(start = 4.dp, end = 4.dp, top = 4.dp, bottom = bottom.coerceAtLeast(4f).dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            horizontalArrangement = Arrangement.spacedBy(TIMELINE_GRID_ITEM_GAP_DP.dp),
+            verticalArrangement = Arrangement.spacedBy(TIMELINE_GRID_ITEM_GAP_DP.dp)) {
             content(tilePx)
         }
     }
@@ -169,7 +170,8 @@ private fun HiddenGridLayout(
 private fun HiddenMediaTile(media: MediaTile, index: Int, count: Int, preview: TimelinePreview, tilePx: Int, locale: java.util.Locale) {
     val name = BidiFormatter.getInstance(locale).unicodeWrap(media.displayName)
     val description = stringResource(R.string.browse_timeline_item_position, mediaTypeDescription(media, name), index + 1, count)
-    Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(TimelineTileShape)
+        .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
         preview(media, description, stringResource(R.string.browse_timeline_preview_unavailable), tilePx, Modifier.fillMaxSize())
         MediaTypeBadge(media, Modifier.align(Alignment.BottomEnd))
     }
@@ -192,15 +194,15 @@ private fun HiddenAlbumTile(album: HiddenAlbum, name: String, renderer: PreviewR
             val cover = album.cover
             if (cover != null) renderer(PreviewRequest(cover.toPreviewSource(tilePx, cover = true), description, failure),
                 Modifier.fillMaxSize().clearAndSetSemantics {})
-            else Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            else Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.Center).fillMaxHeight(.4f).aspectRatio(1f))
         }
         Column(Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 8.dp)) {
-            Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(name, style = MaterialTheme.typography.titleSmallEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(count, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
-private val HiddenAlbumShape = RoundedCornerShape(12.dp)
+private val HiddenAlbumShape = RoundedCornerShape(20.dp)

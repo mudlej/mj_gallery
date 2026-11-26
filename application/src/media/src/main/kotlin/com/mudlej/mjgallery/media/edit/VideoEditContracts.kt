@@ -1,0 +1,99 @@
+package com.mudlej.mjgallery.media.edit
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
+import com.mudlej.mjgallery.domain.media.EditSubject
+import com.mudlej.mjgallery.domain.media.MediaTile
+import kotlin.math.ceil
+import kotlin.math.max
+
+const val VIDEO_FULL_VOLUME = 100
+const val VIDEO_MAX_VOLUME = 200
+
+data class VideoEdit(
+    val trimStartMs: Long,
+    val trimEndMs: Long,
+    val muted: Boolean = false,
+    val volume: Int = VIDEO_FULL_VOLUME,
+) {
+    init {
+        require(trimStartMs >= 0 && trimEndMs > trimStartMs && volume in 0..VIDEO_MAX_VOLUME)
+    }
+
+    val lengthMs: Long get() = trimEndMs - trimStartMs
+
+    fun isIdentity(durationMs: Long) =
+        trimStartMs == 0L && trimEndMs == durationMs && !muted && volume == VIDEO_FULL_VOLUME
+}
+
+fun minimumTrimMs(frameDurationMs: Double): Long = max(100L, ceil(2 * frameDurationMs).toLong())
+
+data class VideoSource(
+    val width: Int,
+    val height: Int,
+    val durationMs: Long,
+    val frameDurationMs: Double,
+    val hasAudio: Boolean,
+    val sourceMimeType: String,
+    val warnings: Set<EditWarning>,
+)
+
+enum class VideoPictures { COPIED, JOINED, REENCODED }
+
+data class VideoSavePlan(val warnings: Set<EditWarning>, val mimeType: String, val videoMimeType: String, val audioMimeType: String?)
+
+fun videoFormatName(mimeType: String): String = when (mimeType.lowercase()) {
+    "video/mp4" -> "MP4"
+    "video/webm" -> "WebM"
+    "video/3gpp" -> "3GP"
+    "video/avc" -> "H.264"
+    "video/hevc" -> "HEVC"
+    "video/x-vnd.on2.vp8" -> "VP8"
+    "video/x-vnd.on2.vp9" -> "VP9"
+    "video/av01" -> "AV1"
+    "video/mp4v-es" -> "MPEG-4"
+    "audio/mp4a-latm" -> "AAC"
+    "audio/opus" -> "Opus"
+    "audio/vorbis" -> "Vorbis"
+    "audio/3gpp" -> "AMR"
+    "audio/amr-wb" -> "AMR-WB"
+    else -> mimeType.substringAfter('/').uppercase()
+}
+
+interface VideoEditSession : TrimPreview, AutoCloseable {
+    val source: VideoSource
+    override val durationMs: Long get() = source.durationMs
+
+    fun setRange(startMs: Long, endMs: Long)
+
+    fun setAudio(muted: Boolean, volume: Int)
+
+    suspend fun suspendForExport()
+
+    fun resumeAfterExport()
+
+    @Composable
+    fun Frame(modifier: Modifier)
+}
+
+interface VideoEditEngine {
+    fun supports(mimeType: String): Boolean
+
+    suspend fun check(subject: EditSubject): EditError?
+
+    suspend fun open(subject: EditSubject): Either<EditError, VideoEditSession>
+
+    suspend fun planSave(subject: EditSubject, recipe: EditRecipe): Either<EditError, VideoSavePlan>
+
+    suspend fun export(subject: EditSubject, recipe: EditRecipe, metadata: EditMetadataPolicy, onProgress: (Int?) -> Unit): Either<EditError, StagedEdit>
+
+    suspend fun check(item: MediaTile) = check(EditSubject.Library(item))
+    suspend fun open(item: MediaTile) = open(EditSubject.Library(item))
+    suspend fun planSave(item: MediaTile, recipe: EditRecipe) = planSave(EditSubject.Library(item), recipe)
+    suspend fun export(item: MediaTile, recipe: EditRecipe, metadata: EditMetadataPolicy, onProgress: (Int?) -> Unit) =
+        export(EditSubject.Library(item), recipe, metadata, onProgress)
+
+    suspend fun discard(staged: StagedEdit)
+}

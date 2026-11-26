@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_jump_back_message">Jump back to the last visited item?</string>
+    <string name="browse_jump_back_yes">Yes</string>
+</resources>

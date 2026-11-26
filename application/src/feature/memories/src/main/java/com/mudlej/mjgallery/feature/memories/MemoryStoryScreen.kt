@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.BrokenImage
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.BrokenImage
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,6 +63,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mudlej.mjgallery.design.MjMediaOverlay
+import com.mudlej.mjgallery.design.MjShape
+import com.mudlej.mjgallery.design.MjShapeIcon
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.media.AnimatedMediaEngine
@@ -79,7 +82,6 @@ private const val WINDOW_FADE_MILLIS = 150
 private const val FIRST_FRAME_WAIT_MILLIS = 300L
 private const val LOADING_DELAY_MILLIS = 300L
 private const val CHROME_DRAG_FADE = 4f
-private val UnavailableIcon = Color.White.copy(alpha = 0.8f)
 
 @Immutable
 class MemoryStoryActions(
@@ -99,6 +101,8 @@ class MemoryStoryActions(
     val entered: () -> Unit = {},
     val frameNeeded: (MediaKey) -> Unit = {},
     val videoSurface: (MediaKey, Boolean) -> Unit = { _, _ -> },
+    val previousDay: () -> Unit = {},
+    val nextDay: () -> Unit = {},
 )
 
 @Composable
@@ -130,6 +134,8 @@ fun MemoryStoryRoute(
             entered = model::windowEntered,
             frameNeeded = model::videoFrameNeeded,
             videoSurface = model::videoSurface,
+            previousDay = model::previousDay,
+            nextDay = model::nextDay,
         )
     }
     val engines by model.engines.collectAsStateWithLifecycle()
@@ -151,7 +157,7 @@ fun MemoryStoryScreen(
     val gestures = remember { StoryGestureState() }
     val scope = rememberCoroutineScope()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    var entered by rememberSaveable { mutableStateOf(false) }
+    var entered by rememberSaveable { mutableStateOf(state.plainDay) }
     val window = remember { Animatable(if (entered) 1f else 0f) }
     val currentState by rememberUpdatedState(state)
     val exited by rememberUpdatedState(onExited)
@@ -206,6 +212,7 @@ fun MemoryStoryScreen(
             .graphicsLayer { alpha = window.value }
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyUp) return@onKeyEvent false
+                if (currentState.ended) return@onKeyEvent if (event.key == Key.Escape) { actions.close(); true } else false
                 when (event.key) {
                     Key.DirectionRight -> { if (rtl) actions.previous() else actions.next(); true }
                     Key.DirectionLeft -> { if (rtl) actions.next() else actions.previous(); true }
@@ -232,11 +239,11 @@ fun MemoryStoryScreen(
             Modifier.fillMaxSize().testTag(MEMORY_STORY_MEDIA_TEST_TAG)
                 .focusRequester(focus).focusable()
                 .storyGestures(gestures, rtl, scope) { gestureActions }
-                .semantics {
+                .then(if (state.ended) Modifier.clearAndSetSemantics { } else Modifier.semantics {
                     contentDescription = labels.media
                     role = Role.Image
                     liveRegion = LiveRegionMode.Polite
-                },
+                }),
         ) {
             Box(Modifier.fillMaxSize().graphicsLayer { dragged(gestures) }) {
                 StoryCrossfade(layer, fadesOut = { it.kind != StoryMediaKind.VIDEO }, Modifier.fillMaxSize()) { shown, current, _ ->
@@ -265,7 +272,7 @@ fun MemoryStoryScreen(
                 alpha = chrome * (1f - gestures.fraction * CHROME_DRAG_FADE).coerceIn(0f, 1f)
             }.then(chromeModifier),
         ) {
-            if (state.item != null && (chromeShown || chrome > 0f)) {
+            if (state.item != null && !state.ended && (chromeShown || chrome > 0f)) {
                 MemoryStoryHeader(
                     state = state,
                     labels = labels,
@@ -285,6 +292,9 @@ fun MemoryStoryScreen(
                 )
             }
         }
+        if (state.ended) {
+            MemoryStoryEnd(state, cardFormats, actions.previousDay, actions.nextDay, actions.close)
+        }
     }
 }
 
@@ -299,19 +309,27 @@ private fun StoryUnavailable(modifier: Modifier) {
     Column(
         modifier.padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Icon(Icons.Outlined.BrokenImage, null, Modifier.size(40.dp), tint = UnavailableIcon)
+        MjShapeIcon(
+            icon = Icons.Rounded.BrokenImage,
+            shape = MjShape.COOKIE9,
+            container = MaterialTheme.colorScheme.surfaceContainerHighest,
+            content = MaterialTheme.colorScheme.onSurfaceVariant,
+            size = 72.dp,
+            iconSize = 36.dp,
+        )
         Text(
             text = stringResource(R.string.memories_story_unavailable),
-            style = MaterialTheme.typography.bodyLarge,
-            color = Color.White,
+            style = MaterialTheme.typography.titleMediumEmphasized,
+            color = MjMediaOverlay.content,
             textAlign = TextAlign.Center,
         )
     }
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun StoryLoading(key: MediaKey?, loading: Boolean, modifier: Modifier) {
     var shown by remember(key) { mutableStateOf(false) }
     LaunchedEffect(key, loading) {
@@ -323,10 +341,9 @@ private fun StoryLoading(key: MediaKey?, loading: Boolean, modifier: Modifier) {
     }
     if (shown && loading) {
         val label = stringResource(R.string.memories_story_loading)
-        CircularProgressIndicator(
-            modifier = modifier.size(28.dp).semantics { contentDescription = label },
-            color = Color.White,
-            strokeWidth = 2.dp,
+        LoadingIndicator(
+            modifier = modifier.size(48.dp).semantics { contentDescription = label },
+            color = MjMediaOverlay.content,
         )
     }
 }

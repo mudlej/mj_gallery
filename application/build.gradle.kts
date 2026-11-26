@@ -39,6 +39,8 @@ apply(from = rootProject.file("gradle/supply-chain.gradle"))
 fun isReviewedToolPrerelease(group: String?, version: String): Boolean =
     group == "com.google.testing.platform" && version == "0.0.9-alpha04"
 
+val navigationEventVersion: String = libs.versions.navigationevent.get()
+
 
 allprojects {
     dependencyLocking {
@@ -48,6 +50,7 @@ allprojects {
 
     configurations.configureEach {
         resolutionStrategy.eachDependency {
+            if (requested.group == "androidx.navigationevent") useVersion(navigationEventVersion)
             val selector = requested.version ?: return@eachDependency
             val singletonExact = Regex("^\\[([^,\\]]+)]$").matchEntire(selector)?.groupValues?.get(1)
             val exact = singletonExact ?: selector

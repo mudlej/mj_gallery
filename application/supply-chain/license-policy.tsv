@@ -20,6 +20,7 @@ io.coil-kt.coil3	Apache-2.0	Coil Contributors	https://github.com/coil-kt/coil	LI
 jakarta.inject	Apache-2.0	Jakarta Inject contributors	https://github.com/jakartaee/inject	LICENSES/Apache-2.0.txt
 javax.inject	Apache-2.0	The JSR-330 Expert Group	https://github.com/javax-inject/javax-inject	LICENSES/Apache-2.0.txt
 me.saket.telephoto	Apache-2.0	Saket Narayan and Telephoto contributors	https://github.com/saket/telephoto	LICENSES/Apache-2.0.txt
+org.checkerframework	MIT	The Checker Framework developers	https://github.com/typetools/checker-framework	LICENSES/MIT.txt
 org.codehaus.mojo	MIT	Codehaus contributors	https://github.com/mojohaus/animal-sniffer	LICENSES/MIT.txt
 org.jetbrains	Apache-2.0	JetBrains and contributors	https://github.com/JetBrains	LICENSES/Apache-2.0.txt
 org.jetbrains.androidx	Apache-2.0	JetBrains and Android Open Source Project contributors	https://github.com/JetBrains/compose-multiplatform-core	LICENSES/Apache-2.0.txt

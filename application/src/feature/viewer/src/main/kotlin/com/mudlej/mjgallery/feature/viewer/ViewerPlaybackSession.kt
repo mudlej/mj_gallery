@@ -7,7 +7,7 @@ import com.mudlej.mjgallery.media.AnimatedMediaEngine
 import com.mudlej.mjgallery.media.AnimatedMediaEngineFactory
 import com.mudlej.mjgallery.media.VideoSessionEngine
 import com.mudlej.mjgallery.media.VideoSessionEngineFactory
-import com.mudlej.mjgallery.media.isGif
+import com.mudlej.mjgallery.media.mayAnimate
 
 internal class ViewerPlaybackSession(
     private val videoFactory: VideoSessionEngineFactory,
@@ -33,7 +33,7 @@ internal class ViewerPlaybackSession(
             playingBeforeBackground = false
             resumeAfterRecreation = false
         }
-        val animatedSource = source?.takeIf { it.isGif() }
+        val animatedSource = source?.takeIf { it.mayAnimate() }
         if (videoSource != null && video == null) {
             video = videoFactory.create().also { it.setForeground(foreground) }
         }

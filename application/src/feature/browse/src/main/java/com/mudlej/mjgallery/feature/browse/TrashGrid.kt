@@ -55,6 +55,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
+import com.mudlej.mjgallery.design.MjHeaderScroll
+import com.mudlej.mjgallery.design.mjUnderHeader
+import com.mudlej.mjgallery.design.MjHeaderSettle
 
 internal sealed interface TrashGridEntry {
     data class Header(val day: LocalDate?) : TrashGridEntry
@@ -98,11 +101,12 @@ internal class TrashDayToggles(
 @Composable
 internal fun TrashGrid(presentation: TrashPresentation, items: LazyPagingItems<TrashItem>, preview: TimelinePreview,
     bottom: Float, nowSeconds: Long, toggles: TrashDayToggles?, onPlaced: (Long) -> Unit,
-    onAnchor: (TrashPosition, Int) -> Unit, modifier: Modifier) {
+    onAnchor: (TrashPosition, Int) -> Unit, modifier: Modifier, headerScroll: MjHeaderScroll? = null) {
     val zone = ZoneId.systemDefault()
     val field = presentation.field
     val entries = remember(items.itemSnapshotList.items, zone, field) { trashGridEntries(items.itemSnapshotList.items, zone, field) }
     val grid = rememberLazyGridState()
+    MjHeaderSettle(headerScroll, grid)
     LaunchedEffect(presentation.generation, entries) {
         if (presentation.positioned || entries.isEmpty()) return@LaunchedEffect
         val target = presentation.anchor?.key
@@ -133,7 +137,7 @@ internal fun TrashGrid(presentation: TrashPresentation, items: LazyPagingItems<T
         val tilePx = with(LocalDensity.current) { ((maxWidth - padding * 2 - gap * (columns - 1)) / columns).roundToPx() }
             .coerceAtLeast(1)
         LazyVerticalGrid(GridCells.Fixed(columns), state = grid,
-            modifier = Modifier.fillMaxSize().alpha(if (presentation.positioned) 1f else 0f).testTag("trash-grid"),
+            modifier = Modifier.fillMaxSize().mjUnderHeader(headerScroll).alpha(if (presentation.positioned) 1f else 0f).testTag("trash-grid"),
             contentPadding = PaddingValues(start = padding, end = padding, top = 0.dp, bottom = bottom.coerceAtLeast(4f).dp),
             horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
             items(entries.size, key = { index -> when (val entry = entries[index]) {

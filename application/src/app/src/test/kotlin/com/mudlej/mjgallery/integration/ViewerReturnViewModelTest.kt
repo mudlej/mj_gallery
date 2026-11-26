@@ -64,8 +64,11 @@ class ViewerReturnViewModelTest {
                 MediaCollectionSurface.ALBUM -> AlbumKey(ALBUM)
                 MediaCollectionSurface.FOLDER -> FolderKey(FolderId(ALBUM.volumeName, ALBUM.relativePath))
                 MediaCollectionSurface.HIDDEN -> com.mudlej.mjgallery.navigation.HiddenKey
+                MediaCollectionSurface.SEARCH -> com.mudlej.mjgallery.navigation.SearchKey
             }
             assertTrue(request.matches(route))
+            if (surface == MediaCollectionSurface.SEARCH) assertFalse(request.matches(RootKey(RootDestination.TIMELINE)))
+            else assertFalse(request.matches(com.mudlej.mjgallery.navigation.SearchKey))
             assertFalse(request.matches(SettingsKey))
             assertFalse(request.matches(FolderKey(FolderId("other", "Pictures/Test/"))))
         }
@@ -144,6 +147,26 @@ class ViewerReturnViewModelTest {
         assertNull(restore("4", "id", "ALBUM", "external_primary", "Pictures/Test/", "NEWEST_FIRST", "1000", "1", "SIZE", "-4", ""))
     }
 
+    @Test fun `a search return keeps its query, and only the current version can carry one`() {
+        val saved = SavedStateHandle()
+        ViewerReturnViewModel(saved).delivered(result(MediaCollectionSurface.SEARCH))
+        val stored = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) })
+        val restored = requireNotNull(ViewerReturnViewModel(stored).state.value?.pending)
+        assertEquals(MediaCollection(MediaCollectionMembership.Search("Été ٢٠٢٣")), restored.collection)
+        assertEquals(result().item.position(MediaSortField.DATE_TAKEN), restored.position)
+        val fields = requireNotNull(stored.get<ArrayList<String>>("viewer.return.request"))
+        assertEquals("5", fields[0])
+        stored["viewer.return.request"] = ArrayList(fields).also { it[0] = "4" }
+        assertNull(ViewerReturnViewModel(stored).state.value)
+        stored["viewer.return.request"] = fields
+        stored.remove<String>("viewer.return.search.query")
+        assertNull(ViewerReturnViewModel(stored).state.value)
+        val key = MediaKeyCodec().encode(requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull()))
+        val previous = ViewerReturnViewModel(SavedStateHandle(mapOf("viewer.return.request" to arrayListOf("4", "id", "ALBUM",
+            "external_primary", "Pictures/Test/", "NEWEST_FIRST", "1000", "1", "NAME", "0", "k"), "viewer.return.key" to key)))
+        assertEquals(MediaCollectionMembership.Album(ALBUM), previous.state.value?.pending?.collection?.membership)
+    }
+
     @Test fun `a hidden album return keeps its album and plain Hidden keeps none`() {
         for (membership in listOf(MediaCollectionMembership.Hidden(ALBUM), MediaCollectionMembership.Hidden())) {
             val saved = SavedStateHandle()
@@ -170,6 +193,7 @@ class ViewerReturnViewModelTest {
             MediaCollectionSurface.TRASH -> MediaCollectionMembership.Trash("صور")
             MediaCollectionSurface.TIMELINE -> MediaCollectionMembership.Timeline
             MediaCollectionSurface.HIDDEN -> MediaCollectionMembership.Hidden()
+            MediaCollectionSurface.SEARCH -> MediaCollectionMembership.Search("Été ٢٠٢٣")
             MediaCollectionSurface.ALBUM -> MediaCollectionMembership.Album(ALBUM)
             MediaCollectionSurface.FOLDER -> MediaCollectionMembership.Folder(
                 FolderId(ALBUM.volumeName, ALBUM.relativePath),

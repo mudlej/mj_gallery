@@ -39,7 +39,8 @@ internal data class MemoryStoryLabels(
 
 @Composable
 internal fun memoryStoryLabels(state: MemoryStoryState, formats: MemoryStoryFormats, cards: MemoryFormats): MemoryStoryLabels {
-    val milestone = state.cohort?.let { memoryMilestoneLabel(it.milestone, cards) }.orEmpty()
+    val milestone = state.cohort?.let { if (state.plainDay) cards.targetDate(it.targetDate) else memoryMilestoneLabel(it.milestone, cards) }
+        .orEmpty()
     val item = state.item
     val dateTime = if (item == null || state.removed) "" else stringResource(
         R.string.memories_story_date_time, formats.date(item.timelineInstant), formats.time(item.timelineInstant),

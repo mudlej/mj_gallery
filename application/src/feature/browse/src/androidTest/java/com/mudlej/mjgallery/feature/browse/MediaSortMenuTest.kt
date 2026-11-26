@@ -48,6 +48,7 @@ class MediaSortMenuTest {
 
         compose.onNodeWithContentDescription("Sort").performClick()
         compose.onNodeWithText("Sort by").assertExists()
+        compose.onNodeWithText("Order").assertExists()
         compose.onNodeWithText("Date taken").assertIsSelected()
         listOf("Date added", "Name", "Size").forEach { compose.onNodeWithText(it).assertIsNotSelected() }
         compose.onNodeWithText("Newest first").assertIsSelected()

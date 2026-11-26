@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="browse_share_remember">Remember my choice</string>
+    <string name="browse_share_videos_keep_metadata">Videos keep their metadata; change this in Settings.</string>
+    <string name="browse_share_videos_as_original">Share videos as original</string>
+    <string name="browse_share_as_original">Share original</string>
+    <plurals name="browse_share_videos_original_count">
+        <item quantity="one">%1$s video will be shared as original.</item>
+        <item quantity="other">%1$s videos will be shared as original.</item>
+    </plurals>
 </resources>

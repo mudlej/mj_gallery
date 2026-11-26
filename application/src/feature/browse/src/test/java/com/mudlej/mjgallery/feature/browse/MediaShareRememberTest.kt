@@ -31,20 +31,16 @@ class MediaShareRememberTest {
     private val unknownSizeVideo = tile(5, MediaKind.VIDEO, 0, "video/mp4")
     private val raw = tile(6, MediaKind.IMAGE, 20L * 1024 * 1024, "image/x-adobe-dng")
 
-    @Test fun `the box is offered only when every item is an image or a video under 5 MB`() {
-        assertTrue(shareChoiceApplies(listOf(photo, gif, smallVideo)))
-        assertFalse(shareChoiceApplies(listOf(photo, bigVideo)))
-        assertFalse(shareChoiceApplies(listOf(unknownSizeVideo)))
-        assertFalse(shareChoiceApplies(emptyList()))
+    @Test fun `the box is offered on every share, big videos and videos of unknown size included`() {
         val model = MediaShareViewModel(Validator(), Exporter(), ConfirmStore())
         try {
-            model.review(listOf(photo, smallVideo))
-            assertTrue((model.state.value as MediaShareState.Review).offerRemember)
-            model.dismiss()
-            model.review(listOf(photo, bigVideo))
-            assertFalse((model.state.value as MediaShareState.Review).offerRemember)
-            model.setRemember(true)
-            assertFalse((model.state.value as MediaShareState.Review).remember)
+            for (items in listOf(listOf(photo), listOf(photo, smallVideo), listOf(photo, bigVideo), listOf(gif, unknownSizeVideo))) {
+                model.review(items)
+                assertTrue((model.state.value as MediaShareState.Review).offerRemember, "$items")
+                model.setRemember(true)
+                assertTrue((model.state.value as MediaShareState.Review).remember)
+                model.dismiss()
+            }
         } finally { model.dismiss() }
     }
 
@@ -83,29 +79,26 @@ class MediaShareRememberTest {
         } finally { model.dismiss() }
     }
 
-    @Test fun `a big video still asks and nothing is stored for it`() = runBlocking {
+    @Test fun `a remembered choice applies to a big video and to a video of unknown size`() = runBlocking {
         val store = ConfirmStore().apply { updateShareChoice(ShareChoice.ORIGINAL) }
         val validator = Validator()
         val model = MediaShareViewModel(validator, Exporter(), store)
         try {
-            model.review(listOf(photo, bigVideo))
-            val review = model.state.value as MediaShareState.Review
-            assertFalse(review.offerRemember)
-            assertEquals(0, validator.calls)
-            model.setRemember(true)
-            model.confirm(MediaShareMode.PRIVATE)
-            assertEquals(ShareChoice.ORIGINAL, store.choice())
+            model.review(listOf(photo, bigVideo, unknownSizeVideo))
+            val ready = model.state.value as MediaShareState.Ready
+            assertEquals(MediaShareMode.ORIGINAL, ready.mode)
+            assertEquals(listOf(photo, bigVideo, unknownSizeVideo), ready.items)
+            assertEquals(1, validator.calls)
         } finally { model.dismiss() }
     }
 
-    @Test fun `a video of unknown size still asks under a remembered choice`() = runBlocking {
-        val store = ConfirmStore().apply { updateShareChoice(ShareChoice.ORIGINAL) }
-        val validator = Validator()
-        val model = MediaShareViewModel(validator, Exporter(), store)
+    @Test fun `ticking the box for a share with a big video stores the choice`() = runBlocking {
+        val store = ConfirmStore()
+        val model = MediaShareViewModel(Validator(), Exporter(), store)
         try {
-            model.review(listOf(unknownSizeVideo))
-            assertEquals(MediaShareState.Review(listOf(unknownSizeVideo), offerRemember = false), model.state.value)
-            assertEquals(0, validator.calls)
+            model.review(listOf(photo, bigVideo)); model.setRemember(true)
+            model.confirm(MediaShareMode.PRIVATE)
+            assertEquals(ShareChoice.WITHOUT_METADATA, store.choice())
         } finally { model.dismiss() }
     }
 

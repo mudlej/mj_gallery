@@ -103,8 +103,7 @@ internal class InstalledAppearanceProbe(
         val result = AtomicReference<AppearanceRoleColors>()
         activity.onActivity { running ->
             val scheme = if (dark) dynamicDarkColorScheme(running) else dynamicLightColorScheme(running)
-            result.set(navigationRoleColors(scheme.primary.toArgb(), scheme.surfaceContainerLowest.toArgb(),
-                scheme.surfaceContainerHigh.toArgb(), scheme.surface.toArgb(), dark))
+            result.set(navigationRoleColors(scheme.primary.toArgb(), scheme.surfaceContainerHigh.toArgb(), scheme.surface.toArgb()))
         }
         return result.get()
     }

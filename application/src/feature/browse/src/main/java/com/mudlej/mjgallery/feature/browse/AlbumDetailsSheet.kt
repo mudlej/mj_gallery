@@ -1,5 +1,8 @@
 package com.mudlej.mjgallery.feature.browse
 
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.Icons
 import android.provider.MediaStore
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,14 +53,14 @@ fun AlbumDetailsSheet(model: AlbumDetailsViewModel) {
         if (shown is AlbumDetailsState.Failed) Text(stringResource(R.string.browse_album_details_unavailable),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
             modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
-        MjDetailsSection(stringResource(R.string.browse_album_details_section_album), listOf(
+        MjDetailsSection(stringResource(R.string.browse_album_details_section_album), icon = Icons.Rounded.Folder, rows = listOf(
             MjDetail(stringResource(R.string.browse_details_folder), folderText(album.relativePath), ltr = true),
             MjDetail(stringResource(R.string.browse_details_storage),
                 if (primary) internalStorage else if (shown is AlbumDetailsState.Loading) null else storage ?: fallbackStorage),
         ))
         val details = (shown as? AlbumDetailsState.Ready)?.details ?: return@MjDetailsSheet
         val range = albumDateRange(details.oldestInstant, details.newestInstant, dates)
-        MjDetailsSection(stringResource(R.string.browse_album_details_section_contents), listOf(
+        MjDetailsSection(stringResource(R.string.browse_album_details_section_contents), icon = Icons.Rounded.PhotoLibrary, rows = listOf(
             MjDetail(stringResource(R.string.browse_album_details_items), integers.format(details.items)),
             MjDetail(stringResource(R.string.browse_album_details_photos), details.photos.takeIf { it > 0 }?.let(integers::format)),
             MjDetail(stringResource(R.string.browse_album_details_videos), details.videos.takeIf { it > 0 }?.let(integers::format)),

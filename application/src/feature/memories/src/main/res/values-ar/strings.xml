@@ -22,6 +22,14 @@
         <item quantity="many">قبل %1$s سنة</item>
         <item quantity="other">قبل %1$s سنة</item>
     </plurals>
+    <plurals name="memories_half_years_ago">
+        <item quantity="zero">قبل %1$s سنة ونصف</item>
+        <item quantity="one">قبل سنة ونصف</item>
+        <item quantity="two">قبل سنتين ونصف</item>
+        <item quantity="few">قبل %1$s سنوات ونصف</item>
+        <item quantity="many">قبل %1$s سنة ونصف</item>
+        <item quantity="other">قبل %1$s سنة ونصف</item>
+    </plurals>
     <plurals name="memories_item_count">
         <item quantity="zero">%1$s عنصر</item>
         <item quantity="one">عنصر واحد</item>
@@ -53,6 +61,11 @@
     <string name="memories_story_photo">صورة، %1$s</string>
     <string name="memories_story_video">فيديو، %1$s</string>
     <string name="memories_story_animation">GIF، %1$s</string>
+    <string name="memories_story_end_title">نهاية هذه الذكرى</string>
+    <string name="memories_story_end_day_title">نهاية هذا اليوم</string>
+    <string name="memories_story_previous_day">اليوم السابق</string>
+    <string name="memories_story_next_day">اليوم التالي</string>
+    <string name="memories_story_day_description">%1$s، %2$s</string>
     <string name="memories_choose_albums">اختيار الألبومات</string>
     <string name="memories_albums_title">الألبومات في الذكريات</string>
     <string name="memories_albums_message">تستخدم الذكريات هذه الألبومات.</string>

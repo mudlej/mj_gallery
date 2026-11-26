@@ -196,6 +196,18 @@ def resolve_compiled_references(manifest: str, xml_resources: dict[str, str]) ->
         manifest,
     )
 
+TASK_AFFINITY = "http://schemas.android.com/apk/res/android:taskAffinity"
+
+
+def resolve_task_affinities(manifest: str, xmltree: str) -> str:
+    values = re.findall(rf'A: {re.escape(TASK_AFFINITY)}\(0x[0-9a-fA-F]{{8}}\)="([^"]*)"', xmltree)
+    printed = re.findall(r'android:taskAffinity="[^"]*"', manifest)
+    if len(values) != len(printed):
+        raise ApkPolicyError("apkanalyzer and aapt2 disagree on the task affinity attributes in the compiled manifest")
+    remaining = iter(values)
+    return re.sub(r'android:taskAffinity="[^"]*"', lambda _: f'android:taskAffinity="{next(remaining)}"', manifest)
+
+
 def compiled_resource_path(apk: Path, analyzer: Path, resource_type: str, resource_name: str) -> str:
     resource_path = run_tool(
         [
@@ -235,7 +247,8 @@ def inspect_manifest(apk: Path) -> None:
     aapt2 = find_build_tool("aapt2")
     result = run_tool([str(analyzer), "manifest", "print", str(apk)], "apkanalyzer manifest inspection")
     xml_resources = compiled_xml_resources(apk, analyzer, aapt2)
-    resolved_manifest = resolve_compiled_references(result.stdout, xml_resources)
+    xmltree = run_tool([str(aapt2), "dump", "xmltree", "--file", "AndroidManifest.xml", str(apk)], "aapt2 manifest inspection").stdout
+    resolved_manifest = resolve_task_affinities(resolve_compiled_references(result.stdout, xml_resources), xmltree)
     resource_path, compiled_paths = compiled_xml_resource(apk, analyzer, "mj_diagnostic_file_paths")
     check_diagnostic_paths_xml(compiled_paths, f"compiled {resource_path} in {apk}")
     backup_path, compiled_backup = compiled_xml_resource(apk, analyzer, "mj_backup_rules")
@@ -425,13 +438,25 @@ def check_bundled_assets(apk: Path) -> None:
                 raise ApkPolicyError(f"reviewed bundled asset checksum mismatch: {coordinate} ({packaged_path})")
 
 
-def check_reconciliation(dependencies: Path, licenses: Path, sbom_path: Path, assets: set[str] | None = None) -> None:
+def native_source_coordinates(path: Path = ROOT / "supply-chain/native-sources.json") -> set[str]:
+    components = json.loads(path.read_text(encoding="utf-8")).get("components", [])
+    result = {component["coordinate"] for component in components if component.get("packagedFromSource") is True}
+    if any(not re.fullmatch(r"[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+", coordinate) for coordinate in result):
+        raise ApkPolicyError(f"invalid native source coordinate: {sorted(result)}")
+    return result
+
+
+def check_reconciliation(dependencies: Path, licenses: Path, sbom_path: Path, assets: set[str] | None = None,
+                         natives: set[str] | None = None) -> None:
     dependency_coordinates = inventory_coordinates(dependencies)
     assets = bundled_asset_coordinates() if assets is None else assets
+    natives = native_source_coordinates() if natives is None else natives
     license_coordinates = inventory_coordinates(licenses)
     if not assets.issubset(license_coordinates):
         raise ApkPolicyError(f"bundled assets missing from license inventory: {sorted(assets - license_coordinates)}")
-    license_coordinates -= assets
+    if not natives.issubset(license_coordinates):
+        raise ApkPolicyError(f"native source components missing from license inventory: {sorted(natives - license_coordinates)}")
+    license_coordinates -= assets | natives
     if dependency_coordinates != license_coordinates:
         raise ApkPolicyError(
             f"dependency/license inventory mismatch: missing licenses={sorted(dependency_coordinates - license_coordinates)}, extra={sorted(license_coordinates - dependency_coordinates)}"
@@ -447,9 +472,10 @@ def check_reconciliation(dependencies: Path, licenses: Path, sbom_path: Path, as
         for component in bom.get("components", [])
         if component.get("type") == "library"
     }
-    if dependency_coordinates != sbom_coordinates:
+    if dependency_coordinates | natives != sbom_coordinates:
+        expected_sbom = dependency_coordinates | natives
         raise ApkPolicyError(
-            f"dependency/SBOM mismatch: missing SBOM={sorted(dependency_coordinates - sbom_coordinates)}, extra={sorted(sbom_coordinates - dependency_coordinates)}"
+            f"dependency/SBOM mismatch: missing SBOM={sorted(expected_sbom - sbom_coordinates)}, extra={sorted(sbom_coordinates - expected_sbom)}"
         )
     sbom_files = {
         f"{component['group']}:{component['name']}:{component['version']}"

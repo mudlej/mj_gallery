@@ -26,6 +26,7 @@ import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
 import com.mudlej.mjgallery.domain.navigation.isValidForRoot
 import com.mudlej.mjgallery.domain.navigation.HiddenRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.SearchRouteDescriptor
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -286,7 +287,7 @@ internal class DataStorePreferenceStore(
         }
         return update {
             it[Keys.selectedRoot] = selectedRoot.name
-            it[Keys.secondaryRoutes] = Json.encodeToString(secondaryRoutes.withoutHidden())
+            it[Keys.secondaryRoutes] = Json.encodeToString(secondaryRoutes.withoutHiddenOrSearch())
         }
     }
 
@@ -361,6 +362,10 @@ internal class DataStorePreferenceStore(
     ): Either<PreferenceUpdateFailure, Unit> = update {
         if (choice == null) it.remove(Keys.shareChoice) else it[Keys.shareChoice] = choice.name
     }
+
+    override suspend fun updateCleanSharedVideos(
+        enabled: Boolean,
+    ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.cleanSharedVideos] = enabled }
 
     override suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit> = update {
         it[Keys.hideTipShown] = (it[Keys.hideTipShown] ?: 0).coerceAtLeast(0).let { shown ->
@@ -439,6 +444,7 @@ internal class DataStorePreferenceStore(
             navigationAnimations = stored[Keys.navigationAnimations] ?: true,
             confirmTrash = stored[Keys.confirmTrash] ?: true,
             shareChoice = stored[Keys.shareChoice]?.let { value -> ShareChoice.entries.firstOrNull { it.name == value } },
+            cleanSharedVideos = stored[Keys.cleanSharedVideos] ?: false,
             hideTipShown = (stored[Keys.hideTipShown] ?: 0).coerceAtLeast(0),
             hideTipEnabled = stored[Keys.hideTipEnabled] ?: true,
             secondaryRoutes = secondaryRoutes,
@@ -450,7 +456,7 @@ internal class DataStorePreferenceStore(
         return try {
             Json.decodeFromString<List<SecondaryRouteDescriptor>>(encoded)
                 .takeIf { it.isValidForRoot(root) }
-                ?.withoutHidden()
+                ?.withoutHiddenOrSearch()
         } catch (_: SerializationException) {
             null
         }
@@ -497,6 +503,7 @@ internal class DataStorePreferenceStore(
         val navigationAnimations = booleanPreferencesKey("navigation_animations")
         val confirmTrash = booleanPreferencesKey("confirm_trash")
         val shareChoice = stringPreferencesKey("share_choice")
+        val cleanSharedVideos = booleanPreferencesKey("clean_shared_videos")
         val hideTipShown = intPreferencesKey("hide_tip_shown")
         val hideTipEnabled = booleanPreferencesKey("hide_tip_enabled")
 
@@ -530,5 +537,5 @@ internal fun decodeTimelineGridColumnChoice(
         ?.takeIf { it.isValidFor(profile) }
 }
 
-private fun List<SecondaryRouteDescriptor>.withoutHidden(): List<SecondaryRouteDescriptor> =
-    takeUnless { HiddenRouteDescriptor in it }.orEmpty()
+private fun List<SecondaryRouteDescriptor>.withoutHiddenOrSearch(): List<SecondaryRouteDescriptor> =
+    takeUnless { HiddenRouteDescriptor in it || SearchRouteDescriptor in it }.orEmpty()

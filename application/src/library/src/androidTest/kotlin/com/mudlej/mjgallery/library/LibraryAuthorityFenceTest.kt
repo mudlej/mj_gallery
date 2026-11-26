@@ -74,7 +74,7 @@ class LibraryAuthorityFenceTest {
             canonicalStarted.await()
             assertEquals(2, store.exactCalls)
             if (missing) assertEquals(original, dao.mediaRowsForTest())
-            else assertEquals(original.map { it.copy(displayName = "fresh", nameSortKey = "1fresh") }, dao.mediaRowsForTest())
+            else assertEquals(original.map { it.copy(displayName = "fresh", nameSortKey = "1fresh", displayNameSearch = "fresh") }, dao.mediaRowsForTest())
             assertEquals(checkpoint, dao.checkpoint(primary))
             assertEquals(1, dao.timelineCount())
         } finally {

@@ -10,6 +10,7 @@ import com.mudlej.mjgallery.media.PreviewCacheController
 import javax.inject.Inject
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 @HiltAndroidApp
 class MjGalleryApplication : Application() {
@@ -34,6 +35,8 @@ class MjGalleryApplication : Application() {
     @Inject lateinit var libraryObservation: com.mudlej.mjgallery.library.LibraryObservation
     @Inject lateinit var mutations: com.mudlej.mjgallery.library.MutationCoordinator
     @Inject lateinit var transfers: com.mudlej.mjgallery.library.MediaTransferCoordinator
+    @Inject lateinit var editCommits: com.mudlej.mjgallery.library.EditCommitCoordinator
+    @Inject lateinit var editKeepAlive: com.mudlej.mjgallery.media.edit.EditKeepAlive
     @Inject lateinit var privateShare: com.mudlej.mjgallery.media.privacy.PrivateShareExporter
 
     override fun onCreate() {
@@ -44,6 +47,17 @@ class MjGalleryApplication : Application() {
         nameSortKeys.start(applicationScope)
         mutations.start(applicationScope)
         transfers.start(applicationScope)
+        editCommits.start(applicationScope)
+        applicationScope.launch {
+            var hold: AutoCloseable? = null
+            editCommits.working().distinctUntilChanged().collect { working ->
+                if (working && hold == null) hold = editKeepAlive.acquire()
+                if (!working) {
+                    hold?.close()
+                    hold = null
+                }
+            }
+        }
         applicationScope.launch { privateShare.cleanup() }
         registerActivityLifecycleCallbacks(TransferForeground(transfers))
         registerActivityLifecycleCallbacks(

@@ -64,14 +64,14 @@ internal data class MemoryCardLabels(
 )
 
 @Composable
-internal fun memoryMilestoneLabel(milestone: MemoryMilestone, formats: MemoryFormats): String = pluralStringResource(
-    when (milestone.unit) {
-        MemoryMilestoneUnit.MONTHS -> R.plurals.memories_months_ago
-        MemoryMilestoneUnit.YEARS -> R.plurals.memories_years_ago
-    },
-    milestone.amount,
-    formats.number(milestone.amount),
-)
+internal fun memoryMilestoneLabel(milestone: MemoryMilestone, formats: MemoryFormats): String =
+    pluralStringResource(milestone.unit.agoPlural(), milestone.amount, formats.number(milestone.amount))
+
+internal fun MemoryMilestoneUnit.agoPlural(): Int = when (this) {
+    MemoryMilestoneUnit.MONTHS -> R.plurals.memories_months_ago
+    MemoryMilestoneUnit.YEARS -> R.plurals.memories_years_ago
+    MemoryMilestoneUnit.HALF_YEARS -> R.plurals.memories_half_years_ago
+}
 
 @Composable
 internal fun memoryCardLabels(card: MemoryCard, formats: MemoryFormats): MemoryCardLabels {

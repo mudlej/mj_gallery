@@ -84,6 +84,11 @@
     <string name="browse_albums_page_unavailable">Albums could not be loaded. No unverified collection is shown.</string>
     <string name="browse_album_description">%1$s, %2$s, %3$s</string>
     <string name="browse_album_title_description">%1$s, %2$s</string>
+    <string name="browse_folders_supporting">Browse by where files are stored</string>
+    <plurals name="browse_albums_count">
+        <item quantity="one">%1$s album</item>
+        <item quantity="other">%1$s albums</item>
+    </plurals>
     <plurals name="browse_album_item_count">
         <item quantity="one">%1$s item</item>
         <item quantity="other">%1$s items</item>
@@ -127,6 +132,7 @@
     <string name="browse_dates_refresh">Sort now</string>
     <string name="browse_sort">Sort</string>
     <string name="browse_sort_by">Sort by</string>
+    <string name="browse_sort_order">Order</string>
     <string name="browse_sort_date_taken">Date taken</string>
     <string name="browse_sort_newest_first">Newest first</string>
     <string name="browse_sort_oldest_first">Oldest first</string>
@@ -137,4 +143,17 @@
     <string name="browse_sort_z_to_a">Z to A</string>
     <string name="browse_sort_largest_first">Largest first</string>
     <string name="browse_sort_smallest_first">Smallest first</string>
+    <string name="browse_search_field_hint">Search by name</string>
+    <string name="browse_search_start_title">Search your library</string>
+    <string name="browse_search_start_message">Find photos, videos, albums, and folders by name.</string>
+    <string name="browse_search_section_albums">Albums</string>
+    <string name="browse_search_section_folders">Folders</string>
+    <string name="browse_search_section_media">Photos and videos</string>
+    <string name="browse_search_show_all">Show all (%1$s)</string>
+    <string name="browse_search_show_fewer">Show fewer</string>
+    <string name="browse_search_unavailable">Search results could not be loaded.</string>
+    <plurals name="browse_search_result_count">
+        <item quantity="one">1 result</item>
+        <item quantity="other">%1$s results</item>
+    </plurals>
 </resources>

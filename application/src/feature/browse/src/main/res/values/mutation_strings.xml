@@ -3,7 +3,7 @@
     <string name="browse_restore">Restore</string>
     <string name="browse_permanent_delete">Delete forever</string>
     <string name="browse_mutation_review_count">Selected items: %1$s</string>
-    <string name="browse_mutation_trash_notice">These items will move to Trash until Android removes them. You can restore them from Trash before they expire.</string>
+    <string name="browse_mutation_trash_notice">Items stay in Trash until Android removes them. You can restore them before that.</string>
     <string name="browse_mutation_restore_notice">Restore these items to your gallery?</string>
     <string name="browse_mutation_delete_notice">Permanently delete these items? This cannot be undone.</string>
     <plurals name="browse_mutation_wait">

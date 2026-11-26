@@ -58,7 +58,7 @@
     <string name="browse_details_coordinates">Coordinates</string>
     <string name="browse_details_location_allow">Allow access to show location</string>
     <string name="browse_details_location_title">Show saved location</string>
-    <string name="browse_details_location_message">Android hides the location saved in photos and videos until you allow access to it. MJ Gallery reads only the location stored in the file. This does not access your current location.</string>
+    <string name="browse_details_location_message">Android hides the location saved in photos and videos until you allow access. Your current location is not used.</string>
     <string name="browse_album_details_section_album">Album</string>
     <string name="browse_album_details_section_contents">Contents</string>
     <string name="browse_album_details_items">Items</string>

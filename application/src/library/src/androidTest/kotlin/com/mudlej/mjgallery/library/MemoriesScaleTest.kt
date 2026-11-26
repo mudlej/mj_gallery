@@ -94,6 +94,12 @@ class MemoriesScaleTest {
                 assertEquals(CARDS, reader.observeCards(today, zone).first().getOrNull()!!.size)
             }
             Log.i(TAG, "sparseCardsWithA1970Item=${sparseCardsMillis}ms")
+            val neighbourMillis = median {
+                val days = reader.neighbourDays(cohort).getOrNull()!!
+                assertEquals(bigDay.minusDays(1) to bigDay.plusDays(1), days.earlier to days.later)
+            }
+            Log.i(TAG, "neighbourDays=${neighbourMillis}ms")
+            assertTrue("neighbour days $neighbourMillis", neighbourMillis < STORY_LIMIT_MILLIS)
             Log.i(TAG, "items=$COUNT cohort=$members hidden=$HIDDEN cards=${cardsMillis}ms cardsWithSeenCheck=${seenCardsMillis}ms " +
                 "storyWindowAtOrdinal$DEEP=${storyMillis}ms markSeenAll=${seenAllMillis}ms markSeenOne=${seenOneMillis}ms " +
                 "markCompleted=${completeMillis}ms markCompletedAgain=${repeatMillis}ms")
@@ -105,11 +111,13 @@ class MemoriesScaleTest {
                 assertTrue("$query $plan", plan.none {
                     it == "SCAN m" || it.startsWith("SCAN m ") || "AUTOMATIC" in it || "TEMP B-TREE" in it && !(grouping && "GROUP BY" in it)
                 })
-                assertTrue("$query $plan", plan.any { SEEK_INDEX in it || query in BY_KEY && "sqlite_autoindex_media_item_1" in it })
+                assertTrue("$query $plan", plan.any { SEEK_INDEX in it || COVERING_SEARCH in it ||
+                    query in BY_KEY && "sqlite_autoindex_media_item_1" in it })
             }
-            for (query in listOf("dayCounts", "dayKeys", "countBefore")) {
+            for (query in listOf("dayCounts", "dayKeys")) {
                 assertTrue("$query ${plans[query]}", plans.getValue(query).any { "SEARCH m USING INDEX $SEEK_INDEX" in it })
             }
+            assertTrue("countBefore ${plans["countBefore"]}", plans.getValue("countBefore").any { COVERING_SEARCH in it })
             assertTrue("countBefore ${plans["countBefore"]}", plans.getValue("countBefore").any { ROW_VALUE_SEEK in it })
 
             assertTrue("cards $cardsMillis", cardsMillis < CARDS_LIMIT_MILLIS)
@@ -135,6 +143,8 @@ class MemoriesScaleTest {
             "dayKeys" to SimpleSQLiteQuery(MemorySql.DAY_KEYS, day),
             "countBefore" to SimpleSQLiteQuery(MemorySql.COUNT_BEFORE, arrayOf(revision, span.throughSort, *anchor)),
             "hasUnseen" to SimpleSQLiteQuery(MemorySql.HAS_UNSEEN, arrayOf(*day, cohortId)),
+            "earlier" to SimpleSQLiteQuery(MemorySql.EARLIER, arrayOf(revision, span.throughSort)),
+            "later" to SimpleSQLiteQuery(MemorySql.LATER, arrayOf(revision, span.afterSort)),
         ).mapValues { (_, query) -> database.plan(query) }
     }
 
@@ -164,18 +174,18 @@ class MemoriesScaleTest {
         val dao = database.libraryDao()
         val epoch = dao.beginScopeReplacement(FULL_ACCESS)
         val bigStart = bigDay.atStartOfDay(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
-        val spreadStart = LocalDate.of(2019, 1, 1).atStartOfDay(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
+        val spreadStart = LocalDate.of(2016, 11, 1).atStartOfDay(LOCAL_CAPTURE_ZONE).toInstant().toEpochMilli()
         database.openHelper.writableDatabase.execSQL("""
             WITH RECURSIVE n(value) AS (SELECT 1 UNION ALL SELECT value + 1 FROM n WHERE value < $COUNT)
             INSERT INTO reconcile_staging (runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
                 height, durationMillis, timelineInstant, dateAdded, generationModified, size, isPending, isTrashed,
-                candidateAccessEpoch, seenInFinalFence, nameSortKey)
+                candidateAccessEpoch, seenInFinalFence, nameSortKey, displayNameSearch)
             SELECT 'seed', '$volume', 'IMAGE', value,
                 CASE WHEN value % 10 = 5 THEN 'Pictures/WhatsApp/' WHEN value % 2 = 0 OR value <= $BIG THEN 'DCIM/Camera/'
                     ELSE 'Pictures/A' || (value % 60) || '/' END,
                 'IMG_' || value || '.jpg', 'image/jpeg', 1, 1, 0,
                 CASE WHEN value <= $BIG THEN $bigStart + value * 10000 ELSE $spreadStart + (value - $BIG) * $SPREAD_STEP_MILLIS END,
-                value, 1, value, 0, 0, $epoch, 0, '1img_0' || length(value) || value || '.jpg'
+                value, 1, value, 0, 0, $epoch, 0, '1img_0' || length(value) || value || '.jpg', 'img_' || value || '.jpg'
             FROM n
         """.trimIndent())
         assertTrue(dao.publishSnapshot("seed", epoch, listOf(VolumeCheckpointEntity(volume, "v1", 1, true, ReconcileState.READY, epoch))))
@@ -185,12 +195,13 @@ class MemoriesScaleTest {
         const val TAG = "MJMemoriesScale"
         const val SEEK_INDEX = "index_media_item_active_timeline_seek"
         const val ROW_VALUE_SEEK = "(timelineSortInstant,dateAddedSortValue,volumeName,kind,mediaStoreIdSortValue)"
+        const val COVERING_SEARCH = "SEARCH m USING COVERING INDEX index_media_item_search"
         const val COUNT = 50_000
-        const val CARDS = 16
+        const val CARDS = 30
         const val BIG = 5_000
         const val DEEP = 3_000
         const val HIDDEN = 300
-        const val SPREAD_STEP_MILLIS = 5_400_000L
+        const val SPREAD_STEP_MILLIS = 7_000_000L
         const val EPOCH_ITEM_MILLIS = 100_000_000L
         val BY_KEY = setOf("member")
         const val RUNS = 9

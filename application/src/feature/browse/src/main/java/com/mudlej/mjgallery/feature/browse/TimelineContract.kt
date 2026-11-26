@@ -18,7 +18,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 import kotlin.math.floor
 internal const val TIMELINE_GRID_HORIZONTAL_PADDING_DP = 4f
-internal const val TIMELINE_GRID_ITEM_GAP_DP = 4f
+internal const val TIMELINE_GRID_ITEM_GAP_DP = 2f
 internal const val TIMELINE_GRID_AUTOMATIC_TARGET_EDGE_DP = 112f
 internal const val TIMELINE_GRID_SAFE_EDGE_DP = 48f
 internal const val TIMELINE_NOT_READY_GRACE_MILLIS = 30_000L
@@ -302,6 +302,7 @@ data class TimelineCallbacks(
     val onViewportDemand: (Int, TimelineGenerationIdentity, Long) -> Unit = { _, _, _ -> },
     val onScrollStarted: () -> Unit = {},
     val onViewerReturnViewportPlaced: (TimelineViewportAnchor) -> Unit = {},
+    val visibleMedia: TimelineVisibleMedia? = null,
 )
 
 

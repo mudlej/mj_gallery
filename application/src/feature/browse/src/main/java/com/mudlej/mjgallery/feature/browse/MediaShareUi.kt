@@ -70,10 +70,12 @@ fun MediaShareDialogs(model: MediaShareViewModel) {
     }
     if (state == MediaShareState.Idle) return
     (state as? MediaShareState.Review)?.let { review ->
-        val unsupported = if (review.unsupported == 0) null else pluralStringResource(R.plurals.browse_share_unsupported,
-            review.unsupported, numbers.format(review.unsupported)) + " " + stringResource(R.string.browse_share_original_notice)
+        val notice = if (review.unsupported == 0) stringResource(R.string.browse_share_choice_notice)
+            else pluralStringResource(R.plurals.browse_share_unsupported, review.unsupported, numbers.format(review.unsupported)) +
+                " " + stringResource(R.string.browse_share_original_notice)
+        val videos = if (review.videosKeepMetadata) " " + stringResource(R.string.browse_share_videos_keep_metadata) else ""
         ShareChoiceDialog(review, pluralStringResource(R.plurals.browse_share_choice_count, review.items.size,
-            numbers.format(review.items.size)), unsupported, model)
+            numbers.format(review.items.size)), notice + videos, model)
         return
     }
     AlertDialog(
@@ -92,12 +94,16 @@ fun MediaShareDialogs(model: MediaShareViewModel) {
                         LinearProgressIndicator(progress = { current.done.toFloat() / current.total.coerceAtLeast(1) },
                             modifier = Modifier.fillMaxWidth())
                     }
-                    is MediaShareState.Partial -> if (current.result.rejected.any { it.reason == MediaShareFailure.METADATA_NOT_REMOVED }) {
+                    is MediaShareState.Partial -> if (current.notCleaned) {
                         val notCleaned = pluralStringResource(R.plurals.browse_share_not_cleaned_count, current.result.rejected.size,
                             numbers.format(current.result.rejected.size))
-                        Text(if (current.result.readable.isEmpty()) stringResource(R.string.browse_share_private_none, notCleaned)
+                        val originals = current.result.readable.count { it.key in current.originals }
+                        val cleaned = current.result.readable.size - originals
+                        Text(if (cleaned == 0) stringResource(R.string.browse_share_private_none, notCleaned)
                             else stringResource(R.string.browse_share_private_partial, pluralStringResource(R.plurals.browse_share_cleaned_count,
-                                current.result.readable.size, numbers.format(current.result.readable.size)), notCleaned))
+                                cleaned, numbers.format(cleaned)), notCleaned))
+                        if (originals > 0) Text(pluralStringResource(R.plurals.browse_share_videos_original_count, originals,
+                            numbers.format(originals)))
                     } else Text(stringResource(R.string.browse_share_partial,
                         pluralStringResource(R.plurals.browse_share_available_count, current.result.readable.size, numbers.format(current.result.readable.size)),
                         pluralStringResource(R.plurals.browse_share_unavailable_count, current.result.rejected.size, numbers.format(current.result.rejected.size))))
@@ -114,7 +120,13 @@ fun MediaShareDialogs(model: MediaShareViewModel) {
             when (val current = state) {
                 is MediaShareState.Partial -> if (current.result.readable.isNotEmpty()) {
                     TextButton(onClick = { model.confirm() }) { Text(stringResource(
-                        if (current.copies.isNotEmpty()) R.string.browse_share_cleaned else R.string.browse_share_available)) }
+                        if (current.notCleaned && current.copies.isNotEmpty()) R.string.browse_share_cleaned else R.string.browse_share_available)) }
+                }
+                is MediaShareState.Stripping -> if (current.videos != StripVideos.NONE) {
+                    TextButton(onClick = model::shareVideosAsOriginal, modifier = Modifier.testTag("share-videos-original")) {
+                        Text(stringResource(if (current.videos == StripVideos.ONLY) R.string.browse_share_as_original
+                            else R.string.browse_share_videos_as_original), textAlign = TextAlign.Center)
+                    }
                 }
                 is MediaShareState.LaunchFailed -> if (current.reason != MediaShareLaunchFailure.TOO_LARGE) {
                     TextButton(onClick = { model.confirm() }) { Text(stringResource(R.string.browse_timeline_retry)) }
@@ -139,7 +151,7 @@ private fun RememberShareChoice(checked: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun ShareChoiceDialog(review: MediaShareState.Review, title: String, unsupported: String?, model: MediaShareViewModel) {
+private fun ShareChoiceDialog(review: MediaShareState.Review, title: String, notice: String, model: MediaShareViewModel) {
     Dialog(onDismissRequest = model::dismiss) {
         Surface(Modifier.semantics { paneTitle = title }, shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -147,7 +159,7 @@ private fun ShareChoiceDialog(review: MediaShareState.Review, title: String, uns
                 Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface)
                 Spacer(Modifier.height(16.dp))
-                Text(unsupported ?: stringResource(R.string.browse_share_choice_notice), style = MaterialTheme.typography.bodyMedium,
+                Text(notice, style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(20.dp))
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -178,3 +190,5 @@ private fun ShareModeButton(label: String, modifier: Modifier, enabled: Boolean 
         Text(label, textAlign = TextAlign.Center)
     }
 }
+
+private val MediaShareState.Partial.notCleaned get() = result.rejected.any { it.reason == MediaShareFailure.METADATA_NOT_REMOVED }

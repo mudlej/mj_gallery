@@ -5,4 +5,18 @@
     <string name="mj_preference_update_failed">تعذّر حفظ تغيير التفضيل. تم الاحتفاظ بالإعدادات الحالية.</string>
     <string name="mj_media_operation_unavailable">يتطلب هذا الإجراء مكتبة وسائط يمكن الوصول إليها. لم تبدأ أي عملية على الوسائط.</string>
     <string name="mj_unlock_title">أكّد هويتك</string>
+    <string name="mj_edit_entry_unsupported">لا يمكن لمعرض إم جي فتح هذا العنصر لتعديله.</string>
+    <string name="mj_edit_entry_unreadable">تعذّر فتح هذا العنصر. ربما نُقل أو حُذف.</string>
+    <string name="mj_edit_entry_format">لا يمكن لمعرض إم جي تعديل هذا النوع من الملفات.</string>
+    <string name="mj_edit_entry_cannot_play">لا يستطيع هذا الهاتف تشغيل صيغة هذا الفيديو، لذا لا يمكن لمعرض إم جي تعديله.</string>
+    <string name="mj_edit_entry_needs_access">يحتاج معرض إم جي إلى الوصول إلى صورك وفيديوهاتك قبل أن يتمكن من تعديلها. افتح معرض إم جي للسماح بالوصول.</string>
+    <string name="mj_edit_entry_not_allowed">يرى معرض إم جي الصور والفيديوهات التي سمحت بها فقط، وهذا العنصر ليس منها. افتح معرض إم جي للسماح به.</string>
+    <string name="mj_edit_entry_copying">جارٍ نسخ الملف من التطبيق الآخر…</string>
+    <string name="mj_edit_entry_copied">%1$s من %2$s</string>
+    <string name="mj_edit_entry_copied_unknown">تم نسخ %1$s</string>
+    <string name="mj_edit_entry_too_large">هذا الملف أكبر من أن يُعدَّل هنا. ينسخ معرض إم جي الملفات من التطبيقات الأخرى حتى %1$s.</string>
+    <string name="mj_edit_entry_no_space">لا توجد مساحة فارغة كافية على هذا الهاتف لنسخ هذا الملف وتعديله.</string>
+    <string name="mj_edit_entry_provider_failed">تعذّر على التطبيق الآخر توفير هذا الملف.</string>
+    <string name="mj_edit_entry_provider_stalled">توقّف التطبيق الآخر عن إرسال هذا الملف.</string>
+    <string name="mj_edit_entry_open_app">فتح معرض إم جي</string>
 </resources>

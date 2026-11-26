@@ -68,6 +68,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.UnfoldMore
 import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.design.LocalHorizontalNavigationGesture
 import com.mudlej.mjgallery.design.excludeHorizontalNavigation
@@ -332,7 +333,7 @@ internal fun TimelineScrollHandle(
             )
         }
 
-        Surface(
+        Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .graphicsLayer {
@@ -340,28 +341,24 @@ internal fun TimelineScrollHandle(
                 }
                 .width(thumbWidth)
                 .height(thumbHeight)
-                .border(
-                    if (focused) 2.dp else 0.dp,
-                    MaterialTheme.colorScheme.onSecondaryContainer,
-                    RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp),
-                )
                 .testTag("timeline-scroll-thumb"),
-            shape = RoundedCornerShape(topStart = 22.dp, bottomStart = 22.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            shadowElevation = 1.dp,
         ) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally,
+            val handleColor = MaterialTheme.colorScheme.primary
+            val handleOnColor = MaterialTheme.colorScheme.onPrimary
+            val focusRing = if (focused && inputModeManager.inputMode == InputMode.Keyboard)
+                Modifier.border(MjSizes.focusStroke, handleOnColor, CircleShape) else Modifier
+            Surface(
+                modifier = Modifier
+                    .width(26.dp)
+                    .fillMaxHeight()
+                    .then(focusRing),
+                shape = CircleShape,
+                color = handleColor,
+                contentColor = handleOnColor,
+                shadowElevation = if (focused) 8.dp else 3.dp,
             ) {
-                repeat(3) {
-                    Box(
-                        Modifier
-                            .width(10.dp)
-                            .height(2.dp)
-                            .background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.55f), CircleShape),
-                    )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.UnfoldMore, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
             }
         }

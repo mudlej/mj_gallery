@@ -39,6 +39,8 @@ internal class HeifMeta(val bytes: ByteArray) {
         private set
     var properties: List<String> = emptyList()
         private set
+    var propertyBoxes: List<IsoBox> = emptyList()
+        private set
     var associations: List<HeifAssociations> = emptyList()
         private set
     var idat: ByteArray? = null
@@ -165,7 +167,8 @@ internal class HeifMeta(val bytes: ByteArray) {
         if (containers.size != 1 || boxes.any { it.type != "ipco" && it.type != "ipma" }) {
             throw StripRejected("Unexpected iprp layout")
         }
-        properties = bytes.isoChildren(containers[0]).map { it.type }
+        propertyBoxes = bytes.isoChildren(containers[0])
+        properties = propertyBoxes.map { it.type }
         associations = boxes.filter { it.type == "ipma" }.map(::parseAssociations)
     }
 

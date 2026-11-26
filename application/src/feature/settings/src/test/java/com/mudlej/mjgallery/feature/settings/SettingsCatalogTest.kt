@@ -45,7 +45,8 @@ class SettingsCatalogTest {
         assertEquals(
             SettingsCatalog.appearanceItems.map {
                 SettingsHubDestination.Appearance(it.target)
-            } + SettingsHubDestination.Appearance(AppearanceTarget.CONFIRM_TRASH) + listOf(
+            } + SettingsHubDestination.Appearance(AppearanceTarget.CONFIRM_TRASH) +
+                SettingsHubDestination.Appearance(AppearanceTarget.CONFIRM_TRASH) + listOf(
                 SettingsHubDestination.Diagnostics,
                 SettingsHubDestination.About,
             ),
@@ -109,6 +110,27 @@ class SettingsCatalogTest {
         assertEquals(
             SettingsHubDestination.Appearance(AppearanceTarget.CONFIRM_TRASH),
             filterSettingsCatalog("metadata", items).single().item.destination,
+        )
+    }
+
+    @Test
+    fun `video searches find the video metadata switch beside the share question`() {
+        val video = SettingsCatalog.searchItems.single { it.titleResource == R.string.settings_clean_videos }
+        assertEquals(SettingsHubDestination.Appearance(AppearanceTarget.CONFIRM_TRASH), video.destination)
+        assertEquals(R.string.settings_clean_videos_summary, video.summaryResource)
+        assertEquals(R.string.settings_keywords_clean_videos, video.keywordsResource)
+        val items = listOf(
+            resolvedEntry(R.string.settings_confirm_trash, "Ask before moving to Trash", "trash bin delete remove confirm ask"),
+            resolvedEntry(R.string.settings_ask_share, "Ask how to share", "share sharing metadata location privacy original copy"),
+            resolvedEntry(R.string.settings_clean_videos, "Remove metadata from videos",
+                "video videos metadata location share sharing privacy clean remove original"),
+        )
+        listOf("video", "videos location", "metadata video").forEach { query ->
+            assertEquals(R.string.settings_clean_videos, filterSettingsCatalog(query, items).single().item.titleResource)
+        }
+        assertEquals(
+            listOf(R.string.settings_ask_share, R.string.settings_clean_videos),
+            filterSettingsCatalog("share metadata", items).map { it.item.titleResource },
         )
     }
 

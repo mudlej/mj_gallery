@@ -142,13 +142,13 @@ abstract class TrashProjectionDao {
         INSERT INTO media_item (
             volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, accessEpoch,
-            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue, nameSortKey, dateTakenMillis
+            timelineSortInstant, dateAddedSortValue, mediaStoreIdSortValue, nameSortKey, dateTakenMillis, displayNameSearch
         )
         SELECT volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width, height,
             durationMillis, timelineInstant, dateAdded, generationModified, size, candidateAccessEpoch,
             9223372036854775807 - timelineInstant,
             9223372036854775807 - dateAdded,
-            9223372036854775807 - mediaStoreId, nameSortKey, dateTakenMillis
+            9223372036854775807 - mediaStoreId, nameSortKey, dateTakenMillis, displayNameSearch
         FROM reconcile_staging
         WHERE runId = :runId AND volumeName = :volumeName
           AND isPending = 0 AND isTrashed = 0
@@ -163,7 +163,7 @@ abstract class TrashProjectionDao {
             mediaStoreIdSortValue = excluded.mediaStoreIdSortValue,
             nameSortKey = CASE WHEN media_item.displayName = excluded.displayName AND excluded.nameSortKey = ''
                 THEN media_item.nameSortKey ELSE excluded.nameSortKey END,
-            dateTakenMillis = excluded.dateTakenMillis
+            dateTakenMillis = excluded.dateTakenMillis, displayNameSearch = excluded.displayNameSearch
         WHERE media_item.relativePath IS NOT excluded.relativePath
            OR media_item.dateTakenMillis IS NOT excluded.dateTakenMillis
            OR media_item.displayName != excluded.displayName OR media_item.mimeType != excluded.mimeType
@@ -180,10 +180,10 @@ abstract class TrashProjectionDao {
         INSERT OR REPLACE INTO reconcile_staging (
             runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
             height, durationMillis, timelineInstant, dateAdded, generationModified, size,
-            isPending, isTrashed, candidateAccessEpoch, seenInFinalFence, nameSortKey, dateTakenMillis
+            isPending, isTrashed, candidateAccessEpoch, seenInFinalFence, nameSortKey, dateTakenMillis, displayNameSearch
         ) SELECT :runId, volumeName, kind, mediaStoreId, relativePath, displayName, mimeType, width,
             height, durationMillis, timelineInstant, dateAdded, generationModified, size,
-            0, 0, accessEpoch, 1, nameSortKey, dateTakenMillis FROM media_item WHERE volumeName = :volumeName
+            0, 0, accessEpoch, 1, nameSortKey, dateTakenMillis, displayNameSearch FROM media_item WHERE volumeName = :volumeName
         """,
     )
     abstract suspend fun stageVolumeBackup(runId: String, volumeName: String)

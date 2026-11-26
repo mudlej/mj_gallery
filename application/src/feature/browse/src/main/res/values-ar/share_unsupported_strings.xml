@@ -8,6 +8,6 @@
         <item quantity="many">لا يمكن إزالة البيانات الوصفية من %1$s عنصرًا بسبب صيغة ملفاتها.</item>
         <item quantity="other">لا يمكن إزالة البيانات الوصفية من %1$s عنصر بسبب صيغة ملفاتها.</item>
     </plurals>
-    <string name="browse_share_original_notice">قد تتضمن الملفات الأصلية الموقع وتاريخ الالتقاط وتفاصيل الكاميرا.</string>
+    <string name="browse_share_original_notice">قد تتضمن الملفات الأصلية الموقع والتاريخ وتفاصيل الكاميرا.</string>
     <string name="browse_share_private_none">%1$s.</string>
 </resources>

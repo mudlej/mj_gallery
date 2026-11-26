@@ -41,6 +41,9 @@ internal class InstalledActivityFixture(
             if (originalPreferences?.shareChoice != null) runBlocking {
                 preferenceStore().updateShareChoice(null).onLeft { throw AssertionError("share choice reset was rejected: $it") }
             }
+            if (originalPreferences?.cleanSharedVideos == true) runBlocking {
+                preferenceStore().updateCleanSharedVideos(false).onLeft { throw AssertionError("video cleaning reset was rejected: $it") }
+            }
         }
     }
 
@@ -129,6 +132,8 @@ internal class InstalledActivityFixture(
                             .onLeft { throw AssertionError("palette restoration was rejected: $it") }
                         store.updateShareChoice(original.shareChoice)
                             .onLeft { throw AssertionError("share choice restoration was rejected: $it") }
+                        store.updateCleanSharedVideos(original.cleanSharedVideos)
+                            .onLeft { throw AssertionError("video cleaning restoration was rejected: $it") }
                         TimelineGridProfile.entries.forEach { profile ->
                             store.updateTimelineGridColumns(profile, original.timelineGridColumns(profile))
                                 .onLeft { throw AssertionError("$profile grid restoration was rejected: $it") }

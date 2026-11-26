@@ -52,6 +52,11 @@ internal object MemorySql {
         " AND m.volumeName = :volumeName AND m.kind = :kind AND m.mediaStoreId = :mediaStoreId LIMIT 1"
     const val DAY_KEYS = "SELECT m.volumeName, m.kind, m.mediaStoreId " + TimelineSql.ACTIVE_ROWS + DAY
 
+    const val EARLIER = "SELECT m.timelineInstant " + ROWS + " AND m.timelineSortInstant > :throughSort" +
+        " ORDER BY m.timelineSortInstant ASC LIMIT 1"
+    const val LATER = "SELECT m.timelineInstant " + ROWS + " AND m.timelineSortInstant <= :afterSort" +
+        " ORDER BY m.timelineSortInstant DESC LIMIT 1"
+
     const val COUNT_BEFORE = "SELECT COUNT(*) " + ROWS + THROUGH_BOUND + " AND $TUPLE > $ANCHOR"
 
     private const val NOT_SEEN = """
@@ -78,6 +83,12 @@ abstract class MemoryDao {
 
     @Query(MemorySql.DAY_KEYS)
     abstract suspend fun dayKeys(expectedRevision: Long, afterSort: Long, throughSort: Long): List<MemoryKeyRow>
+
+    @Query(MemorySql.EARLIER)
+    abstract suspend fun earlierInstant(expectedRevision: Long, throughSort: Long): Long?
+
+    @Query(MemorySql.LATER)
+    abstract suspend fun laterInstant(expectedRevision: Long, afterSort: Long): Long?
 
     @Query(MemorySql.MEMBER)
     abstract suspend fun member(

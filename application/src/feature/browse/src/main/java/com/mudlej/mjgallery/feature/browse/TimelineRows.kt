@@ -51,6 +51,8 @@ internal fun TimelineRows(
     val currentMarkers by rememberUpdatedState(renderIdentityMarkers)
     val lastViewed = LocalLastViewedMedia.current.value
     val tiles = remember { mutableMapOf<MediaKey, @Composable (TimelinePageItem, Int, Boolean, Boolean) -> Unit>() }
+    val page = MaterialTheme.colorScheme.surface
+    val split = gutter?.startColumns ?: 0
     LazyColumn(
         state = state,
         contentPadding = contentPadding,
@@ -73,6 +75,10 @@ internal fun TimelineRows(
                         .testTag("timeline-day:${navigation.epochDay(day)}"))
             } else {
                 val first = navigation.ordinalAtLine(line)
+                val count = navigation.count(day)
+                val rows = (count + navigation.columns - 1) / navigation.columns
+                val row = (first - navigation.ordinal(day)) / navigation.columns
+                val lastRowCount = count - (rows - 1) * navigation.columns
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(TIMELINE_GRID_ITEM_GAP_DP.dp),
                     modifier = Modifier.height(edge).testTag("timeline-row:$first"),
@@ -82,7 +88,8 @@ internal fun TimelineRows(
                         val inDay = ordinal < navigation.ordinal(day) + navigation.count(day)
                         val item = if (inDay) mediaAt(ordinal) else null
                         if (gutter != null && column == gutter.startColumns) Spacer(Modifier.weight(1f))
-                        Box(if (gutter == null) Modifier.weight(1f) else Modifier.width(edge)) {
+                        val corners = if (inDay) timelineTileCorners(row, rows, column, navigation.columns, lastRowCount, split) else 0
+                        Box((if (gutter == null) Modifier.weight(1f) else Modifier.width(edge)).timelineDayBlockCorners(corners, page)) {
                             if (item != null) {
                                 val tile = remember(item.media.key) {
                                     tiles.getOrPut(item.media.key) {
@@ -97,7 +104,7 @@ internal fun TimelineRows(
                                 tile(item, navigation.tileEdgePx.toInt(), item.media.key == returnedKey, item.media.key == lastViewed)
                             } else if (inDay) {
                                 Box(Modifier.fillMaxSize().aspectRatio(1f)
-                                    .clip(MaterialTheme.shapes.small)
+                                    .clip(TimelineTileShape)
                                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                                     .clearAndSetSemantics {})
                             }

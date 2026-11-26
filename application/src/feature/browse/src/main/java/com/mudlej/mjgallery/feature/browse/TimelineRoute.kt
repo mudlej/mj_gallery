@@ -1,5 +1,8 @@
 package com.mudlej.mjgallery.feature.browse
 
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.Icons
 import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -91,6 +94,7 @@ fun TimelineRoute(
     album: AlbumId? = null,
     onBack: (() -> Unit)? = null,
     onHideAlbum: AlbumHideAction? = null,
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     val legacyState: LegacyTimelineSavedState? = legacyViewModelStoreOwner?.let { owner ->
         viewModel(viewModelStoreOwner = owner, key = LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY) {
@@ -174,6 +178,7 @@ fun TimelineRoute(
     val preferenceUpdateFailed = stringResource(R.string.browse_preference_update_failed)
 
     TimelineTimeZoneEffect(context, lifecycle, model::updateTimeZone)
+    val visibleMedia = remember { TimelineVisibleMedia() }
     val accessLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { model.permissionResult() }
@@ -232,6 +237,7 @@ fun TimelineRoute(
             attachment?.attachmentId?.let { model.demandMedia(it, ordinal, identity, revision) }
         },
         onScrollStarted = { attachment?.attachmentId?.let(model::beginDirectScroll) },
+        visibleMedia = visibleMedia.takeIf { album != null },
     )
     val albumDetails: AlbumDetailsViewModel? = album?.let { viewModel(key = "mj.album.details", factory = hiltViewModelFactory) }
     var hideRequest by rememberAlbumChangeRequest()
@@ -276,20 +282,28 @@ fun TimelineRoute(
                 TimelineChrome(title, stringResource(R.string.browse_album_title_description, title, it.displayContext()),
                     onBack, stringResource(R.string.browse_back_to_albums),
                     listOfNotNull(
-                        MjOverflowItem(stringResource(R.string.browse_details)) { albumDetails?.show(it, title) },
+                        MjOverflowItem(stringResource(R.string.browse_details), icon = Icons.Rounded.Info) { albumDetails?.show(it, title) },
                         onHideAlbum?.let { _ ->
-                            MjOverflowItem(stringResource(R.string.browse_hide_album)) {
+                            MjOverflowItem(stringResource(R.string.browse_hide_album), icon = Icons.Rounded.VisibilityOff) {
                                 hideRequest = AlbumChangeRequest(it, title, content?.itemCount ?: 0)
                             }
                         },
                     ), sort)
-            } ?: TimelineChrome(sort = sort),
+            } ?: TimelineChrome(sort = sort, onSearch = onOpenSearch),
         )
         Box(Modifier.fillMaxSize()) {
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
     }
     albumDetails?.let { AlbumDetailsSheet(it) }
+    album?.let { opened ->
+        AlbumJumpBackPrompt(viewModel(key = "mj.album.jump-back", factory = hiltViewModelFactory), opened, visibleMedia,
+            snackbar, viewerReturn) { position ->
+            (model.presentation.value.state as? TimelineScreenState.Content)?.generationIdentity?.query?.let {
+                model.returnFromViewer(albumJumpBackRequest(opened, it, position))
+            }
+        }
+    }
     val hiding = hideRequest
     if (hiding != null && onHideAlbum != null) HideAlbumConfirmation(hiding, onDismiss = { hideRequest = null }) {
         hideRequest = null

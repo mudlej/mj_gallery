@@ -138,6 +138,7 @@ data class AppPreferences(
     val navigationAnimations: Boolean = true,
     val confirmTrash: Boolean = true,
     val shareChoice: ShareChoice? = null,
+    val cleanSharedVideos: Boolean = false,
     val hideTipShown: Int = 0,
     val hideTipEnabled: Boolean = true,
     val secondaryRoutes: List<SecondaryRouteDescriptor> = emptyList(),
@@ -228,6 +229,8 @@ interface PreferenceStore {
     suspend fun updateConfirmTrash(enabled: Boolean): Either<PreferenceUpdateFailure, Unit>
 
     suspend fun updateShareChoice(choice: ShareChoice?): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun updateCleanSharedVideos(enabled: Boolean): Either<PreferenceUpdateFailure, Unit>
 
     suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit>
 

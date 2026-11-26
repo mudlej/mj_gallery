@@ -53,7 +53,7 @@ internal fun MediaSortMenu(control: MediaSortControl, modifier: Modifier = Modif
                     if (field != control.field) control.onChanged(field, TimelineDirection.NEWEST_FIRST)
                 }
             }),
-            MjChoiceGroup(null, listOf(
+            MjChoiceGroup(stringResource(R.string.browse_sort_order), listOf(
                 MjChoice(stringResource(first), control.direction == TimelineDirection.NEWEST_FIRST) {
                     control.onChanged(control.field, TimelineDirection.NEWEST_FIRST)
                 },

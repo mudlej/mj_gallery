@@ -26,12 +26,14 @@ data class MemoryStoryLaunch(
     val resume: MediaTile?,
     val resumePositionMillis: Long,
     val handoffId: String?,
+    val plainDay: Boolean = false,
 ) {
     fun toExtras(): Bundle = Bundle().apply {
         putString(STORY_COHORT, cohort.id)
         putString(STORY_ZONE, cohort.timeZoneId)
         putLong(STORY_TODAY, today.toEpochDay())
         putString(STORY_HANDOFF, handoffId)
+        putBoolean(STORY_PLAIN_DAY, plainDay)
         if (resume != null) {
             putString(STORY_RESUME_VOLUME, resume.key.volumeName)
             putString(STORY_RESUME_KIND, resume.key.kind.name)
@@ -47,6 +49,7 @@ internal const val STORY_COHORT = "memories.story.cohort"
 internal const val STORY_ZONE = "memories.story.zone"
 internal const val STORY_TODAY = "memories.story.today"
 internal const val STORY_HANDOFF = "memories.story.handoff"
+internal const val STORY_PLAIN_DAY = "memories.story.plain"
 internal const val STORY_RESUME_VOLUME = "memories.story.resume.volume"
 internal const val STORY_RESUME_KIND = "memories.story.resume.kind"
 internal const val STORY_RESUME_ID = "memories.story.resume.id"

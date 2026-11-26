@@ -17,3 +17,5 @@
 -keep class com.mudlej.mjgallery.domain.media.MediaKey$Companion { public *; }
 -keep class com.mudlej.mjgallery.domain.media.MediaKind { public *; }
 -keep class com.mudlej.mjgallery.domain.navigation.RootDestination { public *; }
+
+-dontwarn android.hardware.fingerprint.**

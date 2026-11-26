@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="browse_share_remember">تذكّر اختياري</string>
+    <string name="browse_share_videos_keep_metadata">تحتفظ الفيديوهات ببياناتها الوصفية؛ غيّر ذلك من الإعدادات.</string>
+    <string name="browse_share_videos_as_original">مشاركة الفيديوهات الأصلية</string>
+    <string name="browse_share_as_original">مشاركة الأصلي</string>
+    <plurals name="browse_share_videos_original_count">
+        <item quantity="zero">لن يُشارك أي فيديو بملفه الأصلي.</item>
+        <item quantity="one">سيُشارك فيديو واحد بملفه الأصلي.</item>
+        <item quantity="two">سيُشارك فيديوهان بملفيهما الأصليين.</item>
+        <item quantity="few">ستُشارك %1$s فيديوهات بملفاتها الأصلية.</item>
+        <item quantity="many">سيُشارك %1$s فيديو بملفاتها الأصلية.</item>
+        <item quantity="other">سيُشارك %1$s فيديو بملفاتها الأصلية.</item>
+    </plurals>
 </resources>

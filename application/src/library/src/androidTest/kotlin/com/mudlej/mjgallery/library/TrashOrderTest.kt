@@ -8,9 +8,9 @@ import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TrashSortField
 import com.mudlej.mjgallery.domain.media.localCaptureEpochDay
 import com.mudlej.mjgallery.domain.media.mediaNameSortKey
+import com.mudlej.mjgallery.domain.media.searchFold
 import com.mudlej.mjgallery.domain.media.trashPositionComparator
 import com.mudlej.mjgallery.library.db.ReconcileStagingEntity
-import com.mudlej.mjgallery.library.db.trashSearchName
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.flow.first
@@ -122,8 +122,7 @@ class TrashOrderTest {
             expiresAtSeconds = if (id % 6 == 0L) null else 1_800_000_000L + (id % 3) * 3_600L,
             size = (id % 4) * 1_000L,
             displayName = name,
-            displayNameSearch = trashSearchName(name),
-            displayNameTurkic = trashSearchName(name, true),
+            displayNameSearch = searchFold(name),
             nameSortKey = mediaNameSortKey(name),
         )
     }

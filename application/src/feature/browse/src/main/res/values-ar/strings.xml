@@ -84,6 +84,15 @@
     <string name="browse_albums_page_unavailable">تعذر تحميل الألبومات. لا تظهر أي مجموعة لم يتم التحقق منها.</string>
     <string name="browse_album_description">%1$s، %2$s، %3$s</string>
     <string name="browse_album_title_description">%1$s، %2$s</string>
+    <string name="browse_folders_supporting">تصفّح حسب مكان حفظ الملفات</string>
+    <plurals name="browse_albums_count">
+        <item quantity="zero">%1$s ألبوم</item>
+        <item quantity="one">ألبوم واحد</item>
+        <item quantity="two">ألبومان</item>
+        <item quantity="few">%1$s ألبومات</item>
+        <item quantity="many">%1$s ألبومًا</item>
+        <item quantity="other">%1$s ألبوم</item>
+    </plurals>
     <plurals name="browse_album_item_count">
         <item quantity="zero">%1$s عنصر</item>
         <item quantity="one">عنصر واحد</item>
@@ -147,6 +156,7 @@
     <string name="browse_dates_refresh">رتّب الآن</string>
     <string name="browse_sort">ترتيب</string>
     <string name="browse_sort_by">ترتيب حسب</string>
+    <string name="browse_sort_order">الاتجاه</string>
     <string name="browse_sort_date_taken">تاريخ الالتقاط</string>
     <string name="browse_sort_newest_first">الأحدث أولًا</string>
     <string name="browse_sort_oldest_first">الأقدم أولًا</string>
@@ -157,4 +167,21 @@
     <string name="browse_sort_z_to_a">من ي إلى أ</string>
     <string name="browse_sort_largest_first">الأكبر أولًا</string>
     <string name="browse_sort_smallest_first">الأصغر أولًا</string>
+    <string name="browse_search_field_hint">ابحث بالاسم</string>
+    <string name="browse_search_start_title">ابحث في مكتبتك</string>
+    <string name="browse_search_start_message">اعثر على الصور والفيديوهات والألبومات والمجلدات بالاسم.</string>
+    <string name="browse_search_section_albums">الألبومات</string>
+    <string name="browse_search_section_folders">المجلدات</string>
+    <string name="browse_search_section_media">الصور والفيديوهات</string>
+    <string name="browse_search_show_all">عرض الكل (%1$s)</string>
+    <string name="browse_search_show_fewer">عرض أقل</string>
+    <string name="browse_search_unavailable">تعذّر تحميل نتائج البحث.</string>
+    <plurals name="browse_search_result_count">
+        <item quantity="zero">لا نتائج</item>
+        <item quantity="one">نتيجة واحدة</item>
+        <item quantity="two">نتيجتان</item>
+        <item quantity="few">%1$s نتائج</item>
+        <item quantity="many">%1$s نتيجة</item>
+        <item quantity="other">%1$s نتيجة</item>
+    </plurals>
 </resources>

@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -56,7 +57,31 @@ class ViewerChromeTest {
     @Test fun aGalleryItemKeepsShareDetailsAndTrashOnTheIslandAndTransfersInTheMenu() {
         show(MediaCollectionMembership.Timeline, playing = false)
         assertIsland("Share", "Details", "Move to Trash")
-        assertMenu(shown = listOf("Copy", "Move", "Hide"), absent = listOf("Share", "Move to Trash"))
+        compose.onAllNodes(labelled("Edit")).assertCountEquals(0)
+        assertMenu(shown = listOf("Copy", "Move", "Hide"), absent = listOf("Share", "Move to Trash", "Edit"))
+    }
+
+    @Test fun anEditableItemShowsEditBetweenShareAndDetails() {
+        show(MediaCollectionMembership.Timeline, playing = false, edit = true)
+        assertIsland("Share", "Edit", "Details", "Move to Trash")
+        val left = listOf("Share", "Edit", "Details").map { label ->
+            compose.onNode(hasContentDescription(label) and hasAnyAncestor(hasTestTag("viewer-actions")))
+                .fetchSemanticsNode().boundsInRoot.left
+        }
+        assertEquals(left.sorted(), left)
+        compose.onNode(hasContentDescription("Edit") and hasAnyAncestor(hasTestTag("viewer-actions"))).performClick()
+        compose.runOnIdle { assertEquals(listOf(item), edits) }
+    }
+
+    @Test fun aPlayingVideoMovesEditIntoTheMenu() {
+        show(MediaCollectionMembership.Album(AlbumId("external_primary", "Movies/")), playing = true, edit = true)
+        compose.onAllNodes(hasTestTag("viewer-actions")).assertCountEquals(0)
+        assertMenu(shown = listOf("Share", "Edit", "Details", "Move to Trash"), absent = emptyList())
+    }
+
+    @Test fun aHiddenItemNeverOffersEdit() {
+        show(MediaCollectionMembership.Hidden(), playing = false, edit = true)
+        compose.onAllNodes(labelled("Edit")).assertCountEquals(0)
     }
 
     @Test fun aPlayingVideoMovesEveryActionIntoTheMenu() {
@@ -79,13 +104,15 @@ class ViewerChromeTest {
     }
 
     @Test fun aTrashedItemRestoresOrDeletesForever() {
-        show(MediaCollectionMembership.Trash(), playing = false)
+        show(MediaCollectionMembership.Trash(), playing = false, edit = true)
         assertIsland("Restore", "Details", "Delete forever")
         compose.onAllNodes(hasContentDescription("More options")).assertCountEquals(0)
-        listOf("Share", "Copy", "Move", "Hide").forEach { compose.onAllNodes(labelled(it)).assertCountEquals(0) }
+        listOf("Share", "Edit", "Copy", "Move", "Hide").forEach { compose.onAllNodes(labelled(it)).assertCountEquals(0) }
     }
 
-    private fun show(membership: MediaCollectionMembership, playing: Boolean) {
+    private val edits = mutableListOf<MediaTile>()
+
+    private fun show(membership: MediaCollectionMembership, playing: Boolean, edit: Boolean = false) {
         val window = flowOf<Either<TimelineReaderFailure, ViewerWindow>>(ViewerWindow(emptyList(), item, emptyList(), 0, 1, 1).right())
         val reader = object : ViewerReader {
             override fun observe(collection: MediaCollection, anchor: TimelinePosition) = window
@@ -99,7 +126,8 @@ class ViewerChromeTest {
         }
         compose.setContent {
             MaterialTheme {
-                ViewerScreen(model, Previews, Previews, {}, {}, onDetails = {}, onTransfer = { _, _ -> })
+                ViewerScreen(model, Previews, Previews, {}, {}, onDetails = {}, onTransfer = { _, _ -> },
+                    onEdit = { edits += it }, editable = { edit })
             }
         }
         compose.waitUntil(5_000) { model.state.value.confirmed && model.video != null }

@@ -11,6 +11,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import androidx.test.uiautomator.Direction
 import java.io.File
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -94,6 +95,7 @@ class MediaSelectionShareInstalledTest {
             val ui = fixture.ui
             val resolver = ui.instrumentation.targetContext.contentResolver
             val sources = seed(fixture, video = true, exif = true)
+            runBlocking { fixture.activity.preferenceStore().updateCleanSharedVideos(true).onLeft { error("$it") } }
             try {
                 ui.clickSelectableText("Timeline")
                 item(fixture, sources[1], true)
@@ -119,6 +121,38 @@ class MediaSelectionShareInstalledTest {
                     assertThrows(java.io.FileNotFoundException::class.java) { resolver.openFileDescriptor(uri, "w")?.close() }
                     assertThrows(java.io.FileNotFoundException::class.java) { resolver.openFileDescriptor(uri, "rw")?.close() }
                 }
+                ui.waitForText("2 selected")
+            } finally { sources.forEach { resolver.delete(it, null, null) } }
+        }
+    }
+
+    @Test fun withVideoCleaningOffVideosGoAsOriginals() {
+        InstalledShellScenarioFixture.launch().use { fixture ->
+            val ui = fixture.ui
+            val resolver = ui.instrumentation.targetContext.contentResolver
+            val sources = seed(fixture, video = true, exif = true)
+            try {
+                ui.clickSelectableText("Timeline")
+                item(fixture, sources[1], true).longClick()
+                ui.waitForText("1 selected")
+                shareButton(fixture).click()
+                val alone = receive(fixture)
+                assertEquals("Received 1 video/mp4 read-only", alone.first())
+                assertEquals(MediaStore.AUTHORITY, alone.filter { it.startsWith("content://") }.map(Uri::parse).single().authority)
+                ui.device.pressBack()
+                ui.waitForText("1 selected")
+                item(fixture, sources[0], false).click()
+                ui.waitForText("2 selected")
+                shareButton(fixture).click()
+                assertTrue(ui.device.wait(Until.hasObject(By.textContains("Videos keep their metadata; change this in Settings.")), 5000))
+                ui.waitForText("Without metadata").click()
+                val mixed = receive(fixture)
+                assertEquals("Received 2 */* read-only", mixed.first())
+                val authorities = mixed.filter { it.startsWith("content://") }.map { Uri.parse(it).authority }
+                assertEquals(2, authorities.size)
+                assertEquals(1, authorities.count { it == MediaStore.AUTHORITY })
+                assertEquals(1, authorities.count { it?.endsWith(".privateshare") == true })
+                ui.device.pressBack()
                 ui.waitForText("2 selected")
             } finally { sources.forEach { resolver.delete(it, null, null) } }
         }
@@ -150,7 +184,7 @@ class MediaSelectionShareInstalledTest {
                 ui.waitForText("1 selected")
                 shareButton(fixture).click()
                 ui.waitForText("Metadata can’t be removed from 1 item because of its file format. " +
-                    "Original files can include location, the date taken, and camera details.")
+                    "Original files can include location, date and camera details.")
                 assertFalse(requireNotNull(ui.waitForText("Without metadata").parent).isEnabled)
                 assertFalse(ui.device.hasObject(By.text("Remember my choice")))
                 ui.waitForText("Original").click()

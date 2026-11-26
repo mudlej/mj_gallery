@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import java.security.MessageDigest
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedDependencyResult
@@ -55,6 +56,23 @@ List<Map<String, String>> bundledAssets(File repositoryRoot) {
             if (parts.size() != 3) throw new GradleException("Bundled asset coordinate must be group:name:revision: ${fields[0]}")
             [group: parts[0], name: parts[1], version: parts[2], coordinate: fields[0], sha256: fields[2], license: fields[3],
                 copyright: fields[4], source: fields[5], licenseText: fields[6]]
+        }
+        .sort { left, right -> left.coordinate <=> right.coordinate }
+}
+
+List<Map<String, String>> nativeSourceComponents(File repositoryRoot) {
+    File manifest = new File(repositoryRoot, 'supply-chain/native-sources.json')
+    if (!manifest.isFile()) throw new GradleException("Missing native source manifest: ${manifest}")
+    return (new JsonSlurper().parse(manifest).components as List<Map<String, Object>>)
+        .findAll { it.packagedFromSource == true }
+        .collect { component ->
+            List<String> parts = (component.coordinate as String).split(':') as List<String>
+            if (parts.size() != 3 || parts[2] != component.version) throw new GradleException("Invalid native coordinate: ${component.coordinate}")
+            String licenseText = component.licenseText as String
+            if (!new File(repositoryRoot, licenseText).isFile()) throw new GradleException("Missing license text ${licenseText} for ${component.name}")
+            [group: parts[0], name: parts[1], version: parts[2], coordinate: component.coordinate as String, sha256: component.sha256 as String,
+                license: component.spdxLicenseExpression as String, copyright: component.copyright as String,
+                source: component.sourceUrl as String, licenseText: licenseText]
         }
         .sort { left, right -> left.coordinate <=> right.coordinate }
 }
@@ -139,8 +157,13 @@ List<Map<String, Object>> releaseDependencyEdges(Project owner, String appRef) {
     edges.sort { left, right -> left.ref <=> right.ref }
 }
 
-List<Map<String, Object>> withBundledAssetEdges(List<Map<String, Object>> edges, String appRef, List<Map<String, String>> assets) {
-    List<String> assetRefs = assets.collect { "asset:${it.coordinate}".toString() }
+String nativeSourceRef(Map<String, String> row) {
+    return "pkg:generic/${row.name}@${row.version}?download_url=${row.source}".toString()
+}
+
+List<Map<String, Object>> withBundledAssetEdges(List<Map<String, Object>> edges, String appRef, List<Map<String, String>> assets,
+    List<Map<String, String>> natives = []) {
+    List<String> assetRefs = assets.collect { "asset:${it.coordinate}".toString() } + natives.collect { nativeSourceRef(it) }
     List<Map<String, Object>> merged = edges.collect { edge ->
         edge.ref == appRef ? [ref: edge.ref, dependsOn: ((edge.dependsOn as List<String>) + assetRefs).unique().sort()] : edge
     } + assetRefs.collect { [ref: it, dependsOn: []] as Map<String, Object> }
@@ -200,8 +223,8 @@ def appReleaseLicenseInventory = supplyAppProject.tasks.register('generateReleas
     doLast { executingTask ->
         reportDirectory.mkdirs()
         generatedLicenseAssetsDirectory.mkdirs()
-        List<Map<String, String>> components = (releaseComponents(executingTask.project, repositoryRoot) + bundledAssets(repositoryRoot))
-            .sort { left, right -> left.coordinate <=> right.coordinate }
+        List<Map<String, String>> components = (releaseComponents(executingTask.project, repositoryRoot) + bundledAssets(repositoryRoot) +
+            nativeSourceComponents(repositoryRoot)).sort { left, right -> left.coordinate <=> right.coordinate }
         String indexContent =
             'coordinate\tlicense\tcopyright\tsource\tlicenseText\n' +
                 components.collect { row ->
@@ -260,6 +283,17 @@ def appCycloneDxBom = supplyAppProject.tasks.register('generateCycloneDxBomData'
                 licenses: [[license: [id: row.license]]],
                 hashes: [[alg: 'SHA-256', content: row.sha256]],
             ]
+        } + nativeSourceComponents(repositoryRoot).collect { row ->
+            [
+                type: 'library',
+                'bom-ref': nativeSourceRef(row),
+                group: row.group,
+                name: row.name,
+                version: row.version,
+                licenses: [[license: [id: row.license]]],
+                hashes: [[alg: 'SHA-256', content: row.sha256]],
+                purl: nativeSourceRef(row),
+            ]
         }
         components = components.sort { it['bom-ref'] }
         String appRef = 'pkg:apk/com.mudlej.mjgallery@0.1.0'
@@ -269,7 +303,8 @@ def appCycloneDxBom = supplyAppProject.tasks.register('generateCycloneDxBomData'
             version: 1,
             metadata: [component: [type: 'application', 'bom-ref': appRef, group: 'com.mudlej', name: 'mj-gallery', version: '0.1.0', licenses: [[license: [id: 'GPL-3.0-or-later']]]]],
             components: components,
-            dependencies: withBundledAssetEdges(releaseDependencyEdges(executingTask.project, appRef), appRef, bundledAssets(repositoryRoot)),
+            dependencies: withBundledAssetEdges(releaseDependencyEdges(executingTask.project, appRef), appRef, bundledAssets(repositoryRoot),
+                nativeSourceComponents(repositoryRoot)),
         ]
         new File(reportDirectory, 'mj-gallery.cdx.json').setText(prettyJson(bom), 'UTF-8')
     }

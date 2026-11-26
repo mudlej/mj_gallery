@@ -111,7 +111,7 @@ def discover_roots() -> dict[str, Path]:
         "android-build-tools": require_plain_absolute_directory(sdk / "build-tools/36.0.0", "Android Build Tools root"),
         "android-cmake": require_plain_absolute_directory(sdk / "cmake/3.22.1", "Android CMake root"),
         "android-cmdline-tools": require_plain_absolute_directory(sdk / "cmdline-tools/latest", "Android command-line tools root"),
-        "android-platform": require_plain_absolute_directory(sdk / "platforms/android-36", "Android platform root"),
+        "android-platform": require_plain_absolute_directory(sdk / "platforms/android-37.0", "Android platform root"),
         "android-ndk": require_plain_absolute_directory(sdk / "ndk/28.2.13676358", "Android NDK root"),
         "android-platform-tools": require_plain_absolute_directory(sdk / "platform-tools", "Android platform tools root"),
         "jdk": jdk,

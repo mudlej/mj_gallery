@@ -231,7 +231,7 @@ internal fun AppShell(
     SideEffect { motion.animated = preferences.navigationAnimations }
     val navigate: (AppNavKey) -> Unit = navigation::push
     fun resolveFolder(folder: FolderId?, completed: (Boolean) -> Unit) {
-        val index = if (folder == null) 0 else navigation.state.shown.indexOf(FolderKey(folder))
+        val index = navigation.state.shown.folderResolutionIndex(folder)
         if (index < 0) completed(false) else navigation.popTo(index, completed)
     }
     fun pop(onCompleted: ((Boolean) -> Unit)? = null) {
@@ -475,6 +475,8 @@ internal fun AppShell(
         com.mudlej.mjgallery.feature.browse.MediaTransferFeedback(transfers.model, snackbar = snackbar)
         com.mudlej.mjgallery.feature.browse.DateCorrectionsPrompt(dateCorrections, correctionsSnackbar)
         com.mudlej.mjgallery.feature.browse.MediaHideFeedback(hiding, snackbar)
+        com.mudlej.mjgallery.feature.editor.EditRecoveryHost(
+            androidx.lifecycle.viewmodel.compose.viewModel(viewModelStoreOwner = activity, factory = hiltViewModelFactory))
     }
 }
 @Composable

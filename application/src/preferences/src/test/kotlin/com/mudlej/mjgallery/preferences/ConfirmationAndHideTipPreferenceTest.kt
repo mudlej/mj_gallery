@@ -64,6 +64,20 @@ class ConfirmationAndHideTipPreferenceTest {
     }
 
     @Test
+    fun `cleaning shared videos is off by default and is saved and read back`() = runBlocking {
+        val store = store(file("videos"))
+
+        assertFalse(ready(store).cleanSharedVideos)
+        assertTrue(store.updateCleanSharedVideos(true).isRight())
+        assertTrue(ready(store).cleanSharedVideos)
+        assertTrue(store.updateShareChoice(ShareChoice.ORIGINAL).isRight())
+        assertTrue(ready(store).cleanSharedVideos)
+        assertTrue(store.updateCleanSharedVideos(false).isRight())
+        assertFalse(ready(store).cleanSharedVideos)
+        assertEquals(ShareChoice.ORIGINAL, ready(store).shareChoice)
+    }
+
+    @Test
     fun `each recorded showing increments the count`() = runBlocking {
         val store = store(file("count"))
 

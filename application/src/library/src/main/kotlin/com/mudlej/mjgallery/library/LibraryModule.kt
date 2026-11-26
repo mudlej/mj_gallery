@@ -30,10 +30,14 @@ annotation class LibraryDefault
 abstract class LibraryAuthorityBindings {
     @Binds internal abstract fun bindTransfers(coordinator: RoomMediaTransferCoordinator): MediaTransferCoordinator
     @Binds internal abstract fun bindTransferStorage(storage: AndroidTransferStorage): TransferStorage
+    @Binds internal abstract fun bindEditCommits(coordinator: RoomEditCommitCoordinator): EditCommitCoordinator
+    @Binds internal abstract fun bindEditStorage(storage: AndroidEditStorage): EditStorage
+    @Binds internal abstract fun bindEditJournal(journal: RoomEditJournal): EditJournal
     @Binds abstract fun bindMediaManagementGateway(gateway: AndroidMediaManagementGateway): MediaManagementGateway
     @Binds abstract fun bindMutationCoordinator(coordinator: RoomMutationCoordinator): MutationCoordinator
     @Binds abstract fun bindMutationConsentGateway(gateway: AndroidMutationConsentGateway): MutationConsentGateway
     @Binds abstract fun bindTrashReader(reader: RoomTrashReader): TrashReader
+    @Binds abstract fun bindSearchReader(reader: RoomSearchReader): SearchReader
     @Binds abstract fun bindMediaShareValidator(validator: AndroidMediaShareValidator): MediaShareValidator
     @Binds abstract fun bindMediaDetailsGateway(gateway: AndroidMediaDetailsGateway): MediaDetailsGateway
     @Binds abstract fun bindMediaSelectionReader(reader: RoomMediaSelectionReader): MediaSelectionReader
@@ -56,6 +60,7 @@ abstract class LibraryAuthorityBindings {
     @Binds abstract fun bindStartupPreviewWarmupReader(reader: RoomStartupPreviewWarmupReader): StartupPreviewWarmupReader
     @Binds abstract fun bindViewerReader(reader: RoomViewerReader): ViewerReader
     @Binds abstract fun bindHiddenMedia(media: RoomHiddenMedia): HiddenMedia
+    @Binds abstract fun bindAlbumLastVisited(store: RoomAlbumLastVisited): AlbumLastVisited
     @Binds abstract fun bindMemoriesReader(reader: RoomMemoriesReader): MemoriesReader
     @Binds abstract fun bindMemoryProgressStore(store: RoomMemoryProgressStore): MemoryProgressStore
     @Binds abstract fun bindMemorySources(sources: RoomMemorySources): MemorySources

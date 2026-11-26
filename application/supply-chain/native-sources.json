@@ -45,26 +45,68 @@
     {
       "name": "libwebp",
       "version": "1.6.0",
+      "coordinate": "org.webmproject:libwebp:1.6.0",
       "spdxLicenseExpression": "BSD-3-Clause",
+      "copyright": "Copyright (c) 2010, Google Inc.; libwebp contributors (AUTHORS)",
       "sourceUrl": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz",
       "sha256": "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564",
       "archiveRoot": "libwebp-1.6.0",
       "copying": "supply-chain/libwebp/COPYING",
       "patents": "supply-chain/libwebp/PATENTS",
+      "licenseText": "LICENSES/libwebp.txt",
       "patchSeries": "supply-chain/libwebp/patches/series",
       "patches": [],
+      "buildRecipe": "supply-chain/libwebp/BUILDING.md",
+      "updateOwner": "MJ Gallery media maintainer (Mudlej)",
+      "packagedFromSource": true,
+      "compiledLibraries": [
+        "sharpyuv",
+        "webp",
+        "webpdemux"
+      ],
+      "notCompiled": [
+        "libwebpmux",
+        "examples",
+        "extras",
+        "imageio"
+      ],
+      "jni": {
+        "library": "libmjwebp.so",
+        "cmake": "src/media/src/main/cpp/CMakeLists.txt",
+        "bridge": "src/media/src/main/cpp/mj_webp_jni.cpp",
+        "versionScript": "src/media/src/main/cpp/mjwebp.map",
+        "kotlin": "src/media/src/main/kotlin/com/mudlej/mjgallery/media/webp/WebpNative.kt",
+        "exports": [
+          "Java_com_mudlej_mjgallery_media_webp_WebpNative_close",
+          "Java_com_mudlej_mjgallery_media_webp_WebpNative_decode",
+          "Java_com_mudlej_mjgallery_media_webp_WebpNative_encodeLossless",
+          "Java_com_mudlej_mjgallery_media_webp_WebpNative_frames",
+          "Java_com_mudlej_mjgallery_media_webp_WebpNative_open"
+        ],
+        "needed": [
+          "libc.so",
+          "libm.so"
+        ]
+      },
       "android": {
         "ndk": "28.2.13676358",
         "cmake": "3.22.1",
         "cppStandard": "17",
+        "stl": "none",
+        "minSdk": 30,
         "abis": [
           "arm64-v8a",
           "armeabi-v7a",
           "x86",
           "x86_64"
         ],
-        "buildAtStage0": false,
-        "packagedAtStage0": false
+        "maxPageSize": 16384
+      },
+      "nativeLibraries": {
+        "lib/arm64-v8a/libmjwebp.so": "77b23c019c227eef93a6284a11cb47697c421cb1fb2926b9c52837ccad28a528",
+        "lib/armeabi-v7a/libmjwebp.so": "7fac349470ebd4d24bd1ce0dbeba21da7c899a02b16b7fbc5264aad7b9f9ffa3",
+        "lib/x86/libmjwebp.so": "533a1d1ef020f71c20fdc0ff0f6b9f9a2824e89dc2e419502aa62d1e156e9e65",
+        "lib/x86_64/libmjwebp.so": "e5b076da248449aca23ba01a2973635abaca1001d38f638bad6dc3ac4e3c4f7a"
       },
       "fdroid": {
         "declaredSourceArtifact": true,

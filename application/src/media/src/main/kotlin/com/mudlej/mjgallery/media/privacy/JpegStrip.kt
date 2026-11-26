@@ -20,7 +20,7 @@ internal object JpegStrip : ContainerStrip {
     private val ICC = "ICC_PROFILE\u0000".latin1()
     private val ADOBE = "Adobe".latin1()
 
-    private class Segment(val marker: Int, val start: Long, val end: Long)
+    class Segment(val marker: Int, val start: Long, val end: Long)
 
     override fun strip(source: FileChannel, output: FileChannel) {
         val segments = segments(source)
@@ -66,12 +66,7 @@ internal object JpegStrip : ContainerStrip {
         var app1 = 0
         for (segment in segments.drop(1)) {
             when (segment.marker) {
-                APP0 -> {
-                    val payload = payload(file, segment)
-                    val clean = payload.size == JFIF_LENGTH && payload.startsWith(JFIF) && payload[12] == 0.toByte() &&
-                        payload[13] == 0.toByte()
-                    if (++app0 > 1 || !clean) throw StripRejected("Unexpected APP0")
-                }
+                APP0 -> if (++app0 > 1 || !cleanJfif(payload(file, segment))) throw StripRejected("Unexpected APP0")
                 APP1 -> {
                     val payload = payload(file, segment)
                     val clean = payload.startsWith(EXIF_PREFIX) &&
@@ -79,20 +74,22 @@ internal object JpegStrip : ContainerStrip {
                     if (++app1 > 1 || !clean) throw StripRejected("Unexpected APP1")
                 }
                 APP2 -> if (!payload(file, segment).startsWith(ICC)) throw StripRejected("Unexpected APP2")
-                APP14 -> {
-                    val payload = payload(file, segment)
-                    if (payload.size != ADOBE_LENGTH || !payload.startsWith(ADOBE)) throw StripRejected("Unexpected APP14")
-                }
+                APP14 -> if (!cleanAdobe(payload(file, segment))) throw StripRejected("Unexpected APP14")
                 in APP0..APP15, COM -> throw StripRejected("Unexpected marker ${segment.marker}")
             }
         }
     }
 
-    private fun segments(file: FileChannel): List<Segment> {
+    fun cleanJfif(payload: ByteArray): Boolean =
+        payload.size == JFIF_LENGTH && payload.startsWith(JFIF) && payload[12] == 0.toByte() && payload[13] == 0.toByte()
+
+    fun cleanAdobe(payload: ByteArray): Boolean = payload.size == ADOBE_LENGTH && payload.startsWith(ADOBE)
+
+    fun segments(file: FileChannel, start: Long = 0): List<Segment> {
         val size = file.size()
-        if (size < 4 || byte(file, 0) != 0xFF || byte(file, 1) != SOI) throw StripRejected("Not a JPEG")
-        val segments = mutableListOf(Segment(SOI, 0, 2))
-        var at = 2L
+        if (start < 0 || size - start < 4 || byte(file, start) != 0xFF || byte(file, start + 1) != SOI) throw StripRejected("Not a JPEG")
+        val segments = mutableListOf(Segment(SOI, start, start + 2))
+        var at = start + 2
         var frame = false
         var scan = false
         while (true) {
@@ -155,7 +152,7 @@ internal object JpegStrip : ContainerStrip {
 
     private fun byte(file: FileChannel, at: Long): Int = file.readFully(at, 1)[0].toInt() and 0xff
 
-    private fun payload(file: FileChannel, segment: Segment): ByteArray =
+    fun payload(file: FileChannel, segment: Segment): ByteArray =
         file.readFully(segment.start + 4, (segment.end - segment.start - 4).toInt())
 
     private fun copy(source: FileChannel, output: FileChannel, segment: Segment) =

@@ -78,6 +78,36 @@ class MemoryPresentationTest {
         assertEquals(1f, card(resumeOrdinal = 20).progressFraction())
     }
 
+    @Test
+    fun `a half year milestone has its own plural in both languages`() {
+        assertEquals(MemoryMilestoneUnit.entries.size, MemoryMilestoneUnit.entries.map { it.agoPlural() }.toSet().size)
+        assertEquals(R.plurals.memories_half_years_ago, MemoryMilestoneUnit.HALF_YEARS.agoPlural())
+        assertEquals(
+            mapOf("one" to "1.5 years ago", "other" to "%1\$s.5 years ago"),
+            plurals("values", "memories_half_years_ago"),
+        )
+        assertEquals(
+            mapOf(
+                "zero" to "قبل %1\$s سنة ونصف",
+                "one" to "قبل سنة ونصف",
+                "two" to "قبل سنتين ونصف",
+                "few" to "قبل %1\$s سنوات ونصف",
+                "many" to "قبل %1\$s سنة ونصف",
+                "other" to "قبل %1\$s سنة ونصف",
+            ),
+            plurals("values-ar", "memories_half_years_ago"),
+        )
+    }
+
+    private fun plurals(folder: String, name: String): Map<String, String> {
+        val document = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(java.io.File("src/main/res/$folder/strings.xml"))
+        val nodes = document.getElementsByTagName("plurals")
+        val plural = (0 until nodes.length).map { nodes.item(it) as org.w3c.dom.Element }.single { it.getAttribute("name") == name }
+        val items = plural.getElementsByTagName("item")
+        return (0 until items.length).map { items.item(it) as org.w3c.dom.Element }.associate { it.getAttribute("quantity") to it.textContent }
+    }
+
     private fun card(seen: Boolean = false, resumeOrdinal: Int? = null) = MemoryCard(
         cohort = MemoryCohort(MemoryMilestone(MemoryMilestoneUnit.YEARS, 1), 20_000, "UTC"),
         count = 9,

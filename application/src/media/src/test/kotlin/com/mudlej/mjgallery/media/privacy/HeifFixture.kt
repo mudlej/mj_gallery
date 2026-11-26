@@ -25,6 +25,7 @@ internal fun heifFile(
     metaFree: Boolean = false,
     trailingBoxes: ByteArray = ByteArray(0),
     wide: Boolean = false,
+    payloads: Map<String, ByteArray> = emptyMap(),
 ): HeifTestFile {
     val ftyp = isoBox("ftyp", concat(ascii("heic"), bin { u32(0) }, ascii("mif1"), ascii("heic")))
     fun layout(mdatPayload: Long): Pair<ByteArray, Map<Int, Long>> {
@@ -41,7 +42,7 @@ internal fun heifFile(
             }
         }
         items.forEach { item -> item.sharesWith?.let { at[item.id] = at.getValue(it) } }
-        return metaBox(items, refs, primary, properties, associations, metaFree, wide, at) to at
+        return metaBox(items, refs, primary, properties, associations, metaFree, wide, at, payloads) to at
     }
     val mdatPayload = ftyp.size + layout(0).first.size + 8L
     val (meta, at) = layout(mdatPayload)
@@ -58,6 +59,7 @@ private fun metaBox(
     metaFree: Boolean,
     wide: Boolean,
     at: Map<Int, Long>,
+    payloads: Map<String, ByteArray>,
 ): ByteArray {
     fun ByteWriter.id(value: Int) = if (wide) u32(value.toLong()) else u16(value)
     val hdlr = isoFullBox("hdlr", 0, 0, concat(bin { u32(0) }, ascii("pict"), ByteArray(12), byteArrayOf(0)))
@@ -83,7 +85,7 @@ private fun metaBox(
     val iref = if (refs.isEmpty()) ByteArray(0) else isoFullBox("iref", if (wide) 1 else 0, 0, concat(*refs.map { ref ->
         isoBox(ref.type, bin { id(ref.from); u16(ref.to.size); ref.to.forEach { id(it) } })
     }.toTypedArray()))
-    val ipco = isoBox("ipco", concat(*properties.map { isoBox(it, ascii("prop")) }.toTypedArray()))
+    val ipco = isoBox("ipco", concat(*properties.map { isoBox(it, payloads[it] ?: ascii("prop")) }.toTypedArray()))
     val ipma = isoFullBox("ipma", if (wide) 1 else 0, if (wide) 1 else 0, bin {
         u32(associations.size.toLong())
         for ((itemId, indices) in associations) {

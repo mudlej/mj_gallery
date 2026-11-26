@@ -494,6 +494,7 @@ class AlbumDaoTest {
 
         assertEquals(oldEpoch, projection.mediaRowsForTest().single().accessEpoch)
         assertEquals("Pictures/Old/", projection.mediaRowsForTest().single().relativePath)
+        assertEquals("1", projection.mediaRowsForTest().single().displayNameSearch)
         assertEquals(listOf("Pictures/Old/"), rawAlbumPaths())
     }
 

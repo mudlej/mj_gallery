@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,17 +32,24 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import com.mudlej.mjgallery.design.MjEmptyState
 import com.mudlej.mjgallery.design.MjErrorState
+import com.mudlej.mjgallery.design.MjCorners
+import com.mudlej.mjgallery.design.MjHeaderScroll
 import com.mudlej.mjgallery.design.MjIconGlyph
+import com.mudlej.mjgallery.design.MjLargeHeader
 import com.mudlej.mjgallery.design.MjOverflowItem
 import com.mudlej.mjgallery.design.MjOverflowMenu
 import com.mudlej.mjgallery.design.MjPermissionScope
@@ -50,10 +58,13 @@ import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
 import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.design.MjTopAppBar
 import com.mudlej.mjgallery.design.MjTopAppBarIconButton
+import com.mudlej.mjgallery.design.mjLargeHeaderHeight
+import com.mudlej.mjgallery.design.rememberMjHeaderScroll
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
 import java.text.DateFormat
+import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
@@ -88,6 +99,21 @@ fun TimelineScreen(
         is TimelineScreenState.Empty -> state.scope
         else -> null
     }?.takeIf { it.isPartial }
+    val title = chrome.title ?: stringResource(R.string.browse_title_timeline)
+    val headerScroll = if (chrome.onBack == null) rememberMjHeaderScroll() else null
+    val largeHeader: (@Composable () -> Unit)? = headerScroll?.let { scroll ->
+        {
+            val count = contentState?.itemCount
+            MjLargeHeader(
+                title,
+                count?.let {
+                    pluralStringResource(R.plurals.browse_album_item_count, it,
+                        NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(it))
+                },
+                scroll,
+            )
+        }
+    }
 
     MjRegionAwareRootLayout(
         layoutRegions = layoutRegions,
@@ -96,12 +122,14 @@ fun TimelineScreen(
         flowAcrossVerticalHinge = true,
         header = {
             if (selectionBar != null) selectionBar() else MjTopAppBar(
-                title = chrome.title ?: stringResource(R.string.browse_title_timeline),
+                title = title,
                 titleContentDescription = chrome.titleDescription,
+                collapsed = headerScroll?.let { it::collapsed },
                 navigation = chrome.onBack?.let { back ->
                     { MjTopAppBarIconButton(MjIconGlyph.BACK, chrome.backDescription.orEmpty(), back) }
                 },
                 actions = {
+                    chrome.onSearch?.let { SearchOpenButton(it) }
                     if (partialScope != null) {
                         MjTopAppBarIconButton(
                             glyph = MjIconGlyph.MANAGE_ACCESS,
@@ -142,6 +170,8 @@ fun TimelineScreen(
                 bodyModifier,
                 neighborLookup,
                 returnedKey,
+                headerScroll,
+                largeHeader,
             ) }
         }
     }
@@ -161,18 +191,24 @@ private fun TimelineBody(
     modifier: Modifier,
     neighborLookup: PreviewNeighborLookup?,
     returnedKey: MediaKey?,
+    headerScroll: MjHeaderScroll?,
+    largeHeader: (@Composable () -> Unit)?,
 ) {
+    val headerHeight = if (largeHeader == null) 0.dp else mjLargeHeaderHeight()
+    val below = modifier.padding(top = headerHeight)
+    if (state !is TimelineScreenState.Content) largeHeader?.invoke()
     when (state) {
         TimelineScreenState.Opening -> Box(modifier.fillMaxSize())
         TimelineScreenState.Bootstrapping -> TimelineSkeletonGrid(
             gridConfiguration,
             bottomOverlayClearanceDp,
             modifier,
+            headerHeight,
         )
         is TimelineScreenState.PermissionRequired -> MjPermissionState(
             scope = MjPermissionScope.IMAGES_AND_VIDEOS,
             onRequestAccess = callbacks.onRequestAccess,
-            modifier = modifier,
+            modifier = below,
         )
         is TimelineScreenState.Empty -> MjEmptyState(
             title = stringResource(R.string.browse_timeline_empty_title),
@@ -182,13 +218,13 @@ private fun TimelineBody(
                     TimelineEmptyReason.SELECTED_SET_EMPTY -> R.string.browse_timeline_selected_empty
                 },
             ),
-            modifier = modifier,
+            modifier = below,
         )
         TimelineScreenState.Unavailable -> MjErrorState(
             title = stringResource(R.string.browse_timeline_unavailable_title),
             message = stringResource(R.string.browse_timeline_unavailable_message),
             onRetry = callbacks.onRetry,
-            modifier = modifier,
+            modifier = below,
         )
         is TimelineScreenState.Content -> {
             val pageValues = items.itemSnapshotList.items.ifEmpty { state.initialItems }
@@ -235,6 +271,8 @@ private fun TimelineBody(
                 modifier,
                 neighborLookup,
                 returnedKey,
+                headerScroll,
+                largeHeader,
             )
         }
     }
@@ -245,12 +283,13 @@ internal fun TimelineSkeletonGrid(
     gridConfiguration: TimelineGridConfiguration,
     bottomOverlayClearanceDp: Float,
     modifier: Modifier,
+    top: Dp = 0.dp,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(resolveTimelineColumnCount(maxWidth.value, gridConfiguration)),
             modifier = Modifier.fillMaxSize().testTag("timeline-skeleton-grid"),
-            contentPadding = timelineContentPadding(bottomOverlayClearanceDp),
+            contentPadding = timelineContentPadding(bottomOverlayClearanceDp, top),
             horizontalArrangement = Arrangement.spacedBy(TIMELINE_GRID_ITEM_GAP_DP.dp),
             verticalArrangement = Arrangement.spacedBy(TIMELINE_GRID_ITEM_GAP_DP.dp),
             userScrollEnabled = false,
@@ -261,12 +300,9 @@ internal fun TimelineSkeletonGrid(
                         .testTag("timeline-skeleton-tile")
                         .fillMaxWidth()
                         .aspectRatio(1f)
-                        .clip(MaterialTheme.shapes.small)
+                        .clip(TimelineTileShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .timelineInnerEdgeScrim(
-                            MaterialTheme.shapes.small,
-                            MaterialTheme.colorScheme.onSurface,
-                        ),
+                        .timelineInnerEdgeScrim(TimelineTileShape, MaterialTheme.colorScheme.onSurface),
                 )
             }
         }
@@ -278,8 +314,8 @@ internal fun TimelineDayHeader(epochDay: Long, locale: Locale, modifier: Modifie
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 40.dp)
-            .padding(horizontal = 8.dp),
+            .heightIn(min = TIMELINE_DAY_HEADER_HEIGHT)
+            .padding(horizontal = TIMELINE_DAY_HEADER_INSET),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
@@ -289,11 +325,18 @@ internal fun TimelineDayHeader(epochDay: Long, locale: Locale, modifier: Modifie
                 stringResource(R.string.browse_timeline_today),
                 stringResource(R.string.browse_timeline_yesterday),
             ),
-            style = MaterialTheme.typography.titleSmall,
+            style = timelineDayHeaderStyle(),
             modifier = Modifier.semantics { heading() },
         )
     }
 }
+
+internal val TIMELINE_DAY_HEADER_HEIGHT = 44.dp
+internal val TIMELINE_DAY_HEADER_INSET = 12.dp
+internal val TimelineTileShape = RoundedCornerShape(MjCorners.tile)
+
+@Composable
+internal fun timelineDayHeaderStyle(): TextStyle = MaterialTheme.typography.titleMediumEmphasized
 
 @Composable
 internal fun TimelineTile(
@@ -323,9 +366,9 @@ internal fun TimelineTile(
         modifier = modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(MaterialTheme.shapes.small)
+            .clip(TimelineTileShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .timelineInnerEdgeScrim(MaterialTheme.shapes.small, MaterialTheme.colorScheme.onSurface)
+            .timelineInnerEdgeScrim(TimelineTileShape, MaterialTheme.colorScheme.onSurface)
             .viewerReturnGlow(glowing, MaterialTheme.colorScheme.primary)
             .then(if (preview.ownsSemantics) Modifier else Modifier.semantics { contentDescription = returnedDescription }),
     ) {
@@ -349,9 +392,9 @@ internal fun TimelineTile(
     }
 }
 
-internal fun timelineContentPadding(bottomOverlayClearanceDp: Float) = PaddingValues(
+internal fun timelineContentPadding(bottomOverlayClearanceDp: Float, top: Dp = 0.dp) = PaddingValues(
     start = TIMELINE_GRID_HORIZONTAL_PADDING_DP.dp,
-    top = TIMELINE_GRID_ITEM_GAP_DP.dp,
+    top = TIMELINE_GRID_ITEM_GAP_DP.dp + top,
     end = TIMELINE_GRID_HORIZONTAL_PADDING_DP.dp,
     bottom = if (bottomOverlayClearanceDp > 0f) {
         bottomOverlayClearanceDp.dp
@@ -415,4 +458,5 @@ data class TimelineChrome(
     val backDescription: String? = null,
     val overflow: List<MjOverflowItem> = emptyList(),
     val sort: MediaSortControl? = null,
+    val onSearch: (() -> Unit)? = null,
 )

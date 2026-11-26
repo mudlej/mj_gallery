@@ -2,6 +2,9 @@ package com.mudlej.mjgallery.integration
 
 import android.content.ComponentCallbacks2
 import android.content.res.Configuration
+import androidx.navigationevent.findViewTreeNavigationEventDispatcherOwner
+import androidx.compose.ui.platform.LocalView
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +38,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneStrategy
+import com.mudlej.mjgallery.design.LocalMjSheetHost
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.design.HorizontalNavigationGesture
 import com.mudlej.mjgallery.design.LocalHorizontalNavigationGesture
@@ -43,6 +47,7 @@ import com.mudlej.mjgallery.navigation.AlbumKey
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.FolderKey
 import com.mudlej.mjgallery.navigation.RootKey
+import com.mudlej.mjgallery.navigation.SearchKey
 
 @Composable
 internal fun rememberBrowseRetentionStrategy(
@@ -128,7 +133,7 @@ internal data class RetainedBrowseSelection(
     }
 }
 
-private fun AppNavKey.isBrowse() = this is AlbumKey || this is FolderKey ||
+private fun AppNavKey.isBrowse() = this is AlbumKey || this is FolderKey || this == SearchKey ||
     this is RootKey && destination in setOf(RootDestination.TIMELINE, RootDestination.ALBUMS, RootDestination.FOLDERS)
 
 private data class BrowseRetentionScene(
@@ -160,6 +165,7 @@ private data class BrowseRetentionScene(
                     val active = front || motion.swiping && entry.contentKey in motion.neighbors
                     val back = rememberNavigationEventDispatcherOwner(enabled = front)
                     CompositionLocalProvider(LocalPreviewDemandActive provides active, LocalNavigationEventDispatcherOwner provides back,
+                        LocalMjSheetHost provides SheetOwnBack,
                         LocalHorizontalNavigationGesture provides navigationGesture) {
                         Box(Modifier.fillMaxSize()
                             .drawBehind { if (motion.moving) drawRect(background) }
@@ -215,5 +221,14 @@ private data class BrowseRetentionScene(
 private val BlockInput = Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+    }
+}
+
+private val SheetOwnBack: @Composable (onBack: () -> Unit, content: @Composable () -> Unit) -> Unit = { onBack, content ->
+    val owner = LocalView.current.findViewTreeNavigationEventDispatcherOwner()
+    if (owner == null) content()
+    else CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
+        BackHandler(onBack = onBack)
+        content()
     }
 }

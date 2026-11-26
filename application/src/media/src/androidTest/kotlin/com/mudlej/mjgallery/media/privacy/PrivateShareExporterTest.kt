@@ -18,6 +18,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import java.io.File
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -178,6 +182,57 @@ class PrivateShareExporterTest {
         file.delete()
     }
 
+    @Test fun aSecondExportKeepsTheFirstExportsCopies() = runBlocking<Unit> {
+        val photo = File(context.cacheDir, "$token.png")
+        Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(0xff3366cc.toInt()) }.let { bitmap ->
+            photo.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
+            bitmap.recycle()
+        }
+        val video = File(context.cacheDir, "$token.mp4").also(::encodeVideo)
+        val first = exportOne(insert(photo, "image/png", MediaKind.IMAGE))
+        val second = exportOne(insert(video, "video/mp4", MediaKind.VIDEO))
+        assertTrue(first.parentFile != second.parentFile)
+        assertTrue(first.exists() && second.exists())
+        assertTrue(store.live(store.uri(first), System.currentTimeMillis()))
+        assertTrue(store.live(store.uri(second), System.currentTimeMillis()))
+        exporter.cleanup()
+        assertTrue(first.exists() && second.exists())
+        listOf(photo, video).forEach(File::delete)
+    }
+
+    @Test fun cancellingDuringAVideoLeavesNoPartOrCopyAndFreesTheExporter() = runBlocking<Unit> {
+        val video = File(context.cacheDir, "$token-long.mp4").also { encodeVideo(it, frames = 1800) }
+        val key = insert(video, "video/mp4", MediaKind.VIDEO)
+        val root = File(context.cacheDir, "private-share")
+        var caught = false
+        repeat(3) {
+            if (caught) return@repeat
+            val export = async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+                exporter.export(listOf(PrivateShareSource(key, video.length()))) { _, _ -> }
+            }
+            while (export.isActive && root.walk().none { it.name.endsWith(".part") }) Thread.sleep(2)
+            if (!export.isActive) {
+                root.deleteRecursively()
+                return@repeat
+            }
+            caught = true
+            val started = android.os.SystemClock.elapsedRealtime()
+            export.cancelAndJoin()
+            val stopped = android.os.SystemClock.elapsedRealtime() - started
+            assertTrue("A cancelled video took $stopped ms to stop", stopped < 5_000)
+            assertEquals(emptyList<File>(), root.walk().filter { it.isFile }.toList())
+            assertEquals(emptyList<String>(), root.list()?.toList().orEmpty())
+        }
+        assertTrue("The video export finished before it could be cancelled", caught)
+        val after = File(context.cacheDir, "$token-after.png")
+        Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(0xff3366cc.toInt()) }.let { bitmap ->
+            after.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
+            bitmap.recycle()
+        }
+        assertTrue(exportOne(insert(after, "image/png", MediaKind.IMAGE)).exists())
+        listOf(video, after).forEach(File::delete)
+    }
+
     private suspend fun exportOne(key: MediaKey): File {
         val result = exporter.export(listOf(PrivateShareSource(key, 1))) { _, _ -> }
         assertEquals("failures ${result.failed}", emptyMap<MediaKey, PrivateShareFailure>(), result.failed)
@@ -218,7 +273,7 @@ class PrivateShareExporterTest {
         return out.toByteArray()
     }
 
-    private fun encodeVideo(file: File) {
+    private fun encodeVideo(file: File, frames: Int = 30) {
         val codec = MediaCodec.createEncoderByType("video/avc")
         val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         muxer.setLocation(37.42f, -122.08f)
@@ -234,12 +289,12 @@ class PrivateShareExporterTest {
             var frame = 0
             var track = -1
             val info = MediaCodec.BufferInfo()
-            val deadline = android.os.SystemClock.elapsedRealtime() + 20_000
+            val deadline = android.os.SystemClock.elapsedRealtime() + 20_000 + frames * 30L
             while (android.os.SystemClock.elapsedRealtime() < deadline) {
-                if (frame <= 30) {
+                if (frame <= frames) {
                     val input = codec.dequeueInputBuffer(10_000)
                     if (input >= 0) {
-                        if (frame == 30) codec.queueInputBuffer(input, 0, 0, 1_000_000, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        if (frame == frames) codec.queueInputBuffer(input, 0, 0, frames * 1_000_000L / 30, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                         else {
                             val bytes = ByteArray(64 * 64 * 3 / 2) { if (it < 64 * 64) (frame * 7).toByte() else 128.toByte() }
                             requireNotNull(codec.getInputBuffer(input)).apply { clear(); put(bytes) }

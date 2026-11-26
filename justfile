@@ -109,6 +109,9 @@ timeline-perf-verify report:
 timeline-perf-parser-test:
     @just --justfile "{{ application_justfile }}" timeline-perf-parser-test
 
+libwebp-prepare:
+    @just --justfile "{{ application_justfile }}" libwebp-prepare
+
 libwebp-fetch destination:
     @just --justfile "{{ application_justfile }}" libwebp-fetch "{{ destination }}"
 

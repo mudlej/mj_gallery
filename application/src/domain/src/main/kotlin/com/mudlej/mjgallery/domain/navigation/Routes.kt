@@ -76,6 +76,10 @@ data class FolderRouteDescriptor(val folder: FolderId) : SecondaryRouteDescripto
 @SerialName("hidden")
 data object HiddenRouteDescriptor : SecondaryRouteDescriptor
 
+@Serializable
+@SerialName("search")
+data object SearchRouteDescriptor : SecondaryRouteDescriptor
+
 fun List<SecondaryRouteDescriptor>.isValidSecondaryRouteStack(): Boolean {
     if (size > MAX_SECONDARY_ROUTE_DEPTH) return false
     if (any { it is LicenseDetailsRouteDescriptor && (it.stableId.isBlank() || it.stableId.length > 256) }) {
@@ -98,20 +102,28 @@ fun List<SecondaryRouteDescriptor>.isValidSecondaryRouteStack(): Boolean {
             is AlbumRouteDescriptor -> false
             is FolderRouteDescriptor -> false
             HiddenRouteDescriptor -> false
+            SearchRouteDescriptor -> false
         }
     }
 }
 
 fun List<SecondaryRouteDescriptor>.isValidForRoot(root: RootDestination): Boolean = when {
-    firstOrNull() is FolderRouteDescriptor -> root == RootDestination.FOLDERS &&
-        all { (it as? FolderRouteDescriptor)?.folder?.relativePath?.isNotEmpty() == true } &&
-        (first() as FolderRouteDescriptor).folder.parent == null &&
-        all { it is FolderRouteDescriptor } && zipWithNext().all { (parent, child) ->
-            (child as FolderRouteDescriptor).folder.parent == (parent as FolderRouteDescriptor).folder
-        }
+    firstOrNull() == SearchRouteDescriptor -> root in SEARCH_ROOTS && drop(1).let { rest ->
+        rest.isEmpty() || rest.singleOrNull() is AlbumRouteDescriptor || rest.isFolderChain(fromVolumeRoot = false)
+    }
+    SearchRouteDescriptor in this -> false
+    firstOrNull() is FolderRouteDescriptor -> root == RootDestination.FOLDERS && isFolderChain(fromVolumeRoot = true)
     singleOrNull() is AlbumRouteDescriptor -> root == RootDestination.ALBUMS
     singleOrNull() == HiddenRouteDescriptor -> root == RootDestination.TRASH
     else -> isValidSecondaryRouteStack()
 }
 
+private fun List<SecondaryRouteDescriptor>.isFolderChain(fromVolumeRoot: Boolean): Boolean =
+    isNotEmpty() && all { (it as? FolderRouteDescriptor)?.folder?.relativePath?.isNotEmpty() == true } &&
+        (!fromVolumeRoot || (first() as FolderRouteDescriptor).folder.parent == null) &&
+        zipWithNext().all { (parent, child) ->
+            (child as FolderRouteDescriptor).folder.parent == (parent as FolderRouteDescriptor).folder
+        }
+
+private val SEARCH_ROOTS = setOf(RootDestination.TIMELINE, RootDestination.ALBUMS, RootDestination.FOLDERS)
 private const val MAX_SECONDARY_ROUTE_DEPTH = 4

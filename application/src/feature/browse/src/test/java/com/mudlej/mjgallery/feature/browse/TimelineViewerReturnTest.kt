@@ -199,6 +199,21 @@ class TimelineViewerReturnTest {
         assertEquals(ViewerReturnOutcome.TERMINAL_FALLBACK, model.viewerReturn.value?.receipt?.outcome)
     }
 
+    @Test
+    fun `an album jump back opens the item centred through the viewer return and only for the shown order`() {
+        val album = com.mudlej.mjgallery.domain.media.AlbumId("external_primary", "Pictures/Trip/")
+        val model = TimelineViewModel(library, reader, SavedStateHandle(), MediaCollectionMembership.Album(album)).also(models::add)
+        val attachment = model.routeAttached().attachmentId
+        val query = content(model).generationIdentity.query
+        model.returnFromViewer(albumJumpBackRequest(album, query.copy(field = MediaSortField.NAME), position(60)))
+        assertEquals(ViewerReturnOutcome.TERMINAL_FALLBACK, model.viewerReturn.value?.receipt?.outcome)
+        model.returnFromViewer(albumJumpBackRequest(album, query, position(60)))
+        assertEquals(TimelineTarget.Media(position(60).key, position(60)), reader.targets.last())
+        assertTrue(content(model).settledPlacement!!.viewerReturn)
+        assertTrue(place(model, attachment))
+        assertEquals(ViewerReturnOutcome.PLACED, model.viewerReturn.value?.receipt?.outcome)
+    }
+
     private fun model(saved: SavedStateHandle = SavedStateHandle()) =
         TimelineViewModel(library, reader, saved).also(models::add)
 

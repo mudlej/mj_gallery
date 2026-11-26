@@ -7,9 +7,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,7 +24,13 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BrokenImage
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -33,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.derivedStateOf
@@ -54,13 +64,20 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mudlej.mjgallery.design.MjOverlayPill
+import com.mudlej.mjgallery.design.MjShape
+import com.mudlej.mjgallery.design.MjShapeIcon
+import com.mudlej.mjgallery.design.MjSizes
+import com.mudlej.mjgallery.design.MjSpacing
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.media.ViewerFrame
@@ -70,6 +87,7 @@ import com.mudlej.mjgallery.media.ViewerGifState
 import com.mudlej.mjgallery.media.ViewerVideoState
 import com.mudlej.mjgallery.media.ViewerPreviewSession
 import com.mudlej.mjgallery.media.isGif
+import com.mudlej.mjgallery.media.mayAnimate
 import kotlin.math.abs
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -93,6 +111,9 @@ fun ViewerScreen(
     onTransfer: ((com.mudlej.mjgallery.library.TransferKind, com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
     onDetails: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
     snackbar: SnackbarHostState? = null,
+    onEdit: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
+    editable: (com.mudlej.mjgallery.domain.media.MediaTile) -> Boolean = { false },
+    animatedEditable: suspend (com.mudlej.mjgallery.domain.media.MediaTile) -> Boolean = { false },
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val stillState by model.stillState.collectAsStateWithLifecycle()
@@ -171,7 +192,7 @@ fun ViewerScreen(
                 Key.PageDown -> { move(1); true }
                 Key.PageUp -> { move(-1); true }
                 Key.Spacebar -> {
-                    if (request.item.isGif()) model.gif?.togglePlayback() else model.video?.togglePlayback()
+                    if (request.item.mayAnimate()) model.gif?.togglePlayback() else model.video?.togglePlayback()
                     true
                 }
                 Key.Escape -> { close(); true }
@@ -219,21 +240,22 @@ fun ViewerScreen(
                         }
                     }
                     when {
-                        selected && state.resolvingRemoval ->
-                            Text(stringResource(R.string.viewer_loading), Modifier.align(Alignment.Center))
+                        selected && state.resolvingRemoval -> ViewerLoading()
                         !page.available -> ViewerFailure { retry++; model.retry() }
                         retainedStill && stillState.failed -> ViewerFailure { retry++; model.retry() }
                         page.media.key.kind == MediaKind.IMAGE && ready == null && (retainedStill || !previewState.failed) ->
-                            Text(stringResource(R.string.viewer_loading), Modifier.align(Alignment.Center))
+                            ViewerLoading()
                         page.media.key.kind == MediaKind.IMAGE && ready == null -> ViewerFailure { retry++; model.retry() }
-                        page.media.isGif() -> {
+                        page.media.mayAnimate() -> {
                             val gif = model.gif
                             val playback = gif?.state?.collectAsStateWithLifecycle()?.value ?: ViewerGifState()
                             val duration = if (playback.durationMs > 0) DateUtils.formatElapsedTime(playback.durationMs / 1000)
                                 else stringResource(R.string.viewer_duration_unknown)
-                            val description = stringResource(R.string.viewer_gif_description,
-                                BidiFormatter.getInstance().unicodeWrap(page.media.displayName),
-                                shown.firstOrdinal + index + 1, shown.count, duration, stringResource(when {
+                            val name = BidiFormatter.getInstance().unicodeWrap(page.media.displayName)
+                            val description = if (!page.media.isGif() && playback.animated != true) {
+                                stringResource(R.string.viewer_image_description, name, shown.firstOrdinal + index + 1, shown.count)
+                            } else stringResource(if (page.media.isGif()) R.string.viewer_gif_description else R.string.viewer_webp_description,
+                                name, shown.firstOrdinal + index + 1, shown.count, duration, stringResource(when {
                                     playback.ended -> R.string.viewer_finished
                                     playback.playing -> R.string.viewer_playing
                                     else -> R.string.viewer_paused
@@ -247,11 +269,11 @@ fun ViewerScreen(
                                 if (selected && state.confirmed && gif != null) {
                                     gif.Frame(page.media, width, height, toggleLabel, description,
                                         Modifier.fillMaxSize()) { chrome = !chrome }
-                                    if (playback.failure != null) Text(stringResource(R.string.viewer_animation_unavailable),
+                                    if (playback.failure != null) MjOverlayPill(stringResource(R.string.viewer_animation_unavailable),
                                         Modifier.align(Alignment.Center))
                                     if (playback.animated == true && playback.failure == null && !pager.isScrollInProgress) {
-                                        ViewerGifControls(gif, chrome,
-                                            Modifier.fillMaxSize().windowInsetsPadding(chromeInsets))
+                                        ViewerGifControls(gif, chrome, chromeInsets, Modifier.fillMaxSize(),
+                                            webp = !page.media.isGif())
                                     }
                                 }
                             }
@@ -287,12 +309,14 @@ fun ViewerScreen(
                                 onClickLabel = toggleLabel) { chrome = !chrome }
                                 .semantics { contentDescription = description })
                             if (selected && state.confirmed && video != null && !pager.isScrollInProgress) {
-                                ViewerVideoControls(video, chrome, onShowControls = { chrome = true },
-                                    modifier = Modifier.fillMaxSize().windowInsetsPadding(chromeInsets))
+                                ViewerVideoControls(video, chrome, chromeInsets, onShowControls = { chrome = true },
+                                    modifier = Modifier.fillMaxSize())
                             }
                             if (previewState.failed && !playback.playbackRequested) {
                                 Text(stringResource(R.string.viewer_poster_unavailable), color = Color.White,
-                                    modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(24.dp)
+                                    style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center,
+                                    modifier = Modifier.align(Alignment.BottomCenter).safeDrawingPadding()
+                                        .padding(horizontal = 24.dp).padding(bottom = ISLAND_CLEARANCE + 8.dp)
                                         .testTag("viewer-poster-failure"))
                             }
                         }
@@ -303,20 +327,30 @@ fun ViewerScreen(
         val actionable = state.confirmed && !pager.isScrollInProgress &&
             state.pages.any { it.media.key == request.item.key && it.available }
         val video = model.video
-        val playing by remember(video, request.item.key) {
+        val gif = model.gif
+        val playing by remember(video, gif, request.item.key) {
             val key = request.item.key
-            if (video == null || key.kind != MediaKind.VIDEO) flowOf(false)
-            else video.state.map { it.plays(key) }.distinctUntilChanged()
-        }.collectAsStateWithLifecycle(video.plays(request.item.key))
+            when {
+                video != null && key.kind == MediaKind.VIDEO -> video.state.map { it.plays(key) }
+                gif != null && request.item.mayAnimate() -> gif.state.map { it.controls(key) }
+                else -> flowOf(false)
+            }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(video.plays(request.item.key) || gif.controls(request.item.key))
+        val subject = request.item
+        val trimmable by produceState(false, subject.key, subject.generationModified, subject.size, onEdit != null) {
+            value = onEdit != null && subject.mayAnimate() && animatedEditable(subject)
+        }
         if (chrome) {
             val position = stringResource(R.string.viewer_position,
                 (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count)
             ViewerChrome(request.item.displayName, position,
-                viewerCommands(request.collection.membership, onDetails != null, onTransfer != null, playing),
+                viewerCommands(request.collection.membership, onDetails != null, onTransfer != null, playing,
+                    edit = onEdit != null && (if (request.item.mayAnimate()) trimmable else editable(request.item))),
                 actionable, chromeInsets, onClose = close) { command ->
                 val item = request.item
                 when (command) {
                     ViewerCommand.SHARE -> onShare(item)
+                    ViewerCommand.EDIT -> onEdit?.invoke(item)
                     ViewerCommand.DETAILS -> onDetails?.invoke(item)
                     ViewerCommand.TRASH -> onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, item)
                     ViewerCommand.RESTORE -> onMutation(com.mudlej.mjgallery.library.MutationAction.RESTORE, item)
@@ -334,6 +368,12 @@ fun ViewerScreen(
     }
 }
 
+private fun ViewerGifState.controls(key: com.mudlej.mjgallery.domain.media.MediaKey) =
+    this.key == key && animated == true && failure == null
+
+private fun com.mudlej.mjgallery.media.AnimatedMediaEngine?.controls(key: com.mudlej.mjgallery.domain.media.MediaKey) =
+    this?.state?.value?.controls(key) == true
+
 private fun ViewerVideoState.plays(key: com.mudlej.mjgallery.domain.media.MediaKey) =
     key.kind == MediaKind.VIDEO && this.key == key && playbackRequested
 
@@ -341,11 +381,32 @@ private fun com.mudlej.mjgallery.media.VideoSessionEngine?.plays(key: com.mudlej
     this?.state?.value?.plays(key) == true
 
 @Composable
+private fun BoxScope.ViewerLoading() {
+    Text(stringResource(R.string.viewer_loading), Modifier.align(Alignment.Center).padding(MjSpacing.xl),
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge,
+        textAlign = TextAlign.Center)
+}
+
+@Composable
 private fun ViewerFailure(onRetry: () -> Unit) {
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Text(stringResource(R.string.viewer_load_failed))
-        Button(onClick = onRetry) { Text(stringResource(R.string.viewer_retry)) }
+    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(MjSpacing.xl),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(MjSpacing.md, Alignment.CenterVertically)) {
+            MjShapeIcon(Icons.Rounded.BrokenImage, MjShape.SOFT_BURST,
+                container = MaterialTheme.colorScheme.errorContainer, content = MaterialTheme.colorScheme.onErrorContainer,
+                size = 96.dp, iconSize = 40.dp)
+            Text(stringResource(R.string.viewer_load_failed_title), color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center,
+                modifier = Modifier.semantics { heading() })
+            Text(stringResource(R.string.viewer_load_failed), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            Button(onClick = onRetry, shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.heightIn(min = MjSizes.preferredTouchTarget),
+                contentPadding = ButtonDefaults.contentPaddingFor(MjSizes.preferredTouchTarget)) {
+                Text(stringResource(R.string.viewer_retry), style = MaterialTheme.typography.titleMedium)
+            }
+        }
     }
 }
 

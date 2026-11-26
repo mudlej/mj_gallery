@@ -35,6 +35,12 @@ object MjSizes {
     val navigationIcon = 22.dp
 }
 
+object MjCorners {
+    val tile = 4.dp
+    val thumbnail = 16.dp
+    val cover = 28.dp
+}
+
 object MjMediaOverlay {
     val container = Color.Black.copy(alpha = 0.6f)
     val content = Color.White

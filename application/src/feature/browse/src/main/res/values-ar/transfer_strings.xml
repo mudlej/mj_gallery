@@ -61,7 +61,7 @@
     <string name="browse_transfer_continue">متابعة</string>
     <string name="browse_transfer_original_title">الحفاظ على الملفات الأصلية</string>
     <string name="browse_transfer_original_needed">يلزم الوصول إلى الملفات الأصلية لإتمام هذا النقل.</string>
-    <string name="browse_transfer_original_message">اسمح بالوصول إلى بيانات الصور الأصلية لتحتفظ النسخ بالملف كاملًا، بما في ذلك الموقع المحفوظ إن وُجد. يستخدم Android هذا الإذن أيضًا للنقل دون تأكيدات متكررة. لا يتيح ذلك الوصول إلى موقعك الحالي.</string>
+    <string name="browse_transfer_original_message">اسمح بالوصول لتحتفظ النسخ بالملف كاملًا، بما في ذلك الموقع المحفوظ إن وُجد. لا يُستخدم موقعك الحالي.</string>
     <string name="browse_transfer_busy">أكمل العملية الحالية أو ألغِها قبل بدء نقل آخر.</string>
     <string name="browse_transfer_destination_unavailable">لا يمكن لهذا المجلد استقبال هذه العناصر. اختر مجلدًا آخر أو تحقّق من التخزين.</string>
     <string name="browse_transfer_io">تعذّر نسخ الملف. تحقّق من المساحة المتاحة وإمكانية الوصول، ثم أعد المحاولة.</string>

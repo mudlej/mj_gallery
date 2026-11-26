@@ -107,6 +107,13 @@ internal object SettingsCatalog {
         keywordsResource = R.string.settings_keywords_ask_share,
     )
 
+    private val cleanSharedVideos = AppearanceCatalogItem(
+        target = AppearanceTarget.CONFIRM_TRASH,
+        titleResource = R.string.settings_clean_videos,
+        summaryResource = R.string.settings_clean_videos_summary,
+        keywordsResource = R.string.settings_keywords_clean_videos,
+    )
+
     val sections = listOf(
         SettingsCatalogSection(
             destination = SettingsHubDestination.Appearance(),
@@ -114,7 +121,7 @@ internal object SettingsCatalog {
             summaryResource = R.string.settings_appearance_summary,
             keywordsResource = null,
             appearanceItems = appearanceItems,
-            appearanceSearchOnly = listOf(askHowToShare),
+            appearanceSearchOnly = listOf(askHowToShare, cleanSharedVideos),
         ),
         SettingsCatalogSection(
             destination = SettingsHubDestination.Diagnostics,

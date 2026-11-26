@@ -26,6 +26,7 @@ PROFILE_INSTALLER_ACTIONS = {
 }
 
 DIAGNOSTIC_PROVIDER = "com.mudlej.mjgallery.diagnostics.DiagnosticFileProvider"
+EDIT_ENTRY = "com.mudlej.mjgallery.EditIntentActivity"
 
 class ManifestPolicyError(RuntimeError):
     pass
@@ -59,6 +60,21 @@ def is_restricted_profile_installer_receiver(node: ET.Element) -> bool:
     )
 
 
+def is_edit_entry(node: ET.Element) -> bool:
+    filters = node.findall("intent-filter")
+    if node.tag != "activity" or attr(node, "name") != EDIT_ENTRY or attr(node, "taskAffinity") != "" or len(filters) != 1:
+        return False
+    children = [(child.tag, sorted(child.attrib.items())) for child in filters[0]]
+    expected = [
+        ("action", [(ANDROID + "name", "android.intent.action.EDIT")]),
+        ("category", [(ANDROID + "name", "android.intent.category.DEFAULT")]),
+        ("data", [(ANDROID + "mimeType", "image/*")]),
+        ("data", [(ANDROID + "mimeType", "video/*")]),
+        ("data", [(ANDROID + "scheme", "content")]),
+    ]
+    return sorted(children) == expected
+
+
 def check_manifest(path: Path, *, compiled_resources: bool = False) -> None:
     root = ET.parse(path).getroot()
     package = root.attrib.get("package", "")
@@ -86,10 +102,14 @@ def check_manifest(path: Path, *, compiled_resources: bool = False) -> None:
             if component_type == "receiver" and is_restricted_profile_installer_receiver(component):
                 continue
             raise ManifestPolicyError(f"{component_type} must be non-exported or an exact DUMP-protected Profile Installer receiver: {attr(component, 'name')} in {path}")
+    edit_entries = 0
     for activity_type in ("activity", "activity-alias"):
         for activity in application.findall(activity_type):
             exported = attr(activity, "exported")
             if exported != "true":
+                continue
+            if is_edit_entry(activity):
+                edit_entries += 1
                 continue
             filters = activity.findall("intent-filter")
             launcher = any(
@@ -98,7 +118,9 @@ def check_manifest(path: Path, *, compiled_resources: bool = False) -> None:
                 for intent_filter in filters
             )
             if not launcher:
-                raise ManifestPolicyError(f"only the launcher activity may be exported: {attr(activity, 'name')} in {path}")
+                raise ManifestPolicyError(f"only the launcher activity and the edit entry may be exported: {attr(activity, 'name')} in {path}")
+    if edit_entries > 1:
+        raise ManifestPolicyError(f"expected at most one edit entry in {path}")
     diagnostic_providers = [
         provider
         for provider in application.findall("provider")

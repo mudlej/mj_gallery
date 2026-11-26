@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_jump_back_message">هل تريد العودة إلى آخر عنصر شاهدته؟</string>
+    <string name="browse_jump_back_yes">نعم</string>
+</resources>

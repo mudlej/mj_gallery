@@ -5,6 +5,7 @@ import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.feature.viewer.ViewerCommand.COPY
 import com.mudlej.mjgallery.feature.viewer.ViewerCommand.DELETE_FOREVER
 import com.mudlej.mjgallery.feature.viewer.ViewerCommand.DETAILS
+import com.mudlej.mjgallery.feature.viewer.ViewerCommand.EDIT
 import com.mudlej.mjgallery.feature.viewer.ViewerCommand.HIDE
 import com.mudlej.mjgallery.feature.viewer.ViewerCommand.MOVE
 import com.mudlej.mjgallery.feature.viewer.ViewerCommand.RESTORE
@@ -26,6 +27,27 @@ class ViewerCommandsTest {
         }
         assertEquals(ViewerCommands(listOf(SHARE, TRASH), listOf(HIDE)),
             viewerCommands(MediaCollectionMembership.Timeline, details = false, transfers = false, playing = false))
+    }
+
+    @Test fun `an editable gallery item offers Edit between Share and Details, and it joins the menu while a video plays`() {
+        listOf(MediaCollectionMembership.Timeline, MediaCollectionMembership.Album(album)).forEach { membership ->
+            assertEquals(ViewerCommands(listOf(SHARE, EDIT, DETAILS, TRASH), listOf(COPY, MOVE, HIDE)),
+                viewerCommands(membership, details = true, transfers = true, playing = false, edit = true))
+            assertEquals(ViewerCommands(emptyList(), listOf(SHARE, EDIT, DETAILS, TRASH, COPY, MOVE, HIDE)),
+                viewerCommands(membership, details = true, transfers = true, playing = true, edit = true))
+        }
+        assertEquals(ViewerCommands(listOf(SHARE, EDIT, TRASH), listOf(HIDE)),
+            viewerCommands(MediaCollectionMembership.Timeline, details = false, transfers = false, playing = false, edit = true))
+    }
+
+    @Test fun `Trash and Hidden never offer Edit`() {
+        listOf(MediaCollectionMembership.Trash(), MediaCollectionMembership.Hidden(), MediaCollectionMembership.Hidden(album))
+            .forEach { membership ->
+                listOf(false, true).forEach { playing ->
+                    val commands = viewerCommands(membership, details = true, transfers = true, playing = playing, edit = true)
+                    assertEquals(false, EDIT in commands.island + commands.menu)
+                }
+            }
     }
 
     @Test fun `Hidden never offers Copy, Move or Hide, and only individually hidden items unhide`() {

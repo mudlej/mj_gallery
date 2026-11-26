@@ -24,7 +24,10 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
@@ -39,7 +42,9 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import arrow.core.Either
 import arrow.core.left
 import com.mudlej.mjgallery.design.MjGalleryTheme
@@ -82,7 +87,93 @@ class MemoryStoryScreenTest {
         close = { calls += "close" },
         share = { calls += "share ${it.key.mediaStoreId}" },
         openInViewer = { calls += "viewer ${it.key.mediaStoreId}" },
+        previousDay = { calls += "previous day" },
+        nextDay = { calls += "next day" },
     )
+
+    @Test
+    fun theEndScreenOffersTheDaysAroundItAndCloseWithFocusOnTheFirst() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        show(state(PHOTO, 8, 9).copy(ended = true, earlierDay = LocalDate.of(2026, 8, 9), laterDay = LocalDate.of(2026, 9, 2)))
+
+        compose.onNodeWithText("End of this memory").assertIsDisplayed()
+        compose.onNodeWithText("Sunday, August 16, 2026", substring = true).assertIsDisplayed()
+        val previous = compose.onNodeWithContentDescription("Previous day, Sunday, August 9, 2026")
+        val next = compose.onNodeWithContentDescription("Next day, Wednesday, September 2, 2026")
+        compose.waitUntil(5_000) { previous.fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false } }
+        previous.assertIsFocused()
+        listOf("Pause", "Share", "Open in Viewer").forEach { compose.onNodeWithContentDescription(it).assertDoesNotExist() }
+        compose.onNodeWithTag(MEMORY_STORY_MEDIA_TEST_TAG).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+        listOf(previous, next).forEach { it.assertHeightIsAtLeast(48.dp).assertHasClickAction() }
+        val close = compose.onNode(hasText("Close") and hasClickAction()).assertHeightIsAtLeast(48.dp)
+        assertTrue(previous.fetchSemanticsNode().boundsInRoot.right <= next.fetchSemanticsNode().boundsInRoot.left)
+
+        compose.onNodeWithTag(MEMORY_STORY_END_TEST_TAG).performTouchInput {
+            click(Offset(width * 0.1f, height * 0.1f))
+            click(Offset(width * 0.9f, height * 0.1f))
+        }
+        compose.runOnIdle { assertTrue(calls.isEmpty()) }
+        previous.performClick()
+        next.performClick()
+        close.performClick()
+        previous.performKeyInput { pressKey(Key.Escape) }
+        compose.runOnIdle { assertEquals(listOf("previous day", "next day", "close", "close"), calls) }
+    }
+
+    @Test
+    fun aDayThatDoesNotExistHasNoButtonAndAPlainDayIsTitledByItsDate() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        show(state(PHOTO, 0, 9).copy(plainDay = true, ended = true, laterDay = LocalDate.of(2026, 9, 2)))
+
+        compose.onNodeWithText("End of this day").assertIsDisplayed()
+        compose.onAllNodes(hasContentDescription("Previous day", substring = true)).assertCountEquals(0)
+        val next = compose.onNodeWithContentDescription("Next day, Wednesday, September 2, 2026")
+        compose.waitUntil(5_000) { next.fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false } }
+        next.performClick()
+        compose.runOnIdle { assertEquals(listOf("next day"), calls) }
+    }
+
+    @Test
+    fun aPlainDayStoryIsTitledByItsDate() {
+        show(state(PHOTO, 3, 9).copy(plainDay = true))
+        compose.onNodeWithText("Sunday, August 16, 2026").assertIsDisplayed()
+        compose.onNodeWithText("3 months ago").assertDoesNotExist()
+    }
+
+    @Test
+    fun anEndWithoutOtherDaysOffersOnlyClose() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        show(state(PHOTO, 8, 9).copy(ended = true))
+
+        compose.onAllNodes(hasContentDescription(" day, ", substring = true)).assertCountEquals(0)
+        val close = compose.onNode(hasText("Close") and hasClickAction())
+        compose.waitForIdle()
+        compose.waitUntil(5_000) { close.fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false } }
+        close.performClick()
+        compose.runOnIdle { assertEquals(listOf("close"), calls) }
+    }
+
+    @Test
+    fun arabicMirrorsTheDayButtonsAndLocalizesTheEndScreen() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        compose.setContent {
+            Localized("ar-EG", LayoutDirection.Rtl) {
+                Story(state(PHOTO, 8, 9).copy(ended = true, earlierDay = LocalDate.of(2026, 8, 9), laterDay = LocalDate.of(2026, 9, 2)))
+            }
+        }
+
+        compose.onNodeWithText("نهاية هذه الذكرى").assertIsDisplayed()
+        val previous = compose.onNodeWithContentDescription("اليوم السابق، ", substring = true)
+        val next = compose.onNodeWithContentDescription("اليوم التالي، ", substring = true)
+        previous.assert(descriptionContains("أغسطس"))
+        next.assert(descriptionContains("سبتمبر"))
+        compose.onNode(hasText("إغلاق") and hasClickAction()).assertHasClickAction()
+        compose.waitUntil(5_000) { previous.fetchSemanticsNode().config.getOrElse(SemanticsProperties.Focused) { false } }
+        assertTrue(previous.fetchSemanticsNode().boundsInRoot.left >= next.fetchSemanticsNode().boundsInRoot.right)
+        next.performClick()
+        previous.performClick()
+        compose.runOnIdle { assertEquals(listOf("next day", "previous day"), calls) }
+    }
 
     @Test
     fun everyActionHasALabelledButtonAndTheStoryDescribesItsItemAndPosition() {
@@ -223,6 +314,10 @@ class MemoryStoryScreenTest {
             LocalLayoutDirection provides direction,
             content = content,
         )
+    }
+
+    private fun descriptionContains(part: String) = SemanticsMatcher("description contains $part") { node ->
+        node.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty().any { part in it }
     }
 
     private fun descriptionStartsWith(prefix: String) = SemanticsMatcher("description starts with $prefix") { node ->

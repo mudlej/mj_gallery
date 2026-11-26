@@ -38,4 +38,19 @@ class ViewerRequestStateTest {
         }
         assertNull(unknown.viewerRequest())
     }
+
+    @Test fun aSearchKeepsItsQueryAndOlderVersionsStillDecode() {
+        val search = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Search("Été ٢٠٢٣ %_")), tile)
+        val bundle = search.toViewerBundle()
+        assertEquals(6, bundle.getInt("version"))
+        assertEquals(search, bundle.viewerRequest())
+        assertNull(search.toViewerBundle().apply { putInt("version", 5) }.viewerRequest())
+        assertNull(search.toViewerBundle().apply { remove("search.query") }.viewerRequest())
+        assertNull(search.toViewerBundle().apply { putString("identity.volume", "external_primary") }.viewerRequest())
+        for (version in 2..5) {
+            val album = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Album(AlbumId("external_primary", "DCIM/"))), tile)
+            assertEquals("version $version", album.collection.membership,
+                album.toViewerBundle().apply { putInt("version", version) }.viewerRequest()?.collection?.membership)
+        }
+    }
 }

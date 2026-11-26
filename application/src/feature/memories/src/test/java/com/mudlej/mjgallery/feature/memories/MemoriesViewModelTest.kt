@@ -14,6 +14,7 @@ import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.MemoriesReader
 import com.mudlej.mjgallery.library.MemoryCard
+import com.mudlej.mjgallery.library.MemoryNeighbourDays
 import com.mudlej.mjgallery.library.MemoryProgressStore
 import com.mudlej.mjgallery.library.MemoryStoryMembers
 import com.mudlej.mjgallery.library.MemoryStoryWindow
@@ -188,6 +189,8 @@ class MemoriesViewModelTest {
             anchor: TimelinePosition?,
             members: MemoryStoryMembers?,
         ): Flow<Either<TimelineReaderFailure, MemoryStoryWindow>> = emptyFlow()
+
+        override suspend fun neighbourDays(cohort: MemoryCohort) = MemoryNeighbourDays(null, null).right()
     }
 
     private class FakeProgress : MemoryProgressStore {

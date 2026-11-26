@@ -11,7 +11,7 @@ hilt {
 
 android {
     namespace = "com.mudlej.mjgallery.feature.settings"
-    compileSdk = 36
+    compileSdk = 37
     buildToolsVersion = "36.0.0"
     resourcePrefix = "settings_"
 

@@ -39,6 +39,7 @@ import com.mudlej.mjgallery.navigation.FolderKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
 import com.mudlej.mjgallery.navigation.LicensesKey
 import com.mudlej.mjgallery.navigation.RootKey
+import com.mudlej.mjgallery.navigation.SearchKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.preferences.PreferenceStore
@@ -100,6 +101,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onDetails = inputs.onDetails,
                         viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(root) },
                         onViewerReturnPlaced = inputs.viewer.returnPlaced,
+                        onOpenSearch = { inputs.navigate(SearchKey) },
                     )
                 },
                 albumsContent = {
@@ -113,6 +115,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                         onOpenSettings = { inputs.navigate(SettingsKey) },
                         layoutRegions = inputs.rootRegions,
                         onHideAlbum = inputs.onHideAlbum,
+                        onOpenSearch = { inputs.navigate(SearchKey) },
                     )
                 },
                 foldersContent = {
@@ -138,6 +141,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onDetails = inputs.onDetails,
                         viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(root) },
                         onViewerReturnPlaced = inputs.viewer.returnPlaced,
+                        onOpenSearch = { inputs.navigate(SearchKey) },
                     )
                 },
                 trashContent = {
@@ -219,6 +223,27 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(key) },
                 onViewerReturnPlaced = inputs.viewer.returnPlaced,
                 layoutRegions = inputs.folderRegions,
+            )
+        }
+        entry<SearchKey> { key ->
+            com.mudlej.mjgallery.feature.browse.SearchRoute(
+                hiltViewModelFactory = inputs.factory,
+                initialPreferences = inputs.initialPreferences,
+                preferenceStore = inputs.preferences,
+                previewRenderer = inputs.preview,
+                onBack = { inputs.pop(null) },
+                onOpenAlbum = { inputs.navigate(AlbumKey(it)) },
+                onOpenFolder = { inputs.navigate(FolderKey(it)) },
+                onOpenMedia = inputs.viewer.open,
+                viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(key) },
+                onViewerReturnPlaced = inputs.viewer.returnPlaced,
+                visible = inputs.visible(key),
+                onSelectionChanged = { inputs.onSelectionChanged(key, it) },
+                onShare = inputs.onShare,
+                onTrash = { inputs.onMutation(com.mudlej.mjgallery.library.MutationAction.TRASH, it) },
+                onTransfer = inputs.onTransfer,
+                onHide = inputs.onHide,
+                onDetails = inputs.onDetails,
             )
         }
         entry<HiddenKey> { key ->

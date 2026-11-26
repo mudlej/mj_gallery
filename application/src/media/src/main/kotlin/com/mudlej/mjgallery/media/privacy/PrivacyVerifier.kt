@@ -48,30 +48,51 @@ internal enum class ImageContainer(val extension: String, val mimeType: String, 
 
 internal class PrivacyRejected(message: String) : IOException(message)
 
-internal class PrivacyVerifier(private val context: Context) {
-    private val descriptiveTags = listOf(
-        ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_ALTITUDE,
-        ExifInterface.TAG_GPS_TIMESTAMP, ExifInterface.TAG_GPS_DATESTAMP, ExifInterface.TAG_GPS_PROCESSING_METHOD,
-        ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
-        ExifInterface.TAG_OFFSET_TIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL, ExifInterface.TAG_SUBSEC_TIME_ORIGINAL,
-        ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, "BodySerialNumber", "CameraOwnerName", "LensMake", "LensModel",
-        "LensSerialNumber", ExifInterface.TAG_ARTIST, ExifInterface.TAG_COPYRIGHT,
-        ExifInterface.TAG_USER_COMMENT, ExifInterface.TAG_IMAGE_DESCRIPTION, ExifInterface.TAG_SOFTWARE,
-        ExifInterface.TAG_IMAGE_UNIQUE_ID, ExifInterface.TAG_XMP,
-    )
+private val descriptiveTags = listOf(
+    ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_ALTITUDE,
+    ExifInterface.TAG_GPS_TIMESTAMP, ExifInterface.TAG_GPS_DATESTAMP, ExifInterface.TAG_GPS_PROCESSING_METHOD,
+    ExifInterface.TAG_DATETIME, ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_DATETIME_DIGITIZED,
+    ExifInterface.TAG_OFFSET_TIME, ExifInterface.TAG_OFFSET_TIME_ORIGINAL, ExifInterface.TAG_SUBSEC_TIME_ORIGINAL,
+    ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, "BodySerialNumber", "CameraOwnerName", "LensMake", "LensModel",
+    "LensSerialNumber", ExifInterface.TAG_ARTIST, ExifInterface.TAG_COPYRIGHT,
+    ExifInterface.TAG_USER_COMMENT, ExifInterface.TAG_IMAGE_DESCRIPTION, ExifInterface.TAG_SOFTWARE,
+    ExifInterface.TAG_IMAGE_UNIQUE_ID, ExifInterface.TAG_XMP,
+)
 
+internal fun verifyCleanImage(output: File, container: ImageContainer): ExifInterface {
+    RandomAccessFile(output, "r").use { file ->
+        try { container.strip.inspect(file.channel) } catch (failure: StripRejected) {
+            throw PrivacyRejected("Structure: ${failure.message}")
+        }
+    }
+    val exif = try { ExifInterface(output.path) } catch (failure: IOException) {
+        throw PrivacyRejected("Metadata unreadable: ${failure.message}")
+    }
+    descriptiveTags.firstOrNull { exif.getAttribute(it) != null }?.let { throw PrivacyRejected("Tag $it remains") }
+    if (exif.hasThumbnail()) throw PrivacyRejected("Thumbnail remains")
+    if (exif.getLatLong(FloatArray(2))) throw PrivacyRejected("Location remains")
+    return exif
+}
+
+internal fun verifyCleanUltraHdr(output: File): ExifInterface {
+    val xmp = RandomAccessFile(output, "r").use { file ->
+        try { UltraHdrJpeg.inspectClean(file.channel) } catch (failure: StripRejected) {
+            throw PrivacyRejected("Structure: ${failure.message}")
+        }
+    }
+    val exif = try { ExifInterface(output.path) } catch (failure: IOException) {
+        throw PrivacyRejected("Metadata unreadable: ${failure.message}")
+    }
+    descriptiveTags.firstOrNull { tag -> exif.getAttribute(tag)?.let { tag != ExifInterface.TAG_XMP || it != xmp } == true }
+        ?.let { throw PrivacyRejected("Tag $it remains") }
+    if (exif.hasThumbnail()) throw PrivacyRejected("Thumbnail remains")
+    if (exif.getLatLong(FloatArray(2))) throw PrivacyRejected("Location remains")
+    return exif
+}
+
+internal class PrivacyVerifier(private val context: Context) {
     fun image(source: Uri, output: File, container: ImageContainer) {
-        RandomAccessFile(output, "r").use { file ->
-            try { container.strip.inspect(file.channel) } catch (failure: StripRejected) {
-                throw PrivacyRejected("Structure: ${failure.message}")
-            }
-        }
-        val exif = try { ExifInterface(output.path) } catch (failure: IOException) {
-            throw PrivacyRejected("Metadata unreadable: ${failure.message}")
-        }
-        descriptiveTags.firstOrNull { exif.getAttribute(it) != null }?.let { throw PrivacyRejected("Tag $it remains") }
-        if (exif.hasThumbnail()) throw PrivacyRejected("Thumbnail remains")
-        if (exif.getLatLong(FloatArray(2))) throw PrivacyRejected("Location remains")
+        val exif = verifyCleanImage(output, container)
         val sourceOrientation = try {
             context.contentResolver.openFileDescriptor(source, "r")?.use {
                 ExifInterface(it.fileDescriptor).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
@@ -97,7 +118,8 @@ internal class PrivacyVerifier(private val context: Context) {
         (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap?.recycle()
     }
 
-    fun video(source: Uri, output: File, tracks: VideoTracks, written: List<Pair<String, Int>>) {
+    fun video(source: Uri, output: File, tracks: VideoTracks, written: List<Pair<String, Int>>, checkActive: () -> Unit) {
+        checkActive()
         RandomAccessFile(output, "r").use { file ->
             try {
                 if (tracks.container == VideoContainer.WEBM) WebmInspect.inspect(file.channel) else Mp4Inspect.inspect(file.channel)
@@ -106,7 +128,9 @@ internal class PrivacyVerifier(private val context: Context) {
             }
         }
         val expected = describe { it.setDataSource(context, source) }
+        checkActive()
         val actual = describe { it.setDataSource(output.path) }
+        checkActive()
         if (actual.location != null) throw PrivacyRejected("Location remains")
         if (actual.width != expected.width || actual.height != expected.height || actual.rotation != expected.rotation) {
             throw PrivacyRejected("Geometry changed")
@@ -125,7 +149,9 @@ internal class PrivacyVerifier(private val context: Context) {
             }
             val counts = IntArray(extractor.trackCount)
             (0 until extractor.trackCount).forEach(extractor::selectTrack)
+            var read = 0
             while (extractor.sampleTrackIndex >= 0) {
+                if (++read % 64 == 0) checkActive()
                 counts[extractor.sampleTrackIndex]++
                 extractor.advance()
             }
