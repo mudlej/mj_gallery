@@ -1,5 +1,7 @@
 package com.mudlej.mjgallery.feature.browse
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.TextAutoSize
 import com.mudlej.mjgallery.design.MjOverlayPill
 import com.mudlej.mjgallery.design.MjMediaOverlay
 import androidx.compose.ui.Alignment
@@ -387,7 +389,7 @@ private fun AlbumsGrid(
                         onHide = onHideAlbum,
                     )
                 } else if (layout == CollectionLayout.GRID) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(ALBUM_COVER_ASPECT_RATIO).clip(AlbumCoverShape)
+                    Box(Modifier.fillMaxWidth().aspectRatio(ALBUM_COVER_ASPECT_RATIO).clip(albumCoverShape(tileEdgePx))
                         .background(MaterialTheme.colorScheme.surfaceContainerLow))
                 } else {
                     Box(Modifier.fillMaxWidth().height(80.dp))
@@ -450,6 +452,7 @@ private fun AlbumCard(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val press by animateFloatAsState(if (pressed) 0.96f else 1f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "press")
+    val coverShape = albumCoverShape(tileEdgePx)
     MjAnchoredMenu(options, { options = false }, optionItems) {
         Box(
             modifier = Modifier
@@ -459,7 +462,7 @@ private fun AlbumCard(
                     scaleX = press
                     scaleY = press
                 }
-                .clip(AlbumCoverShape)
+                .clip(coverShape)
                 .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .combinedClickable(interaction, LocalIndication.current, role = Role.Button, onLongClickLabel = optionsLabel,
                     onLongClick = showOptions) {
@@ -480,15 +483,34 @@ private fun AlbumCard(
                 val scrim = Brush.verticalGradient(listOf(Color.Transparent, AlbumScrim), startY = top, endY = size.height)
                 onDrawBehind { drawRect(scrim, topLeft = Offset(0f, top), size = Size(size.width, size.height - top)) }
             })
-            MjOverlayPill(countText, Modifier.align(Alignment.TopEnd).padding(12.dp))
-            Text(name, style = MaterialTheme.typography.titleMediumEmphasized, color = MjMediaOverlay.content,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = 16.dp))
+            val tileWidth = with(LocalDensity.current) { (tileEdgePx * ALBUM_COVER_ASPECT_RATIO).toDp() }
+            val roomy = tileWidth >= 150.dp
+            val inset = if (roomy) 16.dp else if (tileWidth >= 96.dp) 10.dp else 6.dp
+            if (tileWidth >= 96.dp) MjOverlayPill(countText, Modifier.align(Alignment.TopEnd).padding(if (roomy) 12.dp else 8.dp))
+            val nameStyle = if (roomy) MaterialTheme.typography.titleMediumEmphasized
+                else if (tileWidth >= 96.dp) MaterialTheme.typography.titleSmallEmphasized
+                else MaterialTheme.typography.labelMediumEmphasized
+            if (tileWidth >= 64.dp) Text(
+                name,
+                style = nameStyle,
+                color = MjMediaOverlay.content,
+                maxLines = if (roomy) 2 else 1,
+                softWrap = roomy,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = if (roomy) null else TextAutoSize.StepBased(10.sp, nameStyle.fontSize, 0.5.sp),
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = inset, end = inset, bottom = inset),
+            )
         }
     }
 }
 
-private val AlbumCoverShape = RoundedCornerShape(MjCorners.cover)
+@Composable
+private fun albumCoverShape(tileEdgePx: Int): RoundedCornerShape {
+    val density = LocalDensity.current
+    return remember(tileEdgePx, density) {
+        RoundedCornerShape(with(density) { minOf(MjCorners.cover, (tileEdgePx * ALBUM_COVER_ASPECT_RATIO * 0.2f).toDp()) })
+    }
+}
 private val AlbumScrim = Color.Black.copy(alpha = 0.62f)
 private const val AlbumScrimStart = 0.45f
 

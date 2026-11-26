@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mudlej.mjgallery.design.MjModalSheet
 import com.mudlej.mjgallery.design.MjCorners
 import com.mudlej.mjgallery.design.MjGroupPosition
 import com.mudlej.mjgallery.design.MjGroupRowGap
@@ -60,7 +61,7 @@ internal fun MemoryAlbumsSheet(
     onReset: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    MjModalSheet(onDismiss) {
         MemoryAlbumsContent(state, renderer, onToggle, onReset)
     }
 }

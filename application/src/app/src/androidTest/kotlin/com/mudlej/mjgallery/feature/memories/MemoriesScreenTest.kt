@@ -129,15 +129,14 @@ class MemoriesScreenTest {
     }
 
     @Test
-    fun theOverflowMenuOpensTheAlbumChooser() {
+    fun theBarActionOpensTheAlbumChooser() {
         var choosing = 0
         compose.setContent {
             Localized("en-US", LayoutDirection.Ltr) { Screen(MemoriesScreenState.Ready(DAY, CARDS), onChooseAlbums = { choosing++ }) }
         }
 
         compose.onNodeWithContentDescription("Settings").assertIsDisplayed()
-        compose.onNodeWithContentDescription("More options").performClick()
-        compose.onNodeWithText("Choose albums").performClick()
+        compose.onNodeWithContentDescription("Choose albums").performClick()
         compose.runOnIdle { assertEquals(1, choosing) }
     }
 

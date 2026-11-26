@@ -3,7 +3,6 @@ package com.mudlej.mjgallery.feature.browse
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -346,12 +345,11 @@ internal fun TimelineScrollHandle(
             Surface(
                 modifier = Modifier
                     .width(26.dp)
-                    .fillMaxHeight()
-                    .border(if (focused) 2.dp else 0.dp, MaterialTheme.colorScheme.onPrimary, CircleShape),
+                    .fillMaxHeight(),
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                shadowElevation = 3.dp,
+                shadowElevation = if (focused) 8.dp else 3.dp,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.UnfoldMore, contentDescription = null, modifier = Modifier.size(18.dp))

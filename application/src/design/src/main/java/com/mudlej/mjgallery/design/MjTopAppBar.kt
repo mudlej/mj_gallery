@@ -9,6 +9,7 @@ import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -66,6 +67,7 @@ enum class MjIconGlyph {
     MANAGE_ACCESS,
     REFRESH,
     SETTINGS,
+    ALBUMS,
     CHEVRON_FORWARD,
 }
 
@@ -181,5 +183,6 @@ internal fun MjIconGlyph.imageVector(selected: Boolean): ImageVector = when (thi
     MjIconGlyph.MANAGE_ACCESS -> Icons.Rounded.PermMedia
     MjIconGlyph.REFRESH -> Icons.Rounded.Refresh
     MjIconGlyph.SETTINGS -> Icons.Rounded.Settings
+    MjIconGlyph.ALBUMS -> Icons.Rounded.PhotoLibrary
     MjIconGlyph.CHEVRON_FORWARD -> Icons.AutoMirrored.Rounded.KeyboardArrowRight
 }
