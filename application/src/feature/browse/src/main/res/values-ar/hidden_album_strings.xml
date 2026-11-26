@@ -27,6 +27,14 @@
     <string name="browse_hidden_album_loading">جارٍ تحميل الألبوم…</string>
     <string name="browse_hidden_album_moved">نُقل أو أُعيدت تسميته</string>
     <string name="browse_hidden_album_moved_message">لا يحتوي مجلده على صور أو فيديوهات الآن. إذا نقله تطبيق آخر أو أعاد تسميته، فستظهر عناصره مجددًا خارج «المخفية». أخفِ الألبوم مجددًا باسمه الجديد.</string>
+    <plurals name="browse_album_hidden_tip">
+        <item quantity="zero">تم إخفاء الألبوم. لفتح «%1$s»، انقر على «%2$s» %3$s مرة.</item>
+        <item quantity="one">تم إخفاء الألبوم. لفتح «%1$s»، انقر على «%2$s» %3$s مرة.</item>
+        <item quantity="two">تم إخفاء الألبوم. لفتح «%1$s»، انقر على «%2$s» %3$s مرة.</item>
+        <item quantity="few">تم إخفاء الألبوم. لفتح «%1$s»، انقر على «%2$s» %3$s مرات.</item>
+        <item quantity="many">تم إخفاء الألبوم. لفتح «%1$s»، انقر على «%2$s» %3$s مرة.</item>
+        <item quantity="other">تم إخفاء الألبوم. لفتح «%1$s»، انقر على «%2$s» %3$s مرة.</item>
+    </plurals>
     <string name="browse_hiding_album">جارٍ إخفاء الألبوم…</string>
     <string name="browse_unhiding_album">جارٍ إظهار الألبوم…</string>
 </resources>
