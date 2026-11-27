@@ -14,10 +14,8 @@ import com.mudlej.mjgallery.feature.browse.AlbumsRoute
 import com.mudlej.mjgallery.feature.browse.FoldersRoute
 import com.mudlej.mjgallery.feature.browse.TimelineRoute
 import com.mudlej.mjgallery.feature.memories.MemoriesRoute
-import com.mudlej.mjgallery.feature.settings.AboutCallbacks
-import com.mudlej.mjgallery.feature.settings.AboutScreen
-import com.mudlej.mjgallery.feature.settings.AboutState
-import com.mudlej.mjgallery.feature.settings.AppearanceRoute
+import com.mudlej.mjgallery.feature.settings.AboutRoute
+import com.mudlej.mjgallery.feature.settings.SettingsPageRoute
 import com.mudlej.mjgallery.feature.settings.DiagnosticExportRoute
 import com.mudlej.mjgallery.feature.settings.DiagnosticsRoute
 import com.mudlej.mjgallery.feature.settings.LicenseDetailsRoute
@@ -31,7 +29,7 @@ import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.navigation.AboutKey
 import com.mudlej.mjgallery.navigation.AlbumKey
 import com.mudlej.mjgallery.navigation.AppNavKey
-import com.mudlej.mjgallery.navigation.AppearanceKey
+import com.mudlej.mjgallery.navigation.SettingsPageKey
 import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
 import com.mudlej.mjgallery.navigation.HiddenKey
 import com.mudlej.mjgallery.navigation.DiagnosticsKey
@@ -267,24 +265,25 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onBack = { inputs.pop(null) },
                 onOpenDestination = { destination ->
                     when (destination) {
-                        is SettingsHubDestination.Appearance -> inputs.navigate(AppearanceKey(destination.target))
+                        is SettingsHubDestination.Page ->
+                            inputs.navigate(SettingsPageKey(destination.target, destination.page))
                         SettingsHubDestination.About -> inputs.navigate(AboutKey)
                         SettingsHubDestination.Diagnostics -> inputs.navigate(DiagnosticsKey)
                     }
                 },
             )
         }
-        entry<AppearanceKey> { appearance ->
-            AppearanceRoute(inputs.factory, appearance.target, onBack = { inputs.pop(null) })
+        entry<SettingsPageKey> { key ->
+            SettingsPageRoute(inputs.factory, key.page, key.target, onBack = { inputs.pop(null) })
         }
         entry<AboutKey> {
-            AboutScreen(
-                AboutState(
-                    stringResource(R.string.mj_app_name),
-                    BuildConfig.VERSION_NAME,
-                    "${BuildConfig.BUILD_TYPE}:${BuildConfig.APPLICATION_ID}",
-                ),
-                AboutCallbacks({ inputs.pop(null) }, { inputs.navigate(LicensesKey) }, { inputs.navigate(DiagnosticsKey) }),
+            AboutRoute(
+                appName = stringResource(R.string.mj_app_name),
+                versionName = BuildConfig.VERSION_NAME,
+                buildIdentifier = "${BuildConfig.BUILD_TYPE}:${BuildConfig.APPLICATION_ID}",
+                onBack = { inputs.pop(null) },
+                onOpenLicenses = { inputs.navigate(LicensesKey) },
+                onOpenDiagnostics = { inputs.navigate(DiagnosticsKey) },
             )
         }
         entry<LicensesKey> {

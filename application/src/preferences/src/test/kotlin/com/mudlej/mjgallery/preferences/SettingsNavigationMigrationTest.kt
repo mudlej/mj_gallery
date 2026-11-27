@@ -3,8 +3,8 @@ package com.mudlej.mjgallery.preferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.mudlej.mjgallery.domain.navigation.AboutRouteDescriptor
-import com.mudlej.mjgallery.domain.navigation.AppearanceRouteDescriptor
-import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
+import com.mudlej.mjgallery.domain.navigation.SettingsPageRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.SettingTarget
 import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.OpenSourceLicensesRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
@@ -23,8 +23,8 @@ class SettingsNavigationMigrationTest {
     @Test
     fun `terminal legacy settings sections become valid hub children`() {
         val expected = mapOf(
-            "LANGUAGE" to AppearanceRouteDescriptor(),
-            "APPEARANCE" to AppearanceRouteDescriptor(),
+            "LANGUAGE" to SettingsPageRouteDescriptor(),
+            "APPEARANCE" to SettingsPageRouteDescriptor(),
             "DIAGNOSTICS" to DiagnosticsRouteDescriptor,
         )
 
@@ -59,15 +59,15 @@ class SettingsNavigationMigrationTest {
             assertMigratesTo(
                 source =
                     """[{"type":"settings"},{"type":"settings_category","category":"$category","target":null}]""",
-                expected = listOf(SettingsRouteDescriptor, AppearanceRouteDescriptor()),
+                expected = listOf(SettingsRouteDescriptor, SettingsPageRouteDescriptor()),
             )
         }
-        AppearanceTarget.entries.forEach { target ->
+        SettingTarget.entries.forEach { target ->
             legacyCategories.forEach { category ->
                 assertMigratesTo(
                     source =
                         """[{"type":"settings"},{"type":"settings_category","category":"$category","target":"${target.name}"}]""",
-                    expected = listOf(SettingsRouteDescriptor, AppearanceRouteDescriptor(target)),
+                    expected = listOf(SettingsRouteDescriptor, SettingsPageRouteDescriptor(target)),
                 )
             }
         }
@@ -78,7 +78,7 @@ class SettingsNavigationMigrationTest {
         val canonical = buildList {
             add("""[{"type":"settings"}]""")
             add("""[{"type":"settings"},{"type":"appearance"}]""")
-            AppearanceTarget.entries.forEach { target ->
+            SettingTarget.entries.forEach { target ->
                 add(
                     """[{"type":"settings"},{"type":"appearance","target":"${target.name}"}]""",
                 )

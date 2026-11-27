@@ -126,6 +126,11 @@ class MemoryStoryViewModel internal constructor(
     private var dirty = false
     private val writes = Mutex()
 
+    fun settings(photoSeconds: Int, videosMuted: Boolean) {
+        machine.configure(photoSeconds * 1_000L, videosMuted)
+        reconcile()
+    }
+
     fun startPaused() {
         if (restored == null && machine.state.item == null) machine.pause()
         reconcile()
@@ -207,7 +212,7 @@ class MemoryStoryViewModel internal constructor(
         val key = snapshot.item?.key
         if (key == null || !snapshot.available) return 0f
         val fraction = when (snapshot.kind) {
-            StoryMediaKind.STILL -> machine.positionMillis().toFloat() / STORY_STILL_MILLIS
+            StoryMediaKind.STILL -> machine.stillFraction()
             StoryMediaKind.VIDEO -> video?.let { engine ->
                 engine.sample()
                 engine.state.value.takeIf { it.key == key && it.durationMs > 0 }?.let { it.positionMs.toFloat() / it.durationMs }

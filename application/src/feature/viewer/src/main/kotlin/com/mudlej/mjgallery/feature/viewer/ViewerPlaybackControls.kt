@@ -16,10 +16,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Forward5
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Replay5
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -36,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -67,6 +72,7 @@ internal fun ViewerPlaybackControls(
     onTogglePlayback: () -> Unit,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    seekStepSeconds: Int = 5,
     trailingControl: @Composable () -> Unit,
 ) {
     var scrub by remember(state.key, visible) { mutableStateOf<Long?>(null) }
@@ -104,11 +110,13 @@ internal fun ViewerPlaybackControls(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Spacer(Modifier.weight(1f))
-                    ViewerControlButton(Icons.Rounded.Replay5, stringResource(R.string.viewer_rewind),
-                        enabled = seekable) { onSeek(state.positionMs - 5_000) }
+                    ViewerControlButton(seekIcon(seekStepSeconds, forward = false),
+                        pluralStringResource(R.plurals.viewer_rewind, seekStepSeconds, seekStepSeconds),
+                        enabled = seekable) { onSeek(seekTarget(state.positionMs, seekStepSeconds, forward = false)) }
                     PlaybackToggle(state, PLAY_SIZE, onTogglePlayback)
-                    ViewerControlButton(Icons.Rounded.Forward5, stringResource(R.string.viewer_forward),
-                        enabled = seekable) { onSeek(state.positionMs + 5_000) }
+                    ViewerControlButton(seekIcon(seekStepSeconds, forward = true),
+                        pluralStringResource(R.plurals.viewer_forward, seekStepSeconds, seekStepSeconds),
+                        enabled = seekable) { onSeek(seekTarget(state.positionMs, seekStepSeconds, forward = true)) }
                     Box(Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
                         contentAlignment = Alignment.CenterEnd) {
                         trailingControl()
@@ -124,6 +132,15 @@ internal fun ViewerPlaybackControls(
             }
         }
     }
+}
+
+internal fun seekTarget(positionMs: Long, seconds: Int, forward: Boolean): Long =
+    positionMs + (if (forward) seconds else -seconds) * 1_000L
+
+internal fun seekIcon(seconds: Int, forward: Boolean): ImageVector = when (seconds) {
+    5 -> if (forward) Icons.Rounded.Forward5 else Icons.Rounded.Replay5
+    10 -> if (forward) Icons.Rounded.Forward10 else Icons.Rounded.Replay10
+    else -> if (forward) Icons.Rounded.FastForward else Icons.Rounded.FastRewind
 }
 
 @Composable

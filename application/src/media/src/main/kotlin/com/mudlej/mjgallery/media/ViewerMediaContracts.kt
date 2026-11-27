@@ -26,6 +26,7 @@ interface StillZoomRenderer {
         modifier: Modifier = Modifier,
         onClickLabel: String,
         description: String = frame.source.displayName,
+        doubleTapZoom: Float = DOUBLE_TAP_ZOOM,
         onClick: () -> Unit,
     )
 }
@@ -40,6 +41,10 @@ interface VideoSessionEngine {
     fun setForeground(active: Boolean)
     fun togglePlayback()
     fun toggleMute()
+    fun setMuted(muted: Boolean) {
+        if (muted != state.value.muted) toggleMute()
+    }
+    fun setResumePolicy(policy: VideoResumePolicy) = Unit
     fun seek(position: Long)
     fun sample()
     fun pause()
@@ -65,6 +70,8 @@ interface AnimatedMediaEngine {
     fun setPlaying(playing: Boolean) {
         if (playing != state.value.playing) togglePlayback()
     }
+    fun setAutoplay(enabled: Boolean) = Unit
+    fun setDoubleTapZoom(scale: Float) = Unit
     fun close(): Job
     fun trimMemory()
 

@@ -1,20 +1,21 @@
 package com.mudlej.mjgallery.feature.settings
 
 import androidx.annotation.StringRes
-import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
+import com.mudlej.mjgallery.domain.navigation.SettingTarget
+import com.mudlej.mjgallery.domain.navigation.SettingsPage
 import java.util.Locale
 
 internal data class SettingsCatalogSection(
     val destination: SettingsHubDestination,
     @param:StringRes val titleResource: Int,
     @param:StringRes val summaryResource: Int,
-    @param:StringRes val keywordsResource: Int?,
-    val appearanceItems: List<AppearanceCatalogItem> = emptyList(),
-    val appearanceSearchOnly: List<AppearanceCatalogItem> = emptyList(),
+    @param:StringRes val keywordsResource: Int? = null,
+    val items: List<SettingCatalogItem> = emptyList(),
+    val onLanding: Boolean = true,
 )
 
-internal data class AppearanceCatalogItem(
-    val target: AppearanceTarget,
+internal data class SettingCatalogItem(
+    val target: SettingTarget,
     @param:StringRes val titleResource: Int,
     @param:StringRes val summaryResource: Int,
     @param:StringRes val keywordsResource: Int,
@@ -43,101 +44,241 @@ internal data class ResolvedSettingsSearchItem(
 )
 
 internal object SettingsCatalog {
-    val appearanceItems = listOf(
-        AppearanceCatalogItem(
-            target = AppearanceTarget.APP_LANGUAGE,
+    private val settings = listOf(
+        SettingCatalogItem(
+            target = SettingTarget.APP_LANGUAGE,
             titleResource = R.string.settings_language,
             summaryResource = R.string.settings_language_summary,
             keywordsResource = R.string.settings_keywords_language,
         ),
-        AppearanceCatalogItem(
-            target = AppearanceTarget.THEME,
-            titleResource = R.string.settings_theme,
-            summaryResource = R.string.settings_theme_summary,
-            keywordsResource = R.string.settings_keywords_theme,
-        ),
-        AppearanceCatalogItem(
-            target = AppearanceTarget.COLOR_PALETTE,
-            titleResource = R.string.settings_palette,
-            summaryResource = R.string.settings_palette_summary,
-            keywordsResource = R.string.settings_keywords_palette,
-        ),
-        AppearanceCatalogItem(
-            target = AppearanceTarget.NAVIGATION_ANIMATIONS,
-            titleResource = R.string.settings_navigation_animations,
-            summaryResource = R.string.settings_navigation_animations_summary,
-            keywordsResource = R.string.settings_keywords_navigation_animations,
-        ),
-        AppearanceCatalogItem(
-            target = AppearanceTarget.CONFIRM_TRASH,
+        SettingCatalogItem(
+            target = SettingTarget.CONFIRM_TRASH,
             titleResource = R.string.settings_confirm_trash,
             summaryResource = R.string.settings_confirm_trash_summary,
             keywordsResource = R.string.settings_keywords_confirm_trash,
         ),
-        AppearanceCatalogItem(
-            target = AppearanceTarget.COMPACT_GRID,
+        SettingCatalogItem(
+            target = SettingTarget.THEME,
+            titleResource = R.string.settings_theme,
+            summaryResource = R.string.settings_theme_summary,
+            keywordsResource = R.string.settings_keywords_theme,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.COLOR_PALETTE,
+            titleResource = R.string.settings_palette,
+            summaryResource = R.string.settings_palette_summary,
+            keywordsResource = R.string.settings_keywords_palette,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.NAVIGATION_ANIMATIONS,
+            titleResource = R.string.settings_navigation_animations,
+            summaryResource = R.string.settings_navigation_animations_summary,
+            keywordsResource = R.string.settings_keywords_navigation_animations,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.COMPACT_GRID,
             titleResource = R.string.settings_compact_grid,
             summaryResource = R.string.settings_compact_grid_summary,
             keywordsResource = R.string.settings_keywords_grid,
         ),
-        AppearanceCatalogItem(
-            target = AppearanceTarget.EXPANDED_GRID,
+        SettingCatalogItem(
+            target = SettingTarget.EXPANDED_GRID,
             titleResource = R.string.settings_expanded_grid,
             summaryResource = R.string.settings_expanded_grid_summary,
             keywordsResource = R.string.settings_keywords_grid,
         ),
-        AppearanceCatalogItem(
-            target = AppearanceTarget.ALBUM_CONTENT_GRID,
+        SettingCatalogItem(
+            target = SettingTarget.ALBUM_CONTENT_GRID,
             titleResource = R.string.settings_album_content_grid,
             summaryResource = R.string.settings_media_grid_summary,
             keywordsResource = R.string.settings_keywords_grid,
         ),
-        AppearanceCatalogItem(
-            target = AppearanceTarget.FOLDER_MEDIA_GRID,
+        SettingCatalogItem(
+            target = SettingTarget.FOLDER_MEDIA_GRID,
             titleResource = R.string.settings_folder_media_grid,
             summaryResource = R.string.settings_media_grid_summary,
             keywordsResource = R.string.settings_keywords_grid,
         ),
+        SettingCatalogItem(
+            target = SettingTarget.ASK_HOW_TO_SHARE,
+            titleResource = R.string.settings_ask_share,
+            summaryResource = R.string.settings_ask_share_summary,
+            keywordsResource = R.string.settings_keywords_ask_share,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.CLEAN_SHARED_VIDEOS,
+            titleResource = R.string.settings_clean_videos,
+            summaryResource = R.string.settings_clean_videos_summary,
+            keywordsResource = R.string.settings_keywords_clean_videos,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.START_PAGE,
+            titleResource = R.string.settings_start_page,
+            summaryResource = R.string.settings_start_page_summary,
+            keywordsResource = R.string.settings_keywords_browsing_extras,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.ROOT_SWIPE,
+            titleResource = R.string.settings_root_swipe,
+            summaryResource = R.string.settings_root_swipe_summary,
+            keywordsResource = R.string.settings_keywords_browsing_extras,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.ALBUMS_LAYOUT,
+            titleResource = R.string.settings_albums_layout,
+            summaryResource = R.string.settings_albums_layout_summary,
+            keywordsResource = R.string.settings_keywords_grid,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.ALBUMS_GRID,
+            titleResource = R.string.settings_albums_grid,
+            summaryResource = R.string.settings_albums_grid_summary,
+            keywordsResource = R.string.settings_keywords_grid,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.MEDIA_BADGES,
+            titleResource = R.string.settings_media_badges,
+            summaryResource = R.string.settings_media_badges_summary,
+            keywordsResource = R.string.settings_keywords_browsing_extras,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.LAST_VIEWED_LABEL,
+            titleResource = R.string.settings_last_viewed_label,
+            summaryResource = R.string.settings_last_viewed_label_summary,
+            keywordsResource = R.string.settings_keywords_browsing_extras,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.ALBUM_JUMP_BACK,
+            titleResource = R.string.settings_album_jump_back,
+            summaryResource = R.string.settings_album_jump_back_summary,
+            keywordsResource = R.string.settings_keywords_browsing_extras,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.VIDEO_START,
+            titleResource = R.string.settings_video_start,
+            summaryResource = R.string.settings_video_start_summary,
+            keywordsResource = R.string.settings_keywords_video,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.VIDEO_RESUME,
+            titleResource = R.string.settings_video_resume,
+            summaryResource = R.string.settings_video_resume_summary,
+            keywordsResource = R.string.settings_keywords_video,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.SEEK_STEP,
+            titleResource = R.string.settings_seek_step,
+            summaryResource = R.string.settings_seek_step_summary,
+            keywordsResource = R.string.settings_keywords_video,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.VIDEO_KEEP_SCREEN_ON,
+            titleResource = R.string.settings_video_keep_screen_on,
+            summaryResource = R.string.settings_video_keep_screen_on_summary,
+            keywordsResource = R.string.settings_keywords_video,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.ANIMATED_AUTOPLAY,
+            titleResource = R.string.settings_animated_autoplay,
+            summaryResource = R.string.settings_animated_autoplay_summary,
+            keywordsResource = R.string.settings_keywords_viewer,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.DOUBLE_TAP_ZOOM,
+            titleResource = R.string.settings_double_tap_zoom,
+            summaryResource = R.string.settings_double_tap_zoom_summary,
+            keywordsResource = R.string.settings_keywords_viewer,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.VIEWER_SYSTEM_BARS,
+            titleResource = R.string.settings_viewer_system_bars,
+            summaryResource = R.string.settings_viewer_system_bars_summary,
+            keywordsResource = R.string.settings_keywords_viewer,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.MEMORY_PHOTO_TIME,
+            titleResource = R.string.settings_memory_photo_time,
+            summaryResource = R.string.settings_memory_photo_time_summary,
+            keywordsResource = R.string.settings_keywords_memories,
+        ),
+        SettingCatalogItem(
+            target = SettingTarget.MEMORY_VIDEOS_MUTED,
+            titleResource = R.string.settings_memory_videos_muted,
+            summaryResource = R.string.settings_memory_videos_muted_summary,
+            keywordsResource = R.string.settings_keywords_memories,
+        ),
     )
 
-    private val askHowToShare = AppearanceCatalogItem(
-        target = AppearanceTarget.CONFIRM_TRASH,
-        titleResource = R.string.settings_ask_share,
-        summaryResource = R.string.settings_ask_share_summary,
-        keywordsResource = R.string.settings_keywords_ask_share,
+    private val pageOrder = mapOf(
+        SettingsPage.GENERAL to listOf(SettingTarget.APP_LANGUAGE, SettingTarget.CONFIRM_TRASH),
+        SettingsPage.APPEARANCE to listOf(
+            SettingTarget.THEME,
+            SettingTarget.COLOR_PALETTE,
+            SettingTarget.NAVIGATION_ANIMATIONS,
+        ),
+        SettingsPage.BROWSING to listOf(
+            SettingTarget.START_PAGE,
+            SettingTarget.ROOT_SWIPE,
+            SettingTarget.COMPACT_GRID,
+            SettingTarget.EXPANDED_GRID,
+            SettingTarget.ALBUMS_LAYOUT,
+            SettingTarget.ALBUMS_GRID,
+            SettingTarget.ALBUM_CONTENT_GRID,
+            SettingTarget.FOLDER_MEDIA_GRID,
+            SettingTarget.ALBUM_JUMP_BACK,
+            SettingTarget.MEDIA_BADGES,
+            SettingTarget.LAST_VIEWED_LABEL,
+        ),
+        SettingsPage.VIEWER to listOf(
+            SettingTarget.VIDEO_START,
+            SettingTarget.VIDEO_RESUME,
+            SettingTarget.SEEK_STEP,
+            SettingTarget.VIDEO_KEEP_SCREEN_ON,
+            SettingTarget.DOUBLE_TAP_ZOOM,
+            SettingTarget.ANIMATED_AUTOPLAY,
+            SettingTarget.VIEWER_SYSTEM_BARS,
+            SettingTarget.MEMORY_PHOTO_TIME,
+            SettingTarget.MEMORY_VIDEOS_MUTED,
+        ),
+        SettingsPage.SHARING to listOf(SettingTarget.ASK_HOW_TO_SHARE, SettingTarget.CLEAN_SHARED_VIDEOS),
     )
 
-    private val cleanSharedVideos = AppearanceCatalogItem(
-        target = AppearanceTarget.CONFIRM_TRASH,
-        titleResource = R.string.settings_clean_videos,
-        summaryResource = R.string.settings_clean_videos_summary,
-        keywordsResource = R.string.settings_keywords_clean_videos,
+    private fun pageSection(
+        page: SettingsPage,
+        @StringRes titleResource: Int,
+        @StringRes summaryResource: Int,
+    ) = SettingsCatalogSection(
+        destination = SettingsHubDestination.Page(page),
+        titleResource = titleResource,
+        summaryResource = summaryResource,
+        items = pageOrder.getValue(page).map { target -> settings.first { it.target == target } },
     )
 
     val sections = listOf(
-        SettingsCatalogSection(
-            destination = SettingsHubDestination.Appearance(),
-            titleResource = R.string.settings_appearance,
-            summaryResource = R.string.settings_appearance_summary,
-            keywordsResource = null,
-            appearanceItems = appearanceItems,
-            appearanceSearchOnly = listOf(askHowToShare, cleanSharedVideos),
-        ),
-        SettingsCatalogSection(
-            destination = SettingsHubDestination.Diagnostics,
-            titleResource = R.string.settings_diagnostics,
-            summaryResource = R.string.settings_diagnostics_summary,
-            keywordsResource = R.string.settings_keywords_diagnostics,
-        ),
+        pageSection(SettingsPage.GENERAL, R.string.settings_general, R.string.settings_general_summary),
+        pageSection(SettingsPage.APPEARANCE, R.string.settings_appearance, R.string.settings_appearance_summary),
+        pageSection(SettingsPage.BROWSING, R.string.settings_browsing, R.string.settings_browsing_summary),
+        pageSection(SettingsPage.VIEWER, R.string.settings_viewer, R.string.settings_viewer_summary),
+        pageSection(SettingsPage.SHARING, R.string.settings_sharing, R.string.settings_sharing_summary),
         SettingsCatalogSection(
             destination = SettingsHubDestination.About,
             titleResource = R.string.settings_about,
             summaryResource = R.string.settings_about_summary,
             keywordsResource = R.string.settings_keywords_about,
         ),
+        SettingsCatalogSection(
+            destination = SettingsHubDestination.Diagnostics,
+            titleResource = R.string.settings_diagnostics,
+            summaryResource = R.string.settings_diagnostics_summary,
+            keywordsResource = R.string.settings_keywords_diagnostics,
+            onLanding = false,
+        ),
     )
 
-    val landingItems = sections.map { section ->
+    fun page(page: SettingsPage): SettingsCatalogSection =
+        sections.first { (it.destination as? SettingsHubDestination.Page)?.page == page }
+
+    val landingItems = sections.filter(SettingsCatalogSection::onLanding).map { section ->
         SettingsLandingItem(
             destination = section.destination,
             titleResource = section.titleResource,
@@ -146,10 +287,11 @@ internal object SettingsCatalog {
     }
 
     val searchItems = sections.flatMap { section ->
-        if (section.appearanceItems.isNotEmpty()) {
-            (section.appearanceItems + section.appearanceSearchOnly).map { item ->
+        val destination = section.destination
+        if (destination is SettingsHubDestination.Page) {
+            section.items.map { item ->
                 SettingsSearchItem(
-                    destination = SettingsHubDestination.Appearance(item.target),
+                    destination = SettingsHubDestination.Page(destination.page, item.target),
                     titleResource = item.titleResource,
                     summaryResource = item.summaryResource,
                     categoryTitleResource = section.titleResource,
@@ -159,7 +301,7 @@ internal object SettingsCatalog {
         } else {
             listOf(
                 SettingsSearchItem(
-                    destination = section.destination,
+                    destination = destination,
                     titleResource = section.titleResource,
                     summaryResource = section.summaryResource,
                     categoryTitleResource = section.titleResource,

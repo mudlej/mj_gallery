@@ -6,6 +6,12 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import com.mudlej.mjgallery.diagnostics.DIAGNOSTIC_EXPORT_DIRECTORY
 import com.mudlej.mjgallery.domain.navigation.AboutRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.DiagnosticExportReviewRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.SettingTarget
+import com.mudlej.mjgallery.domain.navigation.SettingsPage
+import com.mudlej.mjgallery.domain.navigation.SettingsPageRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.SettingsRouteDescriptor
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import java.io.File
@@ -55,30 +61,45 @@ class InstalledNavigationAndSettingsControlTest {
         shell.waitForPersistedSecondaryRoute(AboutRouteDescriptor)
         ui.waitForNonSelectableTitle("About")
         assertNotNull("About app identity was not reachable", ui.findWithScrolling("MJ Gallery (Debug)"))
-        ui.clickText("Open-source licenses")
-        ui.waitForText("Open-source licenses")
+        ui.clickText("Open-source libraries")
+        ui.waitForText("Open-source libraries")
         assertFalse("The reviewed inventory remained in a loading state",
             ui.waitForOptionalTextToDisappear("Loading packaged license inventory"))
         ui.device.pressBack()
-        ui.waitForText("Diagnostics")
-        ui.clickText("Diagnostics")
-        ui.waitForText("Recorder health")
-        ui.clickText("Review export")
-        ui.waitForText("Review diagnostic export")
+        ui.waitForNonSelectableTitle("About")
+        shell.waitForPersistedSecondaryRoute(AboutRouteDescriptor)
+        assertNotNull("Troubleshooting was not reachable from About", ui.findWithScrolling("Troubleshooting"))
+        ui.clickText("Troubleshooting")
+        ui.waitForText("Clear log")
+        ui.waitForNonSelectableTitle("Troubleshooting")
+        shell.waitForPersistedSecondaryRoutes(
+            listOf(SettingsRouteDescriptor, AboutRouteDescriptor, DiagnosticsRouteDescriptor),
+        )
+        ui.clickText("Share a report")
+        ui.waitForText("Review the report")
         ui.device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
         waitForExportReviewToClose()
-        ui.waitForText("Recorder health")
-        ui.clickText("Review export")
-        ui.waitForText("Review diagnostic export")
-        ui.assertTextsReachableInCurrentScroll(INCLUDED_EXPORT_ROWS + EXCLUDED_EXPORT_ROWS + "Create export")
-        ui.clickText("Create export")
-        ui.waitForText("Export is ready for the Android Sharesheet.", EXPORT_TIMEOUT_MILLIS)
+        ui.waitForText("Clear log")
+        ui.clickText("Share a report")
+        ui.waitForText("Review the report")
+        shell.waitForPersistedSecondaryRoute(DiagnosticExportReviewRouteDescriptor)
+        ui.assertTextsReachableInCurrentScroll(
+            INCLUDED_EXPORT_ROWS + EXCLUDED_EXPORT_ROWS.take(COLLAPSED_EXCLUDED_EXPORT_ROWS) + "Create report",
+        )
+        EXCLUDED_EXPORT_ROWS.drop(COLLAPSED_EXCLUDED_EXPORT_ROWS).forEach { row ->
+            assertFalse("Collapsed report review already showed '$row'", ui.device.hasObject(By.text(row)))
+        }
+        ui.clickText("Show all ${EXCLUDED_EXPORT_ROWS.size}")
+        ui.assertTextsReachableInCurrentScroll(EXCLUDED_EXPORT_ROWS.drop(COLLAPSED_EXCLUDED_EXPORT_ROWS))
+        ui.clickText("Create report")
+        ui.waitForText("The report is ready to share.", EXPORT_TIMEOUT_MILLIS)
         ui.assertTextsReachableInCurrentScroll(listOf("Share", "Cancel"))
         ui.clickText("Cancel")
         waitForExportReviewToClose()
-        ui.waitForText("Recorder health")
+        ui.waitForText("Clear log")
         ui.device.pressBack()
         ui.waitForText("MJ Gallery (Debug)")
+        shell.waitForPersistedSecondaryRoute(AboutRouteDescriptor)
         ui.device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
         ui.waitForText("Settings")
         ui.device.pressBack()
@@ -112,18 +133,16 @@ class InstalledNavigationAndSettingsControlTest {
         directory.listFiles().orEmpty().forEach { file ->
             assertTrue("Could not clear prior diagnostic export ${file.name}", file.delete())
         }
-        shell.openSettings()
-        ui.clickText("Diagnostics")
-        ui.waitForText("Recorder health")
-        ui.clickText("Review export")
+        shell.openTroubleshooting()
+        ui.clickText("Share a report")
         shell.createReadyDiagnosticExport()
         val retainedFile = shell.requireSingleDiagnosticExport(directory)
         activity.recreate()
-        ui.waitForText("Export is ready for the Android Sharesheet.", EXPORT_TIMEOUT_MILLIS)
+        ui.waitForText("The report is ready to share.", EXPORT_TIMEOUT_MILLIS)
         assertTrue("Ready export was lost during Activity recreation", retainedFile.isFile)
         shell.injectCancelledBackGesture()
         ui.device.waitForIdle()
-        ui.waitForText("Export is ready for the Android Sharesheet.")
+        ui.waitForText("The report is ready to share.")
         assertTrue("Cancelled Back gesture deleted the export", retainedFile.isFile)
         listOf(
             { ui.device.pressBack() },
@@ -132,10 +151,10 @@ class InstalledNavigationAndSettingsControlTest {
             { ui.device.pressBack() },
         ).forEachIndexed { index, exit ->
             exit()
-            ui.waitForText("Recorder health")
+            ui.waitForText("Clear log")
             assertTrue("Committed export exit $index did not clean the export", directory.listFiles().isNullOrEmpty())
             if (index < 3) {
-                ui.clickText("Review export")
+                ui.clickText("Share a report")
                 shell.createReadyDiagnosticExport()
             }
         }
@@ -147,7 +166,7 @@ class InstalledNavigationAndSettingsControlTest {
         val about = ui.findWithScrolling("About") ?: throw AssertionError("About was not reachable")
         ui.clickableAncestor(about)?.click() ?: throw AssertionError("About had no actionable Settings card")
         ui.waitForText("About")
-        ui.clickText("Open-source licenses")
+        ui.clickText("Open-source libraries")
         ui.waitForText("androidx.activity:activity-compose", EXPORT_TIMEOUT_MILLIS)
         ui.clickText("androidx.activity:activity-compose")
         ui.waitForText("Version or revision")
@@ -171,33 +190,42 @@ class InstalledNavigationAndSettingsControlTest {
         }
         shell.waitForGridPreferences(TimelineGridColumnChoice.AUTOMATIC, TimelineGridColumnChoice.AUTOMATIC)
         shell.openSettings()
-        ui.waitForText("Appearance")
+        LANDING_ROWS.forEach { row ->
+            assertNotNull("Settings landing did not list $row", ui.findWithScrolling(row))
+        }
+        assertFalse("Troubleshooting was listed on the Settings landing", ui.device.hasObject(By.text("Troubleshooting")))
+        shell.openSettings()
+        ui.waitForText("General")
         assertFalse(ui.device.hasObject(By.text("App language")))
+        assertFalse(ui.device.hasObject(By.text("Compact grid size")))
         assertFalse(ui.device.hasObject(By.text("Timeline grid")))
-        shell.setSettingsSearchQuery("Compact grid size", "Compact grid size", "Diagnostics")
-        shell.setSettingsSearchQuery("folded", "Compact grid size", "Diagnostics")
-        assertFalse("Search results were mixed with landing categories", ui.device.hasObject(By.text("Diagnostics")))
+        shell.setSettingsSearchQuery("Compact grid size", "Compact grid size", "General")
+        ui.waitForText("Browsing")
+        shell.setSettingsSearchQuery("folded", "Compact grid size", "General")
+        ui.waitForText("Browsing")
+        assertFalse("Search results were mixed with landing categories", ui.device.hasObject(By.text("General")))
         ui.waitForAnyActionableText("Compact grid size").click()
         shell.waitForFocusedText("Compact grid size")
+        ui.waitForNonSelectableTitle("Browsing")
+        shell.waitForPersistedSecondaryRoute(SettingsPageRouteDescriptor(SettingTarget.COMPACT_GRID, SettingsPage.BROWSING))
         ui.device.pressBack()
         ui.waitForText("Compact grid size")
-        assertFalse(ui.device.hasObject(By.text("Diagnostics")))
+        assertFalse(ui.device.hasObject(By.text("General")))
         activity.recreate()
         ui.waitForText("Compact grid size")
-        assertFalse(ui.device.hasObject(By.text("Diagnostics")))
+        assertFalse(ui.device.hasObject(By.text("General")))
         ui.device.pressBack()
-        ui.waitForText("Appearance")
+        ui.waitForText("General")
         ui.device.pressBack()
         ui.waitForRootNavigation()
         shell.openSettings()
-        shell.setSettingsSearchQuery("folded", "Compact grid size", "Diagnostics")
+        shell.setSettingsSearchQuery("folded", "Compact grid size", "General")
         shell.clickSettingsBackButton("Back")
-        ui.waitForText("Appearance")
+        ui.waitForText("General")
         shell.clickSettingsBackButton("Back")
         ui.waitForRootNavigation()
         shell.openSettings()
-        ui.waitForText("Appearance")
-        ui.waitForAnyActionableText("Appearance").click()
+        shell.openBrowsingFromSettingsHub()
         shell.openGridDialog("Compact grid size")
         ui.waitForText("Automatic")
         listOf(2, 3, 4, 5).forEach { ui.waitForText("$it columns") }
@@ -219,26 +247,33 @@ class InstalledNavigationAndSettingsControlTest {
         shell.waitForGridPreferences(TimelineGridColumnChoice.THREE, TimelineGridColumnChoice.EIGHT)
         ui.device.pressBack()
         ui.waitForText("Settings")
-        ui.waitForAnyActionableText("Appearance").click()
+        ui.waitForAnyActionableText("General").click()
         ui.waitForAnyActionableText("App language").click()
         ui.waitForAnySelectableText("العربية").click()
         activity.awaitResumed()
         ui.waitForText("لغة التطبيق")
         ui.device.pressBack()
         ui.waitForText("الإعدادات")
-        shell.setSettingsSearchQuery("حجم الشبكة المدمجة", "حجم الشبكة المدمجة", "التشخيصات")
-        shell.setSettingsSearchQuery("مطوي", "حجم الشبكة المدمجة", "التشخيصات")
-        assertFalse("نتائج البحث اختلطت بفئات الإعدادات", ui.device.hasObject(By.text("التشخيصات")))
+        shell.setSettingsSearchQuery("حجم الشبكة المدمجة", "حجم الشبكة المدمجة", "عام")
+        ui.waitForText("التصفح")
+        shell.setSettingsSearchQuery("مطوي", "حجم الشبكة المدمجة", "عام")
+        ui.waitForText("التصفح")
+        assertFalse("نتائج البحث اختلطت بفئات الإعدادات", ui.device.hasObject(By.text("عام")))
         ui.waitForAnyActionableText("حجم الشبكة المدمجة").click()
         shell.waitForFocusedText("حجم الشبكة المدمجة")
         ui.device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
         ui.waitForText("حجم الشبكة المدمجة")
         ui.device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
-        ui.waitForText("المظهر")
+        ui.waitForText("عام")
         ui.device.pressKeyCode(KeyEvent.KEYCODE_ESCAPE)
         ui.waitForRootNavigation("الوجهات الرئيسية")
     }
 
     private fun waitForExportReviewToClose() = assertTrue("Diagnostic export review did not close",
-        ui.automation.awaitFreshTree(CONTROL_TIMEOUT_MILLIS) { !ui.device.hasObject(By.text("Review diagnostic export")) })
+        ui.automation.awaitFreshTree(CONTROL_TIMEOUT_MILLIS) { !ui.device.hasObject(By.text("Review the report")) })
+
+    private companion object {
+        const val COLLAPSED_EXCLUDED_EXPORT_ROWS = 5
+        val LANDING_ROWS = listOf("General", "Appearance", "Browsing", "Sharing", "About")
+    }
 }

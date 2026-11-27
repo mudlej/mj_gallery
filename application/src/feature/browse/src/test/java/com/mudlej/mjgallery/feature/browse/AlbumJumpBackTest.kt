@@ -36,6 +36,26 @@ class AlbumJumpBackTest {
         assertEquals(1, store.finds)
     }
 
+    @Test fun `a turned-off offer never asks the store or the screen and uses up the open`() = runBlocking {
+        val store = FakeStore(mapOf(album to position))
+        val model = AlbumJumpBackViewModel(store, SavedStateHandle())
+        model.attached()
+        assertNull(model.offer(album, enabled = false) { error("not asked") })
+        assertNull(model.offer(album, enabled = true) { false })
+        assertEquals(0, store.finds)
+    }
+
+    @Test fun `a visit recorded while the offer is off is offered once it is on`() = runBlocking {
+        val store = FakeStore(emptyMap())
+        val off = AlbumJumpBackViewModel(store, SavedStateHandle())
+        off.attached()
+        assertNull(off.offer(album, enabled = false) { false })
+        off.returned(album, request(MediaCollectionMembership.Album(album), position))
+        val on = AlbumJumpBackViewModel(FakeStore(store.recorded.toMap()), SavedStateHandle())
+        on.attached()
+        assertEquals(position, on.offer(album, enabled = true) { false })
+    }
+
     @Test fun `an item already on screen is not offered`() = runBlocking {
         val model = AlbumJumpBackViewModel(FakeStore(mapOf(album to position)), SavedStateHandle())
         model.attached()

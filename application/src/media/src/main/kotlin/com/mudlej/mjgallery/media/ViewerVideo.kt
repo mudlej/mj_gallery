@@ -19,6 +19,9 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -40,11 +43,12 @@ data class ViewerVideoState(
 internal class ViewerVideoFactory @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : VideoSessionEngineFactory {
-    private val positions = HashMap<MediaKey, Long>()
+    private val positions = VideoPositions(DurableVideoPositions(
+        { File(context.noBackupFilesDir, "viewer-video-positions") }, Dispatchers.IO.limitedParallelism(1).asExecutor()))
     override fun create(): VideoSessionEngine = ViewerVideo(context, positions)
 }
 
-internal class ViewerVideo(context: Context, private val positions: MutableMap<MediaKey, Long>) : VideoSessionEngine {
+internal class ViewerVideo(context: Context, private val positions: VideoPositions) : VideoSessionEngine {
     private val player = ExoPlayer.Builder(context.applicationContext).build()
     private val mutableState = MutableStateFlow(ViewerVideoState())
     override val state = mutableState.asStateFlow()
@@ -54,11 +58,18 @@ internal class ViewerVideo(context: Context, private val positions: MutableMap<M
     private val audio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
     private var listener: Player.Listener? = null
     private val callbacks = MediaCallbackFence()
+    private val main = context.mainExecutor
+    private var resume = VideoResumePolicy.UNTIL_EXIT
 
     init {
         player.setAudioAttributes(audio, false)
         player.setHandleAudioBecomingNoisy(true)
         player.repeatMode = Player.REPEAT_MODE_OFF
+    }
+
+    override fun setResumePolicy(policy: VideoResumePolicy) {
+        resume = policy
+        positions.choose(policy)
     }
 
     override fun select(source: MediaTile?) {
@@ -70,7 +81,8 @@ internal class ViewerVideo(context: Context, private val positions: MutableMap<M
         player.clearMediaItems()
         selected = source
         mutableState.value = ViewerVideoState(key = source?.key, muted = state.value.muted,
-            positionMs = source?.let { positions[it.key] } ?: 0, durationMs = source?.durationMillis ?: 0,
+            positionMs = source?.let { positions.start(resume, it.key, it.durationMillis) } ?: 0,
+            durationMs = source?.durationMillis ?: 0,
             firstFrames = state.value.firstFrames)
         if (source != null) {
             val identity = "${source.key}|${source.generationModified}|${source.size}"
@@ -89,6 +101,13 @@ internal class ViewerVideo(context: Context, private val positions: MutableMap<M
             player.addListener(observer)
             player.setMediaItem(MediaItem.Builder().setUri(source.viewerUri()).setMediaId(identity).build(), state.value.positionMs)
             player.prepare()
+            if (resume == VideoResumePolicy.REMEMBER && !positions.durableReady) positions.whenDurableReady(main) {
+                val stored = positions.start(resume, source.key, source.durationMillis)
+                if (!closed && callbacks.accepts(generation) && stored > player.currentPosition) {
+                    player.seekTo(stored)
+                    sample()
+                }
+            }
         }
     }
 
@@ -147,7 +166,8 @@ internal class ViewerVideo(context: Context, private val positions: MutableMap<M
         player.pause()
         player.setAudioAttributes(audio, false)
         selected?.let {
-            positions[it.key] = if (player.playbackState == Player.STATE_ENDED) 0 else player.currentPosition.coerceAtLeast(0)
+            positions.record(resume, it.key,
+                if (player.playbackState == Player.STATE_ENDED) 0 else player.currentPosition.coerceAtLeast(0))
         }
         sample()
     }

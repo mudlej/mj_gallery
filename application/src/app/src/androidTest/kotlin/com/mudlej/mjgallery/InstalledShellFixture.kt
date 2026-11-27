@@ -12,7 +12,10 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import com.mudlej.mjgallery.domain.navigation.AboutRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.SettingsRouteDescriptor
 import com.mudlej.mjgallery.preferences.AppLocale
 import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
@@ -31,7 +34,7 @@ internal class InstalledShellFixture(
     val activity: InstalledActivityFixture,
 ) {
     fun normalizeEnglish() {
-        openAppearanceSettings()
+        openGeneralSettings()
         selectLanguageOption(listOf("English"))
         ui.device.pressBack()
         ui.waitForText("Settings")
@@ -46,6 +49,17 @@ internal class InstalledShellFixture(
         ui.waitForAnyText("Settings", "الإعدادات")
     }
 
+    fun openGeneralSettings() {
+        openSettings()
+        openGeneralFromSettingsHub()
+    }
+
+    fun openGeneralFromSettingsHub() {
+        ui.waitForAnyActionableText("General", "عام").click()
+        ui.device.waitForIdle()
+        ui.waitForAnyText("App language", "لغة التطبيق")
+    }
+
     fun openAppearanceSettings() {
         openSettings()
         openAppearanceFromSettingsHub()
@@ -54,7 +68,28 @@ internal class InstalledShellFixture(
     fun openAppearanceFromSettingsHub() {
         ui.waitForAnyActionableText("Appearance", "المظهر").click()
         ui.device.waitForIdle()
-        ui.waitForAnyText("App language", "لغة التطبيق")
+        ui.waitForAnyText("Theme", "السمة")
+    }
+
+    fun openBrowsingFromSettingsHub() {
+        ui.waitForAnyActionableText("Browsing", "التصفح").click()
+        ui.device.waitForIdle()
+        ui.waitForAnyText("Compact grid size", "حجم الشبكة المدمجة")
+    }
+
+    fun openTroubleshooting() {
+        openSettings()
+        openTroubleshootingFromSettingsHub()
+    }
+
+    fun openTroubleshootingFromSettingsHub() {
+        ui.clickText("About")
+        ui.waitForNonSelectableTitle("About")
+        ui.waitForText("MJ Gallery (Debug)")
+        ui.device.waitForIdle()
+        ui.clickTextAfterScrollSettles("Troubleshooting")
+        ui.waitForText("Clear log")
+        waitForPersistedSecondaryRoutes(listOf(SettingsRouteDescriptor, AboutRouteDescriptor, DiagnosticsRouteDescriptor))
     }
 
     fun selectLanguageOption(optionLabels: List<String>) {
@@ -73,7 +108,7 @@ internal class InstalledShellFixture(
     }
 
     fun selectLanguage(control: LanguageControl) {
-        openAppearanceSettings()
+        openGeneralSettings()
         selectLanguageOption(listOf(control.optionLabel))
         ui.device.pressBack()
         ui.waitForText(if (control.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL) "الإعدادات" else "Settings")
@@ -113,13 +148,16 @@ internal class InstalledShellFixture(
             )
             ui.device.waitForIdle()
         }
-        throw AssertionError("Could not pop the installed secondary stack back to its retained root")
+        val seen = ui.device.findObjects(By.pkg(java.util.regex.Pattern.compile(".*"))).mapNotNull { node ->
+            (node.text ?: node.contentDescription)?.let { "${node.applicationPackage}:$it" }
+        }.take(40)
+        throw AssertionError("Could not pop the installed secondary stack back to its retained root; on screen: $seen")
     }
 
     fun createReadyDiagnosticExport() {
-        ui.waitForText("Review diagnostic export")
-        ui.clickText("Create export")
-        ui.waitForText("Export is ready for the Android Sharesheet.", EXPORT_TIMEOUT_MILLIS)
+        ui.waitForText("Review the report")
+        ui.clickText("Create report")
+        ui.waitForText("The report is ready to share.", EXPORT_TIMEOUT_MILLIS)
     }
 
     fun requireSingleDiagnosticExport(directory: File): File {
@@ -286,6 +324,16 @@ internal class InstalledShellFixture(
         )
     }
 
+    fun waitForPersistedSecondaryRoutes(expected: List<SecondaryRouteDescriptor>) {
+        repeat(40) {
+            if (activity.currentPreferences().secondaryRoutes == expected) return
+            SystemClock.sleep(250)
+        }
+        throw AssertionError(
+            "Secondary routes $expected were not persisted; actual=${activity.currentPreferences().secondaryRoutes}",
+        )
+    }
+
     fun assertPersistedLocale(expected: AppLocale) {
         awaitPreferences("platform App Languages authority $expected") { it.locale == expected }
     }
@@ -352,7 +400,7 @@ internal class InstalledShellFixture(
             ui.findWithScrolling(label)?.let(ui::clickableAncestor)
         }
         val action = current ?: run {
-            ui.waitForAnyActionableText("Appearance", "المظهر").click()
+            ui.waitForAnyActionableText("General", "عام").click()
             ui.device.waitForIdle()
             ui.waitForAnyActionableText(*labels)
         }

@@ -14,16 +14,43 @@ enum class RootDestination {
     TRASH,
 }
 @Serializable
-enum class AppearanceTarget {
-    APP_LANGUAGE,
-    THEME,
-    COLOR_PALETTE,
-    NAVIGATION_ANIMATIONS,
-    CONFIRM_TRASH,
-    COMPACT_GRID,
-    EXPANDED_GRID,
-    ALBUM_CONTENT_GRID,
-    FOLDER_MEDIA_GRID,
+enum class SettingsPage {
+    GENERAL,
+    APPEARANCE,
+    BROWSING,
+    VIEWER,
+    SHARING,
+}
+
+@Serializable
+enum class SettingTarget(val page: SettingsPage) {
+    APP_LANGUAGE(SettingsPage.GENERAL),
+    THEME(SettingsPage.APPEARANCE),
+    COLOR_PALETTE(SettingsPage.APPEARANCE),
+    NAVIGATION_ANIMATIONS(SettingsPage.APPEARANCE),
+    CONFIRM_TRASH(SettingsPage.GENERAL),
+    COMPACT_GRID(SettingsPage.BROWSING),
+    EXPANDED_GRID(SettingsPage.BROWSING),
+    ALBUM_CONTENT_GRID(SettingsPage.BROWSING),
+    FOLDER_MEDIA_GRID(SettingsPage.BROWSING),
+    ASK_HOW_TO_SHARE(SettingsPage.SHARING),
+    CLEAN_SHARED_VIDEOS(SettingsPage.SHARING),
+    START_PAGE(SettingsPage.BROWSING),
+    ROOT_SWIPE(SettingsPage.BROWSING),
+    MEDIA_BADGES(SettingsPage.BROWSING),
+    LAST_VIEWED_LABEL(SettingsPage.BROWSING),
+    ALBUM_JUMP_BACK(SettingsPage.BROWSING),
+    ALBUMS_LAYOUT(SettingsPage.BROWSING),
+    ALBUMS_GRID(SettingsPage.BROWSING),
+    VIDEO_START(SettingsPage.VIEWER),
+    VIDEO_RESUME(SettingsPage.VIEWER),
+    SEEK_STEP(SettingsPage.VIEWER),
+    VIDEO_KEEP_SCREEN_ON(SettingsPage.VIEWER),
+    ANIMATED_AUTOPLAY(SettingsPage.VIEWER),
+    DOUBLE_TAP_ZOOM(SettingsPage.VIEWER),
+    VIEWER_SYSTEM_BARS(SettingsPage.VIEWER),
+    MEMORY_PHOTO_TIME(SettingsPage.VIEWER),
+    MEMORY_VIDEOS_MUTED(SettingsPage.VIEWER),
 }
 
 @Serializable
@@ -40,8 +67,9 @@ data object SettingsRouteDescriptor : SecondaryRouteDescriptor
 
 @Serializable
 @SerialName("appearance")
-data class AppearanceRouteDescriptor(
-    val target: AppearanceTarget? = null,
+data class SettingsPageRouteDescriptor(
+    val target: SettingTarget? = null,
+    val page: SettingsPage = target?.page ?: SettingsPage.APPEARANCE,
 ) : SecondaryRouteDescriptor
 
 @Serializable
@@ -85,15 +113,16 @@ fun List<SecondaryRouteDescriptor>.isValidSecondaryRouteStack(): Boolean {
     if (any { it is LicenseDetailsRouteDescriptor && (it.stableId.isBlank() || it.stableId.length > 256) }) {
         return false
     }
+    if (any { it is SettingsPageRouteDescriptor && it.target != null && it.target.page != it.page }) return false
     if (isEmpty()) return true
     if (first() != SettingsRouteDescriptor) return false
     return zipWithNext().all { (parent, child) ->
         when (parent) {
             SettingsRouteDescriptor ->
-                child is AppearanceRouteDescriptor ||
+                child is SettingsPageRouteDescriptor ||
                     child is AboutRouteDescriptor ||
                     child is DiagnosticsRouteDescriptor
-            is AppearanceRouteDescriptor -> false
+            is SettingsPageRouteDescriptor -> false
             AboutRouteDescriptor -> child is OpenSourceLicensesRouteDescriptor || child is DiagnosticsRouteDescriptor
             OpenSourceLicensesRouteDescriptor -> child is LicenseDetailsRouteDescriptor
             is LicenseDetailsRouteDescriptor -> false

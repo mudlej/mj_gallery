@@ -2,6 +2,7 @@ package com.mudlej.mjgallery.feature.settings
 
 import android.text.BidiFormatter
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -27,12 +30,19 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjErrorState
@@ -43,7 +53,6 @@ import com.mudlej.mjgallery.design.MjShape
 import com.mudlej.mjgallery.design.MjShapeIcon
 import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.design.MjSpacing
-import com.mudlej.mjgallery.design.mjGroupPosition
 import com.mudlej.mjgallery.diagnostics.DiagnosticExportExcludedCategory
 import com.mudlej.mjgallery.diagnostics.DiagnosticExportIncludedCategory
 
@@ -73,9 +82,10 @@ fun DiagnosticsScreen(
 @Composable
 private fun DiagnosticsSummary(content: DiagnosticsContent.Ready, callbacks: DiagnosticsCallbacks) {
     val scheme = MaterialTheme.colorScheme
+    var detailsVisible by rememberSaveable { mutableStateOf(false) }
     LazyColumn(contentPadding = SettingsPagePadding) {
         content.failureMessage?.let { message ->
-            item {
+            item(key = "failure") {
                 SettingsPanel(
                     modifier = Modifier.padding(bottom = MjSpacing.sm),
                     container = scheme.errorContainer,
@@ -93,45 +103,29 @@ private fun DiagnosticsSummary(content: DiagnosticsContent.Ready, callbacks: Dia
                 }
             }
         }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(MjGroupRowGap)) {
-                SettingsRow(
-                    position = MjGroupPosition.FIRST,
-                    leading = { HealthIcon(content.health) },
-                ) {
-                    FactLabel(stringResource(R.string.settings_diagnostic_health))
-                    Text(
-                        text = stringResource(
-                            when (content.health) {
-                                DiagnosticHealth.HEALTHY -> R.string.settings_health_healthy
-                                DiagnosticHealth.DEGRADED -> R.string.settings_health_degraded
-                                DiagnosticHealth.UNAVAILABLE -> R.string.settings_health_unavailable
-                            },
-                        ),
-                        style = MaterialTheme.typography.titleLargeEmphasized,
-                        color = scheme.onSurface,
+        item(key = "intro") {
+            SettingsRow(
+                position = MjGroupPosition.SINGLE,
+                leading = {
+                    MjShapeIcon(
+                        icon = Icons.Rounded.Shield,
+                        shape = MjShape.COOKIE7,
+                        container = scheme.tertiaryContainer,
+                        content = scheme.onTertiaryContainer,
+                        size = 44.dp,
                     )
-                }
-                DiagnosticFact(
-                    stringResource(R.string.settings_retained_period),
-                    content.retainedPeriod,
-                    MjGroupPosition.MIDDLE,
-                )
-                DiagnosticFact(
-                    stringResource(R.string.settings_retained_size),
-                    content.retainedSize,
-                    MjGroupPosition.MIDDLE,
-                )
-                DiagnosticFact(
-                    stringResource(R.string.settings_last_exit),
-                    content.lastExitCategory ?: stringResource(R.string.settings_no_exit),
-                    MjGroupPosition.LAST,
+                },
+            ) {
+                Text(
+                    stringResource(R.string.settings_diagnostics_intro),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = scheme.onSurface,
                 )
             }
         }
-        item {
+        item(key = "actions") {
             Row(
-                modifier = Modifier.padding(top = MjSpacing.xs),
+                modifier = Modifier.padding(top = MjSpacing.sm),
                 horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
             ) {
                 OutlinedButton(
@@ -149,26 +143,77 @@ private fun DiagnosticsSummary(content: DiagnosticsContent.Ready, callbacks: Dia
             }
         }
         if (content.actionInProgress) {
-            item {
+            item(key = "progress") {
                 SettingsProgress(
                     message = stringResource(R.string.settings_diagnostics_action_in_progress),
                     modifier = Modifier.padding(top = MjSpacing.sm),
                 )
             }
         }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(MjGroupRowGap)) {
-                SettingsSectionTitle(stringResource(R.string.settings_event_counts))
-                content.eventCounts.forEachIndexed { index, count ->
-                    SettingsRow(
-                        position = mjGroupPosition(index, content.eventCounts.size),
-                        trailing = { CountPill(isolate(count.localizedCount)) },
-                    ) {
-                        Text(
-                            text = isolate(count.label),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = scheme.onSurface,
+        item(key = "details") {
+            Column(
+                modifier = Modifier.padding(top = MjSpacing.lg),
+                verticalArrangement = Arrangement.spacedBy(MjGroupRowGap),
+            ) {
+                val toggleLabel = stringResource(
+                    if (detailsVisible) R.string.settings_diagnostics_details_hide
+                    else R.string.settings_diagnostics_details_show,
+                )
+                SettingsRow(
+                    position = if (detailsVisible) MjGroupPosition.FIRST else MjGroupPosition.SINGLE,
+                    modifier = Modifier.testTag("diagnostics-details-toggle"),
+                    interaction = Modifier.clickable(onClickLabel = toggleLabel, role = Role.Button) {
+                        detailsVisible = !detailsVisible
+                    },
+                    leading = { HealthIcon(content.health) },
+                    trailing = {
+                        Icon(
+                            imageVector = if (detailsVisible) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
                         )
+                    },
+                ) {
+                    SettingsRowTitle(stringResource(R.string.settings_diagnostics_details))
+                    SettingsRowSupporting(stringResource(R.string.settings_retained_size, isolate(content.retainedSize)))
+                }
+                if (detailsVisible) {
+                    DiagnosticFact(
+                        stringResource(R.string.settings_diagnostic_health),
+                        stringResource(
+                            when (content.health) {
+                                DiagnosticHealth.HEALTHY -> R.string.settings_health_healthy
+                                DiagnosticHealth.DEGRADED -> R.string.settings_health_degraded
+                                DiagnosticHealth.UNAVAILABLE -> R.string.settings_health_unavailable
+                            },
+                        ),
+                        MjGroupPosition.MIDDLE,
+                    )
+                    DiagnosticFact(
+                        stringResource(R.string.settings_retained_period),
+                        content.retainedPeriod,
+                        MjGroupPosition.MIDDLE,
+                    )
+                    DiagnosticFact(
+                        stringResource(R.string.settings_last_exit),
+                        content.lastExitCategory ?: stringResource(R.string.settings_no_exit),
+                        if (content.eventCounts.isEmpty()) MjGroupPosition.LAST else MjGroupPosition.MIDDLE,
+                    )
+                    content.eventCounts.forEachIndexed { index, count ->
+                        SettingsRow(
+                            position = if (index == content.eventCounts.lastIndex) {
+                                MjGroupPosition.LAST
+                            } else {
+                                MjGroupPosition.MIDDLE
+                            },
+                            trailing = { CountPill(isolate(count.localizedCount)) },
+                        ) {
+                            Text(
+                                text = isolate(count.label),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = scheme.onSurface,
+                            )
+                        }
                     }
                 }
             }
@@ -225,6 +270,7 @@ fun DiagnosticExportReviewScreen(
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
+    var allExcludedVisible by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
         SettingsHeader(stringResource(R.string.settings_export_title), callbacks.onCancel)
         DiagnosticExportReviewFooter(state, callbacks)
@@ -264,11 +310,30 @@ fun DiagnosticExportReviewScreen(
                 }
             }
             item {
+                val excluded = state.review.excludedCategories
+                val shown = if (allExcludedVisible) excluded else excluded.take(COLLAPSED_EXCLUDED_COUNT)
                 SettingsPanel {
                     SettingsPanelTitle(stringResource(R.string.settings_excluded))
                     Column {
-                        state.review.excludedCategories.forEach { category ->
+                        shown.forEach { category ->
                             CategoryRow(stringResource(category.labelResource), Icons.Rounded.Block, scheme.outline)
+                        }
+                    }
+                    if (excluded.size > COLLAPSED_EXCLUDED_COUNT) {
+                        TextButton(
+                            onClick = { allExcludedVisible = !allExcludedVisible },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier
+                                .testTag("diagnostic-export-excluded-toggle")
+                                .heightIn(min = MjSizes.minimumTouchTarget),
+                        ) {
+                            Text(
+                                if (allExcludedVisible) {
+                                    stringResource(R.string.settings_show_fewer)
+                                } else {
+                                    stringResource(R.string.settings_show_all, excluded.size)
+                                },
+                            )
                         }
                     }
                 }
@@ -276,6 +341,8 @@ fun DiagnosticExportReviewScreen(
         }
     }
 }
+
+private const val COLLAPSED_EXCLUDED_COUNT = 5
 
 @Composable
 private fun DiagnosticExportReviewFooter(

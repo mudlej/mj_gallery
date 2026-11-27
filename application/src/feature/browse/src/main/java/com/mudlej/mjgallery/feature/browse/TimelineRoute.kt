@@ -57,6 +57,7 @@ import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.media.PreviewRequest
 import com.mudlej.mjgallery.media.PreviewSource
 import com.mudlej.mjgallery.preferences.AppPreferences
+import com.mudlej.mjgallery.preferences.AppToggle
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
@@ -300,7 +301,7 @@ fun TimelineRoute(
     albumDetails?.let { AlbumDetailsSheet(it) }
     album?.let { opened ->
         AlbumJumpBackPrompt(viewModel(key = "mj.album.jump-back", factory = hiltViewModelFactory), opened, visibleMedia,
-            snackbar, viewerReturn) { position ->
+            snackbar, viewerReturn, preferences.isOn(AppToggle.ALBUM_JUMP_BACK)) { position ->
             (model.presentation.value.state as? TimelineScreenState.Content)?.generationIdentity?.query?.let {
                 model.returnFromViewer(albumJumpBackRequest(opened, it, position))
             }

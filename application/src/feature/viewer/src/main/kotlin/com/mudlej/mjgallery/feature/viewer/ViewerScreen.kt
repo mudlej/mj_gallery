@@ -60,6 +60,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -117,6 +118,7 @@ fun ViewerScreen(
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val stillState by model.stillState.collectAsStateWithLifecycle()
+    val settings by model.settings.collectAsStateWithLifecycle()
     val request = state.request ?: return
     val presentation = state to stillState
     SideEffect { onPresented(presentation.first, presentation.second) }
@@ -261,7 +263,8 @@ fun ViewerScreen(
                                     else -> R.string.viewer_paused
                                 }))
                             if (selected && playback.animated == false) {
-                                stills.Still(checkNotNull(ready), Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
+                                stills.Still(checkNotNull(ready), Modifier.fillMaxSize(), toggleLabel, description,
+                                    settings.doubleTapZoom) { chrome = !chrome }
                             } else {
                                 val animating = selected && state.confirmed && gif != null && playback.key == page.media.key &&
                                     playback.frameReady && playback.failure == null
@@ -273,7 +276,7 @@ fun ViewerScreen(
                                         Modifier.align(Alignment.Center))
                                     if (playback.animated == true && playback.failure == null && !pager.isScrollInProgress) {
                                         ViewerGifControls(gif, chrome, chromeInsets, Modifier.fillMaxSize(),
-                                            webp = !page.media.isGif())
+                                            webp = !page.media.isGif(), seekStepSeconds = settings.seekStepSeconds)
                                     }
                                 }
                             }
@@ -282,7 +285,8 @@ fun ViewerScreen(
                             val description = stringResource(R.string.viewer_image_description,
                                 BidiFormatter.getInstance().unicodeWrap(page.media.displayName),
                                 shown.firstOrdinal + index + 1, shown.count)
-                            if (selected) stills.Still(checkNotNull(ready), Modifier.fillMaxSize(), toggleLabel, description) { chrome = !chrome }
+                            if (selected) stills.Still(checkNotNull(ready), Modifier.fillMaxSize(), toggleLabel, description,
+                                settings.doubleTapZoom) { chrome = !chrome }
                             else images.Fit(checkNotNull(ready), Modifier.fillMaxSize())
                         }
                         else -> {
@@ -293,6 +297,7 @@ fun ViewerScreen(
                                 Box(posterModifier) { if (ready != null) images.Fit(ready, Modifier.fillMaxSize()) }
                             }
                             if (selected && state.confirmed && video != null) {
+                                KeepScreenOn(settings.keepsScreenOn(playback))
                                 video.Surface(Modifier.fillMaxSize(), poster)
                                 if (!playback.playbackRequested) poster()
                             } else poster()
@@ -310,7 +315,8 @@ fun ViewerScreen(
                                 .semantics { contentDescription = description })
                             if (selected && state.confirmed && video != null && !pager.isScrollInProgress) {
                                 ViewerVideoControls(video, chrome, chromeInsets, onShowControls = { chrome = true },
-                                    modifier = Modifier.fillMaxSize())
+                                    modifier = Modifier.fillMaxSize(), seekStepSeconds = settings.seekStepSeconds,
+                                    onToggleMute = model::toggleMute)
                             }
                             if (previewState.failed && !playback.playbackRequested) {
                                 Text(stringResource(R.string.viewer_poster_unavailable), color = Color.White,
@@ -379,6 +385,15 @@ private fun ViewerVideoState.plays(key: com.mudlej.mjgallery.domain.media.MediaK
 
 private fun com.mudlej.mjgallery.media.VideoSessionEngine?.plays(key: com.mudlej.mjgallery.domain.media.MediaKey) =
     this?.state?.value?.plays(key) == true
+
+@Composable
+private fun KeepScreenOn(active: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, active) {
+        if (active) view.keepScreenOn = true
+        onDispose { if (active) view.keepScreenOn = false }
+    }
+}
 
 @Composable
 private fun BoxScope.ViewerLoading() {

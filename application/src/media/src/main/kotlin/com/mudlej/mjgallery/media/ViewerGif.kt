@@ -63,7 +63,26 @@ data class ViewerGifState(
     val frameVersion: Long = 0,
     val failure: GifFailure? = null,
     val completedLoops: Long = 0,
+    val awaitingPlay: Boolean = false,
 )
+
+internal class AnimationPlayIntent {
+    var autoplay = true
+    var wanted = true
+        private set
+    var awaiting = false
+        private set
+
+    fun selected() {
+        wanted = autoplay
+        awaiting = !autoplay
+    }
+
+    fun set(playing: Boolean) {
+        wanted = playing
+        if (playing) awaiting = false
+    }
+}
 
 fun MediaTile.isGif(): Boolean = key.kind == com.mudlej.mjgallery.domain.media.MediaKind.IMAGE &&
     mimeType.equals("image/gif", ignoreCase = true)
@@ -95,7 +114,8 @@ internal class ViewerGif(
     private var seekJob: Job? = null
     private val callbacks = MediaCallbackFence()
     private var foreground = false
-    private var playIntent = true
+    private val intent = AnimationPlayIntent()
+    private var doubleTapZoom = DOUBLE_TAP_ZOOM
     private var completedPlays = 0L
     private var closed = false
 
@@ -108,10 +128,14 @@ internal class ViewerGif(
         old?.let { scope.launch(decoderDispatcher) { it.close() } }
         selected = source
         viewport = 0 to 0
-        playIntent = true
+        intent.selected()
         completedPlays = 0
-        mutableState.value = ViewerGifState(key = source?.key)
+        mutableState.value = ViewerGifState(key = source?.key, awaitingPlay = intent.awaiting)
     }
+
+    override fun setAutoplay(enabled: Boolean) { intent.autoplay = enabled }
+
+    override fun setDoubleTapZoom(scale: Float) { doubleTapZoom = scale }
 
     override fun setViewport(width: Int, height: Int) {
         if (closed || width <= 0 || height <= 0 || selected == null) return
@@ -183,13 +207,13 @@ internal class ViewerGif(
         if (closed || prepared == null) return
         if (state.value.ended) {
             completedPlays = 0
-            playIntent = true
+            intend(true)
             seek(0)
-        } else if (playIntent) {
-            playIntent = false
+        } else if (intent.wanted) {
+            intend(false)
             suspendPlayback()
         } else {
-            playIntent = true
+            intend(true)
             resumeIfEligible()
         }
     }
@@ -222,14 +246,19 @@ internal class ViewerGif(
     }
 
     override fun pause() {
-        playIntent = false
+        intend(false)
         suspendPlayback()
     }
 
     override fun setPlaying(playing: Boolean) {
-        if (closed || playIntent == playing) return
-        playIntent = playing
+        if (closed || intent.wanted == playing) return
+        intend(playing)
         if (playing) resumeIfEligible() else suspendPlayback()
+    }
+
+    private fun intend(playing: Boolean) {
+        intent.set(playing)
+        if (state.value.awaitingPlay != intent.awaiting) mutableState.value = state.value.copy(awaitingPlay = intent.awaiting)
     }
 
     override fun close(): Job {
@@ -269,7 +298,7 @@ internal class ViewerGif(
         LaunchedEffect(source.key, source.generationModified, source.size, frame.key, width, height) {
             setViewport(width, height)
         }
-        val zoom = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 8f), autoApplyTransformations = false)
+        val zoom = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = MAXIMUM_ZOOM), autoApplyTransformations = false)
         val scope = rememberCoroutineScope()
         val zoomIn = stringResource(R.string.media_zoom_in)
         val zoomOut = stringResource(R.string.media_zoom_out)
@@ -308,7 +337,7 @@ internal class ViewerGif(
                     state = zoom,
                     onClick = { onClick() },
                     onDoubleClick = DoubleClickToZoomListener { state, centroid ->
-                        DoubleClickToZoomListener.cycle(maxZoomFactor = DOUBLE_TAP_ZOOM)
+                        DoubleClickToZoomListener.cycle(maxZoomFactor = doubleTapTarget(doubleTapZoom))
                             .onDoubleClick(state, centroid)
                     },
                 ))
@@ -331,7 +360,7 @@ internal class ViewerGif(
 
     private fun resumeIfEligible() {
         val session = prepared ?: return
-        if (!foreground || !playIntent || state.value.ended || state.value.failure != null ||
+        if (!foreground || !intent.wanted || state.value.ended || state.value.failure != null ||
             prepareJob?.isActive == true || playbackJob != null || seekJob != null) return
         playbackJob = scope.launch {
             mutableState.value = state.value.copy(playing = true)

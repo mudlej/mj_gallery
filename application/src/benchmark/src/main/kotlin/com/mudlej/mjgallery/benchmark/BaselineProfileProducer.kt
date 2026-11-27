@@ -28,8 +28,8 @@ class BaselineProfileProducer {
             settings!!.click()
             assertTrue(
                 "The configuration route did not open",
-                device.wait(Until.hasObject(By.text("Language")), TIMEOUT_MILLIS / 2) ||
-                    device.wait(Until.hasObject(By.text("اللغة")), TIMEOUT_MILLIS / 2),
+                device.wait(Until.hasObject(By.text("General")), TIMEOUT_MILLIS / 2) ||
+                    device.wait(Until.hasObject(By.text("عام")), TIMEOUT_MILLIS / 2),
             )
         }
     }

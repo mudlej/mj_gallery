@@ -57,10 +57,12 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var libraryCoordinator: LibraryCoordinator
     @Inject lateinit var warmupReader: StartupPreviewWarmupReader
     @Inject lateinit var hiddenAccess: HiddenAccess
-
+    private var sessionRestored = false
+    private var shellShown = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        sessionRestored = savedInstanceState?.getBoolean(SHELL_SHOWN) == true
         if (BuildConfig.BUILD_TYPE == "benchmark") {
             previewPerformanceCounters.setEnabled(true)
         }
@@ -81,6 +83,11 @@ class MainActivity : AppCompatActivity() {
             return true
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(SHELL_SHOWN, sessionRestored || shellShown)
     }
 
     override fun onStart() {
@@ -119,6 +126,7 @@ class MainActivity : AppCompatActivity() {
                 return
             }
         }
+        shellShown = true
         setContent {
             val loaded by preferenceStore.state.collectAsStateWithLifecycle(PreferenceLoadState.Ready(initial))
             var preferences by remember { mutableStateOf(initial) }
@@ -134,6 +142,7 @@ class MainActivity : AppCompatActivity() {
                         activity = this@MainActivity,
                         hiltViewModelFactory = defaultViewModelProviderFactory,
                         initialPreferences = initial,
+                        freshLaunch = !sessionRestored,
                         preferences = preferences,
                         preferenceLoadState = loaded,
                         preferenceStore = preferenceStore,
@@ -175,4 +184,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private companion object {
+        const val SHELL_SHOWN = "mj.shell.shown"
+    }
 }

@@ -226,6 +226,10 @@ class AppLocalePolicyTest {
 
         override suspend fun updateCleanSharedVideos(enabled: Boolean): Either<PreferenceUpdateFailure, Unit> = error("Not used")
 
+        override suspend fun updateToggle(toggle: AppToggle, enabled: Boolean): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
+        override suspend fun updateChoice(choice: AppChoice, value: Enum<*>): Either<PreferenceUpdateFailure, Unit> = error("Not used")
+
         override suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit> = error("Not used")
 
         override suspend fun disableHideTip(): Either<PreferenceUpdateFailure, Unit> = error("Not used")

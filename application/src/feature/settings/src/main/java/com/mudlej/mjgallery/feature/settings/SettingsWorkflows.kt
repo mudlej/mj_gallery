@@ -8,11 +8,9 @@ import android.content.Intent
 import android.net.Uri
 import android.text.BidiFormatter
 import android.text.format.Formatter
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.SavedStateHandle
@@ -22,29 +20,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import arrow.core.Either
-import com.mudlej.mjgallery.design.MjErrorState
-import com.mudlej.mjgallery.design.MjLoadingState
 import com.mudlej.mjgallery.diagnostics.DiagnosticCapability
 import com.mudlej.mjgallery.diagnostics.DiagnosticHealth as DomainDiagnosticHealth
 import com.mudlej.mjgallery.diagnostics.DiagnosticSeverityCounts
 import com.mudlej.mjgallery.diagnostics.DiagnosticStoreFailure
 import com.mudlej.mjgallery.diagnostics.DiagnosticSummary
 import com.mudlej.mjgallery.diagnostics.ProcessExitCategory
-import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
-import com.mudlej.mjgallery.preferences.AppLocale
-import com.mudlej.mjgallery.preferences.AppLocaleAdapter
-import com.mudlej.mjgallery.preferences.AppPalette
-import com.mudlej.mjgallery.preferences.AppPreferences
-import com.mudlej.mjgallery.preferences.AppTheme
-import com.mudlej.mjgallery.preferences.PreferenceLoadState
-import com.mudlej.mjgallery.preferences.PreferenceReadFailure
-import com.mudlej.mjgallery.preferences.PreferenceStore
-import com.mudlej.mjgallery.preferences.PreferenceUpdateFailure
-import com.mudlej.mjgallery.preferences.MediaGridDensity
-import com.mudlej.mjgallery.preferences.MediaGridSurface
-import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
-import com.mudlej.mjgallery.preferences.TimelineGridProfile
-import com.mudlej.mjgallery.preferences.persistAndApplyLocale
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.text.DateFormat
 import java.text.NumberFormat
@@ -96,216 +77,6 @@ fun SettingsHubRoute(
             onQueryChanged = model::updateQuery,
             onClearQuery = model::clearQuery,
             onOpenDestination = onOpenDestination,
-        ),
-    )
-}
-
-internal sealed interface AppearanceAction {
-    data class Locale(val value: AppLocale) : AppearanceAction
-    data class Theme(val value: AppTheme) : AppearanceAction
-    data class Palette(val value: AppPalette) : AppearanceAction
-    data class TimelineGrid(
-        val profile: TimelineGridProfile,
-        val value: TimelineGridColumnChoice,
-    ) : AppearanceAction
-    data class MediaGrid(
-        val surface: MediaGridSurface,
-        val profile: TimelineGridProfile,
-        val value: MediaGridDensity,
-    ) : AppearanceAction
-    data class NavigationAnimations(val enabled: Boolean) : AppearanceAction
-    data class ConfirmTrash(val enabled: Boolean) : AppearanceAction
-    data object AskHowToShare : AppearanceAction
-    data class CleanSharedVideos(val enabled: Boolean) : AppearanceAction
-}
-
-internal data class AppearanceWorkflowState(
-    val preferences: AppPreferences? = null,
-    val loading: Boolean = true,
-    val updating: Boolean = false,
-    val readFailure: PreferenceReadFailure? = null,
-    val updateFailure: PreferenceUpdateFailure? = null,
-)
-
-@HiltViewModel
-internal class AppearanceViewModel @Inject constructor(
-    private val store: PreferenceStore,
-    private val localeAdapter: AppLocaleAdapter,
-) : ViewModel() {
-    private val mutableState = MutableStateFlow(AppearanceWorkflowState())
-    val state: StateFlow<AppearanceWorkflowState> = mutableState.asStateFlow()
-    private var preferenceJob: Job? = null
-    private var updateJob: Job? = null
-    private var lastAction: AppearanceAction? = null
-
-    init {
-        observePreferences()
-    }
-
-    private fun observePreferences() {
-        preferenceJob?.cancel()
-        mutableState.update { it.copy(loading = true, readFailure = null) }
-        preferenceJob = viewModelScope.launch {
-            store.state.collect { loaded ->
-                mutableState.update { current ->
-                    when (loaded) {
-                        PreferenceLoadState.Loading -> current
-                        is PreferenceLoadState.Ready -> current.copy(
-                            preferences = loaded.preferences,
-                            loading = false,
-                            readFailure = null,
-                        )
-                        is PreferenceLoadState.Failed -> current.copy(
-                            preferences = null,
-                            loading = false,
-                            readFailure = loaded.failure,
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    fun selectLocale(value: AppLocale) = admit(AppearanceAction.Locale(value))
-
-    fun selectTheme(value: AppTheme) = admit(AppearanceAction.Theme(value))
-
-    fun selectPalette(value: AppPalette) = admit(AppearanceAction.Palette(value))
-
-    fun selectGrid(profile: TimelineGridProfile, value: TimelineGridColumnChoice) =
-        admit(AppearanceAction.TimelineGrid(profile, value))
-
-    fun selectMediaGrid(
-        surface: MediaGridSurface,
-        profile: TimelineGridProfile,
-        value: MediaGridDensity,
-    ) = admit(AppearanceAction.MediaGrid(surface, profile, value))
-
-    fun setNavigationAnimations(enabled: Boolean) = admit(AppearanceAction.NavigationAnimations(enabled))
-
-    fun setConfirmTrash(enabled: Boolean) = admit(AppearanceAction.ConfirmTrash(enabled))
-
-    fun setCleanSharedVideos(enabled: Boolean) = admit(AppearanceAction.CleanSharedVideos(enabled))
-
-    fun setAskHowToShare(enabled: Boolean) {
-        if (enabled && mutableState.value.preferences?.shareChoice != null) admit(AppearanceAction.AskHowToShare)
-    }
-
-    fun retry() {
-        if (mutableState.value.readFailure != null) {
-            observePreferences()
-            return
-        }
-        val action = lastAction ?: return
-        admit(action)
-    }
-
-    private fun admit(action: AppearanceAction) {
-        if (
-            mutableState.value.preferences == null ||
-            updateJob?.isActive == true ||
-            mutableState.value.updating
-        ) return
-        lastAction = action
-        mutableState.update { it.copy(updating = true, updateFailure = null) }
-        updateJob = viewModelScope.launch {
-            val result = when (action) {
-                is AppearanceAction.Locale -> persistAndApplyLocale(action.value, store, localeAdapter)
-                is AppearanceAction.Theme -> store.updateTheme(action.value)
-                is AppearanceAction.Palette -> store.updatePalette(action.value)
-                is AppearanceAction.TimelineGrid -> store.updateTimelineGridColumns(action.profile, action.value)
-                is AppearanceAction.MediaGrid -> store.updateMediaGridDensity(action.surface, action.profile, action.value)
-                is AppearanceAction.NavigationAnimations -> store.updateNavigationAnimations(action.enabled)
-                is AppearanceAction.ConfirmTrash -> store.updateConfirmTrash(action.enabled)
-                AppearanceAction.AskHowToShare -> store.updateShareChoice(null)
-                is AppearanceAction.CleanSharedVideos -> store.updateCleanSharedVideos(action.enabled)
-            }
-            mutableState.update {
-                it.copy(
-                    updating = false,
-                    updateFailure = when (result) {
-                        is Either.Left -> result.value
-                        is Either.Right -> null
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun AppearanceRoute(
-    hiltViewModelFactory: ViewModelProvider.Factory,
-    target: AppearanceTarget?,
-    onBack: () -> Unit,
-) {
-    val model: AppearanceViewModel = viewModel(factory = hiltViewModelFactory)
-    val workflow by model.state.collectAsStateWithLifecycle()
-    val preferences = workflow.preferences
-    if (preferences == null) {
-        Column(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
-            SettingsHeader(
-                title = stringResource(SettingsCatalog.sections.first().titleResource),
-                onBack = onBack,
-            )
-            if (workflow.loading) {
-                MjLoadingState(
-                    status = stringResource(R.string.settings_loading_preferences),
-                    modifier = androidx.compose.ui.Modifier.fillMaxSize(),
-                )
-            } else {
-                MjErrorState(
-                    message = stringResource(
-                        R.string.settings_preference_load_failed,
-                        BidiFormatter.getInstance().unicodeWrap(
-                            requireNotNull(workflow.readFailure).diagnosticId.value,
-                        ),
-                    ),
-                    onRetry = model::retry,
-                    modifier = androidx.compose.ui.Modifier.fillMaxSize(),
-                )
-            }
-        }
-        return
-    }
-    val failureId = workflow.updateFailure?.diagnosticId
-    AppearanceScreen(
-        state = AppearanceState(
-            target = target,
-            locale = preferences.locale,
-            theme = preferences.theme,
-            palette = preferences.palette,
-            compactTimelineGridColumns = preferences.compactTimelineGridColumns,
-            expandedTimelineGridColumns = preferences.expandedTimelineGridColumns,
-            albumContentGridDensity = preferences.albumContentGridDensity,
-            expandedAlbumContentGridDensity = preferences.expandedAlbumContentGridDensity,
-            folderMediaGridDensity = preferences.folderMediaGridDensity,
-            expandedFolderMediaGridDensity = preferences.expandedFolderMediaGridDensity,
-            navigationAnimations = preferences.navigationAnimations,
-            confirmTrash = preferences.confirmTrash,
-            askHowToShare = preferences.shareChoice == null,
-            cleanSharedVideos = preferences.cleanSharedVideos,
-            loading = workflow.loading,
-            updateInProgress = workflow.updating,
-            failureMessage = failureId?.let {
-                stringResource(
-                    R.string.settings_preference_update_failed,
-                    BidiFormatter.getInstance().unicodeWrap(it.value),
-                )
-            },
-        ),
-        callbacks = AppearanceCallbacks(
-            onBack = onBack,
-            onSelectLocale = model::selectLocale,
-            onSelectTheme = model::selectTheme,
-            onSelectPalette = model::selectPalette,
-            onSelectTimelineGridColumns = model::selectGrid,
-            onSelectMediaGridDensity = model::selectMediaGrid,
-            onSetNavigationAnimations = model::setNavigationAnimations,
-            onSetConfirmTrash = model::setConfirmTrash,
-            onSetAskHowToShare = model::setAskHowToShare,
-            onSetCleanSharedVideos = model::setCleanSharedVideos,
-            onRetry = model::retry,
         ),
     )
 }

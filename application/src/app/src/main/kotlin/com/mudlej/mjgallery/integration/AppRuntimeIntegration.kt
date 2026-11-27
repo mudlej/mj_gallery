@@ -30,7 +30,7 @@ import com.mudlej.mjgallery.navigation.DiagnosticsKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
 import com.mudlej.mjgallery.navigation.LicensesKey
 import com.mudlej.mjgallery.navigation.RootKey
-import com.mudlej.mjgallery.navigation.AppearanceKey
+import com.mudlej.mjgallery.navigation.SettingsPageKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 
 
@@ -46,7 +46,7 @@ internal fun AppNavKey.processRouteCategory(): ProcessRouteCategory = when (this
     }
     is AlbumKey -> ProcessRouteCategory.ALBUMS
     is FolderKey -> ProcessRouteCategory.FOLDERS
-    SettingsKey, is AppearanceKey -> ProcessRouteCategory.SETTINGS
+    SettingsKey, is SettingsPageKey -> ProcessRouteCategory.SETTINGS
     AboutKey -> ProcessRouteCategory.ABOUT
     LicensesKey, is LicenseDetailsKey -> ProcessRouteCategory.LICENSES
     DiagnosticsKey, DiagnosticExportReviewKey -> ProcessRouteCategory.DIAGNOSTICS

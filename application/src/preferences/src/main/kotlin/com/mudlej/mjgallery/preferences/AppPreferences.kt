@@ -114,6 +114,57 @@ enum class ShareChoice {
 }
 
 @Serializable
+enum class AppToggle(val key: String, val default: Boolean) {
+    VIEWER_SYSTEM_BARS("viewer_system_bars", false),
+    VIDEO_KEEP_SCREEN_ON("video_keep_screen_on", true),
+    ANIMATED_AUTOPLAY("animated_autoplay", true),
+    ROOT_SWIPE("root_swipe", true),
+    MEDIA_BADGES("media_badges", true),
+    LAST_VIEWED_LABEL("last_viewed_label", true),
+    ALBUM_JUMP_BACK("album_jump_back", true),
+    MEMORY_VIDEOS_MUTED("memory_videos_muted", true),
+}
+
+@Serializable
+enum class VideoStart { TAP, AUTOPLAY_MUTED, AUTOPLAY_SOUND }
+
+@Serializable
+enum class VideoResume { UNTIL_EXIT, RESTART, REMEMBER }
+
+@Serializable
+enum class DoubleTapZoom(val scale: Float) { X2(2f), X3(3f), X4(4f) }
+
+@Serializable
+enum class SeekStep(val seconds: Int) { S5(5), S10(10), S15(15) }
+
+@Serializable
+enum class MemoryPhotoTime(val seconds: Int) { S3(3), S5(5), S8(8) }
+
+@Serializable
+enum class StartPage(val root: RootDestination?) {
+    LAST_USED(null),
+    TIMELINE(RootDestination.TIMELINE),
+    ALBUMS(RootDestination.ALBUMS),
+    FOLDERS(RootDestination.FOLDERS),
+    MEMORIES(RootDestination.MEMORIES),
+}
+
+@Serializable
+enum class AppChoice(val key: String, val default: Enum<*>) {
+    VIDEO_START("video_start", VideoStart.TAP),
+    VIDEO_RESUME("video_resume", VideoResume.UNTIL_EXIT),
+    DOUBLE_TAP_ZOOM("double_tap_zoom", DoubleTapZoom.X2),
+    SEEK_STEP("seek_step", SeekStep.S5),
+    MEMORY_PHOTO_TIME("memory_photo_time", MemoryPhotoTime.S5),
+    START_PAGE("start_page", StartPage.LAST_USED),
+    ;
+
+    val options: List<Enum<*>> get() = default.javaClass.enumConstants!!.toList()
+
+    fun option(name: String?): Enum<*> = options.firstOrNull { it.name == name } ?: default
+}
+
+@Serializable
 data class AppPreferences(
     val selectedRoot: RootDestination = RootDestination.TIMELINE,
     val locale: AppLocale = AppLocale.SYSTEM,
@@ -142,7 +193,20 @@ data class AppPreferences(
     val hideTipShown: Int = 0,
     val hideTipEnabled: Boolean = true,
     val secondaryRoutes: List<SecondaryRouteDescriptor> = emptyList(),
+    val toggles: Map<AppToggle, Boolean> = emptyMap(),
+    val choices: Map<AppChoice, String> = emptyMap(),
 ) {
+    fun isOn(toggle: AppToggle): Boolean = toggles[toggle] ?: toggle.default
+
+    fun choice(choice: AppChoice): Enum<*> = choice.option(choices[choice])
+
+    val videoStart: VideoStart get() = choice(AppChoice.VIDEO_START) as VideoStart
+    val videoResume: VideoResume get() = choice(AppChoice.VIDEO_RESUME) as VideoResume
+    val doubleTapZoom: DoubleTapZoom get() = choice(AppChoice.DOUBLE_TAP_ZOOM) as DoubleTapZoom
+    val seekStep: SeekStep get() = choice(AppChoice.SEEK_STEP) as SeekStep
+    val memoryPhotoTime: MemoryPhotoTime get() = choice(AppChoice.MEMORY_PHOTO_TIME) as MemoryPhotoTime
+    val startPage: StartPage get() = choice(AppChoice.START_PAGE) as StartPage
+
     fun timelineGridColumns(profile: TimelineGridProfile): TimelineGridColumnChoice = when (profile) {
         TimelineGridProfile.COMPACT -> compactTimelineGridColumns
         TimelineGridProfile.EXPANDED -> expandedTimelineGridColumns
@@ -231,6 +295,10 @@ interface PreferenceStore {
     suspend fun updateShareChoice(choice: ShareChoice?): Either<PreferenceUpdateFailure, Unit>
 
     suspend fun updateCleanSharedVideos(enabled: Boolean): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun updateToggle(toggle: AppToggle, enabled: Boolean): Either<PreferenceUpdateFailure, Unit>
+
+    suspend fun updateChoice(choice: AppChoice, value: Enum<*>): Either<PreferenceUpdateFailure, Unit>
 
     suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit>
 

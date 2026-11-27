@@ -48,9 +48,10 @@ internal class AlbumJumpBackViewModel @Inject constructor(
         viewModelScope.launch { store.record(album, request.position) }
     }
 
-    suspend fun offer(album: AlbumId, shown: suspend (MediaKey) -> Boolean): TimelinePosition? {
+    suspend fun offer(album: AlbumId, enabled: Boolean = true, shown: suspend (MediaKey) -> Boolean): TimelinePosition? {
         if (!open) return null
         open = false
+        if (!enabled) return null
         val position = store.find(album)?.takeUnless { returned } ?: return null
         return position.takeUnless { shown(it.key) || returned }
     }
@@ -71,6 +72,7 @@ internal fun AlbumJumpBackPrompt(
     visibleMedia: TimelineVisibleMedia,
     snackbar: SnackbarHostState,
     viewerReturn: ViewerReturnRequest?,
+    enabled: Boolean = true,
     onJump: (TimelinePosition) -> Unit,
 ) {
     DisposableEffect(model) {
@@ -81,10 +83,11 @@ internal fun AlbumJumpBackPrompt(
     val message = stringResource(R.string.browse_jump_back_message)
     val yes = stringResource(R.string.browse_jump_back_yes)
     val jump by rememberUpdatedState(onJump)
+    val offered by rememberUpdatedState(enabled)
     LaunchedEffect(model, viewerReturn == null) {
         if (viewerReturn != null || !model.offering) return@LaunchedEffect
         visibleMedia.awaitLaidOut()
-        val position = model.offer(album) { key -> key in visibleMedia.awaitLaidOut() } ?: return@LaunchedEffect
+        val position = model.offer(album, offered) { key -> key in visibleMedia.awaitLaidOut() } ?: return@LaunchedEffect
         val result = snackbar.show(message, MessageLength.MEDIUM, yes, withDismissAction = true)
         if (result == SnackbarResult.ActionPerformed) jump(position)
     }

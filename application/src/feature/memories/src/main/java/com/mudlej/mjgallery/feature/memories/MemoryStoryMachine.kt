@@ -69,7 +69,10 @@ internal class MemoryStoryMachine(
     private var held = false
     private var dragging = false
     private var hostActive = false
+    private var stillMillis = STORY_STILL_MILLIS
+    private var configured = false
     private var muted = true
+    private var muteChosen = false
     private var startMillis = 0L
     private var visit = 0L
     private var closing = false
@@ -106,13 +109,22 @@ internal class MemoryStoryMachine(
             ended = ended,
         )
 
+    fun configure(stillMillis: Long, videosMuted: Boolean) {
+        if (configured || stillMillis <= 0L) return
+        configured = true
+        this.stillMillis = stillMillis
+        if (!muteChosen) muted = videosMuted
+    }
+
     fun positionMillis(): Long = when (kind) {
-        StoryMediaKind.STILL -> (stillElapsed + (stillSince?.let { clock() - it } ?: 0L)).coerceIn(0L, STORY_STILL_MILLIS)
+        StoryMediaKind.STILL -> (stillElapsed + (stillSince?.let { clock() - it } ?: 0L)).coerceIn(0L, stillMillis)
         else -> mediaMillis
     }
 
+    fun stillFraction(): Float = positionMillis().toFloat() / stillMillis
+
     fun stillRemainingMillis(): Long? =
-        if (advancing && kind == StoryMediaKind.STILL) STORY_STILL_MILLIS - positionMillis() else null
+        if (advancing && kind == StoryMediaKind.STILL) stillMillis - positionMillis() else null
 
     fun window(anchorKey: MediaKey?, window: MemoryStoryWindow): List<StoryEffect> {
         if (closing || anchorKey != anchor?.key) return emptyList()
@@ -195,7 +207,7 @@ internal class MemoryStoryMachine(
     fun holdEnded() { held = false; sync() }
     fun dragStarted() { dragging = true; sync() }
     fun dragEnded() { dragging = false; sync() }
-    fun toggleMute() { muted = !muted }
+    fun toggleMute() { muted = !muted; muteChosen = true }
 
     fun displayed(key: MediaKey) {
         if (key != item?.key || displayed) return
@@ -225,7 +237,7 @@ internal class MemoryStoryMachine(
         if (closing || ended || key != item?.key || kind == StoryMediaKind.STILL || !available) emptyList() else ended()
 
     fun tick(): List<StoryEffect> =
-        if (advancing && kind == StoryMediaKind.STILL && positionMillis() >= STORY_STILL_MILLIS) ended() else emptyList()
+        if (advancing && kind == StoryMediaKind.STILL && positionMillis() >= stillMillis) ended() else emptyList()
 
     fun hostStarted() {
         hostActive = true
@@ -287,8 +299,8 @@ internal class MemoryStoryMachine(
         failed = false
         displayed = false
         advancePending = false
-        startMillis = if (kind == StoryMediaKind.STILL) startAt.coerceIn(0L, STORY_STILL_MILLIS) else startAt.coerceAtLeast(0L)
-        stillElapsed = if (kind == StoryMediaKind.STILL) startMillis else 0L
+        startMillis = if (kind == StoryMediaKind.STILL) startAt.coerceIn(0L, stillMillis) else startAt.coerceAtLeast(0L)
+        stillElapsed = if (kind == StoryMediaKind.STILL) startAt.coerceAtLeast(0L) else 0L
         stillSince = null
         mediaMillis = startMillis
         visit++
@@ -321,7 +333,7 @@ internal class MemoryStoryMachine(
         if (run && since == null) {
             stillSince = clock()
         } else if (!run && since != null) {
-            stillElapsed = (stillElapsed + clock() - since).coerceIn(0L, STORY_STILL_MILLIS)
+            stillElapsed = (stillElapsed + clock() - since).coerceAtLeast(0L)
             stillSince = null
         }
     }

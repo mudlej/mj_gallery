@@ -172,6 +172,6 @@ class ViewerChromeTest {
         override fun discardOpening(id: String?) = Unit
         @Composable override fun Fit(frame: ViewerFrame, modifier: Modifier) = Unit
         @Composable override fun Still(frame: ViewerFrame, modifier: Modifier, onClickLabel: String,
-            description: String, onClick: () -> Unit) = Unit
+            description: String, doubleTapZoom: Float, onClick: () -> Unit) = Unit
     }
 }
