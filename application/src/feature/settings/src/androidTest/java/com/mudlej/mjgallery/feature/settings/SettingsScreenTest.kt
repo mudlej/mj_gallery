@@ -42,7 +42,9 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.mudlej.mjgallery.design.MjGalleryTheme
-import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
+import com.mudlej.mjgallery.diagnostics.DiagnosticExportReview
+import com.mudlej.mjgallery.domain.navigation.SettingTarget
+import com.mudlej.mjgallery.domain.navigation.SettingsPage
 import com.mudlej.mjgallery.preferences.AppLocale
 import com.mudlej.mjgallery.preferences.AppPalette
 import com.mudlej.mjgallery.preferences.AppTheme
@@ -95,23 +97,23 @@ class SettingsScreenTest {
         val selected = CopyOnWriteArrayList<Triple<MediaGridSurface, TimelineGridProfile, MediaGridDensity>>()
         compose.setContent {
             MjGalleryTheme {
-                AppearanceScreen(
-                    state = appearanceState(null).copy(
+                SettingsPageScreen(
+                    state = pageState(SettingsPage.BROWSING).copy(
                         albumContentGridDensity = MediaGridDensity.THREE,
                         expandedAlbumContentGridDensity = MediaGridDensity.SEVEN,
                         folderMediaGridDensity = MediaGridDensity.FOUR,
                         expandedFolderMediaGridDensity = MediaGridDensity.EIGHT,
                     ),
-                    callbacks = appearanceCallbacks().copy(onSelectMediaGridDensity = { surface, profile, density ->
+                    callbacks = pageCallbacks().copy(onSelectMediaGridDensity = { surface, profile, density ->
                         selected += Triple(surface, profile, density)
                     }),
                 )
             }
         }
         for ((target, surface, titles) in listOf(
-            Triple(AppearanceTarget.ALBUM_CONTENT_GRID, MediaGridSurface.ALBUM_CONTENT,
+            Triple(SettingTarget.ALBUM_CONTENT_GRID, MediaGridSurface.ALBUM_CONTENT,
                 R.string.settings_album_content_compact_grid to R.string.settings_album_content_expanded_grid),
-            Triple(AppearanceTarget.FOLDER_MEDIA_GRID, MediaGridSurface.FOLDER_MEDIA,
+            Triple(SettingTarget.FOLDER_MEDIA_GRID, MediaGridSurface.FOLDER_MEDIA,
                 R.string.settings_folder_media_compact_grid to R.string.settings_folder_media_expanded_grid),
         )) {
             compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag(tag(target)))
@@ -179,26 +181,25 @@ class SettingsScreenTest {
             }
         }
 
-        val appearance = compose.onNodeWithText(compose.activity.getString(R.string.settings_appearance))
-        val diagnostics = compose.onNodeWithText(compose.activity.getString(R.string.settings_diagnostics))
-        val about = compose.onNodeWithText(compose.activity.getString(R.string.settings_about))
-        val appearanceTop = appearance.fetchSemanticsNode().boundsInRoot.top
-        val diagnosticsTop = diagnostics.fetchSemanticsNode().boundsInRoot.top
-        val aboutTop = about.fetchSemanticsNode().boundsInRoot.top
-        assertTrue(appearanceTop < diagnosticsTop)
-        assertTrue(diagnosticsTop < aboutTop)
-
-        appearance.performClick()
-        diagnostics.performClick()
-        about.performClick()
-        assertEquals(
-            listOf(
-                SettingsHubDestination.Appearance(),
-                SettingsHubDestination.Diagnostics,
-                SettingsHubDestination.About,
-            ),
-            opened,
+        val landing = listOf(
+            R.string.settings_general to SettingsHubDestination.Page(SettingsPage.GENERAL),
+            R.string.settings_appearance to SettingsHubDestination.Page(SettingsPage.APPEARANCE),
+            R.string.settings_browsing to SettingsHubDestination.Page(SettingsPage.BROWSING),
+            R.string.settings_viewer to SettingsHubDestination.Page(SettingsPage.VIEWER),
+            R.string.settings_sharing to SettingsHubDestination.Page(SettingsPage.SHARING),
+            R.string.settings_about to SettingsHubDestination.About,
         )
+        val tops = landing.map { (title, _) ->
+            compose.onNodeWithText(compose.activity.getString(title)).fetchSemanticsNode().boundsInRoot.top
+        }
+        assertEquals(tops.sorted(), tops)
+        assertEquals(tops.size, tops.distinct().size)
+        compose.onNodeWithText(compose.activity.getString(R.string.settings_diagnostics)).assertDoesNotExist()
+
+        landing.forEach { (title, _) ->
+            compose.onNodeWithText(compose.activity.getString(title)).performClick()
+        }
+        assertEquals(landing.map { it.second }, opened)
 
         val search = compose.onNode(hasSetTextAction())
         val themeResult = hasText(compose.activity.getString(R.string.settings_theme))
@@ -211,7 +212,12 @@ class SettingsScreenTest {
         compose.onNodeWithText(compose.activity.getString(R.string.settings_no_results)).assertIsDisplayed()
         search.performTextReplacement(compose.activity.getString(R.string.settings_theme))
         compose.onNode(themeResult).performClick()
-        assertEquals(SettingsHubDestination.Appearance(AppearanceTarget.THEME), opened.last())
+        assertEquals(SettingsHubDestination.Page(SettingsPage.APPEARANCE, SettingTarget.THEME), opened.last())
+        search.performTextReplacement(compose.activity.getString(R.string.settings_diagnostics))
+        compose.onNode(
+            hasText(compose.activity.getString(R.string.settings_diagnostics_summary)).and(hasClickAction()),
+        ).performClick()
+        assertEquals(SettingsHubDestination.Diagnostics, opened.last())
     }
 
     @Test
@@ -289,25 +295,33 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun targetlessAndEveryTargetedAppearanceRenderAndFocusExactCatalogItem() {
-        var target by mutableStateOf<AppearanceTarget?>(null)
+    fun everyPageRendersItsSettingsAndFocusesEachTargetedSetting() {
+        var shown by mutableStateOf(SettingsPage.GENERAL to null as SettingTarget?)
         compose.setContent {
-            key(target) {
+            key(shown) {
                 MjGalleryTheme {
-                    AppearanceScreen(
-                        state = appearanceState(target),
-                        callbacks = appearanceCallbacks(),
+                    SettingsPageScreen(
+                        state = pageState(shown.first, shown.second),
+                        callbacks = pageCallbacks(),
                     )
                 }
             }
         }
 
-        SettingsCatalog.appearanceItems.forEach { item ->
-            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag(item.target)))
-            compose.onNodeWithTag(tag(item.target)).assertExists()
+        SettingsPage.entries.forEach { page ->
+            compose.runOnIdle { shown = page to null }
+            val targets = SettingTarget.entries.filter { it.page == page }
+            assertTrue(targets.isNotEmpty())
+            targets.forEach { target ->
+                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag(target)))
+                compose.onNodeWithTag(tag(target)).assertExists()
+            }
+            SettingTarget.entries.filterNot { it.page == page }.forEach { target ->
+                compose.onNodeWithTag(tag(target)).assertDoesNotExist()
+            }
         }
-        AppearanceTarget.entries.forEach { expected ->
-            compose.runOnIdle { target = expected }
+        SettingTarget.entries.forEach { expected ->
+            compose.runOnIdle { shown = expected.page to expected }
             compose.waitUntil(timeoutMillis = 5_000) {
                 runCatching {
                     compose.onNode(focusedTarget(expected)).assertExists()
@@ -315,6 +329,134 @@ class SettingsScreenTest {
                 }.getOrDefault(false)
             }
         }
+    }
+
+    @Test
+    fun aboutRowsOpenTheirLinksAndPrivacyOpensInEnglishAndArabic() {
+        var language by mutableStateOf("en")
+        val links = CopyOnWriteArrayList<AboutLink>()
+        val events = CopyOnWriteArrayList<String>()
+        compose.setContent {
+            val context = localizedContext(language)
+            CompositionLocalProvider(
+                LocalContext provides context,
+                LocalConfiguration provides context.resources.configuration,
+                LocalLayoutDirection provides if (language == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr,
+            ) {
+                MjGalleryTheme {
+                    AboutScreen(
+                        state = AboutState("MJ Gallery", "1.2.3", "debug:test", linkFailure = AboutLink.WEBSITE),
+                        callbacks = AboutCallbacks(
+                            onBack = {},
+                            onOpenLicenses = { events += "licenses" },
+                            onOpenDiagnostics = { events += "diagnostics" },
+                            onOpenLink = { links += it },
+                            onCopyVersion = { events += "copy" },
+                        ),
+                    )
+                }
+            }
+        }
+        val rows = listOf(
+            "about-license" to AboutLink.LICENSE,
+            "about-issues" to AboutLink.ISSUES,
+            "about-source" to AboutLink.SOURCE_CODE,
+            "about-website" to AboutLink.WEBSITE,
+            "about-email" to AboutLink.EMAIL,
+            "about-gitlab" to AboutLink.GITLAB,
+            "about-github" to AboutLink.GITHUB,
+        )
+        for (languageTag in listOf("en", "ar")) {
+            compose.runOnIdle { language = languageTag }
+            val context = localizedContext(languageTag)
+            links.clear()
+            events.clear()
+            compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("about-link-failure"))
+            compose.onNodeWithTag("about-link-failure").assertIsDisplayed()
+            compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("about-version"))
+            compose.onNodeWithTag("about-version").performClick()
+            rows.forEach { (rowTag, _) ->
+                compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag(rowTag))
+                compose.onNodeWithTag(rowTag).performClick()
+            }
+            for (rowTag in listOf("about-libraries", "about-diagnostics")) {
+                compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag(rowTag))
+                compose.onNodeWithTag(rowTag).performClick()
+            }
+            assertEquals(rows.map { it.second }, links.toList())
+            assertEquals(listOf("copy", "licenses", "diagnostics"), events.toList())
+
+            compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("about-privacy"))
+            compose.onNodeWithTag("about-privacy").performClick()
+            compose.onNodeWithTag("about-privacy-text").assertIsDisplayed()
+            compose.onNode(
+                hasText(context.getString(R.string.settings_done))
+                    .or(hasText(compose.activity.getString(R.string.settings_done))),
+            ).performClick()
+            compose.onNodeWithTag("about-privacy-text").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun troubleshootingKeepsTechnicalDetailsCollapsedUntilAsked() {
+        compose.setContent {
+            MjGalleryTheme {
+                DiagnosticsScreen(
+                    state = DiagnosticsState(
+                        DiagnosticsContent.Ready(
+                            health = DiagnosticHealth.HEALTHY,
+                            retainedPeriod = "period-value",
+                            retainedSize = "12 kB",
+                            eventCounts = listOf(DiagnosticCount("count-label", "7")),
+                            lastExitCategory = null,
+                            clearEnabled = true,
+                            exportEnabled = true,
+                        ),
+                    ),
+                    callbacks = DiagnosticsCallbacks(onBack = {}, onRetry = {}, onClear = {}, onReviewExport = {}),
+                )
+            }
+        }
+        val activity = compose.activity
+        compose.onNodeWithText(activity.getString(R.string.settings_diagnostics_intro)).assertIsDisplayed()
+        compose.onNodeWithText(activity.getString(R.string.settings_clear_diagnostics)).assertIsDisplayed()
+        compose.onNodeWithText(activity.getString(R.string.settings_review_export)).assertIsDisplayed()
+        compose.onNodeWithText("period-value").assertDoesNotExist()
+        compose.onNodeWithText("count-label").assertDoesNotExist()
+
+        compose.onNodeWithTag("diagnostics-details-toggle").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("count-label"))
+        compose.onNodeWithText("period-value").assertExists()
+        compose.onNodeWithText(activity.getString(R.string.settings_diagnostic_health)).assertExists()
+        compose.onNodeWithText(activity.getString(R.string.settings_no_exit)).assertExists()
+
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("diagnostics-details-toggle"))
+        compose.onNodeWithTag("diagnostics-details-toggle").performClick()
+        compose.onNodeWithText("count-label").assertDoesNotExist()
+    }
+
+    @Test
+    fun reportReviewExpandsTheNeverIncludedList() {
+        compose.setContent {
+            MjGalleryTheme {
+                DiagnosticExportReviewScreen(
+                    state = DiagnosticExportReviewState(DiagnosticExportReview, DiagnosticExportPhase.REVIEW),
+                    callbacks = DiagnosticExportReviewCallbacks(
+                        onCancel = {}, onCreateExport = {}, onRetry = {}, onLeaveAnyway = {}, onShare = {},
+                    ),
+                )
+            }
+        }
+        val activity = compose.activity
+        val total = DiagnosticExportReview.excludedCategories.size
+        compose.onNode(hasScrollAction()).performScrollToNode(hasTestTag("diagnostic-export-excluded-toggle"))
+        compose.onNodeWithText(activity.getString(R.string.settings_exclude_media_bytes)).assertExists()
+        compose.onNodeWithText(activity.getString(R.string.settings_exclude_hmac_keys)).assertDoesNotExist()
+        compose.onNodeWithText(activity.getString(R.string.settings_show_all, total)).performClick()
+        compose.onNode(hasScrollAction())
+            .performScrollToNode(hasText(activity.getString(R.string.settings_exclude_hmac_keys)))
+        compose.onNodeWithText(activity.getString(R.string.settings_exclude_hmac_keys)).assertExists()
+        compose.onNodeWithText(activity.getString(R.string.settings_show_fewer)).assertExists()
     }
 
     @Test
@@ -330,9 +472,10 @@ class SettingsScreenTest {
                 LocalLayoutDirection provides if (language == "ar") LayoutDirection.Rtl else LayoutDirection.Ltr,
             ) {
                 MjGalleryTheme {
-                    AppearanceScreen(
-                        state = appearanceState(AppearanceTarget.CONFIRM_TRASH).copy(cleanSharedVideos = checked),
-                        callbacks = appearanceCallbacks().copy(onSetCleanSharedVideos = { toggles += it; checked = it }),
+                    SettingsPageScreen(
+                        state = pageState(SettingsPage.SHARING, SettingTarget.CLEAN_SHARED_VIDEOS)
+                            .copy(cleanSharedVideos = checked),
+                        callbacks = pageCallbacks().copy(onSetCleanSharedVideos = { toggles += it; checked = it }),
                     )
                 }
             }
@@ -357,35 +500,35 @@ class SettingsScreenTest {
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             MjGalleryTheme {
-                AppearanceScreen(
-                    state = appearanceState(AppearanceTarget.EXPANDED_GRID),
-                    callbacks = appearanceCallbacks(),
+                SettingsPageScreen(
+                    state = pageState(SettingsPage.BROWSING, SettingTarget.EXPANDED_GRID),
+                    callbacks = pageCallbacks(),
                     modifier = Modifier.height(300.dp),
                 )
             }
         }
         compose.waitUntil(timeoutMillis = 5_000) {
             runCatching {
-                compose.onNode(focusedTarget(AppearanceTarget.EXPANDED_GRID)).assertExists()
+                compose.onNode(focusedTarget(SettingTarget.EXPANDED_GRID)).assertExists()
                 true
             }.getOrDefault(false)
         }
 
         compose.onNode(hasScrollAction()).performScrollToNode(
-            hasTestTag(tag(AppearanceTarget.APP_LANGUAGE)),
+            hasTestTag(tag(SettingTarget.COMPACT_GRID)),
         )
-        val before = compose.onNodeWithTag(tag(AppearanceTarget.APP_LANGUAGE))
+        val before = compose.onNodeWithTag(tag(SettingTarget.COMPACT_GRID))
             .assertIsDisplayed()
             .fetchSemanticsNode()
             .boundsInRoot.top
         restoration.emulateSavedInstanceStateRestore()
-        val after = compose.onNodeWithTag(tag(AppearanceTarget.APP_LANGUAGE))
+        val after = compose.onNodeWithTag(tag(SettingTarget.COMPACT_GRID))
             .assertIsDisplayed()
             .fetchSemanticsNode()
             .boundsInRoot.top
 
         assertEquals(before, after, 1f)
-        compose.onNode(focusedTarget(AppearanceTarget.EXPANDED_GRID)).assertDoesNotExist()
+        compose.onNode(focusedTarget(SettingTarget.EXPANDED_GRID)).assertDoesNotExist()
     }
 
     private fun resolvedSearchItems(context: Context): List<ResolvedSettingsSearchItem> =
@@ -406,7 +549,8 @@ class SettingsScreenTest {
         return compose.activity.createConfigurationContext(configuration)
     }
 
-    private fun appearanceState(target: AppearanceTarget?): AppearanceState = AppearanceState(
+    private fun pageState(page: SettingsPage, target: SettingTarget? = null): SettingsPageState = SettingsPageState(
+        page = page,
         target = target,
         locale = AppLocale.SYSTEM,
         theme = AppTheme.SYSTEM,
@@ -415,20 +559,20 @@ class SettingsScreenTest {
         expandedTimelineGridColumns = TimelineGridColumnChoice.AUTOMATIC,
     )
 
-    private fun appearanceCallbacks(): AppearanceCallbacks = AppearanceCallbacks(
+    private fun pageCallbacks(): SettingsPageCallbacks = SettingsPageCallbacks(
         onBack = {},
         onSelectLocale = {},
         onSelectTheme = {},
         onSelectPalette = {},
         onSelectTimelineGridColumns = { _, _ -> },
     )
-    private fun focusedTarget(target: AppearanceTarget): SemanticsMatcher =
+    private fun focusedTarget(target: SettingTarget): SemanticsMatcher =
         isFocused().and(
             hasTestTag(tag(target)).or(hasAnyAncestor(hasTestTag(tag(target)))),
         )
 
 
     private companion object {
-        fun tag(target: AppearanceTarget): String = "appearance-${target.name}"
+        fun tag(target: SettingTarget): String = "setting-${target.name}"
     }
 }

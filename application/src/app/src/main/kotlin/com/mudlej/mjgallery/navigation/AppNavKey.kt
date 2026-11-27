@@ -7,13 +7,14 @@ import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.navigation.FolderRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.HiddenRouteDescriptor
-import com.mudlej.mjgallery.domain.navigation.AppearanceRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.SettingsPageRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.DiagnosticExportReviewRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.LicenseDetailsRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.OpenSourceLicensesRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
+import com.mudlej.mjgallery.domain.navigation.SettingTarget
+import com.mudlej.mjgallery.domain.navigation.SettingsPage
 import com.mudlej.mjgallery.domain.navigation.SearchRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.SettingsRouteDescriptor
@@ -35,8 +36,9 @@ data class FolderKey(val folder: FolderId) : AppNavKey
 data object SettingsKey : AppNavKey
 
 @Serializable
-data class AppearanceKey(
-    val target: AppearanceTarget? = null,
+data class SettingsPageKey(
+    val target: SettingTarget? = null,
+    val page: SettingsPage = target?.page ?: SettingsPage.APPEARANCE,
 ) : AppNavKey
 
 @Serializable
@@ -65,7 +67,7 @@ internal fun AppNavKey.toSecondaryRouteDescriptor(): SecondaryRouteDescriptor? =
     is AlbumKey -> AlbumRouteDescriptor(album)
     is FolderKey -> FolderRouteDescriptor(folder)
     SettingsKey -> SettingsRouteDescriptor
-    is AppearanceKey -> AppearanceRouteDescriptor(target)
+    is SettingsPageKey -> SettingsPageRouteDescriptor(target, page)
     AboutKey -> AboutRouteDescriptor
     LicensesKey -> OpenSourceLicensesRouteDescriptor
     is LicenseDetailsKey -> LicenseDetailsRouteDescriptor(stableId)
@@ -79,7 +81,7 @@ internal fun SecondaryRouteDescriptor.toAppNavKey(): AppNavKey = when (this) {
     is AlbumRouteDescriptor -> AlbumKey(album)
     is FolderRouteDescriptor -> FolderKey(folder)
     SettingsRouteDescriptor -> SettingsKey
-    is AppearanceRouteDescriptor -> AppearanceKey(target)
+    is SettingsPageRouteDescriptor -> SettingsPageKey(target, page)
     AboutRouteDescriptor -> AboutKey
     OpenSourceLicensesRouteDescriptor -> LicensesKey
     is LicenseDetailsRouteDescriptor -> LicenseDetailsKey(stableId)

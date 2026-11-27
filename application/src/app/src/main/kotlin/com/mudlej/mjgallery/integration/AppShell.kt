@@ -68,6 +68,7 @@ import com.mudlej.mjgallery.diagnostics.ProcessSummaryUpdate
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.feature.browse.LocalLastViewedMedia
+import com.mudlej.mjgallery.feature.browse.LocalMediaTypeBadges
 import com.mudlej.mjgallery.navigation.FolderKey
 import com.mudlej.mjgallery.library.LibraryCoordinator
 import com.mudlej.mjgallery.library.LibraryState
@@ -79,6 +80,7 @@ import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.preferences.AppPalette
 import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.preferences.AppTheme
+import com.mudlej.mjgallery.preferences.AppToggle
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import com.mudlej.mjgallery.preferences.LastViewedMediaStore
@@ -98,6 +100,7 @@ internal fun AppShell(
     activity: AppCompatActivity,
     hiltViewModelFactory: ViewModelProvider.Factory,
     initialPreferences: AppPreferences,
+    freshLaunch: Boolean = false,
     preferences: AppPreferences,
     preferenceLoadState: PreferenceLoadState,
     preferenceStore: PreferenceStore,
@@ -130,8 +133,10 @@ internal fun AppShell(
     val initialNavigationKeys = remember(
         initialPreferences.selectedRoot,
         initialPreferences.secondaryRoutes,
+        initialPreferences.startPage,
+        freshLaunch,
     ) {
-        initialPreferences.restoredNavigationKeys().toTypedArray()
+        initialPreferences.launchNavigationKeys(freshLaunch).toTypedArray()
     }
     val backStack = rememberNavBackStack(*initialNavigationKeys)
     var navigationReconciled by remember(backStack, initialNavigationKeys) {
@@ -171,8 +176,8 @@ internal fun AppShell(
     val snackbar = remember { SnackbarHostState() }
     val correctionsSnackbar = remember { SnackbarHostState() }
     val lastViewedState = (lastViewed?.state ?: NoLastViewed).collectAsStateWithLifecycle(LastViewedMediaState.Loading)
-    val lastViewedKey = remember(lastViewedState) {
-        derivedStateOf { (lastViewedState.value as? LastViewedMediaState.Ready)?.key }
+    val lastViewedKey = remember(lastViewedState, preferences.isOn(AppToggle.LAST_VIEWED_LABEL)) {
+        derivedStateOf { preferences.lastViewedLabelKey(lastViewedState.value) }
     }
     var lastViewedWrite by remember { mutableStateOf<Job?>(null) }
     val viewer = rememberViewerNavigation(activity, hiltViewModelFactory) { key ->
@@ -412,11 +417,12 @@ internal fun AppShell(
             val windowRegions = remember(decision, density) {
                 decision.contentRegions.map { it.bounds.toPixels(density.density) }
             }
-            CompositionLocalProvider(LocalLastViewedMedia provides lastViewedKey) {
+            CompositionLocalProvider(LocalLastViewedMedia provides lastViewedKey,
+                LocalMediaTypeBadges provides preferences.isOn(AppToggle.MEDIA_BADGES)) {
                 NavDisplay(
                     entries = decoratedEntries,
                     sceneStrategies = listOf(rememberBrowseRetentionStrategy(current, decoratedEntries.last().contentKey,
-                        backStack.map { it as AppNavKey }, motion, swipesEnabled = !selecting && !searchActive,
+                        backStack.map { it as AppNavKey }, motion, swipesEnabled = preferences.rootSwipesEnabled(selecting, searchActive),
                         entryBounds = entryBounds, clipRegions = sceneRegions)),
                     onBack = { pop() },
                     modifier = Modifier.layoutBounds(routeLayout.sceneBounds),

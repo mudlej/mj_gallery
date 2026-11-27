@@ -169,6 +169,16 @@ internal class InstalledUiFixture(
         device.waitForIdle()
     }
 
+    fun clickTextAfterScrollSettles(text: String) {
+        assertNotNull("Text '$text' was not visible or reachable", findVisible(text, 1_000) ?: findWithScrolling(text))
+        device.waitForIdle()
+        SystemClock.sleep(400)
+        val node = findVisible(text, 2_000)
+        assertNotNull("Text '$text' left the screen while the list settled", node)
+        clickTarget(requireNotNull(node)).click()
+        device.waitForIdle()
+    }
+
     fun clickAnyText(vararg labels: String) {
         labels.forEach { label ->
             findVisible(label, 500)?.let { clickTarget(it).click(); device.waitForIdle(); return }

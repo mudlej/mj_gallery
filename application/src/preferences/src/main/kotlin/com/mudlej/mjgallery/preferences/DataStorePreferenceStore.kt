@@ -367,6 +367,16 @@ internal class DataStorePreferenceStore(
         enabled: Boolean,
     ): Either<PreferenceUpdateFailure, Unit> = update { it[Keys.cleanSharedVideos] = enabled }
 
+    override suspend fun updateToggle(
+        toggle: AppToggle,
+        enabled: Boolean,
+    ): Either<PreferenceUpdateFailure, Unit> = update { it[booleanPreferencesKey(toggle.key)] = enabled }
+
+    override suspend fun updateChoice(choice: AppChoice, value: Enum<*>): Either<PreferenceUpdateFailure, Unit> {
+        require(value in choice.options)
+        return update { it[stringPreferencesKey(choice.key)] = value.name }
+    }
+
     override suspend fun recordHideTipShown(): Either<PreferenceUpdateFailure, Unit> = update {
         it[Keys.hideTipShown] = (it[Keys.hideTipShown] ?: 0).coerceAtLeast(0).let { shown ->
             if (shown == Int.MAX_VALUE) shown else shown + 1
@@ -448,6 +458,12 @@ internal class DataStorePreferenceStore(
             hideTipShown = (stored[Keys.hideTipShown] ?: 0).coerceAtLeast(0),
             hideTipEnabled = stored[Keys.hideTipEnabled] ?: true,
             secondaryRoutes = secondaryRoutes,
+            toggles = AppToggle.entries.mapNotNull { toggle ->
+                stored[booleanPreferencesKey(toggle.key)]?.let { toggle to it }
+            }.toMap(),
+            choices = AppChoice.entries.mapNotNull { choice ->
+                stored[stringPreferencesKey(choice.key)]?.let { choice to choice.option(it).name }
+            }.toMap(),
         )
     }
 

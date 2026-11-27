@@ -12,6 +12,7 @@ import com.mudlej.mjgallery.domain.media.mediaPositionComparator
 import com.mudlej.mjgallery.domain.media.position
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.library.HiddenMedia
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import com.mudlej.mjgallery.preferences.nextHideTip
 import com.mudlej.mjgallery.library.ViewerReader
@@ -27,6 +28,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.NonCancellable
@@ -77,7 +80,15 @@ class ViewerViewModel internal constructor(
 
     var closedByHide = false
         private set
-    private val playback = ViewerPlaybackSession(videoFactory, gifFactory)
+    private val mutableSettings = MutableStateFlow(ViewerSettings())
+    val settings = mutableSettings.asStateFlow()
+    private val settingsLoaded = preferences?.let { store ->
+        viewModelScope.launch {
+            val loaded = withTimeoutOrNull(SETTINGS_WAIT_MS) { store.state.firstOrNull { it !is PreferenceLoadState.Loading } }
+            if (loaded is PreferenceLoadState.Ready) mutableSettings.value = loaded.preferences.viewerSettings()
+        }
+    }
+    private val playback = ViewerPlaybackSession(videoFactory, gifFactory) { mutableSettings.value }
     private val still = ViewerStillAdmission(images, viewModelScope)
     val stillState = still.state
     private var viewport: Pair<Int, Int>? = null
@@ -272,6 +283,7 @@ class ViewerViewModel internal constructor(
                     ?: com.mudlej.mjgallery.domain.media.TrashPosition(null, request.item.key))
             } else reader.observe(request.collection, request.item.position(request.collection.field))
             windows.collect { result ->
+                settingsLoaded?.join()
                 val selected = state.value.request?.item
                 if (closed || epoch != observationEpoch || selected?.key != request.item.key ||
                     selected.generationModified != request.item.generationModified || selected.size != request.item.size) return@collect
@@ -331,6 +343,8 @@ class ViewerViewModel internal constructor(
         playback.pause()
     }
 
+    fun toggleMute() = playback.toggleMute()
+
     fun trimMemory() = playback.trimMemory()
 
     fun close() {
@@ -346,5 +360,7 @@ class ViewerViewModel internal constructor(
         still.clear()
     }
 }
+
+private const val SETTINGS_WAIT_MS = 1_000L
 
 internal fun MediaCollectionMembership.unhidesItems(): Boolean = this is MediaCollectionMembership.Hidden && album == null

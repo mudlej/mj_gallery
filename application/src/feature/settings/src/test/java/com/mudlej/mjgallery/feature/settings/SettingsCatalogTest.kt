@@ -1,65 +1,85 @@
 package com.mudlej.mjgallery.feature.settings
 
-import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
+import com.mudlej.mjgallery.domain.navigation.SettingTarget
+import com.mudlej.mjgallery.domain.navigation.SettingsPage
+import com.mudlej.mjgallery.preferences.AppChoice
 import com.mudlej.mjgallery.preferences.AppPalette
+import com.mudlej.mjgallery.preferences.AppToggle
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 
 class SettingsCatalogTest {
     @Test
-    fun `catalog sections and appearance controls have one canonical order`() {
+    fun `landing lists the four pages then About and every setting sits on its own page`() {
         assertEquals(
-            listOf(
-                SettingsHubDestination.Appearance(),
-                SettingsHubDestination.Diagnostics,
-                SettingsHubDestination.About,
-            ),
-            SettingsCatalog.sections.map(SettingsCatalogSection::destination),
-        )
-        assertEquals(
-            listOf(
-                AppearanceTarget.APP_LANGUAGE,
-                AppearanceTarget.THEME,
-                AppearanceTarget.COLOR_PALETTE,
-                AppearanceTarget.NAVIGATION_ANIMATIONS,
-                AppearanceTarget.CONFIRM_TRASH,
-                AppearanceTarget.COMPACT_GRID,
-                AppearanceTarget.EXPANDED_GRID,
-                AppearanceTarget.ALBUM_CONTENT_GRID,
-                AppearanceTarget.FOLDER_MEDIA_GRID,
-            ),
-            SettingsCatalog.appearanceItems.map(AppearanceCatalogItem::target),
-        )
-        assertEquals(
-            SettingsCatalog.sections.map(SettingsCatalogSection::destination),
+            SettingsPage.entries.map { SettingsHubDestination.Page(it) } + SettingsHubDestination.About,
             SettingsCatalog.landingItems.map(SettingsLandingItem::destination),
         )
+        assertEquals(
+            SettingsCatalog.landingItems.map(SettingsLandingItem::destination) + SettingsHubDestination.Diagnostics,
+            SettingsCatalog.sections.map(SettingsCatalogSection::destination),
+        )
+        val expected = mapOf(
+            SettingsPage.GENERAL to listOf(SettingTarget.APP_LANGUAGE, SettingTarget.CONFIRM_TRASH),
+            SettingsPage.APPEARANCE to listOf(
+                SettingTarget.THEME,
+                SettingTarget.COLOR_PALETTE,
+                SettingTarget.NAVIGATION_ANIMATIONS,
+            ),
+            SettingsPage.BROWSING to listOf(
+                SettingTarget.START_PAGE,
+                SettingTarget.ROOT_SWIPE,
+                SettingTarget.COMPACT_GRID,
+                SettingTarget.EXPANDED_GRID,
+                SettingTarget.ALBUMS_LAYOUT,
+                SettingTarget.ALBUMS_GRID,
+                SettingTarget.ALBUM_CONTENT_GRID,
+                SettingTarget.FOLDER_MEDIA_GRID,
+                SettingTarget.ALBUM_JUMP_BACK,
+                SettingTarget.MEDIA_BADGES,
+                SettingTarget.LAST_VIEWED_LABEL,
+            ),
+            SettingsPage.VIEWER to listOf(
+                SettingTarget.VIDEO_START,
+                SettingTarget.VIDEO_RESUME,
+                SettingTarget.SEEK_STEP,
+                SettingTarget.VIDEO_KEEP_SCREEN_ON,
+                SettingTarget.DOUBLE_TAP_ZOOM,
+                SettingTarget.ANIMATED_AUTOPLAY,
+                SettingTarget.VIEWER_SYSTEM_BARS,
+                SettingTarget.MEMORY_PHOTO_TIME,
+                SettingTarget.MEMORY_VIDEOS_MUTED,
+            ),
+            SettingsPage.SHARING to listOf(SettingTarget.ASK_HOW_TO_SHARE, SettingTarget.CLEAN_SHARED_VIDEOS),
+        )
+        SettingsPage.entries.forEach { page ->
+            assertEquals(expected.getValue(page), SettingsCatalog.page(page).items.map(SettingCatalogItem::target))
+        }
+        assertEquals(SettingTarget.entries.toSet(), expected.values.flatten().toSet())
     }
 
     @Test
-    fun `search projections derive unique destinations from canonical sections`() {
-        val entries = SettingsCatalog.searchItems.map { it.destination to it.titleResource }
-        assertEquals(entries.size, entries.distinct().size)
+    fun `search finds each setting on its page and the pages without settings by themselves`() {
         val destinations = SettingsCatalog.searchItems.map(SettingsSearchItem::destination)
+        assertEquals(destinations.size, destinations.distinct().size)
         assertEquals(
-            SettingsCatalog.appearanceItems.map {
-                SettingsHubDestination.Appearance(it.target)
-            } + SettingsHubDestination.Appearance(AppearanceTarget.CONFIRM_TRASH) +
-                SettingsHubDestination.Appearance(AppearanceTarget.CONFIRM_TRASH) + listOf(
-                SettingsHubDestination.Diagnostics,
-                SettingsHubDestination.About,
-            ),
+            SettingsPage.entries.flatMap { page ->
+                SettingsCatalog.page(page).items.map { SettingsHubDestination.Page(page, it.target) }
+            } + listOf(SettingsHubDestination.About, SettingsHubDestination.Diagnostics),
             destinations,
         )
-        SettingsCatalog.appearanceItems.forEach { appearance ->
-            val search = SettingsCatalog.searchItems.single {
-                it.destination == SettingsHubDestination.Appearance(appearance.target) && it.titleResource == appearance.titleResource
+        SettingsPage.entries.forEach { page ->
+            val section = SettingsCatalog.page(page)
+            section.items.forEach { setting ->
+                val search = SettingsCatalog.searchItems.single {
+                    it.destination == SettingsHubDestination.Page(page, setting.target)
+                }
+                assertEquals(setting.titleResource, search.titleResource)
+                assertEquals(setting.summaryResource, search.summaryResource)
+                assertEquals(setting.keywordsResource, search.keywordsResource)
+                assertEquals(section.titleResource, search.categoryTitleResource)
             }
-            assertEquals(appearance.titleResource, search.titleResource)
-            assertEquals(appearance.summaryResource, search.summaryResource)
-            assertEquals(appearance.keywordsResource, search.keywordsResource)
-            assertEquals(SettingsCatalog.sections.first().titleResource, search.categoryTitleResource)
         }
     }
 
@@ -67,14 +87,14 @@ class SettingsCatalogTest {
     fun `localized search uses title category keywords and multi-term AND matching`() {
         val items = listOf(
             resolved(
-                target = AppearanceTarget.COMPACT_GRID,
+                target = SettingTarget.COMPACT_GRID,
                 title = "Compact grid size",
                 summary = "Used in narrow and folded windows.",
                 category = "Timeline grid",
                 keywords = "columns zoom pinch thumbnails phone tablet",
             ),
             resolved(
-                target = AppearanceTarget.APP_LANGUAGE,
+                target = SettingTarget.APP_LANGUAGE,
                 title = "لغة التطبيق",
                 summary = "اختر اللغة المستخدمة",
                 category = "الإعدادات",
@@ -83,15 +103,15 @@ class SettingsCatalogTest {
         )
 
         assertEquals(
-            AppearanceTarget.COMPACT_GRID,
+            SettingTarget.COMPACT_GRID,
             target(filterSettingsCatalog("grid folded", items).single()),
         )
         assertEquals(
-            AppearanceTarget.COMPACT_GRID,
+            SettingTarget.COMPACT_GRID,
             target(filterSettingsCatalog("zoom phone", items).single()),
         )
         assertEquals(
-            AppearanceTarget.APP_LANGUAGE,
+            SettingTarget.APP_LANGUAGE,
             target(filterSettingsCatalog("لغة محلية", items).single()),
         )
         assertEquals(emptyList<ResolvedSettingsSearchItem>(), filterSettingsCatalog("grid locale", items))
@@ -108,15 +128,18 @@ class SettingsCatalogTest {
             assertEquals(R.string.settings_ask_share, filterSettingsCatalog(query, items).single().item.titleResource)
         }
         assertEquals(
-            SettingsHubDestination.Appearance(AppearanceTarget.CONFIRM_TRASH),
+            SettingsHubDestination.Page(SettingsPage.SHARING, SettingTarget.ASK_HOW_TO_SHARE),
             filterSettingsCatalog("metadata", items).single().item.destination,
         )
     }
 
     @Test
-    fun `video searches find the video metadata switch beside the share question`() {
+    fun `video searches find the video metadata switch on the Sharing page`() {
         val video = SettingsCatalog.searchItems.single { it.titleResource == R.string.settings_clean_videos }
-        assertEquals(SettingsHubDestination.Appearance(AppearanceTarget.CONFIRM_TRASH), video.destination)
+        assertEquals(
+            SettingsHubDestination.Page(SettingsPage.SHARING, SettingTarget.CLEAN_SHARED_VIDEOS),
+            video.destination,
+        )
         assertEquals(R.string.settings_clean_videos_summary, video.summaryResource)
         assertEquals(R.string.settings_keywords_clean_videos, video.keywordsResource)
         val items = listOf(
@@ -155,14 +178,14 @@ class SettingsCatalogTest {
     }
 
     private fun resolved(
-        target: AppearanceTarget,
+        target: SettingTarget,
         title: String,
         summary: String,
         category: String,
         keywords: String,
     ): ResolvedSettingsSearchItem {
         val catalogItem = SettingsCatalog.searchItems.first {
-            (it.destination as? SettingsHubDestination.Appearance)?.target == target
+            (it.destination as? SettingsHubDestination.Page)?.target == target
         }
         return ResolvedSettingsSearchItem(catalogItem, title, summary, category, keywords)
     }
@@ -171,6 +194,20 @@ class SettingsCatalogTest {
         SettingsCatalog.searchItems.single { it.titleResource == titleResource }, title, "", "Appearance", keywords,
     )
 
-    private fun target(item: ResolvedSettingsSearchItem): AppearanceTarget =
-        (item.item.destination as SettingsHubDestination.Appearance).target!!
+    private fun target(item: ResolvedSettingsSearchItem): SettingTarget =
+        (item.item.destination as SettingsHubDestination.Page).target!!
+
+    @Test
+    fun `every toggle and choice has exactly one setting row and every choice option has a label`() {
+        val toggles = SettingTarget.entries.mapNotNull { it.toggle }
+        val choices = SettingTarget.entries.mapNotNull { it.choice }
+        assertEquals(AppToggle.entries.toSet(), toggles.toSet())
+        assertEquals(AppToggle.entries.size, toggles.size)
+        assertEquals(AppChoice.entries.toSet(), choices.toSet())
+        assertEquals(AppChoice.entries.size, choices.size)
+        AppChoice.entries.forEach { choice ->
+            val labels = choice.options.map(::choiceLabel)
+            assertEquals(labels.size, labels.distinct().size)
+        }
+    }
 }

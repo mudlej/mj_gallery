@@ -188,6 +188,16 @@ internal class ConfirmStore(confirmTrash: Boolean = true, cleanSharedVideos: Boo
         state.value = PreferenceLoadState.Ready((state.value as PreferenceLoadState.Ready).preferences.copy(cleanSharedVideos = enabled))
         return Unit.right()
     }
+    override suspend fun updateToggle(toggle: AppToggle, enabled: Boolean): Either<PreferenceUpdateFailure, Unit> {
+        val current = (state.value as PreferenceLoadState.Ready).preferences
+        state.value = PreferenceLoadState.Ready(current.copy(toggles = current.toggles + (toggle to enabled)))
+        return Unit.right()
+    }
+    override suspend fun updateChoice(choice: AppChoice, value: Enum<*>): Either<PreferenceUpdateFailure, Unit> {
+        val current = (state.value as PreferenceLoadState.Ready).preferences
+        state.value = PreferenceLoadState.Ready(current.copy(choices = current.choices + (choice to value.name)))
+        return Unit.right()
+    }
     override suspend fun updateNavigation(selectedRoot: RootDestination, secondaryRoutes: List<SecondaryRouteDescriptor>) = Unit.right()
     override suspend fun updateLocale(locale: AppLocale) = Unit.right()
     override suspend fun updateTheme(theme: AppTheme) = Unit.right()

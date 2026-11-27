@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -41,10 +41,12 @@ import com.mudlej.mjgallery.design.MjGroupPosition
 import com.mudlej.mjgallery.design.MjGroupRowGap
 import com.mudlej.mjgallery.design.MjLoadingState
 import com.mudlej.mjgallery.design.MjSpacing
-import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
+import com.mudlej.mjgallery.design.mjGroupPosition
+import com.mudlej.mjgallery.domain.navigation.SettingTarget
 import com.mudlej.mjgallery.preferences.AppLocale
 import com.mudlej.mjgallery.preferences.AppPalette
 import com.mudlej.mjgallery.preferences.AppTheme
+import com.mudlej.mjgallery.preferences.CollectionLayout
 import com.mudlej.mjgallery.preferences.MediaGridDensity
 import com.mudlej.mjgallery.preferences.MediaGridSurface
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
@@ -52,16 +54,18 @@ import com.mudlej.mjgallery.preferences.TimelineGridProfile
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun AppearanceScreen(
-    state: AppearanceState,
-    callbacks: AppearanceCallbacks,
+fun SettingsPageScreen(
+    state: SettingsPageState,
+    callbacks: SettingsPageCallbacks,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
+    val section = SettingsCatalog.page(state.page)
+    val items = section.items
     val focusRequesters = remember {
-        AppearanceTarget.entries.associateWith { FocusRequester() }
+        SettingTarget.entries.associateWith { FocusRequester() }
     }
-    val placementEpochs = remember { mutableStateMapOf<AppearanceTarget, Int>() }
+    val placementEpochs = remember { mutableStateMapOf<SettingTarget, Int>() }
     val windowInfo = LocalWindowInfo.current
     var deepLinkFocusPending by rememberSaveable {
         mutableStateOf(state.target != null)
@@ -69,8 +73,8 @@ fun AppearanceScreen(
     val target = state.target
     LaunchedEffect(target, deepLinkFocusPending) {
         if (target == null || !deepLinkFocusPending) return@LaunchedEffect
-        val targetIndex = SettingsCatalog.appearanceItems.indexOfFirst { it.target == target }
-        require(targetIndex >= 0)
+        val targetIndex = items.indexOfFirst { it.target == target }
+        if (targetIndex < 0) return@LaunchedEffect
         listState.scrollToItem(targetIndex)
         snapshotFlow {
             Triple(
@@ -87,7 +91,7 @@ fun AppearanceScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         SettingsHeader(
-            title = stringResource(SettingsCatalog.sections.first().titleResource),
+            title = stringResource(section.titleResource),
             onBack = callbacks.onBack,
         )
         if (state.loading) {
@@ -103,12 +107,12 @@ fun AppearanceScreen(
                 contentPadding = SettingsPagePadding,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(
-                    items = SettingsCatalog.appearanceItems,
-                    key = { it.target.name },
-                ) { item ->
+                itemsIndexed(
+                    items = items,
+                    key = { _, item -> item.target.name },
+                ) { index, item ->
                     val targetModifier = Modifier
-                        .testTag("appearance-${item.target.name}")
+                        .testTag("setting-${item.target.name}")
                         .onGloballyPositioned {
                             placementEpochs[item.target] =
                                 (placementEpochs[item.target] ?: 0) + 1
@@ -124,14 +128,18 @@ fun AppearanceScreen(
                         }
                         .focusRequester(focusRequesters.getValue(item.target))
                         .focusable()
-                    val section = appearanceSectionTitle(item.target)
-                    Column(
-                        modifier = Modifier.padding(
-                            top = if (section == null && item.target != AppearanceTarget.APP_LANGUAGE) MjGroupRowGap else 0.dp,
-                        ),
-                    ) {
-                        section?.let { SettingsSectionTitle(stringResource(it)) }
-                        AppearanceItem(item, state, callbacks, targetModifier)
+                    val title = settingGroupTitle(item.target)
+                    val startsGroup = index == 0 || title != null
+                    val endsGroup = index == items.lastIndex || settingGroupTitle(items[index + 1].target) != null
+                    Column(modifier = Modifier.padding(top = if (startsGroup) 0.dp else MjGroupRowGap)) {
+                        title?.let { SettingsSectionTitle(stringResource(it), compact = index == 0) }
+                        SettingItem(
+                            item = item,
+                            state = state,
+                            callbacks = callbacks,
+                            position = mjGroupPosition(joinsPrevious = !startsGroup, joinsNext = !endsGroup),
+                            targetModifier = targetModifier,
+                        )
                     }
                 }
             }
@@ -175,23 +183,35 @@ fun AppearanceScreen(
     }
 }
 
-private fun appearanceSectionTitle(target: AppearanceTarget): Int? = when (target) {
-    AppearanceTarget.NAVIGATION_ANIMATIONS -> R.string.settings_section_behavior
-    AppearanceTarget.COMPACT_GRID -> R.string.settings_section_grids
+private fun settingGroupTitle(target: SettingTarget): Int? = when (target) {
+    SettingTarget.START_PAGE -> R.string.settings_section_navigation
+    SettingTarget.COMPACT_GRID -> R.string.settings_section_timeline
+    SettingTarget.ALBUMS_LAYOUT -> R.string.settings_section_collections
+    SettingTarget.MEDIA_BADGES -> R.string.settings_section_thumbnails
+    SettingTarget.VIDEO_START -> R.string.settings_section_videos
+    SettingTarget.DOUBLE_TAP_ZOOM -> R.string.settings_section_photos
+    SettingTarget.MEMORY_PHOTO_TIME -> R.string.settings_section_memories
     else -> null
 }
 
+private fun MjGroupPosition.head(): MjGroupPosition =
+    if (this == MjGroupPosition.FIRST || this == MjGroupPosition.SINGLE) MjGroupPosition.FIRST else MjGroupPosition.MIDDLE
+
+private fun MjGroupPosition.tail(): MjGroupPosition =
+    if (this == MjGroupPosition.LAST || this == MjGroupPosition.SINGLE) MjGroupPosition.LAST else MjGroupPosition.MIDDLE
+
 @Composable
-private fun AppearanceItem(
-    item: AppearanceCatalogItem,
-    state: AppearanceState,
-    callbacks: AppearanceCallbacks,
+private fun SettingItem(
+    item: SettingCatalogItem,
+    state: SettingsPageState,
+    callbacks: SettingsPageCallbacks,
+    position: MjGroupPosition,
     targetModifier: Modifier,
 ) {
     val enabled = !state.updateInProgress
     val rows = Arrangement.spacedBy(MjGroupRowGap)
     when (item.target) {
-        AppearanceTarget.APP_LANGUAGE -> DialogChoiceSection(
+        SettingTarget.APP_LANGUAGE -> DialogChoiceSection(
             title = stringResource(item.titleResource),
             choices = AppLocale.entries,
             selected = state.locale,
@@ -205,10 +225,10 @@ private fun AppearanceItem(
                 }
             },
             onSelect = callbacks.onSelectLocale,
-            position = MjGroupPosition.FIRST,
+            position = position,
             modifier = targetModifier,
         )
-        AppearanceTarget.THEME -> ConnectedChoiceSection(
+        SettingTarget.THEME -> ConnectedChoiceSection(
             title = stringResource(item.titleResource),
             summary = stringResource(item.summaryResource),
             choices = AppTheme.entries,
@@ -222,80 +242,146 @@ private fun AppearanceItem(
                 }
             },
             onSelect = callbacks.onSelectTheme,
-            position = MjGroupPosition.MIDDLE,
+            position = position,
             modifier = targetModifier,
         )
-        AppearanceTarget.COLOR_PALETTE -> PaletteChoiceSection(
+        SettingTarget.COLOR_PALETTE -> PaletteChoiceSection(
             title = stringResource(item.titleResource),
             choices = AppPalette.entries,
             selected = state.palette,
             enabled = enabled,
             label = { paletteLabel(it) },
             onSelect = callbacks.onSelectPalette,
-            position = MjGroupPosition.LAST,
+            position = position,
             modifier = targetModifier,
         )
-        AppearanceTarget.NAVIGATION_ANIMATIONS -> SwitchSection(
+        SettingTarget.NAVIGATION_ANIMATIONS -> SwitchSection(
             title = stringResource(item.titleResource),
             summary = stringResource(item.summaryResource),
             checked = state.navigationAnimations,
             enabled = enabled,
             onCheckedChange = callbacks.onSetNavigationAnimations,
-            position = MjGroupPosition.FIRST,
+            position = position,
             modifier = targetModifier,
         )
-        AppearanceTarget.CONFIRM_TRASH -> Column(targetModifier, verticalArrangement = rows) {
+        SettingTarget.CONFIRM_TRASH -> SwitchSection(
+            title = stringResource(item.titleResource),
+            summary = stringResource(item.summaryResource),
+            checked = state.confirmTrash,
+            enabled = enabled,
+            onCheckedChange = callbacks.onSetConfirmTrash,
+            position = position,
+            modifier = targetModifier,
+        )
+        SettingTarget.ASK_HOW_TO_SHARE -> SwitchSection(
+            title = stringResource(item.titleResource),
+            summary = stringResource(item.summaryResource),
+            checked = state.askHowToShare,
+            enabled = enabled && !state.askHowToShare,
+            onCheckedChange = callbacks.onSetAskHowToShare,
+            position = position,
+            modifier = targetModifier,
+        )
+        SettingTarget.CLEAN_SHARED_VIDEOS -> SwitchSection(
+            title = stringResource(item.titleResource),
+            summary = stringResource(item.summaryResource),
+            checked = state.cleanSharedVideos,
+            enabled = enabled,
+            onCheckedChange = callbacks.onSetCleanSharedVideos,
+            position = position,
+            modifier = targetModifier,
+        )
+        SettingTarget.ROOT_SWIPE,
+        SettingTarget.MEDIA_BADGES,
+        SettingTarget.LAST_VIEWED_LABEL,
+        SettingTarget.ALBUM_JUMP_BACK,
+        SettingTarget.VIDEO_KEEP_SCREEN_ON,
+        SettingTarget.ANIMATED_AUTOPLAY,
+        SettingTarget.VIEWER_SYSTEM_BARS,
+        SettingTarget.MEMORY_VIDEOS_MUTED,
+        -> {
+            val toggle = requireNotNull(item.target.toggle)
             SwitchSection(
                 title = stringResource(item.titleResource),
                 summary = stringResource(item.summaryResource),
-                checked = state.confirmTrash,
+                checked = state.toggles[toggle] ?: toggle.default,
                 enabled = enabled,
-                onCheckedChange = callbacks.onSetConfirmTrash,
-                position = MjGroupPosition.MIDDLE,
-            )
-            SwitchSection(
-                title = stringResource(R.string.settings_ask_share),
-                summary = stringResource(R.string.settings_ask_share_summary),
-                checked = state.askHowToShare,
-                enabled = enabled && !state.askHowToShare,
-                onCheckedChange = callbacks.onSetAskHowToShare,
-                position = MjGroupPosition.MIDDLE,
-            )
-            SwitchSection(
-                title = stringResource(R.string.settings_clean_videos),
-                summary = stringResource(R.string.settings_clean_videos_summary),
-                checked = state.cleanSharedVideos,
-                enabled = enabled,
-                onCheckedChange = callbacks.onSetCleanSharedVideos,
-                position = MjGroupPosition.LAST,
+                onCheckedChange = { callbacks.onSetToggle(toggle, it) },
+                position = position,
+                modifier = targetModifier,
             )
         }
-        AppearanceTarget.COMPACT_GRID -> GridChoiceSection(
+        SettingTarget.START_PAGE,
+        SettingTarget.VIDEO_START,
+        SettingTarget.VIDEO_RESUME,
+        SettingTarget.SEEK_STEP,
+        SettingTarget.DOUBLE_TAP_ZOOM,
+        SettingTarget.MEMORY_PHOTO_TIME,
+        -> {
+            val choice = requireNotNull(item.target.choice)
+            DialogChoiceSection(
+                title = stringResource(item.titleResource),
+                choices = choice.options,
+                selected = state.choices[choice] ?: choice.default,
+                enabled = enabled,
+                itemKey = { it.name },
+                label = { stringResource(choiceLabel(it)) },
+                onSelect = { callbacks.onSelectChoice(choice, it) },
+                position = position,
+                modifier = targetModifier,
+            )
+        }
+        SettingTarget.ALBUMS_LAYOUT -> DialogChoiceSection(
+            title = stringResource(item.titleResource),
+            choices = CollectionLayout.entries,
+            selected = state.albumsLayout,
+            enabled = enabled,
+            itemKey = CollectionLayout::name,
+            label = {
+                stringResource(
+                    if (it == CollectionLayout.GRID) R.string.settings_layout_grid else R.string.settings_layout_list,
+                )
+            },
+            onSelect = callbacks.onSelectAlbumsLayout,
+            position = position,
+            modifier = targetModifier,
+        )
+        SettingTarget.ALBUMS_GRID -> Column(targetModifier, verticalArrangement = rows) {
+            MediaGridChoiceSection(
+                stringResource(R.string.settings_albums_compact_grid),
+                state.albumsGridDensity, enabled, position.head(),
+            ) { callbacks.onSelectMediaGridDensity(MediaGridSurface.ALBUMS, TimelineGridProfile.COMPACT, it) }
+            MediaGridChoiceSection(
+                stringResource(R.string.settings_albums_expanded_grid),
+                state.expandedAlbumsGridDensity, enabled, position.tail(),
+            ) { callbacks.onSelectMediaGridDensity(MediaGridSurface.ALBUMS, TimelineGridProfile.EXPANDED, it) }
+        }
+        SettingTarget.COMPACT_GRID -> GridChoiceSection(
             item, TimelineGridProfile.COMPACT, state.compactTimelineGridColumns,
-            enabled, MjGroupPosition.FIRST, targetModifier,
+            enabled, position, targetModifier,
         ) { callbacks.onSelectTimelineGridColumns(TimelineGridProfile.COMPACT, it) }
-        AppearanceTarget.EXPANDED_GRID -> GridChoiceSection(
+        SettingTarget.EXPANDED_GRID -> GridChoiceSection(
             item, TimelineGridProfile.EXPANDED, state.expandedTimelineGridColumns,
-            enabled, MjGroupPosition.MIDDLE, targetModifier,
+            enabled, position, targetModifier,
         ) { callbacks.onSelectTimelineGridColumns(TimelineGridProfile.EXPANDED, it) }
-        AppearanceTarget.ALBUM_CONTENT_GRID -> Column(targetModifier, verticalArrangement = rows) {
+        SettingTarget.ALBUM_CONTENT_GRID -> Column(targetModifier, verticalArrangement = rows) {
             MediaGridChoiceSection(
                 stringResource(R.string.settings_album_content_compact_grid),
-                state.albumContentGridDensity, enabled, MjGroupPosition.MIDDLE,
+                state.albumContentGridDensity, enabled, position.head(),
             ) { callbacks.onSelectMediaGridDensity(MediaGridSurface.ALBUM_CONTENT, TimelineGridProfile.COMPACT, it) }
             MediaGridChoiceSection(
                 stringResource(R.string.settings_album_content_expanded_grid),
-                state.expandedAlbumContentGridDensity, enabled, MjGroupPosition.MIDDLE,
+                state.expandedAlbumContentGridDensity, enabled, position.tail(),
             ) { callbacks.onSelectMediaGridDensity(MediaGridSurface.ALBUM_CONTENT, TimelineGridProfile.EXPANDED, it) }
         }
-        AppearanceTarget.FOLDER_MEDIA_GRID -> Column(targetModifier, verticalArrangement = rows) {
+        SettingTarget.FOLDER_MEDIA_GRID -> Column(targetModifier, verticalArrangement = rows) {
             MediaGridChoiceSection(
                 stringResource(R.string.settings_folder_media_compact_grid),
-                state.folderMediaGridDensity, enabled, MjGroupPosition.MIDDLE,
+                state.folderMediaGridDensity, enabled, position.head(),
             ) { callbacks.onSelectMediaGridDensity(MediaGridSurface.FOLDER_MEDIA, TimelineGridProfile.COMPACT, it) }
             MediaGridChoiceSection(
                 stringResource(R.string.settings_folder_media_expanded_grid),
-                state.expandedFolderMediaGridDensity, enabled, MjGroupPosition.LAST,
+                state.expandedFolderMediaGridDensity, enabled, position.tail(),
             ) { callbacks.onSelectMediaGridDensity(MediaGridSurface.FOLDER_MEDIA, TimelineGridProfile.EXPANDED, it) }
         }
     }
@@ -321,7 +407,7 @@ private fun paletteLabel(palette: AppPalette): String = stringResource(
 
 @Composable
 private fun GridChoiceSection(
-    item: AppearanceCatalogItem,
+    item: SettingCatalogItem,
     profile: TimelineGridProfile,
     selected: TimelineGridColumnChoice,
     enabled: Boolean,

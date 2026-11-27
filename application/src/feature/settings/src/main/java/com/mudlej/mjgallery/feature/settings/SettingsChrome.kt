@@ -60,14 +60,19 @@ internal fun SettingsHeader(
 }
 
 @Composable
-internal fun SettingsSectionTitle(text: String, modifier: Modifier = Modifier) {
+internal fun SettingsSectionTitle(text: String, modifier: Modifier = Modifier, compact: Boolean = false) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleLargeEmphasized,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = MjSpacing.xxs, top = MjSpacing.lg, end = MjSpacing.xxs, bottom = MjSpacing.sm)
+            .padding(
+                start = MjSpacing.xxs,
+                top = if (compact) MjSpacing.xs else MjSpacing.lg,
+                end = MjSpacing.xxs,
+                bottom = MjSpacing.sm,
+            )
             .semantics { heading() },
     )
 }

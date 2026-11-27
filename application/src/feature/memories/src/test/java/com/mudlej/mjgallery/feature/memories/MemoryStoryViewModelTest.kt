@@ -207,6 +207,26 @@ class MemoryStoryViewModelTest {
     }
 
     @Test
+    fun `the stored choices set the still time its progress and whether videos start with sound`() {
+        val model = open(listOf(photos[0], firstVideo))
+        model.settings(photoSeconds = 8, videosMuted = false)
+        scheduler.advanceTimeBy(4_000)
+        scheduler.runCurrent()
+        assertEquals(0.5f, model.progress())
+        scheduler.advanceTimeBy(3_999)
+        scheduler.runCurrent()
+        assertEquals(photos[0], model.state.value.item)
+        scheduler.advanceTimeBy(1)
+        show(model)
+        assertEquals(firstVideo, model.state.value.item)
+        assertFalse(video.state.value.muted)
+        assertFalse(model.state.value.muted)
+        model.toggleMute()
+        assertTrue(video.state.value.muted)
+        assertTrue(model.state.value.muted)
+    }
+
+    @Test
     fun `a video engine is created for the first video starts at zero muted and its end advances`() {
         val model = open(listOf(photos[0], firstVideo, secondVideo))
         assertEquals(0, videoCreations)

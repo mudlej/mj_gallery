@@ -276,6 +276,90 @@ class MemoryStoryMachineTest {
     }
 
     @Test
+    fun `the chosen time per photo sets how long a still lasts`() {
+        listOf(3_000L, 5_000L, 8_000L).forEach { millis ->
+            now = 0
+            val story = machine()
+            story.configure(millis, videosMuted = true)
+            story.show(photos)
+            assertEquals(millis, story.stillRemainingMillis())
+            now = millis / 2
+            assertEquals(0.5f, story.stillFraction())
+            now = millis - 1
+            assertEquals(emptyList<StoryEffect>(), story.tick())
+            assertEquals(photos[0], story.state.item)
+            now = millis
+            story.tick()
+            assertEquals(photos[1], story.state.item)
+            story.follow(photos)
+            assertEquals(millis, story.stillRemainingMillis())
+        }
+    }
+
+    @Test
+    fun `an untouched story keeps five seconds and a second choice is ignored`() {
+        val story = machine()
+        story.show(photos)
+        assertEquals(5_000L, story.stillRemainingMillis())
+        story.configure(0, videosMuted = false)
+        assertEquals(5_000L, story.stillRemainingMillis())
+        assertTrue(story.state.muted)
+        story.configure(8_000, videosMuted = false)
+        story.configure(3_000, videosMuted = true)
+        assertEquals(8_000L, story.stillRemainingMillis())
+        assertFalse(story.state.muted)
+    }
+
+    @Test
+    fun `a choice arriving after the story began keeps the elapsed and resumed time`() {
+        val story = machine()
+        story.show(photos)
+        now = 2_000
+        story.configure(8_000, videosMuted = true)
+        assertEquals(2_000, story.positionMillis())
+        assertEquals(6_000L, story.stillRemainingMillis())
+        now = 0
+        val shorter = machine()
+        shorter.show(photos)
+        now = 4_000
+        shorter.configure(3_000, videosMuted = true)
+        shorter.tick()
+        assertEquals(photos[1], shorter.state.item)
+        now = 0
+        val resumed = machine(StoryStart(photos[1].storyPosition(), 7_000))
+        resumed.window(photos[1].key, storyWindow(photos, 1))
+        resumed.configure(8_000, videosMuted = true)
+        resumed.displayed(photos[1].key)
+        assertEquals(7_000, resumed.positionMillis())
+        assertEquals(1_000L, resumed.stillRemainingMillis())
+    }
+
+    @Test
+    fun `videos start with sound when chosen and a manual mute still wins`() {
+        val items = listOf(video, storyTile(12, MediaKind.VIDEO, "video/mp4", 4_000))
+        val loud = machine()
+        loud.configure(5_000, videosMuted = false)
+        loud.show(items)
+        assertFalse(loud.state.muted)
+        loud.toggleMute()
+        assertTrue(loud.state.muted)
+        loud.mediaEnded(video.key)
+        loud.follow(items)
+        assertEquals(items[1], loud.state.item)
+        assertTrue(loud.state.muted)
+        val quiet = machine()
+        quiet.configure(5_000, videosMuted = true)
+        quiet.show(items)
+        assertTrue(quiet.state.muted)
+        val chosen = machine()
+        chosen.show(items)
+        chosen.toggleMute()
+        chosen.toggleMute()
+        chosen.configure(5_000, videosMuted = false)
+        assertTrue(chosen.state.muted)
+    }
+
+    @Test
     fun `a video or animation ends only by its own report and reports its position`() {
         val items = listOf(video, gif, photos[0])
         val story = machine()

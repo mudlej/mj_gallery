@@ -2,6 +2,9 @@ package com.mudlej.mjgallery.domain.navigation
 
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.FolderId
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -12,12 +15,12 @@ class RoutesTest {
         assertTrue(emptyList<SecondaryRouteDescriptor>().isValidSecondaryRouteStack())
         assertTrue(listOf(SettingsRouteDescriptor).isValidSecondaryRouteStack())
         assertTrue(
-            listOf(SettingsRouteDescriptor, AppearanceRouteDescriptor())
+            listOf(SettingsRouteDescriptor, SettingsPageRouteDescriptor())
                 .isValidSecondaryRouteStack(),
         )
-        AppearanceTarget.entries.forEach { target ->
+        SettingTarget.entries.forEach { target ->
             assertTrue(
-                listOf(SettingsRouteDescriptor, AppearanceRouteDescriptor(target))
+                listOf(SettingsRouteDescriptor, SettingsPageRouteDescriptor(target))
                     .isValidSecondaryRouteStack(),
             )
         }
@@ -32,11 +35,46 @@ class RoutesTest {
     }
 
     @Test
-    fun `settings appearance route is terminal`() {
+    fun `a settings page route names the page of its target and rejects a mismatch`() {
+        SettingTarget.entries.forEach { target ->
+            assertEquals(target.page, SettingsPageRouteDescriptor(target).page)
+        }
+        assertEquals(SettingsPage.APPEARANCE, SettingsPageRouteDescriptor().page)
+        SettingsPage.entries.forEach { page ->
+            assertTrue(
+                listOf(SettingsRouteDescriptor, SettingsPageRouteDescriptor(page = page))
+                    .isValidSecondaryRouteStack(),
+            )
+        }
         assertFalse(
             listOf(
                 SettingsRouteDescriptor,
-                AppearanceRouteDescriptor(),
+                SettingsPageRouteDescriptor(SettingTarget.THEME, SettingsPage.SHARING),
+            ).isValidSecondaryRouteStack(),
+        )
+    }
+
+    @Test
+    fun `routes saved before pages existed open the page that now holds their setting`() {
+        val json = Json
+        assertEquals(
+            SettingsPageRouteDescriptor(SettingTarget.APP_LANGUAGE, SettingsPage.GENERAL),
+            json.decodeFromString<SecondaryRouteDescriptor>("""{"type":"appearance","target":"APP_LANGUAGE"}"""),
+        )
+        assertEquals(
+            SettingsPageRouteDescriptor(page = SettingsPage.APPEARANCE),
+            json.decodeFromString<SecondaryRouteDescriptor>("""{"type":"appearance"}"""),
+        )
+        val browsing: SecondaryRouteDescriptor = SettingsPageRouteDescriptor(page = SettingsPage.BROWSING)
+        assertEquals(browsing, json.decodeFromString<SecondaryRouteDescriptor>(json.encodeToString(browsing)))
+    }
+
+    @Test
+    fun `settings page route is terminal`() {
+        assertFalse(
+            listOf(
+                SettingsRouteDescriptor,
+                SettingsPageRouteDescriptor(),
                 AboutRouteDescriptor,
             ).isValidSecondaryRouteStack(),
         )

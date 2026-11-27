@@ -2,8 +2,8 @@ package com.mudlej.mjgallery.integration
 
 import androidx.navigation3.runtime.NavKey
 import com.mudlej.mjgallery.domain.navigation.RootDestination
-import com.mudlej.mjgallery.domain.navigation.AppearanceRouteDescriptor
-import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
+import com.mudlej.mjgallery.domain.navigation.SettingsPageRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.SettingTarget
 import com.mudlej.mjgallery.domain.navigation.SettingsRouteDescriptor
 import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.navigation.AboutKey
@@ -11,7 +11,7 @@ import com.mudlej.mjgallery.navigation.AlbumKey
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.RootKey
-import com.mudlej.mjgallery.navigation.AppearanceKey
+import com.mudlej.mjgallery.navigation.SettingsPageKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -94,7 +94,7 @@ class NavigationCoordinatorTest {
             listOf(
                 RootKey(RootDestination.ALBUMS),
                 SettingsKey,
-                AppearanceKey(),
+                SettingsPageKey(),
             ),
         )
         val latest = NavigationRequest(
@@ -278,12 +278,12 @@ class NavigationCoordinatorTest {
             selectedRoot = RootDestination.MEMORIES,
             secondaryRoutes = listOf(
                 SettingsRouteDescriptor,
-                AppearanceRouteDescriptor(AppearanceTarget.APP_LANGUAGE),
+                SettingsPageRouteDescriptor(SettingTarget.APP_LANGUAGE),
             ),
         )
         val root = RootKey(RootDestination.MEMORIES)
         val settings = SettingsKey
-        val appearance = AppearanceKey(AppearanceTarget.APP_LANGUAGE)
+        val appearance = SettingsPageKey(SettingTarget.APP_LANGUAGE)
         val backStack = listOf<NavKey>(root, settings, appearance)
 
         val restored = reconcileRestoredNavigation(

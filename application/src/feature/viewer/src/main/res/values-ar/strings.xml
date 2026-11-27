@@ -13,8 +13,22 @@
     <string name="viewer_replay">إعادة التشغيل</string>
     <string name="viewer_mute">كتم الصوت</string>
     <string name="viewer_unmute">إلغاء كتم الصوت</string>
-    <string name="viewer_rewind">رجوع ٥ ثوانٍ</string>
-    <string name="viewer_forward">تقديم ٥ ثوانٍ</string>
+    <plurals name="viewer_rewind">
+        <item quantity="zero">رجوع %1$d ثانية</item>
+        <item quantity="one">رجوع ثانية واحدة</item>
+        <item quantity="two">رجوع ثانيتين</item>
+        <item quantity="few">رجوع %1$d ثوانٍ</item>
+        <item quantity="many">رجوع %1$d ثانية</item>
+        <item quantity="other">رجوع %1$d ثانية</item>
+    </plurals>
+    <plurals name="viewer_forward">
+        <item quantity="zero">تقديم %1$d ثانية</item>
+        <item quantity="one">تقديم ثانية واحدة</item>
+        <item quantity="two">تقديم ثانيتين</item>
+        <item quantity="few">تقديم %1$d ثوانٍ</item>
+        <item quantity="many">تقديم %1$d ثانية</item>
+        <item quantity="other">تقديم %1$d ثانية</item>
+    </plurals>
     <string name="viewer_seek">موضع التشغيل</string>
     <string name="viewer_playback_time">%1$s / %2$s</string>
     <string name="viewer_gif_label">GIF</string>

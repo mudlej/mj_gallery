@@ -24,6 +24,8 @@ internal fun ViewerVideoControls(
     insets: WindowInsets,
     onShowControls: () -> Unit,
     modifier: Modifier = Modifier,
+    seekStepSeconds: Int = 5,
+    onToggleMute: () -> Unit = video::toggleMute,
 ) {
     val state by video.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -51,11 +53,12 @@ internal fun ViewerVideoControls(
         onTogglePlayback = { video.togglePlayback(); onShowControls() },
         onSeek = video::seek,
         modifier = modifier,
+        seekStepSeconds = seekStepSeconds,
     ) {
         ViewerControlButton(
             if (state.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
             stringResource(if (state.muted) R.string.viewer_unmute else R.string.viewer_mute),
-            onClick = video::toggleMute,
+            onClick = onToggleMute,
         )
     }
 }

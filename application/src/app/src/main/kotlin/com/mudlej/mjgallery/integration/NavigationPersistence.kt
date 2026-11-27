@@ -55,6 +55,9 @@ internal fun List<AppNavKey>.folderResolutionIndex(folder: FolderId?): Int {
 internal fun AppPreferences.restoredNavigationKeys(): List<NavKey> =
     listOf(RootKey(selectedRoot)) + secondaryRoutes.withoutHiddenOrSearch().map { it.toAppNavKey() }
 
+internal fun AppPreferences.launchNavigationKeys(freshLaunch: Boolean): List<NavKey> =
+    startPage.root?.takeIf { freshLaunch }?.let { listOf(RootKey(it)) } ?: restoredNavigationKeys()
+
 internal data class NavigationPersistenceResult(
     val acceptedRequest: NavigationRequest?,
     val latestWriteFailed: Boolean,

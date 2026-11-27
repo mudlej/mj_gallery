@@ -40,11 +40,13 @@ import com.mudlej.mjgallery.feature.memories.MemoryStoryRoute
 import com.mudlej.mjgallery.feature.memories.MemoryStoryViewModel
 import com.mudlej.mjgallery.integration.toMjPalette
 import com.mudlej.mjgallery.media.PreviewLoader
+import com.mudlej.mjgallery.preferences.AppToggle
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 
@@ -75,6 +77,10 @@ class MemoryStoryActivity : AppCompatActivity() {
             model.startPaused()
         }
         onBackPressedDispatcher.addCallback(this) { model.close() }
+        lifecycleScope.launch {
+            val stored = preferences.state.mapNotNull { (it as? PreferenceLoadState.Ready)?.preferences }.first()
+            model.settings(stored.memoryPhotoTime.seconds, stored.isOn(AppToggle.MEMORY_VIDEOS_MUTED))
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 model.dayLaunch.filterNotNull().collect { launch ->

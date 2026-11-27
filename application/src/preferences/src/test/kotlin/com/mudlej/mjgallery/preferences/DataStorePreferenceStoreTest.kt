@@ -7,13 +7,13 @@ import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
-import com.mudlej.mjgallery.domain.navigation.AppearanceRouteDescriptor
+import com.mudlej.mjgallery.domain.navigation.SettingsPageRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.AlbumRouteDescriptor
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.TimelineDirection
-import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
+import com.mudlej.mjgallery.domain.navigation.SettingTarget
 import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.FolderRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.RootDestination
@@ -84,7 +84,7 @@ class DataStorePreferenceStoreTest {
         assertEquals(
             listOf(
                 SettingsRouteDescriptor,
-                AppearanceRouteDescriptor(AppearanceTarget.EXPANDED_GRID),
+                SettingsPageRouteDescriptor(SettingTarget.EXPANDED_GRID),
             ),
             preferences.secondaryRoutes,
         )
@@ -332,10 +332,10 @@ class DataStorePreferenceStoreTest {
     @Test
     fun `obsolete album settings targets migrate to the nearest valid appearance destination`() = runBlocking {
         val cases = listOf(
-            "COMPACT_ALBUMS_GRID" to AppearanceRouteDescriptor(),
-            "EXPANDED_ALBUMS_GRID" to AppearanceRouteDescriptor(),
-            "COMPACT_ALBUM_CONTENT_GRID" to AppearanceRouteDescriptor(AppearanceTarget.ALBUM_CONTENT_GRID),
-            "EXPANDED_ALBUM_CONTENT_GRID" to AppearanceRouteDescriptor(AppearanceTarget.ALBUM_CONTENT_GRID),
+            "COMPACT_ALBUMS_GRID" to SettingsPageRouteDescriptor(),
+            "EXPANDED_ALBUMS_GRID" to SettingsPageRouteDescriptor(),
+            "COMPACT_ALBUM_CONTENT_GRID" to SettingsPageRouteDescriptor(SettingTarget.ALBUM_CONTENT_GRID),
+            "EXPANDED_ALBUM_CONTENT_GRID" to SettingsPageRouteDescriptor(SettingTarget.ALBUM_CONTENT_GRID),
         )
         cases.forEachIndexed { index, (legacyTarget, expected) ->
             val file = preferencesFile("obsolete-appearance-target-$index")
@@ -358,8 +358,8 @@ class DataStorePreferenceStoreTest {
     @Test
     fun `obsolete album targets migrate while upgrading the older settings category route`() = runBlocking {
         val cases = listOf(
-            "COMPACT_ALBUMS_GRID" to AppearanceRouteDescriptor(),
-            "EXPANDED_ALBUM_CONTENT_GRID" to AppearanceRouteDescriptor(AppearanceTarget.ALBUM_CONTENT_GRID),
+            "COMPACT_ALBUMS_GRID" to SettingsPageRouteDescriptor(),
+            "EXPANDED_ALBUM_CONTENT_GRID" to SettingsPageRouteDescriptor(SettingTarget.ALBUM_CONTENT_GRID),
         )
         cases.forEachIndexed { index, (legacyTarget, expected) ->
             val file = preferencesFile("obsolete-settings-category-target-$index")

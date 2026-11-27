@@ -73,6 +73,9 @@ import me.saket.telephoto.zoomable.rememberZoomableState
 enum class ViewerMediaFailure { UNAVAILABLE, UNSUPPORTED }
 
 internal const val DOUBLE_TAP_ZOOM = 2f
+internal const val MAXIMUM_ZOOM = 8f
+
+internal fun doubleTapTarget(scale: Float): Float = scale.coerceIn(DOUBLE_TAP_ZOOM, MAXIMUM_ZOOM)
 
 private object NoViewerZoomHaptics : HapticFeedback {
     override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) = Unit
@@ -186,9 +189,9 @@ internal class ViewerImages @Inject constructor(
 
     @Composable
     override fun Still(frame: ViewerFrame, modifier: Modifier, onClickLabel: String,
-        description: String, onClick: () -> Unit) {
+        description: String, doubleTapZoom: Float, onClick: () -> Unit) {
         if (!authorized(frame as CoilViewerFrame)) return
-        val zoom = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 8f))
+        val zoom = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = MAXIMUM_ZOOM))
         val imageState = rememberZoomableImageState(zoom)
         val scope = rememberCoroutineScope()
         val zoomIn = stringResource(R.string.media_zoom_in)
@@ -238,7 +241,7 @@ internal class ViewerImages @Inject constructor(
                     modifier = Modifier.fillMaxSize(),
                     onClick = { onClick() },
                     onDoubleClick = DoubleClickToZoomListener { state, centroid ->
-                        DoubleClickToZoomListener.cycle(maxZoomFactor = DOUBLE_TAP_ZOOM)
+                        DoubleClickToZoomListener.cycle(maxZoomFactor = doubleTapTarget(doubleTapZoom))
                             .onDoubleClick(state, centroid)
                     },
                 )

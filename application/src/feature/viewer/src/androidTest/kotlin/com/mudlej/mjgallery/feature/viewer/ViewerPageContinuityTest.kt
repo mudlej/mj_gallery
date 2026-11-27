@@ -242,7 +242,7 @@ class ViewerPageContinuityTest {
             Box(modifier.background(color).testTag("fit-${frame.source.key.mediaStoreId}-${frame.source.generationModified}"))
         }
         @Composable override fun Still(frame: ViewerFrame, modifier: Modifier, onClickLabel: String,
-            description: String, onClick: () -> Unit) { Fit(frame, modifier) }
+            description: String, doubleTapZoom: Float, onClick: () -> Unit) { Fit(frame, modifier) }
         override fun offerOpening(frame: ViewerFrame): String = error("Not browser opening")
         override fun takeOpening(id: String?, source: MediaTile): ViewerFrame? = null
         override fun discardOpening(id: String?) = Unit

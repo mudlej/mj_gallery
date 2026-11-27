@@ -13,8 +13,14 @@
     <string name="viewer_replay">Replay</string>
     <string name="viewer_mute">Mute</string>
     <string name="viewer_unmute">Unmute</string>
-    <string name="viewer_rewind">Back 5 seconds</string>
-    <string name="viewer_forward">Forward 5 seconds</string>
+    <plurals name="viewer_rewind">
+        <item quantity="one">Back %1$d second</item>
+        <item quantity="other">Back %1$d seconds</item>
+    </plurals>
+    <plurals name="viewer_forward">
+        <item quantity="one">Forward %1$d second</item>
+        <item quantity="other">Forward %1$d seconds</item>
+    </plurals>
     <string name="viewer_seek">Playback position</string>
     <string name="viewer_playback_time">%1$s / %2$s</string>
     <string name="viewer_gif_label">GIF</string>

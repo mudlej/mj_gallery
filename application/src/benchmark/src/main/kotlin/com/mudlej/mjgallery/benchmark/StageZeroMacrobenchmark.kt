@@ -7,6 +7,7 @@ import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.After
@@ -77,8 +78,8 @@ class StageZeroMacrobenchmark {
             startActivityAndWait()
             clickText(SETTINGS)
             clickText(ABOUT)
-            clickText(DIAGNOSTICS)
-            clickText(REVIEW_EXPORT)
+            clickText(TROUBLESHOOTING)
+            clickText(SHARE_A_REPORT)
             assertTrue(
                 "The benchmark target did not expose the diagnostic export review",
                 device.wait(Until.hasObject(REVIEW_EXPORT_TITLE.selector), TIMEOUT_MILLIS),
@@ -101,7 +102,9 @@ class StageZeroMacrobenchmark {
     }
 
     private fun androidx.benchmark.macro.MacrobenchmarkScope.clickText(text: LocalizedText) {
-        val objectToClick = device.wait(Until.findObject(text.selector), TIMEOUT_MILLIS)
+        val objectToClick = device.wait(Until.findObject(text.selector), TIMEOUT_MILLIS / 2) ?: run {
+            device.findObject(By.scrollable(true))?.scrollUntil(Direction.DOWN, Until.findObject(text.selector))
+        }
         assertTrue(
             "The benchmark target did not expose ${text.english} / ${text.arabic}",
             objectToClick != null,
@@ -125,14 +128,11 @@ class StageZeroMacrobenchmark {
         const val EXPORT_TIMEOUT_MILLIS = 30_000L
         val SETTINGS = LocalizedText("Settings", "الإعدادات")
         val ABOUT = LocalizedText("About", "حول التطبيق")
-        val DIAGNOSTICS = LocalizedText("Diagnostics", "التشخيصات")
-        val REVIEW_EXPORT = LocalizedText("Review export", "مراجعة التصدير")
-        val REVIEW_EXPORT_TITLE = LocalizedText("Review diagnostic export", "مراجعة تصدير التشخيص")
-        val CREATE_EXPORT = LocalizedText("Create export", "إنشاء التصدير")
-        val EXPORT_READY = LocalizedText(
-            "Export is ready for the Android Sharesheet.",
-            "التصدير جاهز لواجهة المشاركة في أندرويد.",
-        )
+        val TROUBLESHOOTING = LocalizedText("Troubleshooting", "حل المشكلات")
+        val SHARE_A_REPORT = LocalizedText("Share a report", "مشاركة تقرير")
+        val REVIEW_EXPORT_TITLE = LocalizedText("Review the report", "مراجعة التقرير")
+        val CREATE_EXPORT = LocalizedText("Create report", "إنشاء التقرير")
+        val EXPORT_READY = LocalizedText("The report is ready to share.", "التقرير جاهز للمشاركة.")
         val SHARE = LocalizedText("Share", "مشاركة")
     }
 }

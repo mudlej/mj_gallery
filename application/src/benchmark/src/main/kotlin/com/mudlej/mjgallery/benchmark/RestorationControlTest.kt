@@ -44,15 +44,22 @@ class RestorationControlTest {
         waitUntilSelected(MEMORIES)
         click(SETTINGS)
         waitFor(SETTINGS)
+        click(GENERAL)
+        waitFor(APP_LANGUAGE)
+        click(APP_LANGUAGE)
+        click(ARABIC)
+        waitForArabicText(ARABIC_GENERAL_TITLE)
+        waitForArabicText(ARABIC_APP_LANGUAGE)
+        waitFor(ARABIC)
+        device.pressBack()
+        waitForArabicText(ARABIC_SETTINGS_TITLE)
         click(APPEARANCE)
-        waitFor(APPEARANCE)
+        waitForArabicText(ARABIC_APPEARANCE_TITLE)
         click(DARK)
         waitUntilSelected(DARK)
         click(FOREST)
         waitUntilSelected(FOREST)
-        click(ARABIC)
-        waitForArabicAppearanceTitle()
-        listOf(ARABIC, DARK, FOREST).forEach(::waitUntilSelected)
+        listOf(DARK, FOREST).forEach(::waitUntilSelected)
 
         device.pressHome()
         assertTrue(
@@ -76,10 +83,15 @@ class RestorationControlTest {
         )
 
         startTarget()
-        waitForArabicAppearanceTitle()
-        listOf(ARABIC, DARK, FOREST).forEach(::waitUntilSelected)
+        waitForArabicText(ARABIC_APPEARANCE_TITLE)
+        listOf(DARK, FOREST).forEach(::waitUntilSelected)
         device.pressBack()
-        waitFor(SETTINGS)
+        waitForArabicText(ARABIC_SETTINGS_TITLE)
+        click(GENERAL)
+        waitForArabicText(ARABIC_APP_LANGUAGE)
+        waitFor(ARABIC)
+        device.pressBack()
+        waitForArabicText(ARABIC_SETTINGS_TITLE)
         device.pressBack()
         waitForRootNavigation()
         waitUntilSelected(MEMORIES)
@@ -106,7 +118,7 @@ class RestorationControlTest {
         do {
             if (device.findObject(By.clazz("android.widget.EditText"))?.text == QUERY &&
                 device.findObject(COMPACT_GRID_SIZE.selector) != null &&
-                device.findObject(DIAGNOSTICS.selector) == null
+                device.findObject(GENERAL.selector) == null
             ) {
                 settled = true
                 break
@@ -115,7 +127,7 @@ class RestorationControlTest {
         } while (android.os.SystemClock.uptimeMillis() < deadline)
         assertTrue("Retained query did not settle its exact input and filtered result", settled)
         assertNotNull("Retained query did not expose its grid result", findWithScrolling(COMPACT_GRID_SIZE))
-        assertTrue("Retained query did not filter Settings", device.findObject(DIAGNOSTICS.selector) == null)
+        assertTrue("Retained query did not filter Settings", device.findObject(GENERAL.selector) == null)
         device.pressHome()
         assertTrue(
             "Seeded target task did not reach the background",
@@ -128,9 +140,9 @@ class RestorationControlTest {
         startTarget()
         waitFor(QUERY_TEXT)
         assertNotNull("Process restoration lost the query result", findWithScrolling(COMPACT_GRID_SIZE))
-        assertTrue("Process restoration lost the Settings query filter", device.findObject(DIAGNOSTICS.selector) == null)
+        assertTrue("Process restoration lost the Settings query filter", device.findObject(GENERAL.selector) == null)
         device.pressBack()
-        waitFor(APPEARANCE)
+        waitFor(GENERAL)
         device.pressBack()
         waitForRootNavigation()
         assertEquals(targetPackage, device.currentPackageName)
@@ -144,9 +156,11 @@ class RestorationControlTest {
         waitForRootNavigation()
         click(SETTINGS)
         waitFor(SETTINGS)
-        click(DIAGNOSTICS)
-        waitFor(RECORDER_HEALTH)
-        click(REVIEW_EXPORT)
+        click(ABOUT)
+        waitFor(ABOUT)
+        click(TROUBLESHOOTING)
+        waitFor(CLEAR_LOG)
+        click(SHARE_A_REPORT)
         waitFor(EXPORT_TITLE)
         click(CREATE_EXPORT)
         waitFor(EXPORT_READY)
@@ -196,10 +210,10 @@ class RestorationControlTest {
         )
     }
 
-    private fun waitForArabicAppearanceTitle() {
+    private fun waitForArabicText(text: String) {
         assertTrue(
-            "Target did not apply its Arabic locale to Appearance chrome",
-            device.wait(Until.hasObject(By.text(ARABIC_APPEARANCE_TITLE)), TIMEOUT_MILLIS),
+            "Target did not apply its Arabic locale to '$text'",
+            device.wait(Until.hasObject(By.text(text)), TIMEOUT_MILLIS),
         )
     }
 
@@ -282,17 +296,20 @@ class RestorationControlTest {
         val SEARCH_SETTINGS = LocalizedText("Search settings", "البحث في الإعدادات")
         val COMPACT_GRID_SIZE = LocalizedText("Compact grid size", "حجم الشبكة المدمجة")
         val QUERY_TEXT = LocalizedText(QUERY, QUERY)
-        val DIAGNOSTICS = LocalizedText("Diagnostics", "التشخيصات")
-        val RECORDER_HEALTH = LocalizedText("Recorder health", "حالة المسجل")
-        val REVIEW_EXPORT = LocalizedText("Review export", "مراجعة التصدير")
-        val EXPORT_TITLE = LocalizedText("Review diagnostic export", "مراجعة تصدير التشخيص")
-        val CREATE_EXPORT = LocalizedText("Create export", "إنشاء التصدير")
-        val EXPORT_READY = LocalizedText(
-            "Export is ready for the Android Sharesheet.",
-            "التصدير جاهز لواجهة المشاركة في Android.",
-        )
+        val GENERAL = LocalizedText("General", "عام")
+        val ABOUT = LocalizedText("About", "حول التطبيق")
+        val TROUBLESHOOTING = LocalizedText("Troubleshooting", "حل المشكلات")
+        val CLEAR_LOG = LocalizedText("Clear log", "مسح السجل")
+        val SHARE_A_REPORT = LocalizedText("Share a report", "مشاركة تقرير")
+        val EXPORT_TITLE = LocalizedText("Review the report", "مراجعة التقرير")
+        val CREATE_EXPORT = LocalizedText("Create report", "إنشاء التقرير")
+        val EXPORT_READY = LocalizedText("The report is ready to share.", "التقرير جاهز للمشاركة.")
         val SHARE = LocalizedText("Share", "مشاركة")
+        val APP_LANGUAGE = LocalizedText("App language", "لغة التطبيق")
         const val ARABIC_APPEARANCE_TITLE = "المظهر"
+        const val ARABIC_GENERAL_TITLE = "عام"
+        const val ARABIC_SETTINGS_TITLE = "الإعدادات"
+        const val ARABIC_APP_LANGUAGE = "لغة التطبيق"
         const val QUERY = "folded"
         val DARK = LocalizedText("Dark", "داكن")
         val FOREST = LocalizedText("Forest", "غابي")

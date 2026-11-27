@@ -9,7 +9,7 @@ import com.mudlej.mjgallery.navigation.DiagnosticsKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
 import com.mudlej.mjgallery.navigation.LicensesKey
 import com.mudlej.mjgallery.navigation.RootKey
-import com.mudlej.mjgallery.navigation.AppearanceKey
+import com.mudlej.mjgallery.navigation.SettingsPageKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -25,7 +25,7 @@ class AppRuntimeIntegrationTest {
             RootKey(RootDestination.MEMORIES) to ProcessRouteCategory.MEMORIES,
             RootKey(RootDestination.TRASH) to ProcessRouteCategory.TRASH,
             SettingsKey to ProcessRouteCategory.SETTINGS,
-            AppearanceKey() to ProcessRouteCategory.SETTINGS,
+            SettingsPageKey() to ProcessRouteCategory.SETTINGS,
             AboutKey to ProcessRouteCategory.ABOUT,
             LicensesKey to ProcessRouteCategory.LICENSES,
             LicenseDetailsKey("license") to ProcessRouteCategory.LICENSES,

@@ -13,6 +13,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -24,10 +25,20 @@ import com.mudlej.mjgallery.design.MjMediaOverlay
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 
+val LocalMediaTypeBadges = staticCompositionLocalOf { true }
+
+internal enum class MediaBadge { VIDEO, GIF }
+
+internal fun MediaTile.badge(enabled: Boolean): MediaBadge? = when {
+    !enabled -> null
+    key.kind == MediaKind.VIDEO -> MediaBadge.VIDEO
+    gif -> MediaBadge.GIF
+    else -> null
+}
+
 @Composable
 internal fun MediaTypeBadge(tile: MediaTile, modifier: Modifier = Modifier) {
-    val video = tile.key.kind == MediaKind.VIDEO
-    if (!video && !tile.gif) return
+    val video = (tile.badge(LocalMediaTypeBadges.current) ?: return) == MediaBadge.VIDEO
     Row(
         modifier = modifier
             .padding(6.dp)

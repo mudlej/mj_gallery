@@ -15,10 +15,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +52,7 @@ import com.mudlej.mjgallery.design.MjSpacing
 import com.mudlej.mjgallery.design.mjGroupPosition
 import com.mudlej.mjgallery.design.mjUnderHeader
 import com.mudlej.mjgallery.design.rememberMjHeaderScroll
+import com.mudlej.mjgallery.domain.navigation.SettingsPage
 
 @Composable
 fun SettingsHubScreen(
@@ -153,12 +158,24 @@ private fun DestinationIcon(destination: SettingsHubDestination, index: Int) {
     }
     MjShapeIcon(
         icon = when (destination) {
-            is SettingsHubDestination.Appearance -> Icons.Rounded.Palette
+            is SettingsHubDestination.Page -> when (destination.page) {
+                SettingsPage.GENERAL -> Icons.Rounded.Tune
+                SettingsPage.APPEARANCE -> Icons.Rounded.Palette
+                SettingsPage.BROWSING -> Icons.Rounded.GridView
+                SettingsPage.VIEWER -> Icons.Rounded.PlayCircle
+                SettingsPage.SHARING -> Icons.Rounded.Share
+            }
             SettingsHubDestination.Diagnostics -> Icons.Rounded.MonitorHeart
             SettingsHubDestination.About -> Icons.Rounded.Info
         },
         shape = when (destination) {
-            is SettingsHubDestination.Appearance -> MjShape.COOKIE9
+            is SettingsHubDestination.Page -> when (destination.page) {
+                SettingsPage.GENERAL -> MjShape.COOKIE6
+                SettingsPage.APPEARANCE -> MjShape.COOKIE9
+                SettingsPage.BROWSING -> MjShape.CLOVER4
+                SettingsPage.VIEWER -> MjShape.COOKIE4
+                SettingsPage.SHARING -> MjShape.COOKIE7
+            }
             SettingsHubDestination.Diagnostics -> MjShape.CLOVER4
             SettingsHubDestination.About -> MjShape.PENTAGON
         },

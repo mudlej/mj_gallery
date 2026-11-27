@@ -121,14 +121,13 @@ class InstalledAppearanceControlTest {
         fixture.activity.recreate()
         shell.normalizeEnglish()
         probe.selectAppearance("Light", "Violet")
-        shell.openSettings()
-        ui.clickText("Diagnostics")
-        val lightFact = ui.waitForText("Recorder health").visibleBounds
-        val lightTitle = ui.waitForNonSelectableTitle("Diagnostics").visibleBounds
+        shell.openTroubleshooting()
+        val lightFact = ui.waitForText("Technical details").visibleBounds
+        val lightTitle = ui.waitForNonSelectableTitle("Troubleshooting").visibleBounds
         val lightScreenshot = ui.automation.takeScreenshot()
-            ?: throw AssertionError("Platform screenshot capture failed for light Diagnostics")
+            ?: throw AssertionError("Platform screenshot capture failed for light Troubleshooting")
         try {
-            probe.assertRenderedContrast("Recorder health", "Light/Violet Diagnostics", lightFact, lightScreenshot)
+            probe.assertRenderedContrast("Technical details", "Light/Violet Troubleshooting", lightFact, lightScreenshot)
             probe.assertColorNear("Standard light top app bar",
                 probe.namedAppearanceRoles("Violet", false).surface,
                 probe.averageInteriorColor(lightScreenshot, Point(ui.device.displayWidth * 3 / 4, lightTitle.centerY())),
@@ -137,18 +136,20 @@ class InstalledAppearanceControlTest {
             lightScreenshot.recycle()
         }
         ui.device.pressBack()
+        ui.waitForText("MJ Gallery (Debug)")
+        ui.device.pressBack()
         ui.waitForText("Settings")
         shell.openAppearanceFromSettingsHub()
         shell.selectSetting("Dark")
         ui.device.pressBack()
         ui.waitForText("Settings")
-        ui.clickText("Diagnostics")
-        val darkFact = ui.waitForText("Recorder health").visibleBounds
-        val darkTitle = ui.waitForNonSelectableTitle("Diagnostics").visibleBounds
+        shell.openTroubleshootingFromSettingsHub()
+        val darkFact = ui.waitForText("Technical details").visibleBounds
+        val darkTitle = ui.waitForNonSelectableTitle("Troubleshooting").visibleBounds
         val darkScreenshot = ui.automation.takeScreenshot()
-            ?: throw AssertionError("Platform screenshot capture failed for dark Diagnostics")
+            ?: throw AssertionError("Platform screenshot capture failed for dark Troubleshooting")
         try {
-            probe.assertRenderedContrast("Recorder health", "Dark/Violet Diagnostics", darkFact, darkScreenshot)
+            probe.assertRenderedContrast("Technical details", "Dark/Violet Troubleshooting", darkFact, darkScreenshot)
             probe.assertColorNear("Standard dark top app bar",
                 probe.namedAppearanceRoles("Violet", true).surface,
                 probe.averageInteriorColor(darkScreenshot, Point(ui.device.displayWidth * 3 / 4, darkTitle.centerY())),
@@ -175,7 +176,7 @@ class InstalledAppearanceControlTest {
         fixture.activity.recreate()
         shell.normalizeEnglish()
         shell.openAppearanceSettings()
-        val anchors = listOf("App language", "Appearance", "Theme", "Color palette")
+        val anchors = listOf("Appearance", "Theme", "Use the system, light, or dark theme.", "Color palette")
         val baseline = probe.settingsGeometry(anchors)
             ?: throw AssertionError("Settings geometry anchors were not simultaneously visible")
         fun assertStableUpdate(target: String) {

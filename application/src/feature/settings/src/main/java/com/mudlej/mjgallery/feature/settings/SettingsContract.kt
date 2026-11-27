@@ -2,10 +2,14 @@ package com.mudlej.mjgallery.feature.settings
 
 import androidx.compose.runtime.Immutable
 import com.mudlej.mjgallery.diagnostics.DiagnosticExportReview
-import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
+import com.mudlej.mjgallery.domain.navigation.SettingTarget
+import com.mudlej.mjgallery.domain.navigation.SettingsPage
+import com.mudlej.mjgallery.preferences.AppChoice
 import com.mudlej.mjgallery.preferences.AppLocale
 import com.mudlej.mjgallery.preferences.AppPalette
 import com.mudlej.mjgallery.preferences.AppTheme
+import com.mudlej.mjgallery.preferences.AppToggle
+import com.mudlej.mjgallery.preferences.CollectionLayout
 import com.mudlej.mjgallery.preferences.MediaGridDensity
 import com.mudlej.mjgallery.preferences.MediaGridSurface
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
@@ -14,8 +18,9 @@ import com.mudlej.mjgallery.preferences.TimelineGridProfile
 @Immutable
 sealed interface SettingsHubDestination {
     @Immutable
-    data class Appearance(
-        val target: AppearanceTarget? = null,
+    data class Page(
+        val page: SettingsPage,
+        val target: SettingTarget? = null,
     ) : SettingsHubDestination
 
     data object About : SettingsHubDestination
@@ -34,8 +39,9 @@ data class SettingsHubCallbacks(
 data class SettingsHubState(val query: String = "")
 
 @Immutable
-data class AppearanceState(
-    val target: AppearanceTarget?,
+data class SettingsPageState(
+    val page: SettingsPage,
+    val target: SettingTarget?,
     val locale: AppLocale,
     val theme: AppTheme,
     val palette: AppPalette,
@@ -49,13 +55,18 @@ data class AppearanceState(
     val confirmTrash: Boolean = true,
     val askHowToShare: Boolean = true,
     val cleanSharedVideos: Boolean = false,
+    val albumsLayout: CollectionLayout = CollectionLayout.GRID,
+    val albumsGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
+    val expandedAlbumsGridDensity: MediaGridDensity = MediaGridDensity.AUTOMATIC,
+    val toggles: Map<AppToggle, Boolean> = emptyMap(),
+    val choices: Map<AppChoice, Enum<*>> = emptyMap(),
     val loading: Boolean = false,
     val updateInProgress: Boolean = false,
     val failureMessage: String? = null,
 )
 
 @Immutable
-data class AppearanceCallbacks(
+data class SettingsPageCallbacks(
     val onBack: () -> Unit,
     val onSelectLocale: (AppLocale) -> Unit,
     val onSelectTheme: (AppTheme) -> Unit,
@@ -67,6 +78,9 @@ data class AppearanceCallbacks(
     val onSetConfirmTrash: (Boolean) -> Unit = {},
     val onSetAskHowToShare: (Boolean) -> Unit = {},
     val onSetCleanSharedVideos: (Boolean) -> Unit = {},
+    val onSelectAlbumsLayout: (CollectionLayout) -> Unit = {},
+    val onSetToggle: (AppToggle, Boolean) -> Unit = { _, _ -> },
+    val onSelectChoice: (AppChoice, Enum<*>) -> Unit = { _, _ -> },
     val onRetry: () -> Unit = {},
 )
 @Immutable
@@ -74,13 +88,26 @@ data class AboutState(
     val appName: String,
     val versionName: String,
     val buildIdentifier: String,
+    val linkFailure: AboutLink? = null,
 )
+
+enum class AboutLink(val address: String) {
+    LICENSE("https://github.com/mudlej/mj_gallery/blob/main/LICENSE"),
+    SOURCE_CODE("https://github.com/mudlej/mj_gallery"),
+    ISSUES("https://github.com/mudlej/mj_gallery/issues"),
+    WEBSITE("https://mudlej.com"),
+    EMAIL("mailto:mudlej@proton.me"),
+    GITLAB("https://gitlab.com/mudlej"),
+    GITHUB("https://github.com/mudlej"),
+}
 
 @Immutable
 data class AboutCallbacks(
     val onBack: () -> Unit,
     val onOpenLicenses: () -> Unit,
     val onOpenDiagnostics: () -> Unit,
+    val onOpenLink: (AboutLink) -> Unit = {},
+    val onCopyVersion: () -> Unit = {},
 )
 
 sealed interface LicensesContent {

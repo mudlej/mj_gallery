@@ -8,10 +8,12 @@ import com.mudlej.mjgallery.media.AnimatedMediaEngineFactory
 import com.mudlej.mjgallery.media.VideoSessionEngine
 import com.mudlej.mjgallery.media.VideoSessionEngineFactory
 import com.mudlej.mjgallery.media.mayAnimate
+import com.mudlej.mjgallery.preferences.VideoStart
 
 internal class ViewerPlaybackSession(
     private val videoFactory: VideoSessionEngineFactory,
     private val animatedFactory: AnimatedMediaEngineFactory,
+    private val settings: () -> ViewerSettings = { ViewerSettings() },
 ) {
     var video: VideoSessionEngine? = null
         private set
@@ -23,11 +25,17 @@ internal class ViewerPlaybackSession(
     private var resumeAfterRecreation = false
     private var resumeAfterSwipe = false
     private var selectedVideo: MediaKey? = null
+    private var autoplayDue = false
+    private var muteChosen = false
 
     fun select(source: MediaTile?) {
         if (closed) return
         val videoSource = source?.takeIf { it.key.kind == MediaKind.VIDEO }
-        if (videoSource?.key != selectedVideo) resumeAfterSwipe = false
+        val opened = videoSource != null && videoSource.key != selectedVideo
+        if (videoSource?.key != selectedVideo) {
+            resumeAfterSwipe = false
+            autoplayDue = false
+        }
         selectedVideo = videoSource?.key
         if (videoSource == null) {
             playingBeforeBackground = false
@@ -35,13 +43,39 @@ internal class ViewerPlaybackSession(
         }
         val animatedSource = source?.takeIf { it.mayAnimate() }
         if (videoSource != null && video == null) {
-            video = videoFactory.create().also { it.setForeground(foreground) }
+            video = videoFactory.create().also {
+                it.setResumePolicy(settings().videoResume)
+                it.setForeground(foreground)
+            }
         }
         if (animatedSource != null && animated == null) {
-            animated = animatedFactory.create().also { it.setForeground(foreground) }
+            animated = animatedFactory.create().also {
+                it.setAutoplay(settings().animatedAutoplay)
+                it.setDoubleTapZoom(settings().doubleTapZoom)
+                it.setForeground(foreground)
+            }
         }
         video?.select(videoSource)
         animated?.select(animatedSource)
+        val start = settings().videoStart
+        if (opened && start != VideoStart.TAP) {
+            if (!muteChosen) video?.setMuted(start == VideoStart.AUTOPLAY_MUTED)
+            autoplayDue = true
+            autoplayIfDue()
+        }
+    }
+
+    fun toggleMute() {
+        if (closed) return
+        muteChosen = true
+        video?.toggleMute()
+    }
+
+    private fun autoplayIfDue() {
+        val engine = video ?: return
+        if (!autoplayDue || !foreground) return
+        autoplayDue = false
+        if (engine.state.value.let { !it.playing && !it.playWhenReady && !it.ended && !it.failed }) engine.togglePlayback()
     }
 
     fun setForeground(active: Boolean, swiping: Boolean = false) {
@@ -58,7 +92,10 @@ internal class ViewerPlaybackSession(
             resumeAfterRecreation = false
             resumeAfterSwipe = false
             playingBeforeBackground = false
-            if (resume && video?.state?.value?.let { !it.playing && !it.ended && !it.failed } == true) video?.togglePlayback()
+            if (resume) {
+                autoplayDue = false
+                if (video?.state?.value?.let { !it.playing && !it.ended && !it.failed } == true) video?.togglePlayback()
+            } else autoplayIfDue()
         }
     }
 
@@ -73,6 +110,7 @@ internal class ViewerPlaybackSession(
         playingBeforeBackground = false
         resumeAfterRecreation = false
         resumeAfterSwipe = false
+        autoplayDue = false
         video?.pause()
         animated?.pause()
     }

@@ -77,6 +77,7 @@ class ViewerActivity : AppCompatActivity() {
     @Inject lateinit var eligibility: com.mudlej.mjgallery.feature.editor.EditorEligibility
     @Inject lateinit var preferenceStore: PreferenceStore
     private var palette by mutableStateOf(MjPalette.DYNAMIC)
+    private var chromeVisible = true
     private var handoff: ViewerFrame? = null
     private var firstDraw: ViewTreeObserver.OnPreDrawListener? = null
     private var presented: Pair<ViewerState, ViewerStillState>? = null
@@ -129,6 +130,7 @@ class ViewerActivity : AppCompatActivity() {
             val loaded = preferenceStore.state.first { it !is PreferenceLoadState.Loading }
             if (loaded is PreferenceLoadState.Ready) palette = loaded.preferences.palette.toMjPalette()
         }
+        lifecycleScope.launch { model.settings.collect { chrome(chromeVisible) } }
         setContent {
             MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = palette) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
@@ -207,12 +209,14 @@ class ViewerActivity : AppCompatActivity() {
     }
 
     private fun chrome(visible: Boolean) {
+        chromeVisible = visible
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
             show(WindowInsetsCompat.Type.navigationBars())
-            if (visible) show(WindowInsetsCompat.Type.statusBars()) else hide(WindowInsetsCompat.Type.statusBars())
+            if (model.settings.value.statusBarVisible(visible)) show(WindowInsetsCompat.Type.statusBars())
+            else hide(WindowInsetsCompat.Type.statusBars())
         }
     }
 

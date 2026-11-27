@@ -1,13 +1,13 @@
 package com.mudlej.mjgallery.integration
 
 import com.mudlej.mjgallery.diagnostics.ProcessRouteCategory
-import com.mudlej.mjgallery.domain.navigation.AppearanceTarget
+import com.mudlej.mjgallery.domain.navigation.SettingTarget
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.AlbumKey
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.navigation.RootKey
-import com.mudlej.mjgallery.navigation.AppearanceKey
+import com.mudlej.mjgallery.navigation.SettingsPageKey
 import com.mudlej.mjgallery.navigation.SettingsKey
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -18,8 +18,8 @@ import org.junit.jupiter.api.Test
 class SettingsKeyRoutingTest {
     @Test
     fun `settings hub and appearance targets survive navigation state restoration`() {
-        val keys: List<AppNavKey> = listOf(SettingsKey, AppearanceKey()) +
-            AppearanceTarget.entries.map(::AppearanceKey)
+        val keys: List<AppNavKey> = listOf(SettingsKey, SettingsPageKey()) +
+            SettingTarget.entries.map(::SettingsPageKey)
 
         keys.forEach { key ->
             val restored = Json.decodeFromString<AppNavKey>(Json.encodeToString(key))
@@ -29,8 +29,8 @@ class SettingsKeyRoutingTest {
 
     @Test
     fun `settings hub and appearance targets remain settings process routes`() {
-        val keys: List<AppNavKey> = listOf(SettingsKey, AppearanceKey()) +
-            AppearanceTarget.entries.map(::AppearanceKey)
+        val keys: List<AppNavKey> = listOf(SettingsKey, SettingsPageKey()) +
+            SettingTarget.entries.map(::SettingsPageKey)
 
         keys.forEach { key ->
             assertEquals(

@@ -20,6 +20,8 @@ import com.mudlej.mjgallery.preferences.AppLocale
 import com.mudlej.mjgallery.preferences.AppLocaleAdapter
 import com.mudlej.mjgallery.preferences.AppPalette
 import com.mudlej.mjgallery.preferences.AppPreferences
+import com.mudlej.mjgallery.preferences.AppToggle
+import com.mudlej.mjgallery.preferences.AppChoice
 import com.mudlej.mjgallery.preferences.AppTheme
 import com.mudlej.mjgallery.preferences.CollectionLayout
 import com.mudlej.mjgallery.preferences.MediaGridDensity
@@ -71,7 +73,7 @@ class SettingsWorkflowViewModelTest {
             val store = FakePreferenceStore()
             val firstWrite = CompletableDeferred<Either<PreferenceUpdateFailure, Unit>>()
             store.nextWrite = firstWrite
-            val model = AppearanceViewModel(store, FakeLocaleAdapter())
+            val model = SettingsPageViewModel(store, FakeLocaleAdapter())
             runCurrent()
 
             model.selectTheme(AppTheme.DARK)
@@ -94,7 +96,7 @@ class SettingsWorkflowViewModelTest {
     @Test
     fun `the trash confirmation switch writes its own preference`() = runTest(main.dispatcher.scheduler) {
         val store = FakePreferenceStore()
-        val model = AppearanceViewModel(store, FakeLocaleAdapter())
+        val model = SettingsPageViewModel(store, FakeLocaleAdapter())
         runCurrent()
 
         model.setConfirmTrash(false)
@@ -108,7 +110,7 @@ class SettingsWorkflowViewModelTest {
     @Test
     fun `the video metadata switch writes its own preference`() = runTest(main.dispatcher.scheduler) {
         val store = FakePreferenceStore()
-        val model = AppearanceViewModel(store, FakeLocaleAdapter())
+        val model = SettingsPageViewModel(store, FakeLocaleAdapter())
         runCurrent()
 
         model.setCleanSharedVideos(true)
@@ -122,7 +124,7 @@ class SettingsWorkflowViewModelTest {
     @Test
     fun `turning on ask how to share clears a remembered choice and cannot turn it off`() = runTest(main.dispatcher.scheduler) {
         val store = FakePreferenceStore()
-        val model = AppearanceViewModel(store, FakeLocaleAdapter())
+        val model = SettingsPageViewModel(store, FakeLocaleAdapter())
         runCurrent()
 
         model.setAskHowToShare(true)
@@ -145,7 +147,7 @@ class SettingsWorkflowViewModelTest {
         val effects = mutableListOf<String>()
         val store = FakePreferenceStore(effects)
         val adapter = FakeLocaleAdapter(effects)
-        val model = AppearanceViewModel(store, adapter)
+        val model = SettingsPageViewModel(store, adapter)
         runCurrent()
 
         model.selectLocale(AppLocale.ARABIC)
@@ -158,7 +160,7 @@ class SettingsWorkflowViewModelTest {
     fun `appearance routes media density choices to their independent surface and width profile`() =
         runTest(main.dispatcher.scheduler) {
             val store = FakePreferenceStore()
-            val model = AppearanceViewModel(store, FakeLocaleAdapter())
+            val model = SettingsPageViewModel(store, FakeLocaleAdapter())
             runCurrent()
 
             model.selectMediaGrid(
@@ -183,7 +185,7 @@ class SettingsWorkflowViewModelTest {
     fun `appearance never exposes defaults as current after a preference read failure`() =
         runTest(main.dispatcher.scheduler) {
             val store = FakePreferenceStore()
-            val model = AppearanceViewModel(store, FakeLocaleAdapter())
+            val model = SettingsPageViewModel(store, FakeLocaleAdapter())
             runCurrent()
 
             store.emit(
@@ -363,6 +365,16 @@ class SettingsWorkflowViewModelTest {
 
         override suspend fun updateCleanSharedVideos(enabled: Boolean): Either<PreferenceUpdateFailure, Unit> {
             calls += "clean-videos:$enabled"
+            return nextWrite.await()
+        }
+
+        override suspend fun updateToggle(toggle: AppToggle, enabled: Boolean): Either<PreferenceUpdateFailure, Unit> {
+            calls += "toggle:${toggle.name}:$enabled"
+            return nextWrite.await()
+        }
+
+        override suspend fun updateChoice(choice: AppChoice, value: Enum<*>): Either<PreferenceUpdateFailure, Unit> {
+            calls += "choice:${choice.name}:${value.name}"
             return nextWrite.await()
         }
 
