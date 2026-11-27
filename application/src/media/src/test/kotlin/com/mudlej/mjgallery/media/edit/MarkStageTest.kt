@@ -167,6 +167,7 @@ class MarkStageTest {
         is LineMark -> mark.copy(start = ImagePoint(mark.start.x * s, mark.start.y * s), end = ImagePoint(mark.end.x * s, mark.end.y * s))
         is ShapeMark -> mark.copy(frame = ImageRect(mark.frame.left * s, mark.frame.top * s, mark.frame.right * s, mark.frame.bottom * s))
         is TextMark -> mark.copy(center = ImagePoint(mark.center.x * s, mark.center.y * s))
+        is PictureMark -> mark.copy(frame = ImageRect(mark.frame.left * s, mark.frame.top * s, mark.frame.right * s, mark.frame.bottom * s))
     }
 
     @Test fun `text drawn in tiles of any height equals the text drawn in one piece`() {

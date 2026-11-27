@@ -21,6 +21,7 @@ gif = "1.2.32"
 exifinterface = "1.4.2"
 heifwriter = "1.2.0"
 appcompat = "1.7.1"
+emoji2 = "1.7.0"
 core = "1.18.0"
 benchmark = "1.4.1"
 serialization = "1.10.0"
@@ -33,6 +34,7 @@ uiautomator = "2.3.0"
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
+androidx-emoji2-emojipicker = { module = "androidx.emoji2:emoji2-emojipicker", version.ref = "emoji2" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
 androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
 androidx-lifecycle-viewmodel-navigation3 = { module = "androidx.lifecycle:lifecycle-viewmodel-navigation3", version.ref = "lifecycle" }

@@ -76,5 +76,7 @@ internal class AndroidStillEditEngine @Inject constructor(
 internal abstract class StillEditModule {
     @Binds abstract fun bindStillEditEngine(engine: AndroidStillEditEngine): StillEditEngine
 
+    @Binds abstract fun bindPictureImport(import: AndroidPictureImport): PictureImport
+
     @BindsOptionalOf abstract fun markFonts(): MarkFonts
 }

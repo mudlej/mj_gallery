@@ -63,9 +63,13 @@ internal class StillRender(
             if (warp != null && !warp.edges.all { plane -> corners(crop).all { plane.slack(it.x, it.y) >= -QUAD_TOLERANCE } }) {
                 throw Refusal(EditFailure.UNSUPPORTED)
             }
+            val pictures = PicturePolicy.renderBytes(recipe)
+            if (pictures > 0) admit(pictures, 0L)
             val marks = markSource.library(MarkInk.of(header.colorSpace)).of(recipe)
             if (marks != null && marks.missing.isNotEmpty()) throw Refusal(EditFailure.UNREADABLE)
-            val pipeline = StillPipeline(recipe, geometry.picture(header.width, header.height), inputs = StageInputs(marks))
+            val strokes = HideStrokeLibrary(markSource.contents).of(recipe)
+            if (strokes != null && strokes.missing) throw Refusal(EditFailure.UNREADABLE)
+            val pipeline = StillPipeline(recipe, geometry.picture(header.width, header.height), inputs = StageInputs(marks, strokes))
             val sweep = StillSweep(pipeline, crop, geometry)
             val read = if (regions != null) {
                 val decoder = StillTilePlanner.decoderMemory(container, format.lossless, sourcePixels)
@@ -89,7 +93,8 @@ internal class StillRender(
                 UltraHdrMaps.prepare(resolver, uri, header.width, header.height)
             } else null
             val mapMemory = if (Build.VERSION.SDK_INT >= 34 && map != null) mapMemory(map, header, recipe) else 0L
-            admit(stillExportMemory(outputPixels, output, read, pipeline.memory, maxOf(size.width, size.height), taps) + mapMemory, outputPixels)
+            admit(stillExportMemory(outputPixels, output, read, pipeline.memory, maxOf(size.width, size.height), taps) + mapMemory -
+                PicturePolicy.heldBytes(recipe), outputPixels)
             val source: StillTiles = regions ?: WholeTiles(StillDecoder.decode(resolver, uri) { width, height ->
                 if (width != header.width || height != header.height) throw Refusal(EditFailure.SOURCE_CHANGED)
             }).also { whole = it }
@@ -102,7 +107,7 @@ internal class StillRender(
                 whole = null
             }
             try {
-                val carried = if (Build.VERSION.SDK_INT >= 34 && map != null) carry(uri, map, header, recipe, out, marks) else null
+                val carried = if (Build.VERSION.SDK_INT >= 34 && map != null) carry(uri, map, header, recipe, out, marks, strokes) else null
                 StillDecoder.relabel(out, source.colorSpace)
                 currentCoroutineContext().ensureActive()
                 encode(out)
@@ -126,13 +131,14 @@ internal class StillRender(
     }
 
     @RequiresApi(34)
-    private fun carry(uri: Uri, map: GainMapSource, header: StillHeader, recipe: EditRecipe, out: Bitmap, marks: MarkSet?): CarriedGainMap {
+    private fun carry(uri: Uri, map: GainMapSource, header: StillHeader, recipe: EditRecipe, out: Bitmap, marks: MarkSet?,
+        strokes: HideStrokes?): CarriedGainMap {
         val source = UltraHdrMaps.read(resolver, uri, map) ?: throw Refusal(EditFailure.UNREADABLE)
         if (marks != null) MarkGainMap.neutralise(source, PixelSize(header.width, header.height), recipe, marks, gainNeutral(map.metadata, source.channels))
         val plane = GainMapResampler.carry(source, header.width, header.height, recipe.crop, recipe.orientation,
             PictureWarp.of(recipe.warp, header.width, header.height))
         if (recipe.hides.isNotEmpty()) NeutralGainMap.apply(plane, PixelSize(out.width, out.height), NeutralGainMap.value(plane, map.metadata),
-            HideCovers.of(recipe, PixelSize(header.width, header.height)))
+            HideCovers.of(recipe, PixelSize(header.width, header.height), strokes))
         UltraHdrMaps.attach(out, plane, map.metadata)
         return CarriedGainMap(plane, UltraHdrMaps.describe(map.metadata))
     }

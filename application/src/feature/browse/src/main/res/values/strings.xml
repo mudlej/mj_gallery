@@ -156,4 +156,6 @@
         <item quantity="one">1 result</item>
         <item quantity="other">%1$s results</item>
     </plurals>
+    <string name="browse_pick_close">Close</string>
+    <string name="browse_choose_item">Choose item</string>
 </resources>

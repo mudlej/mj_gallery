@@ -184,4 +184,6 @@
         <item quantity="many">%1$s نتيجة</item>
         <item quantity="other">%1$s نتيجة</item>
     </plurals>
+    <string name="browse_pick_close">إغلاق</string>
+    <string name="browse_choose_item">اختيار العنصر</string>
 </resources>

@@ -170,7 +170,7 @@ class AnimatedEditorScreenTest {
         listOf("Save as copy", "Replace original", "Cancel").forEach {
             compose.onNode(hasText(it) and hasAnyAncestor(hasTestTag("editor-commit-sheet"))).assertIsDisplayed()
         }
-        compose.onNodeWithText("Some frames need more colours than one GIF frame can hold, so their colours are reduced slightly.")
+        compose.onNodeWithText("Some frames need more colors than one GIF frame can hold, so their colors are reduced slightly.")
             .assertIsDisplayed()
         compose.onNodeWithText("Comments, text and app data stored in this GIF are not kept.").assertIsDisplayed()
         compose.onAllNodes(hasTestTag("editor-save-copy-detail")).assertCountEquals(0)

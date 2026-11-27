@@ -26,6 +26,7 @@ class EditStateFormatTest {
             HideArea(1, EditShape.RECTANGLE, frame, HideStyle.REDACT, 0, 0x7f102030),
             HideArea(Long.MAX_VALUE, EditShape.ELLIPSE, ImageRect(-5f, -5f, 0f, 0f), HideStyle.PIXELATE, 40),
             HideArea(-3, EditShape.RECTANGLE, frame, HideStyle.BLUR, 100, -1),
+            HideArea(4, EditShape.STROKE, frame, HideStyle.BLUR, 30, points = other, width = 0.06f),
         ),
         marks = listOf(
             StrokeMark(10, false, hash, frame, 0.01f, -16776961),
@@ -36,6 +37,8 @@ class EditStateFormatTest {
             ShapeMark(15, EditShape.ELLIPSE, frame, 0.04f, 6),
             TextMark(16, hash, ImagePoint(500f, 600f), 0.08f, 7, "rubik", TextLook.OUTLINE, MarkTextAlign.END, EditOrientation(1, true)),
             TextMark(17, other, ImagePoint(1f, 1f), 1f, 8, "عربي", TextLook.PLATE, MarkTextAlign.START),
+            PictureMark(18, hash, frame, PixelSize(2048, 1), EditOrientation(3, true)),
+            PictureMark(19, other, ImageRect(-9f, -9f, 0f, 0f), PixelSize(1, 2048)),
         ),
         patches = listOf(ErasePatch(20, EditCrop(0, 0, 64, 32), hash), ErasePatch(21, EditCrop(5, 6, 7, 8), other)),
     )
@@ -115,6 +118,52 @@ class EditStateFormatTest {
             EditRecipe(crop, marks = listOf(ShapeMark(1, EditShape.RECTANGLE, frame, 1f, 0), LineMark(1, true, ImagePoint(0f, 0f), ImagePoint(1f, 1f), 1f, 0))),
             EditRecipe(crop, patches = listOf(ErasePatch(1, EditCrop(5, 5, 5, 9), hash))),
         ).forEach { assertNull(roundTrip(it), it.toString()) }
+    }
+
+    @Test fun `a hide area saved before brush strokes reads as it was, and a stroke needs its points and width`() {
+        fun hides(vararg items: ByteArray) = sections(EditStateTags.CORE to core(), EditStateTags.HIDES to bytes {
+            writeInt(items.size)
+            items.forEach { writeInt(it.size); write(it) }
+        })
+        fun item(shape: Int, tail: DataOutputStream.() -> Unit = {}) = bytes {
+            writeLong(7); writeByte(shape); writeFloat(1f); writeFloat(2f); writeFloat(30f); writeFloat(40f)
+            writeByte(HideStyle.PIXELATE.ordinal); writeInt(55); writeInt(-1)
+            tail()
+        }
+        val box = ImageRect(1f, 2f, 30f, 40f)
+        assertEquals(listOf(HideArea(7, EditShape.ELLIPSE, box, HideStyle.PIXELATE, 55, -1)), EditStateFormat.decode(hides(item(1)))?.recipe?.hides)
+        val old = EditRecipe(crop, hides = listOf(HideArea(7, EditShape.ELLIPSE, box, HideStyle.PIXELATE, 55, -1)))
+        assertArrayEquals(hides(item(1)), EditStateFormat.encode(old))
+        val stroke = item(2) { write(ByteArray(32) { 0xff.toByte() }); writeFloat(0.06f) }
+        assertEquals(listOf(HideArea(7, EditShape.STROKE, box, HideStyle.PIXELATE, 55, -1, other, 0.06f)),
+            EditStateFormat.decode(hides(stroke))?.recipe?.hides)
+        assertNull(EditStateFormat.decode(hides(item(2))))
+        assertNull(EditStateFormat.decode(hides(item(2) { write(ByteArray(32)); writeFloat(0f) })))
+        assertNull(EditStateFormat.decode(hides(item(2) { write(ByteArray(32)) })))
+    }
+
+    @Test fun `a picture is kind 7 after the kinds saved before it, which read as they did, and its pixel size is bounded`() {
+        assertEquals(listOf("PEN", "HIGHLIGHTER", "LINE", "ARROW", "RECTANGLE", "ELLIPSE", "TEXT", "PICTURE"), MarkKind.entries.map { it.name })
+        fun marks(vararg items: ByteArray) = sections(EditStateTags.CORE to core(), EditStateTags.MARKS to bytes {
+            writeInt(items.size)
+            items.forEach { writeInt(it.size); write(it) }
+        })
+        val shape = bytes { writeLong(3); writeByte(4); writeInt(5); writeFloat(1f); writeFloat(2f); writeFloat(30f); writeFloat(40f); writeFloat(0.5f) }
+        val box = ImageRect(1f, 2f, 30f, 40f)
+        assertEquals(listOf(ShapeMark(3, EditShape.RECTANGLE, box, 0.5f, 5)), EditStateFormat.decode(marks(shape))?.recipe?.marks)
+        assertArrayEquals(marks(shape), EditStateFormat.encode(EditRecipe(crop, marks = listOf(ShapeMark(3, EditShape.RECTANGLE, box, 0.5f, 5)))))
+        fun picture(width: Int, height: Int, turns: Int = 1) = bytes {
+            writeLong(9); writeByte(7); writeInt(OPAQUE_BLACK); write(ByteArray(32) { 0xff.toByte() })
+            writeFloat(1f); writeFloat(2f); writeFloat(30f); writeFloat(40f); writeInt(width); writeInt(height); writeByte(turns); writeByte(1)
+        }
+        val mark = PictureMark(9, other, box, PixelSize(640, 480), EditOrientation(1, true))
+        assertEquals(listOf(mark), EditStateFormat.decode(marks(picture(640, 480)))?.recipe?.marks)
+        assertArrayEquals(marks(shape, picture(640, 480)),
+            EditStateFormat.encode(EditRecipe(crop, marks = listOf(ShapeMark(3, EditShape.RECTANGLE, box, 0.5f, 5), mark))))
+        assertNull(EditStateFormat.decode(marks(picture(0, 480))))
+        assertNull(EditStateFormat.decode(marks(picture(640, PicturePolicy.MAX_SIDE + 1))))
+        assertNull(EditStateFormat.decode(marks(picture(640, 480, turns = 4))))
+        assertNull(EditStateFormat.decode(marks(bytes { writeLong(9); writeByte(8); writeInt(0) })))
     }
 
     @Test fun `an unknown enum code is refused rather than guessed`() {

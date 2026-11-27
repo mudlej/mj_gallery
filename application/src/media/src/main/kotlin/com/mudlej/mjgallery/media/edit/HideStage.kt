@@ -6,9 +6,11 @@ import kotlin.math.min
 internal object HideStage : PictureStageFactory {
     override val slot = PictureSlot.HIDES
 
-    override fun create(recipe: EditRecipe, picture: PixelSize): PictureStage? {
+    override fun create(recipe: EditRecipe, picture: PixelSize): PictureStage? = create(recipe, picture, StageInputs.NONE)
+
+    override fun create(recipe: EditRecipe, picture: PixelSize, inputs: StageInputs): PictureStage? {
         if (recipe.hides.isEmpty()) return null
-        val layout = HideLayout(recipe.hides, picture, PictureWarp.of(recipe.warp, picture.width, picture.height))
+        val layout = HideLayout(recipe.hides, picture, PictureWarp.of(recipe.warp, picture.width, picture.height), inputs.strokes)
         if (layout.places.all { it.empty }) return null
         return if (layout.places.any { !it.empty && it.area.style != HideStyle.REDACT }) Averaged(layout, picture) else Painted(layout)
     }

@@ -47,7 +47,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.mudlej.mjgallery.design.MjTooltip
 import com.mudlej.mjgallery.design.ltrIsolated
 import java.text.NumberFormat
 

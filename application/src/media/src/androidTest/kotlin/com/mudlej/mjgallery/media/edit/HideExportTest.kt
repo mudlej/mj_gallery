@@ -103,6 +103,56 @@ class HideExportTest {
         assertTrue(written.containsAll(listOf(StillOutput.PNG, StillOutput.JPEG, StillOutput.WEBP_LOSSY, StillOutput.WEBP_LOSSLESS)))
     }
 
+    private val items = HashMap<ContentHash, ByteArray>()
+    private val contents = EditContents { items[it] }
+
+    private fun brushed(id: Long, style: HideStyle, points: List<ImagePoint>, color: Int = OPAQUE_BLACK): HideArea {
+        val bytes = StrokePoints.encode(points)
+        val hash = ContentHash(java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
+        items[hash] = bytes
+        return HideArea(id, EditShape.STROKE, StrokePoints.bounds(points), style, 10, color, hash, 0.06f)
+    }
+
+    @Test fun aBrushedRedactIsItsColourInTheSavedFileAndAnUnreadableStrokeRefusesTheExport() = runBlocking {
+        val path = listOf(ImagePoint(200f, 200f), ImagePoint(700f, 260f), ImagePoint(900f, 800f), ImagePoint(400f, 950f), ImagePoint(1300f, 1000f))
+        val brush = recipe.copy(hides = listOf(brushed(1, HideStyle.REDACT, path, color = -1),
+            brushed(2, HideStyle.BLUR, path.map { ImagePoint(1500f - it.x, it.y) }), area(3, HideStyle.REDACT, 1000f, 100f, 1300f, 300f)))
+        val strokes = checkNotNull(HideStrokeLibrary(contents).of(brush))
+        val size = EditGeometry.displaySize(brush.crop.width, brush.crop.height, brush.orientation)
+        for (output in listOf(StillOutput.PNG, StillOutput.JPEG, StillOutput.WEBP_LOSSY)) {
+            val file = checkNotNull(sourceFile(output))
+            val staged = core.export(fixtures.uri(file), null, brush, contents = contents).value()
+            val values = decoded(staged.file)
+            val targets = HideTargets(brush, source, HideCheck.tolerance(output), strokes = strokes)
+            targets.judge(EditCrop(0, 0, size.width, size.height), values)
+            val result = targets.result()
+            log("brushed $output checked ${result.checked} largest ${result.largest} margin ${targets.areas.map { it.margin }}")
+            assertTrue("$output ${result.checked} ${result.largest}", result.passed && result.checked.all { it > 10_000 })
+            if (output == StillOutput.PNG) {
+                val exact = HideTargets(brush, source, HideTolerance(0, 0), strokes = strokes)
+                exact.judge(EditCrop(0, 0, size.width, size.height), values)
+                assertEquals(0, exact.result().largest)
+                val layout = HideLayout.of(brush, source, strokes)
+                var redacted = 0L
+                for (y in 0 until size.height) for (x in 0 until size.width) {
+                    val p = EditGeometry.toSource(x + 0.5, y + 0.5, brush.crop.width, brush.crop.height, brush.orientation)
+                    val top = layout.top(p.x + brush.crop.left, p.y + brush.crop.top)
+                    if (top >= 0 && layout.places[top].area.style == HideStyle.REDACT) redacted++
+                }
+                assertEquals("every redacted pixel is judged", redacted, exact.result().checked.sum())
+            }
+            val plain = core.export(fixtures.uri(file), null, brush.copy(hides = brush.hides.drop(1)), contents = contents).value()
+            val refused = runCatching { HideCheck.verify(resolver, plain.file, output, brush, source, strokes = strokes) }.exceptionOrNull()
+            assertEquals("$output", EditFailure.VERIFY_FAILED, (refused as? Refusal)?.error?.failure)
+            core.discard(plain.file)
+            core.discard(staged.file)
+        }
+        val file = checkNotNull(sourceFile(StillOutput.JPEG))
+        assertEquals(EditFailure.UNREADABLE, core.export(fixtures.uri(file), null, brush).leftOrNull()?.failure)
+        items[checkNotNull(brush.hides[1].points)] = byteArrayOf(1, 2, 3)
+        assertEquals(EditFailure.UNREADABLE, core.export(fixtures.uri(file), null, brush, contents = contents).leftOrNull()?.failure)
+    }
+
     @Test fun aSavedFileWhoseRedactedAreaIsNotItsColourFailsTheCheck() = runBlocking {
         for (output in listOf(StillOutput.PNG, StillOutput.JPEG, StillOutput.WEBP_LOSSY)) {
             val file = checkNotNull(sourceFile(output))

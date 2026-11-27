@@ -19,4 +19,5 @@
     <string name="mj_edit_entry_provider_failed">تعذّر على التطبيق الآخر توفير هذا الملف.</string>
     <string name="mj_edit_entry_provider_stalled">توقّف التطبيق الآخر عن إرسال هذا الملف.</string>
     <string name="mj_edit_entry_open_app">فتح معرض إم جي</string>
+    <string name="mj_pick_image_title">اختر صورة</string>
 </resources>

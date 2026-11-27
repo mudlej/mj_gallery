@@ -17,12 +17,31 @@ internal class MarkFixtures {
     fun text(id: Long, body: MarkTextBody, center: ImagePoint, size: Float, color: Int, look: TextLook = TextLook.PLAIN) =
         TextMark(id, keep(body.encode()), center, size, color, look = look)
 
+    fun picture(id: Long, pixels: IntArray, width: Int, height: Int, frame: ImageRect, upright: EditOrientation = EditOrientation()) =
+        PictureMark(id, keep(RawPictures.encode(pixels, width, height)), frame, PixelSize(width, height), upright)
+
+    val textures = PictureTextures(RawPictures) { it }
+
     fun set(recipe: EditRecipe, painter: MarkTextPainter? = BoxPainter): MarkSet? = runBlocking {
-        MarkLibrary(contents, painter) { it }.of(recipe)
+        MarkLibrary(contents, painter, textures) { it }.of(recipe)
     }
 
     fun pipeline(recipe: EditRecipe, picture: PixelSize, finish: Boolean = true) =
         StillPipeline(recipe, picture, finish, StageInputs(set(recipe)))
+
+    object RawPictures : PictureDecoder {
+        var decoded = 0
+
+        fun encode(pixels: IntArray, width: Int, height: Int): ByteArray =
+            java.nio.ByteBuffer.allocate(8 + 4 * pixels.size).apply { putInt(width); putInt(height); pixels.forEach(::putInt) }.array()
+
+        override fun decode(bytes: ByteArray, size: PixelSize): IntArray? {
+            val buffer = java.nio.ByteBuffer.wrap(bytes)
+            if (bytes.size < 8 || buffer.int != size.width || buffer.int != size.height || bytes.size != 8 + 4 * size.width * size.height) return null
+            decoded++
+            return IntArray(size.width * size.height) { buffer.int }
+        }
+    }
 
     object BoxPainter : MarkTextPainter {
         private const val EM = MarkTextPainter.LAYOUT_SIZE.toDouble()

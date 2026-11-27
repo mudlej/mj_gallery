@@ -12,6 +12,8 @@
     <string name="editor_tool_crop">اقتصاص</string>
     <string name="editor_tool_light">الإضاءة</string>
     <string name="editor_tool_colour">الألوان</string>
+    <string name="editor_tool_adjust">ضبط</string>
+    <string name="editor_adjust_changed">تم التعديل</string>
     <string name="editor_rotate_left">تدوير لليسار</string>
     <string name="editor_rotate_right">تدوير لليمين</string>
     <string name="editor_flip_horizontal">قلب أفقي</string>

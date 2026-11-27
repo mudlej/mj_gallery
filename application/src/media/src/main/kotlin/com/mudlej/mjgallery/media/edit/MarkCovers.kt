@@ -19,6 +19,7 @@ internal object MarkCovers {
                 }
                 is LineMark -> covers(mark, mark.width, source, null, shorter)
                 is ShapeMark -> covers(mark, mark.width, source, null, shorter)
+                is PictureMark -> listOf(mark.frame.grown(0f))
             }
         }
         val areas = rects.mapIndexed { index, rect -> HideArea(-1L - index, EditShape.RECTANGLE, rect, HideStyle.REDACT) }

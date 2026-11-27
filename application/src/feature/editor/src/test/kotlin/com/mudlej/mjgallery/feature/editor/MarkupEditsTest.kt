@@ -9,11 +9,15 @@ import com.mudlej.mjgallery.media.edit.EditWarp
 import com.mudlej.mjgallery.media.edit.ImagePoint
 import com.mudlej.mjgallery.media.edit.ImageRect
 import com.mudlej.mjgallery.media.edit.LineMark
+import com.mudlej.mjgallery.media.edit.MarkFonts
+import com.mudlej.mjgallery.media.edit.MarkTextAlign
+import com.mudlej.mjgallery.media.edit.PictureMark
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.PlanePoint
 import com.mudlej.mjgallery.media.edit.ShapeMark
 import com.mudlej.mjgallery.media.edit.StrokeMark
 import com.mudlej.mjgallery.media.edit.TextExtent
+import com.mudlej.mjgallery.media.edit.TextLook
 import com.mudlej.mjgallery.media.edit.TextMark
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -38,6 +42,67 @@ class MarkupEditsTest {
         assertEquals(recipe, MarkupEdits.reordered(recipe, 4, up = true))
         assertEquals(listOf(1L, 3L, 2L, 4L), MarkupEdits.reordered(recipe, 3, up = false).marks.map { it.id })
         assertEquals(listOf(1L, 3L, 4L), MarkupEdits.removed(recipe, 2).marks.map { it.id })
+    }
+
+    @Test fun `a picked emoji is a plain text in the phone's font at the middle of the visible picture`() {
+        val plain = EditRecipe(EditCrop(100, 50, 300, 250))
+        val view = MarkView(picture, plain.orientation, plain.warp)
+        val mark = MarkupEdits.emoji(7, hash, plain, view, -0x10000)
+        assertEquals(TextMark(7, hash, ImagePoint(200f, 150f), MarkupEdits.EMOJI_SIZE, -0x10000, MarkFonts.SANS, TextLook.PLAIN,
+            MarkTextAlign.CENTER, EditOrientation()), mark)
+        assertTrue(MarkupEdits.EMOJI_SIZE > MarkupEdits.TEXT_SIZE)
+        val added = MarkupEdits.added(recipe, MarkupEdits.emoji(MarkupEdits.nextId(recipe), hash, recipe, view, -1))
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), added.marks.map { it.id })
+        assertEquals(recipe, MarkupEdits.removed(added, 5))
+        val turned = EditRecipe(EditCrop(0, 100, 150, 300), EditOrientation(quarterTurns = 1))
+        val upright = MarkupEdits.emoji(1, hash, turned, MarkView(picture, turned.orientation, turned.warp), -1)
+        assertEquals(turned.orientation, upright.upright)
+        assertEquals(ImagePoint(75f, 200f), upright.center)
+    }
+
+    @Test fun `a picked picture lies in the middle of the visible picture, two fifths of its shorter side long, in its own proportions`() {
+        val plain = EditRecipe(EditCrop(100, 50, 300, 250))
+        val view = MarkView(picture, plain.orientation, plain.warp)
+        val wide = MarkupEdits.picture(7, hash, PixelSize(2048, 1024), plain, view)
+        assertEquals(PictureMark(7, hash, ImageRect(160f, 130f, 240f, 170f), PixelSize(2048, 1024), EditOrientation()), wide)
+        val tall = MarkupEdits.picture(8, hash, PixelSize(300, 600), plain, view)
+        assertEquals(ImageRect(180f, 110f, 220f, 190f), tall.frame)
+        val turned = EditRecipe(EditCrop(0, 100, 150, 300), EditOrientation(quarterTurns = 1, mirrored = true))
+        val upright = MarkupEdits.picture(1, hash, PixelSize(2048, 1024), turned, MarkView(picture, turned.orientation, turned.warp))
+        assertEquals(turned.orientation, upright.upright)
+        assertEquals(ImageRect(60f, 170f, 90f, 230f), upright.frame)
+        val added = MarkupEdits.added(recipe, MarkupEdits.picture(MarkupEdits.nextId(recipe), hash, PixelSize(8, 8), recipe, view))
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), added.marks.map { it.id })
+        assertEquals(recipe, MarkupEdits.removed(added, 5))
+    }
+
+    @Test fun `a picture keeps its proportions however it is resized, and moving keeps its size`() {
+        val mark = PictureMark(9, hash, ImageRect(100f, 100f, 300f, 200f), PixelSize(200, 100))
+        val box = checkNotNull(MarkupEdits.box(mark, picture, null))
+        assertEquals(mark.frame, box)
+        fun frame(to: ImageRect) = (MarkupEdits.reframed(mark, box, to) as PictureMark).frame
+        assertEquals(ImageRect(100f, 100f, 400f, 250f), frame(ImageRect(100f, 100f, 400f, 210f)))
+        assertEquals(ImageRect(100f, 100f, 400f, 250f), frame(ImageRect(100f, 100f, 310f, 250f)))
+        assertEquals(ImageRect(140f, 120f, 300f, 200f), frame(ImageRect(200f, 120f, 300f, 200f)))
+        assertEquals(ImageRect(300f, 200f, 400f, 250f), frame(ImageRect(300f, 200f, 400f, 210f)))
+        assertEquals(ImageRect(100f, 75f, 400f, 225f), frame(MarkupEdits.edge(box, MarkEdge.RIGHT, 400f)))
+        assertEquals(ImageRect(150f, 100f, 250f, 150f), frame(MarkupEdits.edge(box, MarkEdge.BOTTOM, 150f)))
+        assertEquals(ImageRect(50f, 75f, 350f, 225f), frame(MarkupEdits.scaled(box, 1.5f)))
+        val tiny = frame(ImageRect(100f, 100f, 100.5f, 100.2f))
+        assertEquals(MarkupEdits.MIN_SIZE, tiny.height, 1e-4f)
+        assertEquals(2 * MarkupEdits.MIN_SIZE, tiny.width, 1e-4f)
+        assertEquals(ImageRect(107.5f, 80f, 307.5f, 180f), (MarkupEdits.moved(mark, box, 7.5f, -20f) as PictureMark).frame)
+        assertEquals(mark.pixels, (MarkupEdits.reframed(mark, box, ImageRect(0f, 0f, 10f, 10f)) as PictureMark).pixels)
+    }
+
+    @Test fun `a picture is hit anywhere inside its frame, topmost first, and has no tool of its own`() {
+        val mark = PictureMark(9, hash, ImageRect(100f, 100f, 300f, 200f), PixelSize(200, 100))
+        val with = recipe.copy(marks = listOf(mark, shape))
+        assertEquals(9L, MarkupEdits.hit(with, picture, PlanePoint(250.0, 180.0), 4.0) { null }?.id)
+        assertEquals(2L, MarkupEdits.hit(with, picture, PlanePoint(100.0, 130.0), 4.0) { null }?.id)
+        assertEquals(9L, MarkupEdits.hit(recipe.copy(marks = listOf(shape, mark)), picture, PlanePoint(100.0, 130.0), 4.0) { null }?.id)
+        assertNull(MarkupEdits.hit(with, picture, PlanePoint(320.0, 130.0), 4.0) { null })
+        assertNull(modeOf(mark))
     }
 
     @Test fun `reframing scales every kind from its box and moving keeps sizes`() {

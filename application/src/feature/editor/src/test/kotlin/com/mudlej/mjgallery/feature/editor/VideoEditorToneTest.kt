@@ -40,8 +40,9 @@ class VideoEditorToneTest {
     private val VideoEditorViewModel.tone get() = checkNotNull(state.value.recipe).tone
     private val session get() = engine.sessions.last()
 
-    @Test fun `the tabs run trim, crop, audio, speed, looks, light and colour`() {
-        assertEquals(listOf("trim", "crop", "audio", "speed", "looks", "light", "colour"), videoTools.map { it.tool.id })
+    @Test fun `the tabs run trim, crop, audio, speed, looks and adjust, which has no Detail part`() {
+        assertEquals(listOf("trim", "crop", "audio", "speed", "looks", "adjust"), videoTools.map { it.tool.id })
+        assertEquals(listOf(AdjustPart.LIGHT, AdjustPart.COLOR), VIDEO_ADJUST_PARTS)
     }
 
     @Test fun `a look writes only its light and colour values as one step, and is recognised from them`() {
@@ -77,17 +78,26 @@ class VideoEditorToneTest {
         assertEquals(ToneColor.IDENTITY, session.tones.last())
     }
 
+    @Test fun `a saved Light or Colour tab opens Adjust and its id is replaced`() {
+        listOf("light", "colour").forEach { old ->
+            val saved = SavedStateHandle(mapOf("video.tool" to old))
+            assertEquals(VideoEditorTool.ADJUST, opened(saved).state.value.tool, old)
+            assertEquals("adjust", saved.get<String>("video.tool"), old)
+        }
+        assertEquals(VideoEditorTool.SPEED, opened(SavedStateHandle(mapOf("video.tool" to "speed"))).state.value.tool)
+    }
+
     @Test fun `light and colour survive process death and reach the new preview`() {
         val saved = SavedStateHandle()
         val first = opened(saved)
-        first.selectTool(VideoEditorTool.COLOUR)
+        first.selectTool(VideoEditorTool.ADJUST)
         first.setTone(ToneField.SATURATION, -40)
         first.commitTone()
         first.setTone(ToneField.EXPOSURE, 30)
         first.commitTone()
         val second = opened(saved.copied())
         assertEquals(ToneColor(exposure = 30, saturation = -40), second.tone)
-        assertEquals(VideoEditorTool.COLOUR, second.state.value.tool)
+        assertEquals(VideoEditorTool.ADJUST, second.state.value.tool)
         assertEquals(listOf(ToneColor(exposure = 30, saturation = -40)), session.tones)
         second.undo()
         assertEquals(ToneColor(saturation = -40), second.tone)

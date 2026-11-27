@@ -48,6 +48,7 @@ fun AlbumsRoute(
     layoutRegions: List<MjRootLayoutRegion>,
     onHideAlbum: AlbumHideAction? = null,
     onOpenSearch: (() -> Unit)? = null,
+    pick: MediaPick? = null,
 ) {
     val model: AlbumsViewModel = viewModel(factory = hiltViewModelFactory)
     val covers: CollectionCoverViewModel = viewModel(factory = hiltViewModelFactory)
@@ -102,6 +103,7 @@ fun AlbumsRoute(
             onOpenAlbum = onOpenAlbum,
             onOpenSettings = onOpenSettings,
             onOpenSearch = onOpenSearch,
+            pick = pick,
             onRequestAccess = requestAccess,
             onRetry = model::retry,
             onAnchorChanged = model::updateAnchor,

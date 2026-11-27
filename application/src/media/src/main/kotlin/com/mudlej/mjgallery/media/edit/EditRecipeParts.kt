@@ -38,7 +38,7 @@ data class EditFinish(val vignette: Int = 0, val grain: Int = 0, val grainSeed: 
     }
 }
 
-enum class EditShape { RECTANGLE, ELLIPSE }
+enum class EditShape { RECTANGLE, ELLIPSE, STROKE }
 
 enum class HideStyle { REDACT, PIXELATE, BLUR }
 
@@ -49,9 +49,11 @@ data class HideArea(
     val style: HideStyle,
     val strength: Int = 0,
     val color: Int = OPAQUE_BLACK,
+    val points: ContentHash? = null,
+    val width: Float = 0f,
 )
 
-enum class MarkKind { PEN, HIGHLIGHTER, LINE, ARROW, RECTANGLE, ELLIPSE, TEXT }
+enum class MarkKind { PEN, HIGHLIGHTER, LINE, ARROW, RECTANGLE, ELLIPSE, TEXT, PICTURE }
 
 sealed interface MarkItem {
     val id: Long
@@ -109,6 +111,17 @@ data class TextMark(
     override val kind: MarkKind get() = MarkKind.TEXT
 }
 
+data class PictureMark(
+    override val id: Long,
+    val content: ContentHash,
+    val frame: ImageRect,
+    val pixels: PixelSize,
+    val upright: EditOrientation = EditOrientation(),
+) : MarkItem {
+    override val kind: MarkKind get() = MarkKind.PICTURE
+    override val color: Int get() = OPAQUE_BLACK
+}
+
 data class ErasePatch(val id: Long, val frame: EditCrop, val content: ContentHash)
 
 enum class EditPart { WARP, DETAIL, FINISH, HIDES, MARKS, PATCHES }
@@ -123,10 +136,12 @@ val EditRecipe.contentReferences: Set<ContentHash> get() = buildSet {
         when (mark) {
             is StrokeMark -> add(mark.points)
             is TextMark -> add(mark.body)
+            is PictureMark -> add(mark.content)
             is LineMark, is ShapeMark -> Unit
         }
     }
     patches.forEach { add(it.content) }
+    hides.forEach { area -> area.points?.let(::add) }
 }
 
 const val OPAQUE_BLACK: Int = -0x1000000

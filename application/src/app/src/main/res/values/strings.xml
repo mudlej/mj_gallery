@@ -19,4 +19,5 @@
     <string name="mj_edit_entry_provider_failed">The other app couldn\'t provide this file.</string>
     <string name="mj_edit_entry_provider_stalled">The other app stopped sending this file.</string>
     <string name="mj_edit_entry_open_app">Open MJ Gallery</string>
+    <string name="mj_pick_image_title">Choose a photo</string>
 </resources>

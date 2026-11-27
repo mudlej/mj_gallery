@@ -22,10 +22,11 @@ import com.mudlej.mjgallery.media.edit.ToneColor
 value class EditorTool(val id: String) {
     companion object {
         val CROP = EditorTool("crop")
-        val LIGHT = EditorTool("light")
-        val COLOUR = EditorTool("colour")
+        val ADJUST = EditorTool("adjust")
     }
 }
+
+internal fun restoredToolId(id: String): String = if (id == "light" || id == "colour" || id == "detail") "adjust" else id
 
 enum class EditorAspect(val width: Int, val height: Int) {
     FREE(0, 0), ORIGINAL(0, 0), SQUARE(1, 1), R4_3(4, 3), R3_4(3, 4), R3_2(3, 2), R2_3(2, 3), R16_9(16, 9), R9_16(9, 16);
@@ -111,7 +112,8 @@ sealed interface ReplaceOffer {
 
 enum class ReplaceLocation { NONE, REQUESTED, WAITING, DENIED }
 
-enum class EditorMessage { CONSENT_DENIED, CONSENT_UNAVAILABLE, EXPORT_CANCELLED, EDITS_NOT_RESTORED, FRAME_SAVED, FRAME_SAVED_HDR, FRAME_FAILED, MARK_NOT_KEPT, PREVIEW_FAILED }
+enum class EditorMessage { CONSENT_DENIED, CONSENT_UNAVAILABLE, EXPORT_CANCELLED, EDITS_NOT_RESTORED, FRAME_SAVED, FRAME_SAVED_HDR, FRAME_FAILED, MARK_NOT_KEPT, PREVIEW_FAILED,
+    PICTURE_UNREADABLE, PICTURE_NO_MEMORY, PICTURE_NO_ROOM }
 
 data class EditorState(
     val item: EditSubject? = null,

@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,8 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -34,11 +33,12 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.West
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.FlipToFront
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.OpenWith
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,6 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -77,6 +78,7 @@ import com.mudlej.mjgallery.design.MjTooltip
 import com.mudlej.mjgallery.media.edit.ImageRect
 import com.mudlej.mjgallery.media.edit.LineMark
 import com.mudlej.mjgallery.media.edit.MarkItem
+import com.mudlej.mjgallery.media.edit.PictureMark
 import com.mudlej.mjgallery.media.edit.ShapeMark
 import com.mudlej.mjgallery.media.edit.StrokeMark
 import com.mudlej.mjgallery.media.edit.TextMark
@@ -87,6 +89,7 @@ import kotlin.math.roundToInt
 internal fun MarkupPanel(markup: MarkupState) {
     var listing by rememberSaveable { mutableStateOf(false) }
     var placing by rememberSaveable { mutableStateOf<Long?>(null) }
+    var picking by rememberSaveable { mutableStateOf(false) }
     val selected = markup.selected
     LaunchedEffect(selected?.id) { if (placing != selected?.id) placing = null }
     BackHandler(enabled = selected != null) { if (placing != null) placing = null else markup.selectedId = null }
@@ -100,18 +103,20 @@ internal fun MarkupPanel(markup: MarkupState) {
             }
             SelectedPlace(markup, selected)
         } else {
-            ToolRow(markup)
+            ToolRow(markup) { picking = true }
             ColourRow(markup, selected)
             StyleRow(markup, selected, onList = { listing = true }, onPlace = { placing = selected?.id })
         }
     }
     if (listing) ItemsDialog(markup) { listing = false }
+    if (picking) MarkEmojiSheet(markup) { picking = false }
 }
 
 @Composable
-private fun ToolRow(markup: MarkupState) {
+private fun ToolRow(markup: MarkupState, onEmoji: () -> Unit) {
+    val picker = LocalPicturePicker.current
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        val cell = max(48.dp, maxWidth / MarkupMode.entries.size)
+        val cell = max(TOOL_CELL, maxWidth / (MarkupMode.entries.size + if (picker == null) 1 else 2))
         Row(Modifier.horizontalScroll(rememberScrollState()).clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh).selectableGroup().testTag("editor-mark-modes")) {
             MarkupMode.entries.forEach { mode ->
@@ -129,17 +134,23 @@ private fun ToolRow(markup: MarkupState) {
                     }
                 }) { Icon(mode.icon, null, Modifier.size(22.dp)) }
             }
+            IconChoice(stringResource(R.string.editor_mark_emoji), false, "editor-mark-mode-EMOJI", Modifier.width(cell), button = true,
+                onClick = onEmoji) { Icon(Icons.Outlined.EmojiEmotions, null, Modifier.size(22.dp)) }
+            if (picker != null) IconChoice(stringResource(R.string.editor_mark_picture), false, "editor-mark-mode-PICTURE", Modifier.width(cell),
+                button = true, onClick = picker::pick) { Icon(Icons.Outlined.Image, null, Modifier.size(22.dp)) }
         }
     }
 }
 
 @Composable
 private fun IconChoice(name: String, chosen: Boolean, tag: String, modifier: Modifier, again: String? = null, onClick: () -> Unit,
-    content: @Composable () -> Unit) {
+    button: Boolean = false, content: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(modifier) {
         MjTooltip(name) {
-            Box(Modifier.fillMaxWidth().height(48.dp).selectable(chosen, role = Role.RadioButton, onClick = onClick)
+            Box(Modifier.fillMaxWidth().height(48.dp)
+                .then(if (button) Modifier.clickable(role = Role.Button, onClick = onClick)
+                else Modifier.selectable(chosen, role = Role.RadioButton, onClick = onClick))
                 .semantics {
                     contentDescription = name
                     if (again != null) onClick(again) { onClick(); true }
@@ -153,12 +164,13 @@ private fun IconChoice(name: String, chosen: Boolean, tag: String, modifier: Mod
 
 @Composable
 private fun ColourRow(markup: MarkupState, selected: MarkItem?) {
-    val colour = if (selected == null) markup.colour else MarkColour.of(selected.color)
+    val inked = selected !is PictureMark
+    val colour = if (selected == null) markup.colour else if (inked) MarkColour.of(selected.color) else null
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         val cell = max(48.dp, maxWidth / MarkColour.entries.size)
         Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup().testTag("editor-mark-palette")) {
             MarkColour.entries.forEach { entry ->
-                Swatch(entry, entry == colour, cell) {
+                Swatch(entry, entry == colour, cell, inked) {
                     markup.colour = entry
                     if (selected != null) markup.commit { MarkupEdits.replaced(it, recoloured(selected, entry.argb)) }
                 }
@@ -168,12 +180,13 @@ private fun ColourRow(markup: MarkupState, selected: MarkItem?) {
 }
 
 @Composable
-private fun Swatch(colour: MarkColour, chosen: Boolean, cell: Dp, onClick: () -> Unit) {
+private fun Swatch(colour: MarkColour, chosen: Boolean, cell: Dp, enabled: Boolean, onClick: () -> Unit) {
     val name = stringResource(colour.label)
     val line = MaterialTheme.colorScheme.onSurface
     val fill by animateDpAsState(if (chosen) 24.dp else 30.dp, label = "swatch")
-    Box(Modifier.size(cell, 48.dp).selectable(chosen, role = Role.RadioButton, onClick = onClick).semantics { contentDescription = name }
-        .testTag("editor-mark-colour-${colour.name}"), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(cell, 48.dp).selectable(chosen, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        .semantics { contentDescription = name }.testTag("editor-mark-colour-${colour.name}").alpha(if (enabled) 1f else 0.38f),
+        contentAlignment = Alignment.Center) {
         if (chosen) Box(Modifier.size(38.dp).border(2.5.dp, line, CircleShape))
         Box(Modifier.size(fill).background(Color(colour.argb), CircleShape).border(1.dp, line.copy(alpha = 0.55f), CircleShape))
     }
@@ -189,19 +202,12 @@ private fun StyleRow(markup: MarkupState, selected: MarkItem?, onList: () -> Uni
                 Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
                 Text(stringResource(R.string.editor_mark_edit_text), Modifier.padding(start = 8.dp), maxLines = 1)
             }
+            selected is PictureMark -> Unit
             selected != null || markup.mode != MarkupMode.TEXT -> WidthChoices(markup, selected)
         }
         if (selected == null) {
-            if (marks.isEmpty()) Text(stringResource(when {
-                markup.mode.freehand -> R.string.editor_mark_draw_hint
-                markup.mode.dragged -> R.string.editor_mark_drag_hint
-                else -> R.string.editor_mark_text_hint
-            }), Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-            else {
-                Spacer(Modifier.weight(1f))
-                Action(Icons.Outlined.Layers, stringResource(R.string.editor_mark_items), "editor-mark-items", onClick = onList)
-            }
+            Spacer(Modifier.weight(1f))
+            if (marks.isNotEmpty()) Action(Icons.Outlined.Layers, stringResource(R.string.editor_mark_items), "editor-mark-items", onClick = onList)
             return@Row
         }
         Spacer(Modifier.weight(1f))
@@ -228,10 +234,11 @@ private fun WidthChoices(markup: MarkupState, selected: MarkItem?) {
     val width = selected?.let(::widthOf)
     Row(Modifier.width(144.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).selectableGroup()) {
         MarkWidth.entries.forEachIndexed { index, entry ->
-            val chosen = if (selected == null) markup.width == entry else width == entry.of(modeOf(selected))
+            val mode = selected?.let(::modeOf) ?: markup.mode
+            val chosen = if (selected == null) markup.width == entry else width == entry.of(mode)
             IconChoice(stringResource(entry.label), chosen, "editor-mark-width-${entry.name}", Modifier.weight(1f), onClick = {
                 markup.width = entry
-                if (selected != null) markup.commit { MarkupEdits.replaced(it, rewidened(selected, entry.of(modeOf(selected)))) }
+                if (selected != null) markup.commit { MarkupEdits.replaced(it, rewidened(selected, entry.of(mode))) }
             }) { Box(Modifier.size(WIDTH_DOTS[index]).background(LocalContentColor.current, CircleShape)) }
         }
     }
@@ -326,50 +333,19 @@ private fun EdgeRuler(label: String, range: Float, start: Float, end: Float, fir
     }
 }
 
-@Composable
-private fun ItemsDialog(markup: MarkupState, onDismiss: () -> Unit) {
-    AlertDialog(onDismissRequest = onDismiss, confirmButton = {
-        TextButton(onClick = onDismiss, modifier = Modifier.testTag("editor-mark-items-close")) { Text(stringResource(R.string.editor_mark_done)) }
-    }, title = { Text(stringResource(R.string.editor_mark_items)) }, text = {
-        val marks = markup.recipe.marks
-        if (marks.isEmpty()) Text(stringResource(R.string.editor_mark_items_empty))
-        else LazyColumn(Modifier.selectableGroup().testTag("editor-mark-item-list")) {
-            itemsIndexed(marks.asReversed()) { position, mark ->
-                val name = itemName(markup, mark, marks.size - position)
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(mark.id == markup.selectedId, role = Role.RadioButton) {
-                    markup.selectedId = mark.id
-                    onDismiss()
-                }.testTag("editor-mark-item-${mark.id}").padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(modeOf(mark).icon, null, Modifier.size(20.dp))
-                    Text(name, Modifier.padding(start = 12.dp), maxLines = 1)
-                }
-            }
-        }
-    })
-}
-
-@Composable
-internal fun itemName(markup: MarkupState, mark: MarkItem, number: Int): String {
-    val kind = stringResource(modeOf(mark).label)
-    if (mark is TextMark) {
-        val excerpt = markup.texts.bodies[mark.body]?.text?.lineSequence()?.firstOrNull()?.take(24)
-        if (!excerpt.isNullOrBlank()) return stringResource(R.string.editor_mark_item_text, kind, "\u2068$excerpt\u2069")
-    }
-    return stringResource(R.string.editor_mark_item, kind, integerFormat().format(number))
-}
-
-internal fun modeOf(mark: MarkItem): MarkupMode = when (mark) {
+internal fun modeOf(mark: MarkItem): MarkupMode? = when (mark) {
     is StrokeMark -> if (mark.highlighter) MarkupMode.HIGHLIGHTER else MarkupMode.PEN
     is LineMark -> if (mark.arrow) MarkupMode.ARROW else MarkupMode.LINE
     is ShapeMark -> if (mark.shape == com.mudlej.mjgallery.media.edit.EditShape.ELLIPSE) MarkupMode.ELLIPSE else MarkupMode.RECTANGLE
     is TextMark -> MarkupMode.TEXT
+    is PictureMark -> null
 }
 
 private fun widthOf(mark: MarkItem): Float? = when (mark) {
     is StrokeMark -> mark.width
     is LineMark -> mark.width
     is ShapeMark -> mark.width
-    is TextMark -> null
+    is TextMark, is PictureMark -> null
 }
 
 private fun recoloured(mark: MarkItem, color: Int): MarkItem = when (mark) {
@@ -377,15 +353,17 @@ private fun recoloured(mark: MarkItem, color: Int): MarkItem = when (mark) {
     is LineMark -> mark.copy(color = color)
     is ShapeMark -> mark.copy(color = color)
     is TextMark -> mark.copy(color = color)
+    is PictureMark -> mark
 }
 
 private fun rewidened(mark: MarkItem, width: Float): MarkItem = when (mark) {
     is StrokeMark -> mark.copy(width = width)
     is LineMark -> mark.copy(width = width)
     is ShapeMark -> mark.copy(width = width)
-    is TextMark -> mark
+    is TextMark, is PictureMark -> mark
 }
 
+private val TOOL_CELL = 36.dp
 private val WIDTH_DOTS = listOf(6.dp, 10.dp, 16.dp)
 private const val STEPS = 200f
 private const val SCALE_STEP = 1.05f

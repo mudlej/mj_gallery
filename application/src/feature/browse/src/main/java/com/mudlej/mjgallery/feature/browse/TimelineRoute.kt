@@ -97,6 +97,7 @@ fun TimelineRoute(
     onBack: (() -> Unit)? = null,
     onHideAlbum: AlbumHideAction? = null,
     onOpenSearch: (() -> Unit)? = null,
+    pick: MediaPick? = null,
 ) {
     val legacyState: LegacyTimelineSavedState? = legacyViewModelStoreOwner?.let { owner ->
         viewModel(viewModelStoreOwner = owner, key = LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY) {
@@ -247,7 +248,8 @@ fun TimelineRoute(
     val selectionState by selection.state.collectAsStateWithLifecycle()
     val selectionScope = album?.let(com.mudlej.mjgallery.library.MediaSelectionScope::Album)
         ?: com.mudlej.mjgallery.library.MediaSelectionScope.Timeline
-    val preview = rememberSelectableMediaPreview(previewRenderer, selection, selectionScope, onOpenMedia?.let { open ->
+    val preview = if (pick != null) rememberPickMediaPreview(previewRenderer, pick)
+        else rememberSelectableMediaPreview(previewRenderer, selection, selectionScope, onOpenMedia?.let { open ->
         { tile ->
             content?.generationIdentity?.query?.let { query ->
                 open(MediaViewingRequest(MediaCollection(album?.let(MediaCollectionMembership::Album)
@@ -283,22 +285,23 @@ fun TimelineRoute(
                 val title = it.isolatedDisplayName()
                 TimelineChrome(title, stringResource(R.string.browse_album_title_description, title, it.displayContext()),
                     onBack, stringResource(R.string.browse_back_to_albums),
-                    listOfNotNull(
+                    if (pick != null) emptyList() else listOfNotNull(
                         MjOverflowItem(stringResource(R.string.browse_details), icon = Icons.Rounded.Info) { albumDetails?.show(it, title) },
                         onHideAlbum?.let { _ ->
                             MjOverflowItem(stringResource(R.string.browse_hide_album), icon = Icons.Rounded.VisibilityOff) {
                                 hideRequest = AlbumChangeRequest(it, title, content?.itemCount ?: 0)
                             }
                         },
-                    ), sort)
-            } ?: TimelineChrome(sort = sort, onSearch = onOpenSearch),
+                    ), sort.takeIf { pick == null })
+            } ?: TimelineChrome(title = pick?.title, sort = sort.takeIf { pick == null }, onSearch = onOpenSearch,
+                onClose = pick?.onClose),
         )
         Box(Modifier.fillMaxSize()) {
             MjSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
     }
     albumDetails?.let { AlbumDetailsSheet(it) }
-    album?.let { opened ->
+    album?.takeIf { pick == null }?.let { opened ->
         AlbumJumpBackPrompt(viewModel(key = "mj.album.jump-back", factory = hiltViewModelFactory), opened, visibleMedia,
             snackbar, viewerReturn) { position ->
             (model.presentation.value.state as? TimelineScreenState.Content)?.generationIdentity?.query?.let {

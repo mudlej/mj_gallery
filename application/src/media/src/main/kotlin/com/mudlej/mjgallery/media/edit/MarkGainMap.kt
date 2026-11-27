@@ -25,6 +25,16 @@ internal object MarkGainMap {
                 }
                 continue
             }
+            if (mark is PictureMark) {
+                val a = space.map(mark.frame.left.toDouble(), mark.frame.top.toDouble())
+                val b = space.map(mark.frame.right.toDouble(), mark.frame.bottom.toDouble())
+                val from = (kotlin.math.floor(a.x - REACH).toInt()).coerceIn(0, map.width)
+                val to = (kotlin.math.ceil(b.x + REACH).toInt() + 1).coerceIn(from, map.width)
+                for (y in max(0, kotlin.math.floor(a.y - REACH).toInt()) until min(map.height, kotlin.math.ceil(b.y + REACH).toInt() + 1)) {
+                    if (from < to) java.util.Arrays.fill(mask, y * map.width + from, y * map.width + to, -1)
+                }
+                continue
+            }
             val points = if (mark is StrokeMark) set.points[mark.points] ?: continue else null
             val extent = MarkShapes.extent(mark) ?: continue
             val width = when (mark) {

@@ -1,68 +1,35 @@
 package com.mudlej.mjgallery.feature.editor
 
-import android.graphics.Bitmap
 import androidx.annotation.StringRes
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.sp
-import com.mudlej.mjgallery.media.edit.LookFamily
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.design.ltrIsolated
@@ -79,13 +46,14 @@ internal val looksTool = PhotoTool(EditorTool("looks"), Icons.Outlined.AutoAweso
     var saved by rememberSaveable { mutableStateOf("") }
     val recent = remember(saved) { recentLooks(saved) }
     val choose = { choice: LookChoice -> saved = savedLooks(listOf(choice) + recent.filter { it.look != choice.look }) }
+    val columns = rememberSaveable { mutableIntStateOf(LOOK_COLUMNS) }
     object : PhotoToolController {
         override val wholePicture = false
 
         @Composable
         override fun Panel() {
             val recipe = state.recipe ?: return
-            LooksPanel(recipe, recent, choose, model)
+            LooksPanel(recipe, recent, choose, columns, model)
         }
 
         @Composable
@@ -102,14 +70,15 @@ internal fun recentLooks(saved: String): List<LookChoice> = saved.split(',').map
 internal fun savedLooks(recent: List<LookChoice>): String = recent.joinToString(",") { "${it.look.id}:${it.strength}" }
 
 @Composable
-private fun LooksPanel(recipe: EditRecipe, recent: List<LookChoice>, choose: (LookChoice) -> Unit, model: EditorViewModel) {
+private fun LooksPanel(recipe: EditRecipe, recent: List<LookChoice>, choose: (LookChoice) -> Unit, columns: MutableIntState,
+    model: EditorViewModel) {
     val chosen = remember(recipe.tone, recipe.finish.vignette, recipe.finish.grain, recent) { Looks.match(recipe, recent) }
     val side = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() / 2 }.coerceIn(1, LOOK_THUMBNAIL_PX)
     val strip by model.lookThumbnails.strip.collectAsStateWithLifecycle()
     var held by remember { mutableStateOf<EditRecipe?>(null) }
     LaunchedEffect(Looks.base(recipe), side) { model.lookThumbnails.request(recipe, side) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        LookChoices(chosen?.look, strip?.thumbnails, { look ->
+        LookChoices(chosen?.look, strip?.thumbnails, columns, { look ->
             choose(LookChoice(look, Looks.FULL))
             model.change { Looks.apply(it, look, Looks.FULL, ::newGrainSeed) }
             model.finishChange()
@@ -130,11 +99,7 @@ private fun LooksPanel(recipe: EditRecipe, recent: List<LookChoice>, choose: (Lo
 private fun StrengthRow(chosen: LookChoice?, choose: (LookChoice) -> Unit, model: EditorViewModel) {
     val look = chosen?.look?.takeIf { it != Looks.NONE }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (look == null) {
-            Text(stringResource(R.string.editor_look_strength_hint), Modifier.fillMaxWidth().testTag("editor-look-strength-hint"),
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-            return@Row
-        }
+        if (look == null) return@Row
         val set = { value: Int ->
             val strength = value.coerceIn(0, Looks.FULL)
             choose(LookChoice(look, strength))

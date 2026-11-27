@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,6 +22,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.library.EditCommitMode
+import com.mudlej.mjgallery.media.edit.ContentHash
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.EditRecipe
@@ -28,15 +30,19 @@ import com.mudlej.mjgallery.media.edit.EditShape
 import com.mudlej.mjgallery.media.edit.HideArea
 import com.mudlej.mjgallery.media.edit.HideRules
 import com.mudlej.mjgallery.media.edit.HideStyle
+import com.mudlej.mjgallery.media.edit.ImagePoint
 import com.mudlej.mjgallery.media.edit.PixelSize
+import com.mudlej.mjgallery.media.edit.StrokePoints
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal val hideTool = PhotoTool(EditorTool("hide"), Icons.Outlined.HideImage, R.string.editor_tool_hide) { state, model ->
     var chosen by rememberSaveable { mutableLongStateOf(NO_AREA) }
     var edge by rememberSaveable { mutableStateOf(CropEdge.LEFT) }
     var placing by rememberSaveable { mutableStateOf(false) }
-    var style by rememberSaveable { mutableStateOf(HideStyle.REDACT) }
-    var shape by rememberSaveable { mutableStateOf(EditShape.RECTANGLE) }
+    var style by rememberSaveable { mutableStateOf(HideStyle.BLUR) }
+    var shape by rememberSaveable { mutableStateOf(EditShape.STROKE) }
     var color by rememberSaveable { mutableStateOf(HideColor.BLACK) }
     var strength by rememberSaveable { mutableIntStateOf(0) }
     val actions = remember(model) { HideActions(model) }
@@ -75,6 +81,30 @@ internal class HideActions(private val model: EditorViewModel) {
     private val source: PixelSize? get() = model.state.value.source?.let { PixelSize(it.width, it.height) }
     private var dragStart: Pair<Long, EditCrop>? = null
 
+    val paths = mutableStateMapOf<ContentHash, FloatArray>()
+
+    suspend fun load(recipe: EditRecipe) {
+        for (hash in recipe.hides.mapNotNull { it.points }) {
+            if (hash in paths) continue
+            withContext(Dispatchers.IO) { model.contents.read(hash)?.let(StrokePoints::decode) }?.let { paths[hash] = it }
+        }
+    }
+
+    fun brush(points: List<ImagePoint>, spacing: Float, choice: HideChoice, onDone: () -> Unit = {}) {
+        val thinned = HideAreas.thinned(points, spacing).take(StrokePoints.MAX_POINTS)
+        val (area, bytes) = HideAreas.brushed(0, thinned, choice.style, choice.strength, choice.color.argb) ?: return onDone()
+        model.keepContent(bytes) { hash ->
+            val current = recipe
+            if (hash != null && current != null) {
+                StrokePoints.decode(bytes)?.let { paths[hash] = it }
+                val id = HideAreas.nextId(current)
+                model.change { HideAreas.drawn(it, area.copy(id = id, points = hash)) }
+                model.finishChange()
+            }
+            onDone()
+        }
+    }
+
     fun add(choice: HideChoice): Long? {
         val current = recipe ?: return null
         val size = source ?: return null
@@ -101,7 +131,9 @@ internal class HideActions(private val model: EditorViewModel) {
 
     fun style(id: Long, style: HideStyle) = once { HideAreas.changed(it, id) { area -> area.copy(style = style) } }
 
-    fun shape(id: Long, shape: EditShape) = once { HideAreas.changed(it, id) { area -> area.copy(shape = shape) } }
+    fun shape(id: Long, shape: EditShape) = once {
+        HideAreas.changed(it, id) { area -> if (area.shape == EditShape.STROKE || shape == EditShape.STROKE) area else area.copy(shape = shape) }
+    }
 
     fun color(id: Long, color: HideColor) = once { HideAreas.changed(it, id) { area -> area.copy(color = color.argb) } }
 
@@ -119,8 +151,8 @@ internal class HideActions(private val model: EditorViewModel) {
         model.change { recipe ->
             val area = recipe.hides.firstOrNull { it.id == id } ?: return@change recipe
             val display = HideAreas.display(area, size, recipe)
-            val moved = HideAreas.edge(display, edge, value, bounds(size, recipe))
-            HideAreas.changed(recipe, id) { it.copy(frame = HideAreas.fromDisplay(moved, size, recipe)) }
+            val moved = HideAreas.edge(display, edge, value, HideAreas.Limits.of(area, size, bounds(size, recipe)))
+            HideAreas.changed(recipe, id) { HideAreas.placed(it, moved, size, recipe) }
         }
     }
 
@@ -140,10 +172,10 @@ internal class HideActions(private val model: EditorViewModel) {
     fun drag(id: Long, handle: CropHandle, dx: Float, dy: Float) {
         val current = recipe ?: return
         val size = source ?: return
-        val start = dragStart?.takeIf { it.first == id }?.second ?: current.hides.firstOrNull { it.id == id }
-            ?.let { HideAreas.display(it, size, current) }?.also { dragStart = id to it } ?: return
-        val moved = HideAreas.dragged(start, handle, dx.roundToInt(), dy.roundToInt(), bounds(size, current))
-        model.change { recipe -> HideAreas.changed(recipe, id) { it.copy(frame = HideAreas.fromDisplay(moved, size, recipe)) } }
+        val area = current.hides.firstOrNull { it.id == id } ?: return
+        val start = dragStart?.takeIf { it.first == id }?.second ?: HideAreas.display(area, size, current).also { dragStart = id to it }
+        val moved = HideAreas.dragged(start, handle, dx.roundToInt(), dy.roundToInt(), HideAreas.Limits.of(area, size, bounds(size, current)))
+        model.change { recipe -> HideAreas.changed(recipe, id) { HideAreas.placed(it, moved, size, recipe) } }
     }
 
     private fun bounds(size: PixelSize, recipe: EditRecipe): PixelSize =

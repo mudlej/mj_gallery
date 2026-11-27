@@ -62,10 +62,13 @@ internal object EditStateSections {
 
     private fun EditFieldWriter.hide(area: HideArea) {
         long(area.id); byte(area.shape.ordinal); rect(area.frame); byte(area.style.ordinal); int(area.strength); int(area.color)
+        if (area.shape == EditShape.STROKE) { hash(checkNotNull(area.points)); float(area.width) }
     }
 
-    private fun EditFieldReader.hide(): HideArea =
-        HideArea(long(), enum(EditShape.entries), rect(), enum(HideStyle.entries), unsigned(int()), int(OPAQUE_BLACK))
+    private fun EditFieldReader.hide(): HideArea {
+        val area = HideArea(long(), enum(EditShape.entries), rect(), enum(HideStyle.entries), unsigned(int()), int(OPAQUE_BLACK))
+        return if (area.shape != EditShape.STROKE) area else area.copy(points = hash(), width = size().also { check(it > 0f) })
+    }
 
     private fun EditFieldWriter.mark(mark: MarkItem) {
         long(mark.id)
@@ -77,6 +80,8 @@ internal object EditStateSections {
             is ShapeMark -> { rect(mark.frame); float(mark.width) }
             is TextMark -> { hash(mark.body); point(mark.center); float(mark.size); string(mark.font); byte(mark.look.ordinal);
                 byte(mark.align.ordinal); byte(mark.upright.quarterTurns); bool(mark.upright.mirrored) }
+            is PictureMark -> { hash(mark.content); rect(mark.frame); int(mark.pixels.width); int(mark.pixels.height)
+                byte(mark.upright.quarterTurns); bool(mark.upright.mirrored) }
         }
     }
 
@@ -92,6 +97,7 @@ internal object EditStateSections {
             MarkKind.TEXT -> TextMark(id, hash(), point(), size(), color, string(), enum(TextLook.entries, TextLook.PLAIN),
                 enum(MarkTextAlign.entries, MarkTextAlign.CENTER),
                 EditOrientation(byte().also { check(it in 0..3) }, bool()))
+            MarkKind.PICTURE -> PictureMark(id, hash(), rect(), PixelSize(side(), side()), EditOrientation(byte().also { check(it in 0..3) }, bool()))
         }
     }
 
@@ -107,6 +113,8 @@ internal object EditStateSections {
 
     private fun EditFieldReader.rect(): ImageRect =
         ImageRect(finite(float()), finite(float()), finite(float()), finite(float())).also { check(it.right >= it.left && it.bottom >= it.top) }
+
+    private fun EditFieldReader.side(): Int = int().also { check(it in 1..PicturePolicy.MAX_SIDE) }
 
     private fun EditFieldReader.size(): Float = finite(float()).also { check(it >= 0f) }
 

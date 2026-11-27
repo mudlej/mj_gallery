@@ -50,7 +50,7 @@ class EditorStagesTest {
     @Test fun `vignette renders with the frame, and the Crop tab leaves vignette and grain out while the frame moves`() {
         val model = opened()
         val session = engine.sessions.single()
-        model.selectTool(EditorTool("detail"))
+        model.selectTool(EditorTool.ADJUST)
         model.finish { it.copy(vignette = 40, grain = 20, grainSeed = 5) }
         assertEquals(EditFinish(40, 20, 5) to true, session.recipes.last().first.finish to session.recipes.last().second)
         val count = session.recipes.size
@@ -97,7 +97,7 @@ class EditorStagesTest {
     @Test fun `a detail slider draws drafts while it moves, then one sharp render with the zoomed area`() {
         val model = opened()
         val session = engine.sessions.single()
-        model.selectTool(EditorTool("detail"))
+        model.selectTool(EditorTool.ADJUST)
         model.viewArea(EditCrop(10, 10, 110, 90), 400, 320)
         idle()
         val renders = session.recipes.size

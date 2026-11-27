@@ -9,7 +9,7 @@
     <string name="editor_animated_failed_memory">Not enough memory to open this GIF.</string>
     <string name="editor_animated_preview_description">Animated image preview</string>
     <string name="editor_animated_frame_position">Frame %1$d of %2$d</string>
-    <string name="editor_animated_warning_colours">Some frames need more colours than one GIF frame can hold, so their colours are reduced slightly.</string>
+    <string name="editor_animated_warning_colours">Some frames need more colors than one GIF frame can hold, so their colors are reduced slightly.</string>
     <string name="editor_animated_warning_blocks">Comments, text and app data stored in this GIF are not kept.</string>
     <string name="editor_animated_webp_failed_unreadable">This WebP could not be read. It may be unavailable.</string>
     <string name="editor_animated_webp_failed_malformed">This WebP is damaged, so it cannot be trimmed.</string>

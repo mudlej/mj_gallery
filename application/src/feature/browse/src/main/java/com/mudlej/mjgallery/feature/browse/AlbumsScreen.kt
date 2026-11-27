@@ -121,6 +121,7 @@ internal fun AlbumsScreen(
     onAlbumDetails: (AlbumId, String) -> Unit = { _, _ -> },
     onHideAlbum: ((AlbumId, String, Int) -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
+    pick: MediaPick? = null,
 ) {
     val content = state as? AlbumsScreenState.Content
     val pageRefreshFailed = content != null && !content.catalogOutdated && pagingIdentity == content.identity &&
@@ -128,7 +129,7 @@ internal fun AlbumsScreen(
     val retry = if (pageRefreshFailed) items::retry else onRetry
     val headerScroll = rememberMjHeaderScroll()
     val headerHeight = mjLargeHeaderHeight()
-    val title = stringResource(R.string.browse_title_albums)
+    val title = pick?.title ?: stringResource(R.string.browse_title_albums)
     MjRegionAwareRootLayout(
         layoutRegions = layoutRegions,
         ready = false,
@@ -137,6 +138,9 @@ internal fun AlbumsScreen(
                 MjTopAppBar(
                     title = title,
                     collapsed = headerScroll::collapsed,
+                    navigation = pick?.let {
+                        { MjTopAppBarIconButton(MjIconGlyph.CLEAR, stringResource(R.string.browse_pick_close), it.onClose) }
+                    },
                     actions = {
                         onOpenSearch?.let { SearchOpenButton(it) }
                         if (content?.scope?.isPartial == true) {
@@ -153,14 +157,14 @@ internal fun AlbumsScreen(
                                 retry,
                             )
                         }
-                        MjTopAppBarIconButton(
+                        if (pick == null) MjTopAppBarIconButton(
                             glyph = if (layout == CollectionLayout.GRID) MjIconGlyph.LIST else MjIconGlyph.GRID,
                             contentDescription = stringResource(
                                 if (layout == CollectionLayout.GRID) R.string.browse_show_list else R.string.browse_show_grid,
                             ),
                             onClick = onLayoutChanged,
                         )
-                        MjTopAppBarIconButton(
+                        if (pick == null) MjTopAppBarIconButton(
                             MjIconGlyph.SETTINGS,
                             stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
                             onOpenSettings,

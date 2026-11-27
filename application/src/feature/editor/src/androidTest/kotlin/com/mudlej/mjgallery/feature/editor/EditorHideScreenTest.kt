@@ -11,7 +11,13 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
@@ -27,7 +33,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
@@ -37,6 +45,7 @@ import com.mudlej.mjgallery.design.MjThemeMode
 import com.mudlej.mjgallery.library.EditCommitMode
 import com.mudlej.mjgallery.media.edit.EditShape
 import com.mudlej.mjgallery.media.edit.HideStyle
+import com.mudlej.mjgallery.media.edit.contentReferences
 import java.util.Locale
 import arrow.core.right
 import org.junit.Assert.assertEquals
@@ -46,10 +55,16 @@ import org.junit.Test
 
 class EditorHideScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private val root = java.io.File(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.noBackupFilesDir,
+        "hide-screen-test").apply { deleteRecursively() }
     private lateinit var model: EditorViewModel
 
+    @org.junit.After fun clean() {
+        root.deleteRecursively()
+    }
+
     private fun show(arabic: Boolean = false, coordinator: DeviceCoordinator = DeviceCoordinator()) {
-        model = EditorViewModel(SavedStateHandle(), DeviceEngine(deviceSource()), coordinator, DeviceMutations)
+        model = EditorViewModel(SavedStateHandle(), DeviceEngine(deviceSource()), coordinator, DeviceMutations, com.mudlej.mjgallery.media.edit.session.FileEditSessionStore(root))
         compose.runOnIdle { model.open(deviceTile()) }
         compose.setContent {
             MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = MjPalette.VIOLET) {
@@ -86,13 +101,24 @@ class EditorHideScreenTest {
         compose.waitForIdle()
     }
 
+    private fun add(arabic: Boolean = false) = more(if (arabic) "إضافة منطقة في الوسط" else "Add an area in the middle")
+
+    private fun left(tag: String) = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot.left
+
     @Test fun areasAreAddedStyledSteppedOrderedAndDeletedWithoutAGesture() {
         show()
-        compose.onNodeWithTag("editor-hide-empty").assertIsDisplayed()
-        click("editor-hide-add")
+        compose.onNodeWithTag("editor-hide-style-BLUR").assertIsSelected()
+        compose.onNodeWithTag("editor-hide-shape-BRUSH").assertIsSelected().assert(hasContentDescription("Brush"))
+        assertTrue(left("editor-hide-style-BLUR") < left("editor-hide-style-PIXELATE") && left("editor-hide-style-PIXELATE") < left("editor-hide-style-REDACT"))
+        assertTrue(left("editor-hide-shape-BRUSH") < left("editor-hide-shape-RECTANGLE") && left("editor-hide-shape-RECTANGLE") < left("editor-hide-shape-ELLIPSE"))
+        compose.onNodeWithTag("editor-hide-shape-RECTANGLE").assert(hasContentDescription("Rectangle"))
+        compose.onNodeWithTag("editor-hide-shape-ELLIPSE").assert(hasContentDescription("Ellipse"))
+        add()
         assertEquals(1, hides().size)
-        assertEquals(HideStyle.REDACT to EditShape.RECTANGLE, hides().single().style to hides().single().shape)
-        compose.onNodeWithTag("editor-hide-style-REDACT").assertIsSelected()
+        assertEquals(HideStyle.BLUR to EditShape.RECTANGLE, hides().single().style to hides().single().shape)
+        compose.onNodeWithTag("editor-hide-shape-RECTANGLE").assertIsSelected()
+        click("editor-hide-style-REDACT")
+        assertEquals(HideStyle.REDACT, hides().single().style)
         val target = with(compose.density) { 48.dp.toPx() } - 1f
         fun assertTargets(tags: List<String>) = tags.forEach {
             compose.onNodeWithTag(it).performScrollTo()
@@ -100,7 +126,8 @@ class EditorHideScreenTest {
             val touch = compose.onNodeWithTag(it).fetchSemanticsNode().touchBoundsInRoot
             assertTrue("$it $touch", touch.width >= target && touch.height >= target)
         }
-        assertTargets(listOf("editor-hide-add", "editor-hide-delete", "editor-hide-shape", "editor-hide-color-WHITE", "editor-hide-more"))
+        assertTargets(listOf("editor-hide-delete", "editor-hide-shape-BRUSH", "editor-hide-shape-RECTANGLE", "editor-hide-shape-ELLIPSE",
+            "editor-hide-style-BLUR", "editor-hide-color-WHITE", "editor-hide-more"))
         click("editor-hide-color-WHITE")
         assertEquals(HideColor.WHITE.argb, hides().single().color)
         compose.onAllNodesWithTag("editor-hide-edge-LEFT").assertCountEquals(0)
@@ -117,14 +144,14 @@ class EditorHideScreenTest {
         assertEquals(390f, hides().single().frame.right)
         click("editor-hide-place-done")
         compose.onAllNodesWithTag("editor-hide-edge-LEFT").assertCountEquals(0)
-        click("editor-hide-shape")
+        click("editor-hide-shape-ELLIPSE")
         assertEquals(EditShape.ELLIPSE, hides().single().shape)
         click("editor-hide-style-PIXELATE")
         assertEquals(HideStyle.PIXELATE, hides().single().style)
         compose.onNodeWithTag("editor-hide-strength-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(40f) }
         compose.waitForIdle()
         assertEquals(40, hides().single().strength)
-        click("editor-hide-add")
+        add()
         assertEquals(listOf(EditShape.ELLIPSE, EditShape.ELLIPSE), hides().map { it.shape })
         assertEquals(listOf(HideStyle.PIXELATE, HideStyle.PIXELATE), hides().map { it.style })
         assertEquals(40, hides().last().strength)
@@ -142,8 +169,64 @@ class EditorHideScreenTest {
         assertTrue(hides().isEmpty())
     }
 
+    @Test fun aBrushedStrokeIsDrawnChosenMovedAndRestyled() {
+        show()
+        val drawn = brush(60f, 50f, 120f, 90f)
+        val stroke = hides().single()
+        assertEquals(listOf(EditShape.STROKE, HideStyle.BLUR, HideAreas.BRUSH), listOf(stroke.shape, stroke.style, stroke.width))
+        assertTrue("$drawn", kotlin.math.abs(drawn.left - 60f) <= 2f && kotlin.math.abs(drawn.top - 50f) <= 2f && drawn.width > 20f && drawn.height > 15f)
+        assertTrue(checkNotNull(stroke.points) in checkNotNull(model.state.value.recipe).contentReferences)
+        compose.onAllNodesWithTag("editor-hide-delete").assertCountEquals(0)
+        compose.runOnIdle { model.undo() }
+        compose.waitForIdle()
+        assertTrue("one stroke is one step", hides().isEmpty())
+        compose.runOnIdle { model.redo() }
+        compose.waitForIdle()
+        tap(61f, 51f)
+        compose.onNodeWithTag("editor-hide-delete").assertIsDisplayed()
+        compose.onNodeWithTag("editor-hide-shape-BRUSH").assertIsSelected()
+        compose.onNodeWithTag("editor-hide-area-1").assertIsSelected()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Blur, Brush"))
+        val moved = drag((drawn.left + drawn.right) / 2, (drawn.top + drawn.bottom) / 2, 60f, 40f)
+        assertEquals(1, hides().size)
+        assertTrue("$drawn -> $moved", moved.left > drawn.left + 5f && moved.top > drawn.top + 5f)
+        assertTrue("$drawn -> $moved", kotlin.math.abs(moved.width - drawn.width) <= 1f && kotlin.math.abs(moved.height - drawn.height) <= 1f)
+        assertEquals(stroke.points, hides().single().points)
+        click("editor-hide-style-REDACT")
+        click("editor-hide-color-GREY")
+        assertEquals(HideStyle.REDACT to HideColor.GREY.argb, hides().single().style to hides().single().color)
+        click("editor-hide-shape-RECTANGLE")
+        compose.onAllNodesWithTag("editor-hide-delete").assertCountEquals(0)
+        assertEquals(EditShape.STROKE, hides().single().shape)
+        val box = drag(300f, 200f, 80f, 60f)
+        assertEquals(listOf(EditShape.STROKE, EditShape.RECTANGLE), hides().map { it.shape })
+        click("editor-hide-shape-BRUSH")
+        compose.onAllNodesWithTag("editor-hide-delete").assertCountEquals(0)
+        brush((box.left + box.right) / 2, (box.top + box.bottom) / 2, 40f, 0f)
+        assertEquals(listOf(EditShape.STROKE, EditShape.RECTANGLE, EditShape.STROKE), hides().map { it.shape })
+        assertEquals(box, hides()[1].frame)
+        compose.onAllNodesWithTag("editor-hide-delete").assertCountEquals(0)
+    }
+
+    private fun brush(x: Float, y: Float, dx: Float, dy: Float): com.mudlej.mjgallery.media.edit.ImageRect {
+        val before = hides().size
+        runCatching { drag(x, y, dx, dy) }
+        compose.waitUntil(5_000) { hides().size == before + 1 }
+        compose.waitForIdle()
+        return hides().last().frame
+    }
+
+    private fun tap(x: Float, y: Float) {
+        val overlay = compose.onNodeWithTag("editor-hide-overlay")
+        val size = overlay.fetchSemanticsNode().size
+        val fit = with(compose.density) { cropStageFit(size.width.toFloat(), size.height.toFloat(), checkNotNull(model.state.value.displaySize)) }
+        overlay.performTouchInput { click(Offset(fit.originX + x * fit.scale, fit.originY + y * fit.scale)) }
+        compose.waitForIdle()
+    }
+
     @Test fun aDragOverThePictureHidesWhatItCoversInTheChosenStyle() {
         show()
+        click("editor-hide-shape-RECTANGLE")
         click("editor-hide-style-BLUR")
         assertTrue(hides().isEmpty())
         val drawn = drag(60f, 50f, 120f, 90f)
@@ -167,7 +250,7 @@ class EditorHideScreenTest {
 
     @Test fun theChosenAreaMovesAndResizesByItsHandlesOnThePicture() {
         show()
-        click("editor-hide-add")
+        add()
         val start = hides().single().frame
         val moved = drag((start.left + start.right) / 2, (start.top + start.bottom) / 2, 60f, 40f)
         assertTrue("$start -> $moved", moved.left > start.left && moved.top > start.top)
@@ -178,6 +261,31 @@ class EditorHideScreenTest {
         repeat(2) { compose.runOnIdle { model.undo() } }
         compose.waitForIdle()
         assertEquals(start, hides().single().frame)
+    }
+
+    @Test fun anAreaOnThePictureIsChosenWithoutTouch() {
+        show()
+        add()
+        add()
+        val first = hides().first()
+        val one = compose.onNodeWithTag("editor-hide-area-1")
+        val two = compose.onNodeWithTag("editor-hide-area-2")
+        two.assertIsSelected()
+        one.assertIsNotSelected().assert(hasContentDescription("Area 1"))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Blur, Rectangle"))
+        one.performSemanticsAction(SemanticsActions.RequestFocus)
+        compose.waitForIdle()
+        one.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        compose.waitForIdle()
+        one.assertIsSelected()
+        two.assertIsNotSelected()
+        click("editor-hide-shape-ELLIPSE")
+        assertEquals(listOf(EditShape.ELLIPSE, EditShape.RECTANGLE), hides().map { it.shape })
+        two.performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        two.assertIsSelected()
+        click("editor-hide-delete")
+        assertEquals(listOf(first.id), hides().map { it.id })
     }
 
     private fun drag(x: Float, y: Float, dx: Float, dy: Float): com.mudlej.mjgallery.media.edit.ImageRect {
@@ -195,11 +303,12 @@ class EditorHideScreenTest {
 
     @Test fun thePanelFollowsArabicAndTheEdgesStayLeftToRight() {
         show(arabic = true)
-        click("editor-hide-add")
-        val add = compose.onNodeWithTag("editor-hide-add").fetchSemanticsNode().boundsInRoot
-        val style = compose.onNodeWithTag("editor-hide-style-REDACT").fetchSemanticsNode().boundsInRoot
-        assertTrue("$add $style", add.left < style.left)
-        compose.onNode(hasContentDescription("طمس") and hasTestTag("editor-hide-style-REDACT")).assertIsDisplayed()
+        assertTrue(left("editor-hide-style-BLUR") > left("editor-hide-style-PIXELATE") && left("editor-hide-style-PIXELATE") > left("editor-hide-style-REDACT"))
+        assertTrue(left("editor-hide-shape-BRUSH") > left("editor-hide-shape-RECTANGLE") && left("editor-hide-shape-RECTANGLE") > left("editor-hide-shape-ELLIPSE"))
+        compose.onNode(hasContentDescription("تمويه") and hasTestTag("editor-hide-style-BLUR")).assertIsDisplayed()
+        compose.onNode(hasContentDescription("فرشاة") and hasTestTag("editor-hide-shape-BRUSH")).assertIsSelected()
+        add(arabic = true)
+        assertEquals(EditShape.RECTANGLE, hides().single().shape)
         more("تحريك وتغيير الحجم")
         val leftEdge = compose.onNodeWithTag("editor-hide-edge-LEFT").fetchSemanticsNode().boundsInRoot
         val rightEdge = compose.onNodeWithTag("editor-hide-edge-RIGHT").fetchSemanticsNode().boundsInRoot
@@ -208,7 +317,7 @@ class EditorHideScreenTest {
 
     @Test fun theSaveSheetSaysWhereTheUnhiddenOriginalStays() {
         show(coordinator = DeviceCoordinator(EditCommitMode.CONVERT.right()))
-        click("editor-hide-add")
+        add()
         click("editor-hide-style-BLUR")
         compose.onNodeWithTag("editor-save").performClick()
         compose.waitForIdle()

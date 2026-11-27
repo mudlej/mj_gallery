@@ -83,9 +83,10 @@ class EditorDetailZoomTest {
     private fun shownValue() = withoutBidiControls(compose.onNodeWithTag("editor-detail-value", useUnmergedTree = true).fetchSemanticsNode()
         .config[SemanticsProperties.Text].joinToString(""))
 
-    @Test fun theDetailTabHoldsTheFiveAdjustmentsAndGrainKeepsItsSeed() {
+    @Test fun theDetailPartHoldsTheFiveAdjustmentsAndGrainKeepsItsSeed() {
         show()
-        compose.onNode(hasText("Detail") and hasAnyAncestor(hasTestTag("editor-tools"))).performScrollTo().performClick()
+        compose.onNode(hasText("Adjust") and hasAnyAncestor(hasTestTag("editor-tools"))).performScrollTo().performClick()
+        compose.onNodeWithTag("editor-adjust-part-detail").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-detail-SHARPNESS").assertIsSelected()
         listOf("Sharpness", "Clarity", "Denoise").forEach { compose.onAllNodesWithText(it).assertCountEquals(1) }
@@ -137,7 +138,8 @@ class EditorDetailZoomTest {
 
     @Test fun theDetailValueUsesTheReadersDigitsInArabic() {
         show(arabic = true)
-        compose.onNode(hasText("التفاصيل") and hasAnyAncestor(hasTestTag("editor-tools"))).performScrollTo().performClick()
+        compose.onNode(hasText("ضبط") and hasAnyAncestor(hasTestTag("editor-tools"))).performScrollTo().performClick()
+        compose.onNodeWithTag("editor-adjust-part-detail").assert(hasContentDescription("التفاصيل")).performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-detail-SHARPNESS").assertIsSelected()
         slider("SHARPNESS").assert(hasContentDescription("الحدّة")).performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
@@ -163,7 +165,7 @@ class EditorDetailZoomTest {
         compose.onNodeWithTag("editor-zoom-fit").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-zoom-fit").assertIsNotEnabled()
-        compose.onNode(hasText("الإضاءة") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        compose.onNode(hasText("ضبط") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-preview").performTouchInput {
             pinch(center - Offset(40f, 0f), center - Offset(200f, 0f), center + Offset(40f, 0f), center + Offset(200f, 0f))
@@ -173,5 +175,21 @@ class EditorDetailZoomTest {
         compose.onNodeWithTag("editor-zoom-out").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("editor-zoom-in").assertIsEnabled()
+        compose.onNode(hasText("إخفاء") and hasAnyAncestor(hasTestTag("editor-tools"))).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("editor-zoom-in").assertCountEquals(1)
+        zoomIn.assertIsDisplayed().assertIsEnabled().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-zoom-out").assertIsEnabled()
+        compose.onNodeWithTag("editor-zoom-fit").assertIsEnabled().performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("editor-zoom-out").assertCountEquals(0)
+        compose.onAllNodesWithTag("editor-zoom-in").assertCountEquals(1)
+        compose.onNode(hasText("اقتصاص") and hasAnyAncestor(hasTestTag("editor-tools"))).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("editor-zoom-in").assertCountEquals(1)
+        compose.onNodeWithTag("editor-crop-more").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("editor-zoom-in").assertCountEquals(0)
     }
 }

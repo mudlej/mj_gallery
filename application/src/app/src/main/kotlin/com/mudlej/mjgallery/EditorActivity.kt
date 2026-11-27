@@ -29,6 +29,8 @@ import com.mudlej.mjgallery.feature.editor.EditorEligibility
 import com.mudlej.mjgallery.feature.editor.EditorResult
 import com.mudlej.mjgallery.feature.editor.EditorRoute
 import com.mudlej.mjgallery.feature.editor.EditorViewModel
+import com.mudlej.mjgallery.feature.editor.LocalPicturePicker
+import com.mudlej.mjgallery.feature.editor.PicturePicker
 import com.mudlej.mjgallery.feature.editor.VideoEditorRoute
 import com.mudlej.mjgallery.feature.editor.VideoEditorViewModel
 import com.mudlej.mjgallery.integration.toMjPalette
@@ -54,6 +56,8 @@ class EditorActivity : AppCompatActivity() {
     @Inject lateinit var inbox: EditInbox
     @Inject lateinit var preferences: PreferenceStore
     private var palette by mutableStateOf(MjPalette.DYNAMIC)
+    private val pickPicture = registerForActivityResult(PickImage()) { uri -> uri?.let(photo::addPicture) }
+    private val picturePicker = PicturePicker { pickPicture.launch(Unit) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -99,7 +103,8 @@ class EditorActivity : AppCompatActivity() {
         }
         setContent {
             MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = palette) {
-                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+                    LocalPicturePicker provides picturePicker) {
                     val close: (EditorResult?) -> Unit = { result ->
                         if (result == null) setResult(Activity.RESULT_CANCELED)
                         else setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_RESULT, result.toBundle()))

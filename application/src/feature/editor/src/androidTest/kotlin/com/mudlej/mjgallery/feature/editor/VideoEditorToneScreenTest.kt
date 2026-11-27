@@ -12,17 +12,22 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjPalette
@@ -69,13 +74,19 @@ class VideoEditorToneScreenTest {
     private fun text(tag: String) = withoutBidiControls(compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode()
         .config[SemanticsProperties.Text].joinToString(""))
 
+    private fun partState(name: String) =
+        compose.onNodeWithTag("editor-adjust-part-$name").fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+
     private fun tone() = checkNotNull(model.state.value.recipe).tone
 
     private fun left(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
 
-    @Test fun lightAndColourTabsChangeThePreviewAndReset() {
+    @Test fun lightAndColorPartsChangeThePreviewAndReset() {
         show()
-        tab("Light").performScrollTo().performClick()
+        tab("Adjust").performScrollTo().performClick()
+        compose.onNodeWithTag("editor-adjust-part-light").assert(hasContentDescription("Light")).assertIsSelected()
+        compose.onAllNodesWithTag("editor-adjust-part-detail").assertCountEquals(0)
+        assertEquals("", partState("light"))
         compose.onNodeWithTag("editor-tone-EXPOSURE").assertIsSelected()
         compose.onNodeWithTag("editor-tone-BRIGHTNESS").performClick()
         compose.onNodeWithTag("editor-tone-BRIGHTNESS-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(30f) }
@@ -84,7 +95,9 @@ class VideoEditorToneScreenTest {
         assertEquals("+30", text("editor-tone-value"))
         assertEquals(ToneColor(brightness = 30), engine.session.tones.last())
         assertTrue(model.state.value.canSave)
-        tab("Colour").performScrollTo().performClick()
+        assertEquals("Changed", partState("light"))
+        compose.onNodeWithTag("editor-adjust-part-color").assert(hasContentDescription("Color")).performClick()
+        compose.onAllNodesWithTag("editor-tone-BRIGHTNESS").assertCountEquals(0)
         compose.onNodeWithTag("editor-tone-SATURATION").assertIsSelected()
         compose.onNodeWithTag("editor-tone-WARMTH").performClick()
         compose.onNodeWithTag("editor-tone-WARMTH-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(-45f) }
@@ -94,6 +107,19 @@ class VideoEditorToneScreenTest {
         compose.onNodeWithTag("editor-tone-reset").performClick()
         compose.waitForIdle()
         assertEquals(ToneColor(brightness = 30), tone())
+        assertEquals("", partState("color"))
+        compose.onNodeWithTag("editor-tone-WARMTH").assertIsSelected()
+        compose.onNodeWithTag("editor-adjust-part-light").performClick()
+        compose.onNodeWithTag("editor-tone-BRIGHTNESS").assertIsSelected()
+        tab("Trim").performScrollTo().performClick()
+        tab("Adjust").performScrollTo().performClick()
+        compose.onNodeWithTag("editor-adjust-part-light").assertIsSelected()
+        compose.onNodeWithTag("editor-tone-BRIGHTNESS").assertIsSelected()
+        val target = with(compose.density) { 48.dp.toPx() } - 1f
+        listOf("light", "color").forEach { name ->
+            val bounds = compose.onNodeWithTag("editor-adjust-part-$name").fetchSemanticsNode().touchBoundsInRoot
+            assertTrue("$name $bounds", bounds.width >= target && bounds.height >= target)
+        }
         model.undo()
         compose.waitForIdle()
         assertEquals(ToneColor(brightness = 30, warmth = -45), tone())
@@ -102,8 +128,10 @@ class VideoEditorToneScreenTest {
 
     @Test fun inArabicTheTabsAndValuesAreArabicAndThePanelMirrors() {
         show(arabic = true)
-        tab("الإضاءة").performScrollTo().assertIsDisplayed()
-        tab("الألوان").performScrollTo().performClick()
+        tab("ضبط").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("editor-adjust-part-light").assert(hasContentDescription("الإضاءة"))
+        assertTrue("the switch starts on the right in Arabic", left("editor-adjust-part-light") > left("editor-adjust-part-color"))
+        compose.onNodeWithTag("editor-adjust-part-color").assert(hasContentDescription("الألوان")).performClick()
         compose.onNodeWithTag("editor-tone-WARMTH").performClick()
         compose.onNodeWithTag("editor-tone-WARMTH-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(25f) }
         compose.waitForIdle()

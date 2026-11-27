@@ -114,5 +114,62 @@ class MarkExportTest {
         core.discard(staged.file)
     }
 
+    @Test fun aPlacedPictureIsSavedAsItIsShownAndNeverLeftOut() = runBlocking {
+        val width = 640
+        val height = 480
+        val under = fixtures.photo(width, height, 21)
+        val uri = fixtures.uri(fixtures.write("under.png", width, height, under, Bitmap.CompressFormat.PNG))
+        val import = AndroidPictureImport(context)
+        val solid = IntArray(200 * 100) { index -> if (index % 200 < 100) -0xff7f01 else -0x7f00 }
+        val clear = IntArray(120 * 80) { index -> if (index % 120 < 60) 0x80ff0000.toInt() else 0 }
+        val opaque = import.read(fixtures.uri(fixtures.write("solid.png", 200, 100, solid, Bitmap.CompressFormat.PNG)), PicturePolicy.TOTAL_PIXELS)
+            .fold({ throw AssertionError(it) }, { it })
+        val translucent = import.read(fixtures.uri(fixtures.write("clear.png", 120, 80, clear, Bitmap.CompressFormat.PNG, alpha = true)),
+            PicturePolicy.TOTAL_PIXELS).fold({ throw AssertionError(it) }, { it })
+        assertEquals(PixelSize(200, 100), opaque.size)
+        assertEquals(PixelSize(120, 80), translucent.size)
+        assertEquals("an opaque picture is kept as JPEG", 0xffd8, ((opaque.bytes[0].toInt() and 0xff) shl 8) or (opaque.bytes[1].toInt() and 0xff))
+        assertEquals("a picture with transparency is kept as PNG", 0x89504e47.toInt(), java.nio.ByteBuffer.wrap(translucent.bytes).int)
+        val kept = checkNotNull(AndroidPictureDecoder.decode(opaque.bytes, opaque.size))
+        assertArrayEquals("the same bytes decode to the same pixels", kept, AndroidPictureDecoder.decode(opaque.bytes, opaque.size))
+        assertArrayEquals(clear, AndroidPictureDecoder.decode(translucent.bytes, translucent.size))
+        val first = PictureMark(1, keep(opaque.bytes), ImageRect(40f, 60f, 240f, 160f), opaque.size)
+        val second = PictureMark(2, keep(translucent.bytes), ImageRect(300f, 200f, 420f, 280f), translucent.size)
+        val exact = EditRecipe(EditCrop(0, 0, width, height), marks = listOf(first, second))
+        val staged = core.export(uri, null, exact, contents = contents).value()
+        val saved = fixtures.read(staged.file)
+        core.discard(staged.file)
+        for (y in 0 until height) for (x in 0 until width) {
+            val expected = when {
+                x in 40 until 240 && y in 60 until 160 -> kept[(y - 60) * 200 + x - 40]
+                x in 300 until 360 && y in 200 until 280 -> MarkRaster.blend(under[y * width + x], -0x10000, (0x80 * MarkRaster.ONE + 127) / 255)
+                else -> under[y * width + x]
+            }
+            if (expected != saved.values[y * width + x]) assertEquals("pixel $x $y", Integer.toHexString(expected), Integer.toHexString(saved.values[y * width + x]))
+        }
+        val text = TextMark(3, keep(MarkTextBody("Over", false, "en").encode()), ImagePoint(140f, 110f), 0.1f, -0x1)
+        val moved = listOf(first.copy(frame = ImageRect(100.5f, 80.25f, 420f, 240f)), text, second.copy(frame = ImageRect(60f, 20f, 500f, 400f),
+            upright = EditOrientation(1, true)))
+        for (recipe in listOf(EditRecipe(EditCrop(31, 17, 600, 470), EditOrientation(3, true), ToneColor(contrast = 30), marks = moved),
+            EditRecipe(CropFrame(width, height, EditCrop(0, 0, width, height), bounds = PictureWarp.of(EditWarp(-150, 30, 0), width, height)!!.edges)
+                .fitted().rect, EditOrientation(1), warp = EditWarp(-150, 30, 0), marks = moved))) {
+            val export = core.export(uri, null, recipe, contents = contents).value()
+            val written = fixtures.read(export.file)
+            core.discard(export.file)
+            val shown = core.open(uri, null, 4096, 4096).value().use { session ->
+                session.useContents(contents)
+                fixtures.pixels(session.render(recipe))
+            }
+            assertArrayEquals("${recipe.orientation} ${recipe.warp}", shown.crop(recipe.crop).oriented(recipe.orientation).values, written.values)
+        }
+        val gone = exact.copy(marks = listOf(first.copy(content = ContentHash("c".repeat(64)))))
+        assertEquals(EditFailure.UNREADABLE, core.export(uri, null, gone, contents = contents).failure())
+        val damaged = exact.copy(marks = listOf(first.copy(content = keep(opaque.bytes.copyOf(40)))))
+        assertEquals(EditFailure.UNREADABLE, core.export(uri, null, damaged, contents = contents).failure())
+        val resized = exact.copy(marks = listOf(first.copy(pixels = PixelSize(100, 50))))
+        assertEquals(EditFailure.UNREADABLE, core.export(uri, null, resized, contents = contents).failure())
+        assertTrue(fixtures.stagedFiles().isEmpty())
+    }
+
     private fun abs(value: Int) = kotlin.math.abs(value)
 }

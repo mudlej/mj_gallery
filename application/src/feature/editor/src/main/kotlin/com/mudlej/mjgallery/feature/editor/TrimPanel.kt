@@ -97,7 +97,7 @@ internal fun TrimPanel(durationMs: Long, frameSize: PixelSize, trim: TrimSpan, p
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, softWrap = false)
                 }
             }
-            TrimTimeline(durationMs, frameSize, trim, playback.positionMs, thumbnails, times, endSelected, onSelectEnd, model, parts)
+            TrimTimeline(durationMs, frameSize, trim, playback.positionMs, thumbnails, times, onSelectEnd, model, parts)
             TrimSteps(trim, times, endSelected, onSelectEnd, model)
             if (parts != null && (parts.many || parts.shown)) PartsRow(parts)
             if (parts != null || extra != null) Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -142,7 +142,7 @@ private fun TrimSteps(trim: TrimSpan, times: TrimTimeFormat, endSelected: Boolea
 
 @Composable
 private fun TrimTimeline(durationMs: Long, frameSize: PixelSize, trim: TrimSpan, positionMs: Long, thumbnails: List<Bitmap>?,
-    times: TrimTimeFormat, endSelected: Boolean, onSelectEnd: (Boolean) -> Unit, model: TrimActions, parts: TrimPartsUi?) {
+    times: TrimTimeFormat, onSelectEnd: (Boolean) -> Unit, model: TrimActions, parts: TrimPartsUi?) {
     val duration = durationMs
     val placeholder = MaterialTheme.colorScheme.surfaceVariant
     val accent = MaterialTheme.colorScheme.primary

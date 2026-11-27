@@ -11,7 +11,9 @@
     <string name="editor_reset_done">All edits reset.</string>
     <string name="editor_tool_crop">Crop</string>
     <string name="editor_tool_light">Light</string>
-    <string name="editor_tool_colour">Colour</string>
+    <string name="editor_tool_colour">Color</string>
+    <string name="editor_tool_adjust">Adjust</string>
+    <string name="editor_adjust_changed">Changed</string>
     <string name="editor_rotate_left">Rotate left</string>
     <string name="editor_rotate_right">Rotate right</string>
     <string name="editor_flip_horizontal">Flip horizontal</string>
@@ -59,7 +61,7 @@
     <string name="editor_warning_format">This image is saved as JPEG because its format cannot be written.</string>
     <string name="editor_warning_hdr">The extra HDR brightness is not kept.</string>
     <string name="editor_warning_motion">The motion part of this photo is not kept.</string>
-    <string name="editor_warning_depth">Colours are saved with 8 bits per channel, so some precision is lost.</string>
+    <string name="editor_warning_depth">Colors are saved with 8 bits per channel, so some precision is lost.</string>
     <string name="editor_warning_metadata">Extra metadata such as XMP is not kept.</string>
     <string name="editor_warning_location">The saved location in this photo cannot be read, so it will not be kept.</string>
     <string name="editor_allow">Allow</string>

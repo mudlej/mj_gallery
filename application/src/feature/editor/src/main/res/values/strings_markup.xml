@@ -8,6 +8,8 @@
     <string name="editor_mark_rectangle">Rectangle</string>
     <string name="editor_mark_ellipse">Ellipse</string>
     <string name="editor_mark_text">Text</string>
+    <string name="editor_mark_emoji">Emoji</string>
+    <string name="editor_mark_picture">Picture</string>
     <string name="editor_mark_thin">Thin</string>
     <string name="editor_mark_medium">Medium</string>
     <string name="editor_mark_thick">Thick</string>
@@ -20,9 +22,6 @@
     <string name="editor_colour_blue">Blue</string>
     <string name="editor_colour_purple">Purple</string>
     <string name="editor_mark_add">Add %1$s</string>
-    <string name="editor_mark_draw_hint">Draw with one finger</string>
-    <string name="editor_mark_drag_hint">Drag to draw, or tap the tool again to add one</string>
-    <string name="editor_mark_text_hint">Tap the photo to add text</string>
     <string name="editor_mark_items">Items</string>
     <string name="editor_mark_items_empty">Nothing is drawn yet</string>
     <string name="editor_mark_item">%1$s %2$s</string>
@@ -48,6 +47,9 @@
     <string name="editor_mark_larger">Larger</string>
     <string name="editor_mark_overlay">Markup on the photo</string>
     <string name="editor_mark_not_kept">The drawing could not be kept. Try again.</string>
+    <string name="editor_picture_unreadable">That picture could not be opened.</string>
+    <string name="editor_picture_memory">Not enough memory to add that picture.</string>
+    <string name="editor_picture_room">This photo cannot hold another picture.</string>
     <string name="editor_preview_failed">The preview could not be drawn. Undo the last change or reopen the photo.</string>
     <string name="editor_text_field">Text</string>
     <string name="editor_text_font">Font</string>

@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.feature.editor
 
 import android.content.IntentSender
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,6 +20,9 @@ import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.EditWarp
+import com.mudlej.mjgallery.media.edit.PictureFailure
+import com.mudlej.mjgallery.media.edit.PictureImport
+import com.mudlej.mjgallery.media.edit.PicturePolicy
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.StillEditEngine
 import com.mudlej.mjgallery.media.edit.StillEditSession
@@ -47,10 +51,11 @@ class EditorViewModel @Inject constructor(
     private val coordinator: EditCommitCoordinator,
     private val mutations: MutationCoordinator,
     sessions: EditSessionStore? = null,
+    private val pictures: PictureImport? = null,
 ) : ViewModel(), CropActions, CommitActions {
     private val mutableState = MutableStateFlow(EditorState(
         item = editorItem { saved["$ITEM.$it"] },
-        tool = saved.get<String>(TOOL)?.let(::EditorTool) ?: EditorTool.CROP,
+        tool = saved.get<String>(TOOL)?.let { EditorTool(restoredToolId(it)).also { tool -> saved[TOOL] = tool.id } } ?: EditorTool.CROP,
         aspect = EditorAspect.entries.firstOrNull { it.name == saved.get<String>(ASPECT) } ?: EditorAspect.FREE,
         output = StillOutputChoice.entries.firstOrNull { it.name == saved.get<String>(OUTPUT) } ?: StillOutputChoice.PLANNED,
     ))
@@ -62,6 +67,10 @@ class EditorViewModel @Inject constructor(
         val draft: Boolean) {
         val key: Any = listOf(stillPreviewKey(recipe, finish), draft)
     }
+
+    private val mutablePlaced = MutableStateFlow<Long?>(null)
+
+    val placed = mutablePlaced.asStateFlow()
 
     private val renders = MutableStateFlow<RenderRequest?>(null)
     private var session: StillEditSession? = null
@@ -250,6 +259,38 @@ class EditorViewModel @Inject constructor(
             if (hash == null) mutableState.update { it.copy(message = EditorMessage.MARK_NOT_KEPT) } else kept[hash] = bytes
             onKept(hash)
         }
+    }
+
+    fun addPicture(uri: Uri) {
+        val reader = pictures ?: return
+        viewModelScope.launch {
+            val opened = state.first { it.recipe != null || it.load is EditorLoad.Failed }.recipe ?: return@launch
+            val stored = reader.read(uri, PicturePolicy.TOTAL_PIXELS - PicturePolicy.used(opened)).fold({ failure ->
+                mutableState.update { it.copy(message = when (failure) {
+                    PictureFailure.UNREADABLE -> EditorMessage.PICTURE_UNREADABLE
+                    PictureFailure.NO_MEMORY -> EditorMessage.PICTURE_NO_MEMORY
+                    PictureFailure.NO_ROOM -> EditorMessage.PICTURE_NO_ROOM
+                }) }
+                return@launch
+            }, { it })
+            val hash = edits.keep(stored.bytes)
+            if (hash == null) {
+                mutableState.update { it.copy(message = EditorMessage.MARK_NOT_KEPT) }
+                return@launch
+            }
+            kept[hash] = stored.bytes
+            val recipe = state.value.recipe ?: return@launch
+            val source = state.value.source ?: return@launch
+            val view = MarkView(PixelSize(source.width, source.height), recipe.orientation, recipe.warp)
+            val mark = MarkupEdits.picture(MarkupEdits.nextId(recipe), hash, stored.size, recipe, view)
+            live(MarkupEdits.added(recipe, mark))
+            commit()
+            mutablePlaced.value = mark.id
+        }
+    }
+
+    fun placedShown() {
+        mutablePlaced.value = null
     }
 
     override fun rotateLeft() = crop.rotateLeft()

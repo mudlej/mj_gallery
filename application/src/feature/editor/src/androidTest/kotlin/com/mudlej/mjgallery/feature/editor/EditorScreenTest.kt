@@ -93,12 +93,16 @@ class EditorScreenTest {
 
     @Test fun theScreenOffersTheThreeTools() {
         show()
-        listOf("Crop", "Light", "Colour").forEach { compose.onNode(hasText(it) and hasAnyAncestor(hasTestTag("editor-tools"))).assertIsDisplayed() }
+        listOf("Crop", "Adjust").forEach { compose.onNode(hasText(it) and hasAnyAncestor(hasTestTag("editor-tools"))).assertIsDisplayed() }
+        listOf("Light", "Colour", "Color", "Detail").forEach {
+            compose.onAllNodes(hasText(it) and hasAnyAncestor(hasTestTag("editor-tools"))).assertCountEquals(0)
+        }
         compose.onNodeWithTag("editor-horizontal").assertIsDisplayed()
-        compose.onNode(hasText("Light") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        compose.onNode(hasText("Adjust") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        listOf("Light", "Color", "Detail").forEach { compose.onNode(hasContentDescription(it) and hasAnyAncestor(hasTestTag("editor-adjust-parts"))).assertIsDisplayed() }
         compose.onNodeWithTag("editor-tone-EXPOSURE-slider").assertIsDisplayed()
         compose.onNodeWithText("Black point").performScrollTo().assertIsDisplayed()
-        compose.onNode(hasText("Colour") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        compose.onNodeWithTag("editor-adjust-part-color").performClick()
         listOf("Saturation", "Vibrance", "Warmth", "Tint").forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
     }
 
@@ -172,7 +176,7 @@ class EditorScreenTest {
         assertTrue("minus before plus", left("editor-edge-minus") < left("editor-edge-plus"))
         tapHorizontalRuler(80, "الحافة اليسرى", "الحافة اليمنى")
         assertTrue("left edge ${crop().left}", crop().left in 76..84)
-        compose.onNode(hasText("الإضاءة") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        compose.onNode(hasText("ضبط") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
         compose.onNodeWithTag("editor-tone-EXPOSURE-slider").performTouchInput { click(centerLeft.copy(x = width * 0.2f)) }
         compose.waitForIdle()
         val exposure = model.state.value.recipe!!.tone.exposure
@@ -181,7 +185,7 @@ class EditorScreenTest {
 
     @Test fun oneSliderServesTheChosenAdjustment() {
         show()
-        compose.onNode(hasText("Light") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        compose.onNode(hasText("Adjust") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
         compose.onNodeWithTag("editor-tone-EXPOSURE-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(30f) }
         compose.onNodeWithTag("editor-tone-CONTRAST").performScrollTo().performClick()
         compose.waitForIdle()
@@ -307,11 +311,13 @@ class EditorScreenTest {
     @Test fun everyControlIsLabelledWithA48DpTarget() {
         show()
         assertTargets("crop")
-        compose.onNode(hasText("Light") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        compose.onNode(hasText("Adjust") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
         compose.onNodeWithTag("editor-tone-EXPOSURE-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(30f) }
         assertTargets("light")
-        compose.onNode(hasText("Colour") and hasAnyAncestor(hasTestTag("editor-tools"))).performClick()
+        compose.onNodeWithTag("editor-adjust-part-color").performClick()
         assertTargets("colour")
+        compose.onNodeWithTag("editor-adjust-part-detail").performClick()
+        assertTargets("detail")
         compose.onNodeWithTag("editor-save").performClick()
         compose.waitForIdle()
         assertTargets("sheet")

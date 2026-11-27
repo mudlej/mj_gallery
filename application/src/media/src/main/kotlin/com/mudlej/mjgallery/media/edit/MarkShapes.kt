@@ -72,12 +72,14 @@ internal object MarkShapes {
         }
         is ShapeMark -> {
             val f = mark.frame
-            if (mark.shape == EditShape.RECTANGLE) listOf(InkLine(doubleArrayOf(f.left.toDouble(), f.top.toDouble(), f.right.toDouble(),
-                f.top.toDouble(), f.right.toDouble(), f.bottom.toDouble(), f.left.toDouble(), f.bottom.toDouble()), closed = true))
-            else listOf(ellipse(f))
+            if (mark.shape == EditShape.RECTANGLE) listOf(box(f)) else listOf(ellipse(f))
         }
+        is PictureMark -> listOf(box(mark.frame))
         is TextMark -> emptyList()
     }
+
+    private fun box(f: ImageRect) = InkLine(doubleArrayOf(f.left.toDouble(), f.top.toDouble(), f.right.toDouble(), f.top.toDouble(),
+        f.right.toDouble(), f.bottom.toDouble(), f.left.toDouble(), f.bottom.toDouble()), closed = true)
 
     private fun head(ax: Double, ay: Double, bx: Double, by: Double, width: Double): InkLine? {
         val dx = bx - ax
@@ -143,6 +145,7 @@ internal object MarkShapes {
         is LineMark -> ImageRect(min(mark.start.x, mark.end.x), min(mark.start.y, mark.end.y), max(mark.start.x, mark.end.x),
             max(mark.start.y, mark.end.y))
         is ShapeMark -> mark.frame
+        is PictureMark -> mark.frame
         is TextMark -> null
     }
 }

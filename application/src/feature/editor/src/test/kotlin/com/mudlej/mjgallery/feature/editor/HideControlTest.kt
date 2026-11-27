@@ -9,7 +9,10 @@ import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.EditShape
 import com.mudlej.mjgallery.media.edit.EditWarp
 import com.mudlej.mjgallery.media.edit.HideStyle
+import com.mudlej.mjgallery.media.edit.ImagePoint
 import com.mudlej.mjgallery.media.edit.ImageRect
+import com.mudlej.mjgallery.media.edit.StrokePoints
+import com.mudlej.mjgallery.media.edit.contentReferences
 import com.mudlej.mjgallery.media.edit.PixelSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,11 +53,13 @@ class HideControlTest {
 
     private fun SavedStateHandle.copied() = SavedStateHandle(keys().associateWith { get<Any>(it) }).also { models.clear() }
 
-    @Test fun `a new area sits in the middle of the frame, follows a straightened picture and is redacted in black`() {
+    @Test fun `a new area sits in the middle of the frame, follows a straightened picture and is blurred`() {
         val recipe = EditRecipe(EditCrop(100, 60, 340, 240))
         val added = HideAreas.added(recipe, source, EditShape.ELLIPSE, 1).hides.single()
         assertEquals(ImageRect(190f, 120f, 250f, 180f), added.frame)
-        assertEquals(HideStyle.REDACT to EditShape.ELLIPSE, added.style to added.shape)
+        assertEquals(HideStyle.BLUR to EditShape.ELLIPSE, added.style to added.shape)
+        assertEquals(EditShape.RECTANGLE, HideAreas.added(recipe, source, EditShape.STROKE, 1).hides.single().shape)
+        assertEquals(listOf(HideStyle.BLUR, HideStyle.PIXELATE, HideStyle.REDACT), HIDE_STYLES)
         assertEquals(HideColor.BLACK.argb, added.color)
         val warped = HideAreas.added(recipe.copy(warp = EditWarp(150, 0, 0)), source, EditShape.RECTANGLE, 2).hides.single().frame
         assertTrue(warped.left >= 0 && warped.right <= 400 && warped.width == 60f, "$warped")
@@ -99,6 +104,79 @@ class HideControlTest {
         val once = HideAreas.drawn(EditRecipe(EditCrop(0, 0, 400, 300)), first)
         val again = HideAreas.drawn(once, first.copy(frame = ImageRect(0f, 0f, 50f, 40f)))
         assertEquals(listOf(ImageRect(0f, 0f, 50f, 40f)), again.hides.map { it.frame })
+    }
+
+    private val path = listOf(ImagePoint(100.4f, 80f), ImagePoint(160f, 80f), ImagePoint(160f, 139.2f))
+    private val radius = HideAreas.BRUSH * 300 / 2
+
+    @Test fun `a brushed area is its path, half a brush wide, and its box holds all of it`() {
+        val (area, bytes) = checkNotNull(HideAreas.brushed(3, path, HideStyle.BLUR, 20, HideColor.BLACK.argb))
+        assertEquals(listOf(EditShape.STROKE, HideStyle.BLUR, 20, HideAreas.BRUSH), listOf(area.shape, area.style, area.strength, area.width))
+        assertEquals(ImageRect(100f, 80f, 160f, 140f), area.frame)
+        assertEquals(ImageRect(100f - radius, 80f - radius, 160f + radius, 140f + radius), HideAreas.box(area, source))
+        val fractions = checkNotNull(StrokePoints.decode(bytes))
+        assertEquals(160.0, 100 + fractions[2] * 60.0, 0.01)
+        assertTrue(HideAreas.hit(area, 130.0, 80.0 + radius - 0.5, source, fractions))
+        assertFalse(HideAreas.hit(area, 130.0, 80.0 + radius + 0.5, source, fractions))
+        assertTrue(HideAreas.hit(area, 160.0 + radius * 0.7 - 0.5, 80.0 - radius * 0.7 + 0.5, source, fractions), "a round corner")
+        assertFalse(HideAreas.hit(area, 160.0 + radius - 0.5, 80.0 - radius + 0.5, source, fractions))
+        assertFalse(HideAreas.hit(area, 110.0, 130.0, source, fractions), "inside the box, off the path")
+        assertTrue(HideAreas.hit(area, 110.0, 130.0, source, null), "an unread path answers for its box")
+        assertFalse(HideAreas.hit(area, 100.0 - radius - 1, 80.0, source, null))
+        val (dot, one) = checkNotNull(HideAreas.brushed(4, listOf(ImagePoint(50f, 60f)), HideStyle.REDACT, 0, -1))
+        assertEquals(ImageRect(49.5f, 59.5f, 50.5f, 60.5f), dot.frame)
+        assertTrue(HideAreas.hit(dot, 50.0 + radius - 0.5, 60.0, source, StrokePoints.decode(one)))
+        assertEquals(null, HideAreas.brushed(5, emptyList(), HideStyle.BLUR, 0, 0))
+        val many = List(200) { ImagePoint(it * 0.1f, 0f) }
+        val thinned = HideAreas.thinned(many, 1f)
+        assertEquals(many.first() to many.last(), thinned.first() to thinned.last())
+        assertTrue(thinned.size in 20..22, "${thinned.size}")
+    }
+
+    @Test fun `a brushed area moves and resizes by its box, which may reach half a brush outside the picture`() {
+        val (area, _) = checkNotNull(HideAreas.brushed(3, path, HideStyle.BLUR, 20, HideColor.BLACK.argb))
+        val recipe = EditRecipe(EditCrop(0, 0, 400, 300))
+        val bounds = PixelSize(400, 300)
+        val limits = HideAreas.Limits.of(area, source, bounds)
+        val box = HideAreas.display(area, source, recipe)
+        assertEquals(EditCrop(91, 71, 169, 149), box)
+        assertEquals(area.frame, HideAreas.placed(area, box, source, recipe).frame)
+        val moved = HideAreas.placed(area, HideAreas.dragged(box, CropHandle.MOVE, 30, -20, limits), source, recipe)
+        assertEquals(ImageRect(130f, 60f, 190f, 120f), moved.frame)
+        val edge = HideAreas.placed(area, HideAreas.dragged(box, CropHandle.MOVE, -500, -500, limits), source, recipe)
+        assertEquals(ImageRect(0f, 0f, 60f, 60f), edge.frame)
+        val grown = HideAreas.placed(area, HideAreas.dragged(box, CropHandle.BOTTOM_RIGHT, 40, 20, limits), source, recipe)
+        assertEquals(ImageRect(100f, 80f, 200f, 160f), grown.frame)
+        val least = HideAreas.placed(area, HideAreas.dragged(box, CropHandle.LEFT, 500, 0, limits), source, recipe)
+        assertEquals(1f, least.frame.width)
+        assertEquals(160f, least.frame.right)
+        for (turns in 0..3) for (mirrored in listOf(false, true)) {
+            val turned = EditRecipe(EditCrop(0, 0, 400, 300), EditOrientation(turns, mirrored))
+            assertEquals(area.frame, HideAreas.placed(area, HideAreas.display(area, source, turned), source, turned).frame, "$turns $mirrored")
+        }
+    }
+
+    @Test fun `a brushed stroke is one undo step, keeps its points and never becomes a rectangle`() {
+        val saved = SavedStateHandle()
+        val model = opened(saved)
+        val actions = HideActions(model)
+        var done = 0
+        actions.brush(path, 0.5f, HideChoice(HideStyle.BLUR, EditShape.STROKE, HideColor.BLACK, 35)) { done++ }
+        idle()
+        val area = model.recipe.hides.single()
+        assertEquals(1, done)
+        assertEquals(listOf(EditShape.STROKE, HideStyle.BLUR, 35, HideAreas.BRUSH), listOf(area.shape, area.style, area.strength, area.width))
+        assertEquals(setOf(checkNotNull(area.points)), model.recipe.contentReferences)
+        assertTrue(actions.paths.containsKey(area.points))
+        actions.shape(area.id, EditShape.RECTANGLE)
+        actions.style(area.id, HideStyle.REDACT)
+        actions.drag(area.id, CropHandle.MOVE, 10f, 5f)
+        actions.done()
+        idle()
+        val moved = model.recipe.hides.single()
+        assertEquals(listOf(EditShape.STROKE, HideStyle.REDACT, area.points), listOf(moved.shape, moved.style, moved.points))
+        assertEquals(ImageRect(110f, 85f, 170f, 145f), moved.frame)
+        assertEquals(model.recipe, opened(saved.copied()).recipe)
     }
 
     @Test fun `a drag that draws an area is one undo step in the chosen style`() {

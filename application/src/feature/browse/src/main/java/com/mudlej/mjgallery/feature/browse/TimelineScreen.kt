@@ -127,6 +127,8 @@ fun TimelineScreen(
                 collapsed = headerScroll?.let { it::collapsed },
                 navigation = chrome.onBack?.let { back ->
                     { MjTopAppBarIconButton(MjIconGlyph.BACK, chrome.backDescription.orEmpty(), back) }
+                } ?: chrome.onClose?.let { close ->
+                    { MjTopAppBarIconButton(MjIconGlyph.CLEAR, stringResource(R.string.browse_pick_close), close) }
                 },
                 actions = {
                     chrome.onSearch?.let { SearchOpenButton(it) }
@@ -146,7 +148,7 @@ fun TimelineScreen(
                         )
                     }
                     chrome.sort?.let { MediaSortMenu(it) }
-                    if (chrome.onBack == null) MjTopAppBarIconButton(
+                    if (chrome.onBack == null && chrome.onClose == null) MjTopAppBarIconButton(
                         glyph = MjIconGlyph.SETTINGS,
                         contentDescription = stringResource(com.mudlej.mjgallery.design.R.string.design_settings),
                         onClick = callbacks.onOpenSettings,
@@ -459,4 +461,5 @@ data class TimelineChrome(
     val overflow: List<MjOverflowItem> = emptyList(),
     val sort: MediaSortControl? = null,
     val onSearch: (() -> Unit)? = null,
+    val onClose: (() -> Unit)? = null,
 )

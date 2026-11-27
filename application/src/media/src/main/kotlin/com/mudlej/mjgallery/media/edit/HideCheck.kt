@@ -30,10 +30,10 @@ internal object HideCheck {
     }
 
     fun verify(resolver: ContentResolver, file: File, output: StillOutput, recipe: EditRecipe, source: PixelSize,
-        above: List<OutputCover> = emptyList()): HideChecked? {
+        above: List<OutputCover> = emptyList(), strokes: HideStrokes? = null): HideChecked? {
         if (recipe.hides.none { it.style == HideStyle.REDACT }) return null
         fun fail(): Nothing = throw Refusal(EditFailure.VERIFY_FAILED)
-        val targets = HideTargets(recipe, source, tolerance(output), above)
+        val targets = HideTargets(recipe, source, tolerance(output), above, strokes)
         if (targets.areas.isEmpty()) return null
         val header = StillHeaders.read(ImageDecoder.createSource(file))
         if (header.width != targets.output.width || header.height != targets.output.height) fail()
@@ -60,8 +60,8 @@ internal object HideCheck {
 internal class HideChecked(val passed: Boolean, val checked: List<Long>, val largest: Int)
 
 internal class HideTargets(recipe: EditRecipe, source: PixelSize, private val tolerance: HideTolerance,
-    private val above: List<OutputCover> = emptyList()) {
-    private val layout = HideLayout.of(recipe, source)
+    private val above: List<OutputCover> = emptyList(), strokes: HideStrokes? = null) {
+    private val layout = HideLayout.of(recipe, source, strokes)
     private val crop = recipe.crop
     private val orientation = recipe.orientation
     val output: PixelSize = EditGeometry.displaySize(crop.width, crop.height, orientation)
@@ -104,7 +104,7 @@ internal class HideTargets(recipe: EditRecipe, source: PixelSize, private val to
     }
 
     private fun holds(index: Int, box: EditCrop, margin: Int): Boolean =
-        (box.top until box.bottom).any { y -> span(index, box, y, margin).any { x -> clear(index, x, y, margin) } }
+        (box.top until box.bottom).any { y -> span(index, box, y, margin).any { x -> judged(index, x, y, margin) && clear(index, x, y, margin) } }
 
     private fun span(index: Int, box: EditCrop, y: Int, margin: Int): IntRange {
         var first = box.left
@@ -117,13 +117,10 @@ internal class HideTargets(recipe: EditRecipe, source: PixelSize, private val to
 
     private fun inside(index: Int, x: Int, y: Int, margin: Int): Boolean {
         val (px, py) = picture(x, y)
-        val place = layout.places[index]
-        if (!place.contains(px, py)) return false
-        if (margin == 0) return true
-        val m = margin.toDouble()
-        return place.contains(px - m, py - m) && place.contains(px + m, py - m) && place.contains(px - m, py + m) &&
-            place.contains(px + m, py + m)
+        return layout.places[index].containsAround(px, py, margin.toDouble())
     }
+
+    private fun judged(index: Int, x: Int, y: Int, margin: Int): Boolean = !layout.places[index].stroked || inside(index, x, y, margin)
 
     private fun clear(index: Int, x: Int, y: Int, margin: Int): Boolean {
         if (index == layout.places.lastIndex) return true
@@ -131,8 +128,7 @@ internal class HideTargets(recipe: EditRecipe, source: PixelSize, private val to
         for (later in index + 1 until layout.places.size) {
             val other = layout.places[later]
             if (margin == 0) { if (other.contains(px, py)) return false; continue }
-            val b = other.bounds
-            if (px >= b.left - margin && px <= b.right + margin && py >= b.top - margin && py <= b.bottom + margin) return false
+            if (other.reaches(px, py, margin.toDouble())) return false
         }
         return true
     }
@@ -155,7 +151,7 @@ internal class HideTargets(recipe: EditRecipe, source: PixelSize, private val to
                 val near = if (above.isEmpty()) emptyList()
                 else (max(0, y - area.margin)..min(output.height - 1, y + area.margin)).flatMap(::spansOf)
                 for (x in span(area.index, area.box, y, area.margin)) {
-                    if (!clear(area.index, x, y, area.margin) || near.any { x >= it.first - area.margin && x <= it.last + area.margin }) continue
+                    if (!judged(area.index, x, y, area.margin) || !clear(area.index, x, y, area.margin) || near.any { x >= it.first - area.margin && x <= it.last + area.margin }) continue
                     val value = values[(y - band.top) * band.width + x - band.left]
                     val difference = if (value ushr 24 != 0xff) 255 else max(max(abs(((value shr 16) and 0xff) - ((color shr 16) and 0xff)),
                         abs(((value shr 8) and 0xff) - ((color shr 8) and 0xff))), abs((value and 0xff) - (color and 0xff)))

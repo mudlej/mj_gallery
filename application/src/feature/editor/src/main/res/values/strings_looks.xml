@@ -2,7 +2,6 @@
 <resources>
     <string name="editor_tool_looks">Looks</string>
     <string name="editor_look_strength">Strength</string>
-    <string name="editor_look_strength_hint">Choose a look to set its strength</string>
     <string name="editor_look_none">None</string>
     <string name="editor_look_vivid">Vivid</string>
     <string name="editor_look_bright">Bright</string>
@@ -40,7 +39,6 @@
     <string name="editor_look_family_dramatic">Dramatic</string>
     <string name="editor_look_family_mono">Mono</string>
     <string name="editor_look_more">More</string>
-    <string name="editor_look_sheet_hint">Tap a look to apply it. Hold one to see it on the photo.</string>
     <plurals name="editor_look_columns">
         <item quantity="one">%1$s column</item>
         <item quantity="other">%1$s columns</item>

@@ -31,6 +31,9 @@
             android:exported="false"
             android:theme="@style/mj_Theme_MJGallery_Viewer" />
         <activity
+            android:name=".PickImageActivity"
+            android:exported="false" />
+        <activity
             android:name=".EditIntentActivity"
             android:exported="true"
             android:taskAffinity=""

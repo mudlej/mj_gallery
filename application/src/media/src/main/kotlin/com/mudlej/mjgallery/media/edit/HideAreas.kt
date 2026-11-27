@@ -20,14 +20,18 @@ object HideRules {
     fun count(length: Double, cell: Double): Int = max(1, floor(length / cell).toInt())
 }
 
-internal class HidePlace(val area: HideArea, source: PixelSize, private val warp: PictureWarp?) {
-    val left: Double = area.frame.left.toDouble().coerceIn(0.0, source.width.toDouble())
-    val top: Double = area.frame.top.toDouble().coerceIn(0.0, source.height.toDouble())
-    val right: Double = area.frame.right.toDouble().coerceIn(left, source.width.toDouble())
-    val bottom: Double = area.frame.bottom.toDouble().coerceIn(top, source.height.toDouble())
+internal class HidePlace(val area: HideArea, source: PixelSize, private val warp: PictureWarp?, strokes: HideStrokes? = null) {
+    private val reach = HideStrokes.radius(area, source)
+    private val stroke: StrokeReach? = strokes?.reach(area, source)
+    val left: Double = (area.frame.left - reach).coerceIn(0.0, source.width.toDouble())
+    val top: Double = (area.frame.top - reach).coerceIn(0.0, source.height.toDouble())
+    val right: Double = (area.frame.right + reach).coerceIn(left, source.width.toDouble())
+    val bottom: Double = (area.frame.bottom + reach).coerceIn(top, source.height.toDouble())
     val width: Double get() = right - left
     val height: Double get() = bottom - top
     val empty: Boolean get() = width <= 0.0 || height <= 0.0
+
+    val stroked: Boolean get() = stroke != null
     private val ellipse = area.shape == EditShape.ELLIPSE
     private val cx = (left + right) / 2
     private val cy = (top + bottom) / 2
@@ -46,7 +50,7 @@ internal class HidePlace(val area: HideArea, source: PixelSize, private val warp
 
     fun inSource(x: Double, y: Double): Boolean {
         if (empty) return false
-        if (!ellipse) return x >= left && x < right && y >= top && y < bottom
+        if (!ellipse) return x >= left && x < right && y >= top && y < bottom && (stroke == null || stroke.near(x, y))
         val u = (x - cx) * ix
         val v = (y - cy) * iy
         return u * u + v * v < 1.0
@@ -57,6 +61,36 @@ internal class HidePlace(val area: HideArea, source: PixelSize, private val warp
         val w = m[6] * x + m[7] * y + m[8]
         if (w <= PictureWarp.HORIZON) return false
         return inSource((m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w)
+    }
+
+    fun containsAround(x: Double, y: Double, margin: Double): Boolean {
+        if (!contains(x, y)) return false
+        if (margin == 0.0) return true
+        if (stroke == null) {
+            return contains(x - margin, y - margin) && contains(x + margin, y - margin) && contains(x - margin, y + margin) &&
+                contains(x + margin, y + margin)
+        }
+        val centre = source(x, y) ?: return false
+        var far = 0.0
+        for (corner in 0..3) {
+            val at = source(x + if (corner and 1 == 0) -margin else margin, y + if (corner < 2) -margin else margin) ?: return false
+            if (at.x < left || at.x >= right || at.y < top || at.y >= bottom) return false
+            far = max(far, kotlin.math.hypot(at.x - centre.x, at.y - centre.y))
+        }
+        return stroke.near(centre.x, centre.y, stroke.radius - far)
+    }
+
+    fun reaches(x: Double, y: Double, margin: Double): Boolean {
+        val b = bounds
+        if (x < b.left - margin || x > b.right + margin || y < b.top - margin || y > b.bottom + margin) return false
+        val stroke = stroke ?: return true
+        val centre = source(x, y) ?: return true
+        var far = 0.0
+        for (corner in 0..3) {
+            val at = source(x + if (corner and 1 == 0) -margin else margin, y + if (corner < 2) -margin else margin) ?: return true
+            far = max(far, kotlin.math.hypot(at.x - centre.x, at.y - centre.y))
+        }
+        return stroke.near(centre.x, centre.y, stroke.radius + far)
     }
 
     fun sourceX(x: Double, y: Double): Double {
@@ -128,8 +162,8 @@ internal class HideGrid(val place: HidePlace) {
     fun v(y: Double): Double = (y - place.top) * sy - 0.5
 }
 
-internal class HideLayout(hides: List<HideArea>, val source: PixelSize, warp: PictureWarp?) {
-    val places: List<HidePlace> = hides.map { HidePlace(it, source, warp) }
+internal class HideLayout(hides: List<HideArea>, val source: PixelSize, warp: PictureWarp?, strokes: HideStrokes? = null) {
+    val places: List<HidePlace> = hides.map { HidePlace(it, source, warp, strokes) }
 
     fun top(x: Double, y: Double): Int {
         for (index in places.indices.reversed()) if (places[index].contains(x, y)) return index
@@ -149,7 +183,7 @@ internal class HideLayout(hides: List<HideArea>, val source: PixelSize, warp: Pi
     }
 
     companion object {
-        fun of(recipe: EditRecipe, source: PixelSize): HideLayout =
-            HideLayout(recipe.hides, source, PictureWarp.of(recipe.warp, source.width, source.height))
+        fun of(recipe: EditRecipe, source: PixelSize, strokes: HideStrokes? = null): HideLayout =
+            HideLayout(recipe.hides, source, PictureWarp.of(recipe.warp, source.width, source.height), strokes)
     }
 }

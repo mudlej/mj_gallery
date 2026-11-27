@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.editor
 
+import com.mudlej.mjgallery.media.edit.ContentHash
 import com.mudlej.mjgallery.media.edit.EditGeometry
 import com.mudlej.mjgallery.media.edit.EditOrientation
 import com.mudlej.mjgallery.media.edit.EditRecipe
@@ -8,13 +9,17 @@ import com.mudlej.mjgallery.media.edit.EditWarp
 import com.mudlej.mjgallery.media.edit.ImagePoint
 import com.mudlej.mjgallery.media.edit.ImageRect
 import com.mudlej.mjgallery.media.edit.LineMark
+import com.mudlej.mjgallery.media.edit.MarkFonts
 import com.mudlej.mjgallery.media.edit.MarkItem
+import com.mudlej.mjgallery.media.edit.MarkTextAlign
+import com.mudlej.mjgallery.media.edit.PictureMark
 import com.mudlej.mjgallery.media.edit.PictureWarp
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.PlanePoint
 import com.mudlej.mjgallery.media.edit.ShapeMark
 import com.mudlej.mjgallery.media.edit.StrokeMark
 import com.mudlej.mjgallery.media.edit.TextExtent
+import com.mudlej.mjgallery.media.edit.TextLook
 import com.mudlej.mjgallery.media.edit.TextMark
 import com.mudlej.mjgallery.media.edit.textBox
 import kotlin.math.abs
@@ -59,12 +64,53 @@ internal class MarkView(val source: PixelSize, private val orientation: EditOrie
 internal object MarkupEdits {
     const val MIN_SIZE = 2f
     const val MIN_TEXT_SIZE = 0.008f
+    const val TEXT_SIZE = 0.06f
+    const val EMOJI_SIZE = 0.12f
+    const val PICTURE_SHARE = 0.4f
 
     fun nextId(recipe: EditRecipe): Long = (recipe.marks.maxOfOrNull { it.id } ?: 0L) + 1
 
     fun added(recipe: EditRecipe, mark: MarkItem): EditRecipe = recipe.copy(marks = recipe.marks + mark)
 
     fun removed(recipe: EditRecipe, id: Long): EditRecipe = recipe.copy(marks = recipe.marks.filterNot { it.id == id })
+
+    fun centre(recipe: EditRecipe, view: MarkView): ImagePoint {
+        val crop = recipe.crop
+        val at = view.fromPicture((crop.left + crop.right) / 2.0, (crop.top + crop.bottom) / 2.0)
+        return ImagePoint(at.x.toFloat(), at.y.toFloat())
+    }
+
+    fun emoji(id: Long, body: ContentHash, recipe: EditRecipe, view: MarkView, color: Int): TextMark =
+        TextMark(id, body, centre(recipe, view), EMOJI_SIZE, color, MarkFonts.SANS, TextLook.PLAIN, MarkTextAlign.CENTER, recipe.orientation)
+
+    fun picture(id: Long, content: ContentHash, pixels: PixelSize, recipe: EditRecipe, view: MarkView): PictureMark {
+        val centre = centre(recipe, view)
+        val scale = PICTURE_SHARE * min(recipe.crop.width, recipe.crop.height) / max(pixels.width, pixels.height) / 2
+        val swaps = recipe.orientation.swapsAxes
+        val w = (if (swaps) pixels.height else pixels.width) * scale
+        val h = (if (swaps) pixels.width else pixels.height) * scale
+        return PictureMark(id, content, ImageRect(centre.x - w, centre.y - h, centre.x + w, centre.y + h), pixels, recipe.orientation)
+    }
+
+    fun proportional(from: ImageRect, to: ImageRect): ImageRect {
+        if (from.width <= 0f || from.height <= 0f) return to
+        val rx = to.width / from.width
+        val ry = to.height / from.height
+        val changedX = abs(rx - 1f) > SAME
+        val changedY = abs(ry - 1f) > SAME
+        if (!changedX && !changedY) return ImageRect(to.left, to.top, to.left + from.width, to.top + from.height)
+        val ratio = max(if (changedX && changedY) max(rx, ry) else if (changedX) rx else ry, MIN_SIZE / min(from.width, from.height))
+        val w = from.width * ratio
+        val h = from.height * ratio
+        fun start(a: Float, b: Float, fromA: Float, fromB: Float, size: Float): Float {
+            val keepsA = a == fromA || a == fromB
+            val keepsB = b == fromA || b == fromB
+            return if (keepsA && !keepsB) a else if (keepsB && !keepsA) b - size else (a + b - size) / 2
+        }
+        val left = start(to.left, to.right, from.left, from.right, w)
+        val top = start(to.top, to.bottom, from.top, from.bottom, h)
+        return ImageRect(left, top, left + w, top + h)
+    }
 
     fun replaced(recipe: EditRecipe, mark: MarkItem): EditRecipe = recipe.copy(marks = recipe.marks.map { if (it.id == mark.id) mark else it })
 
@@ -82,6 +128,7 @@ internal object MarkupEdits {
         is LineMark -> ImageRect(min(mark.start.x, mark.end.x), min(mark.start.y, mark.end.y), max(mark.start.x, mark.end.x),
             max(mark.start.y, mark.end.y))
         is ShapeMark -> mark.frame
+        is PictureMark -> mark.frame
         is TextMark -> extent?.let { mark.textBox(it, picture) }
     }
 
@@ -94,6 +141,7 @@ internal object MarkupEdits {
             is StrokeMark -> mark.copy(bounds = rect(mark.bounds))
             is LineMark -> mark.copy(start = point(mark.start), end = point(mark.end))
             is ShapeMark -> mark.copy(frame = rect(mark.frame))
+            is PictureMark -> mark.copy(frame = proportional(mark.frame, to))
             is TextMark -> mark.copy(center = ImagePoint((to.left + to.right) / 2, (to.top + to.bottom) / 2),
                 size = max(MIN_TEXT_SIZE, mark.size * diagonalRatio(from, to)))
         }
@@ -128,7 +176,7 @@ internal object MarkupEdits {
                 is StrokeMark -> mark.width
                 is LineMark -> mark.width
                 is ShapeMark -> mark.width
-                is TextMark -> 0f
+                is TextMark, is PictureMark -> 0f
             } * min(picture.width, picture.height) / 2.0
             when (mark) {
                 is LineMark -> segment(at, mark.start, mark.end) <= reach + half
@@ -156,6 +204,7 @@ internal object MarkupEdits {
             val hole = rx > r && ry > r
             outer && (!hole || sq((at.x - cx) / (rx - r)) + sq((at.y - cy) / (ry - r)) >= 1.0)
         }
+        EditShape.STROKE -> false
     }
 
     private fun sq(value: Double) = value * value
@@ -180,5 +229,7 @@ internal object MarkupEdits {
         return kept
     }
 }
+
+private const val SAME = 1e-4f
 
 internal enum class MarkEdge { LEFT, RIGHT, TOP, BOTTOM }

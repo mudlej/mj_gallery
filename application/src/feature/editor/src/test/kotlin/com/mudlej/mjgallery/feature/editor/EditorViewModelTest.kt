@@ -6,8 +6,10 @@ import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.media.edit.ContentHash
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditCrop
+import com.mudlej.mjgallery.media.edit.EditDetail
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditFailure
+import com.mudlej.mjgallery.media.edit.EditFinish
 import com.mudlej.mjgallery.media.edit.EditOrientation
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.ImageRect
@@ -249,17 +251,36 @@ class EditorViewModelTest {
         assertEquals(EditCrop(150, 0, 400, 300), model.display)
     }
 
+    @Test fun `a saved Light, Colour or Detail tab opens Adjust and its id is replaced`() {
+        listOf("light", "colour", "detail").forEach { old ->
+            val saved = SavedStateHandle(mapOf("editor.tool" to old))
+            assertEquals(EditorTool.ADJUST, opened(saved).state.value.tool, old)
+            assertEquals("adjust", saved.get<String>("editor.tool"), old)
+        }
+        assertEquals(EditorTool("markup"), opened(SavedStateHandle(mapOf("editor.tool" to "markup"))).state.value.tool)
+        assertEquals(listOf("crop", "looks", "adjust", "markup", "hide"), photoTools.map { it.tool.id })
+    }
+
+    @Test fun `a part of Adjust is marked changed only by its own adjustments`() {
+        val plain = EditRecipe(EditCrop(0, 0, 100, 100))
+        assertEquals(emptyList<AdjustPart>(), AdjustPart.entries.filter { it.changed(plain) })
+        assertEquals(listOf(AdjustPart.LIGHT), AdjustPart.entries.filter { it.changed(plain.copy(tone = ToneColor(shadows = 4))) })
+        assertEquals(listOf(AdjustPart.COLOR), AdjustPart.entries.filter { it.changed(plain.copy(tone = ToneColor(tint = -1))) })
+        assertEquals(listOf(AdjustPart.DETAIL), AdjustPart.entries.filter { it.changed(plain.copy(finish = EditFinish(vignette = -3))) })
+        assertEquals(listOf(AdjustPart.DETAIL), AdjustPart.entries.filter { it.changed(plain.copy(detail = EditDetail(sharpness = 2))) })
+    }
+
     @Test fun `recipe, tool, aspect and history survive process death`() {
         val saved = SavedStateHandle()
         val first = opened(saved)
-        first.selectTool(EditorTool.LIGHT)
+        first.selectTool(EditorTool.ADJUST)
         first.setTone(ToneField.SHADOWS, 30); first.commitTone()
         first.cropEdge(CropEdge.TOP, 40); first.commitCrop()
         first.rotateRight()
         first.undo()
         val second = opened(SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
         assertEquals(first.recipe, second.recipe)
-        assertEquals(EditorTool.LIGHT, second.state.value.tool)
+        assertEquals(EditorTool.ADJUST, second.state.value.tool)
         assertTrue(second.state.value.canUndo)
         assertTrue(second.state.value.canRedo)
         second.redo()

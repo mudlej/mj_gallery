@@ -31,7 +31,7 @@ internal object NeutralGainMap {
     }
 
     @RequiresApi(34)
-    fun preview(map: Gainmap, recipe: EditRecipe, picture: PixelSize): Gainmap {
+    fun preview(map: Gainmap, recipe: EditRecipe, picture: PixelSize, strokes: HideStrokes? = null): Gainmap {
         val contents = map.gainmapContents
         val channels = when (contents.config) {
             Bitmap.Config.ALPHA_8 -> 1
@@ -40,7 +40,7 @@ internal object NeutralGainMap {
         }
         val plane = UltraHdrMaps.plane(contents, channels)
         val whole = recipe.copy(crop = EditCrop(0, 0, picture.width, picture.height), orientation = EditOrientation())
-        apply(plane, picture, value(plane, map), HideCovers.of(whole, picture))
+        apply(plane, picture, value(plane, map), HideCovers.of(whole, picture, strokes))
         return withContents(map, UltraHdrMaps.bitmap(plane))
     }
 
@@ -52,8 +52,11 @@ internal object NeutralGainMap {
 }
 
 internal object HideCovers {
-    fun of(recipe: EditRecipe, source: PixelSize): List<OutputCover> {
-        val layout = HideLayout.of(recipe, source)
+    fun of(recipe: EditRecipe, source: PixelSize, strokes: HideStrokes? = null): List<OutputCover> {
+        val boxed = recipe.hides.flatMap { area ->
+            strokes?.reach(area, source)?.boxes()?.map { HideArea(area.id, EditShape.RECTANGLE, it, area.style) } ?: listOf(area)
+        }
+        val layout = HideLayout.of(recipe.copy(hides = boxed), source)
         val crop = recipe.crop
         val orientation = recipe.orientation
         val output = EditGeometry.displaySize(crop.width, crop.height, orientation)

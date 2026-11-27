@@ -81,13 +81,18 @@ class EditRecipePartsTest {
         assertNull(stillRecipeRefusal(seeded))
     }
 
-    @Test fun `the large items a recipe names are its strokes, texts and patches`() {
+    @Test fun `the large items a recipe names are its strokes, texts, patches and brushed hide areas`() {
         val other = ContentHash("cd".repeat(32))
         val third = ContentHash("ef".repeat(32))
+        val brush = ContentHash("ab".repeat(32))
+        val brushed = EditRecipe(EditCrop(0, 0, 10, 10), hides = listOf(HideArea(1, EditShape.RECTANGLE, frame, HideStyle.BLUR),
+            HideArea(2, EditShape.STROKE, frame, HideStyle.BLUR, points = brush, width = 0.1f)))
+        assertEquals(setOf(brush), brushed.contentReferences)
         val recipe = EditRecipe(EditCrop(0, 0, 10, 10),
             marks = listOf(StrokeMark(1, false, hash, frame, 0.1f, 0), ShapeMark(2, EditShape.RECTANGLE, frame, 0.1f, 0),
                 TextMark(3, other, ImagePoint(1f, 1f), 0.1f, 0)),
             patches = listOf(ErasePatch(4, EditCrop(0, 0, 1, 1), third)))
         assertEquals(setOf(hash, other, third), recipe.contentReferences)
+        assertEquals(setOf(brush), EditRecipe(EditCrop(0, 0, 10, 10), marks = listOf(PictureMark(1, brush, frame, PixelSize(4, 4)))).contentReferences)
     }
 }

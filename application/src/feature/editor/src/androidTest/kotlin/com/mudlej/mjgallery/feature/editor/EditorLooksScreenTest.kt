@@ -140,6 +140,35 @@ class EditorLooksScreenTest {
         assertEquals(false, model.state.value.canUndo)
     }
 
+    @Test fun aLookInTheGridIsAButtonThatAppliesItAndTheColumnChoiceOutlivesTheTab() {
+        show()
+        tab("Looks")
+        compose.waitForIdle()
+        val target = with(compose.density) { 48.dp.toPx() } - 1f
+        openAll("golden").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)).assertIsNotSelected()
+        listOf(2, 3, 4, 5).forEach { count ->
+            val touch = compose.onNodeWithTag("editor-look-columns-$count").fetchSemanticsNode().touchBoundsInRoot
+            assertTrue("$count columns $touch", touch.width >= target && touch.height >= target)
+        }
+        compose.onNodeWithTag("editor-look-columns-4").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-look-grid").performScrollToNode(hasTestTag("editor-look-all-golden"))
+        compose.onNodeWithTag("editor-look-all-golden").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("editor-look-grid").assertCountEquals(0)
+        look("golden").assertIsSelected()
+        assertEquals(checkNotNull(Looks.byId("golden")).tone(100), recipe().tone)
+        tab("Adjust")
+        compose.waitForIdle()
+        tab("Looks")
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-look-more").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("editor-look-columns-4").assertIsSelected()
+        compose.onNodeWithTag("editor-look-columns-2").assertIsNotSelected()
+    }
+
     private fun strength() = withoutBidiControls(compose.onNodeWithTag("editor-look-strength-value", useUnmergedTree = true)
         .fetchSemanticsNode().config[SemanticsProperties.Text].joinToString(""))
 
@@ -148,13 +177,13 @@ class EditorLooksScreenTest {
         val tabLeft = { name: String ->
             compose.onNode(hasText(name) and hasAnyAncestor(hasTestTag("editor-tools"))).fetchSemanticsNode().boundsInRoot.left
         }
-        assertTrue("Crop, Looks, Light", tabLeft("Crop") < tabLeft("Looks") && tabLeft("Looks") < tabLeft("Light"))
+        assertTrue("Crop, Looks, Adjust", tabLeft("Crop") < tabLeft("Looks") && tabLeft("Looks") < tabLeft("Adjust"))
         tab("Looks")
         compose.waitForIdle()
         compose.waitUntil(5_000) { model.lookThumbnails.strip.value != null }
         assertEquals(1, strips)
         look("none").assertIsSelected()
-        compose.onNodeWithTag("editor-look-strength-hint").assertIsDisplayed()
+        compose.onAllNodesWithTag("editor-look-strength-slider").assertCountEquals(0)
         val target = with(compose.density) { 48.dp.toPx() } - 1f
         val touch = look("none").fetchSemanticsNode().touchBoundsInRoot
         assertTrue("$touch", touch.width >= target && touch.height >= target)
@@ -179,13 +208,13 @@ class EditorLooksScreenTest {
         val film = checkNotNull(Looks.byId("film"))
         assertEquals(LookChoice(film, 100), Looks.match(recipe()))
         assertTrue(recipe().finish.grainSeed != 0L)
-        tab("Light")
+        tab("Adjust")
         compose.onNodeWithTag("editor-tone-EXPOSURE-slider").performSemanticsAction(SemanticsActions.SetProgress) { it(30f) }
         compose.waitForIdle()
         tab("Looks")
         compose.waitForIdle()
         compose.onAllNodesWithTag("editor-look-film").assertCountEquals(0)
-        compose.onNodeWithTag("editor-look-strength-hint").assertIsDisplayed()
+        compose.onAllNodesWithTag("editor-look-strength-slider").assertCountEquals(0)
         assertEquals(1, strips)
         compose.runOnIdle { model.undo() }
         compose.waitForIdle()

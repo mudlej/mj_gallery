@@ -7,32 +7,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalDensity
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconToggleButton
 import com.mudlej.mjgallery.design.MjTooltip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -173,67 +163,66 @@ internal fun EditorPreviewPane(
     val upright = PixelSize(source.width, source.height)
     val view = remember(zoom, upright, recipe.orientation) { ZoomView(zoom, upright, recipe.orientation) }
     val density = LocalDensity.current
-    run {
-        BoxWithConstraints(modifier.background(Color.Black)) {
-            val width = constraints.maxWidth.toFloat()
-            val height = constraints.maxHeight.toFloat()
-            val region = if (cropTool) EditCrop(0, 0, display.width, display.height) else crop
-            val base = with(density) { if (cropTool) cropStageFit(width, height, display) else previewFit(Size(width, height), display, crop, PREVIEW_INSET.toPx()) }
-            val window = with(density) { previewWindow(width, height, cropTool) }
-            val fit = zoomedFit(base, region, window, view)
-            val current by rememberUpdatedState(Placed(base, fit, view, region, window))
-            val previewScale = preview?.let { it.original.width.toFloat() / source.width } ?: 1f
-            LaunchedEffect(zoom, width, height, cropTool, crop, recipe.orientation, previewScale) {
-                if (!zoom.zoomed) onArea(null) else {
-                    delay(AREA_DELAY_MS)
-                    onArea(visibleArea(fit, window, region, upright, recipe.orientation, previewScale))
-                }
+    BoxWithConstraints(modifier.background(Color.Black)) {
+        val width = constraints.maxWidth.toFloat()
+        val height = constraints.maxHeight.toFloat()
+        val region = if (cropTool) EditCrop(0, 0, display.width, display.height) else crop
+        val base = with(density) { if (cropTool) cropStageFit(width, height, display) else previewFit(Size(width, height), display, crop, PREVIEW_INSET.toPx()) }
+        val window = with(density) { previewWindow(width, height, cropTool) }
+        val fit = zoomedFit(base, region, window, view)
+        val current by rememberUpdatedState(Placed(base, fit, view, region, window))
+        val previewScale = preview?.let { it.original.width.toFloat() / source.width } ?: 1f
+        LaunchedEffect(zoom, width, height, cropTool, crop, recipe.orientation, previewScale) {
+            if (!zoom.zoomed) onArea(null) else {
+                delay(AREA_DELAY_MS)
+                onArea(visibleArea(fit, window, region, upright, recipe.orientation, previewScale))
             }
-            CompositionLocalProvider(LocalZoomView provides view) {
-                Box(Modifier.fillMaxSize().pointerInput(cropTool) {
-                    previewGestures(onePointer = { !cropTool && current.view.zoom.zoomed },
-                        onHold = if (cropTool) null else { shown -> holding = shown }) { centroid, pan, change ->
-                        val placed = current
-                        zoom = placed.view.transformed(placed.base, placed.fit, placed.region, placed.window, centroid, pan, change)
-                    }
-                }) {
-                    Canvas(Modifier.fillMaxSize().clipToBounds().testTag("editor-preview")
-                        .semantics {
-                            contentDescription = if (original) "$description. $showingOriginal" else description
-                            if (zoom.zoomed) scrollBy { dx, dy ->
-                                zoom = view.transformed(base, fit, region, window, window.center, Offset(-dx, -dy), 1f)
-                                true
-                            }
-                        }) {
-                        val frame = preview ?: return@Canvas
-                        val bitmap = if (original) frame.original else frame.bitmap
-                        if (bitmap.isRecycled) return@Canvas
-                        val rect = fit.screen(crop)
-                        val draw = {
-                            drawIntoCanvas { canvas ->
-                                canvas.nativeCanvas.drawBitmap(bitmap, previewMatrix(bitmap.width, bitmap.height, source, recipe, fit,
-                                    if (original) EditWarp.NONE else frame.recipe.warp), BITMAP_PAINT)
-                                frame.area?.takeIf { zoom.zoomed }?.let { area ->
-                                    val sharp = if (original) area.original else area.bitmap
-                                    if (!sharp.isRecycled) canvas.nativeCanvas.drawBitmap(sharp,
-                                        areaMatrix(sharp.width, sharp.height, area.area, source, recipe, fit, frame.recipe.warp), BITMAP_PAINT)
-                                }
+        }
+        CompositionLocalProvider(LocalZoomView provides view) {
+            Box(Modifier.fillMaxSize().pointerInput(cropTool) {
+                previewGestures(onePointer = { !cropTool && current.view.zoom.zoomed },
+                    onHold = if (cropTool) null else { shown -> holding = shown }) { centroid, pan, change ->
+                    val placed = current
+                    zoom = placed.view.transformed(placed.base, placed.fit, placed.region, placed.window, centroid, pan, change)
+                }
+            }) {
+                Canvas(Modifier.fillMaxSize().clipToBounds().testTag("editor-preview")
+                    .semantics {
+                        contentDescription = if (original) "$description. $showingOriginal" else description
+                        if (zoom.zoomed) scrollBy { dx, dy ->
+                            zoom = view.transformed(base, fit, region, window, window.center, Offset(-dx, -dy), 1f)
+                            true
+                        }
+                    }) {
+                    val frame = preview ?: return@Canvas
+                    val bitmap = if (original) frame.original else frame.bitmap
+                    if (bitmap.isRecycled) return@Canvas
+                    val rect = fit.screen(crop)
+                    val draw = {
+                        drawIntoCanvas { canvas ->
+                            canvas.nativeCanvas.drawBitmap(bitmap, previewMatrix(bitmap.width, bitmap.height, source, recipe, fit,
+                                if (original) EditWarp.NONE else frame.recipe.warp), BITMAP_PAINT)
+                            frame.area?.takeIf { zoom.zoomed }?.let { area ->
+                                val sharp = if (original) area.original else area.bitmap
+                                if (!sharp.isRecycled) canvas.nativeCanvas.drawBitmap(sharp,
+                                    areaMatrix(sharp.width, sharp.height, area.area, source, recipe, fit, frame.recipe.warp), BITMAP_PAINT)
                             }
                         }
-                        val clip = if (cropTool) fit.screen(EditCrop(0, 0, display.width, display.height)) else rect
-                        clipRect(clip.left, clip.top, clip.right, clip.bottom) { draw() }
                     }
-                    if (preview != null) overlay(display, crop)
-                    if (preview == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    val clip = if (cropTool) fit.screen(EditCrop(0, 0, display.width, display.height)) else rect
+                    clipRect(clip.left, clip.top, clip.right, clip.bottom) { draw() }
                 }
+                if (preview != null) overlay(display, crop)
+                if (preview == null) CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
-            SideEffect {
-                hold?.scale = fit.scale
-                hold?.largest = largestZoom(base)
-            }
-            if (preview != null && !(cropTool && hold != null)) {
-                ZoomBar(zoom, fit.scale, largestZoom(base), { zoom = it }, Modifier.align(AbsoluteAlignment.BottomRight))
-            }
+        }
+        SideEffect {
+            hold?.scale = fit.scale
+            hold?.largest = largestZoom(base)
+        }
+        if (preview != null && (state.tool != EditorTool.CROP || hold == null)) {
+            ZoomBar(zoom, fit.scale, largestZoom(base), { zoom = it }, Modifier.align(AbsoluteAlignment.BottomRight)
+                .absolutePadding(right = if (cropTool) RULER_BAND else 0.dp, bottom = if (cropTool) RULER_BAND else 0.dp))
         }
     }
 }

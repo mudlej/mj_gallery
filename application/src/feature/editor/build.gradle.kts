@@ -45,6 +45,7 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.emoji2.emojipicker)
     implementation(libs.arrow.core)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.hilt.android)

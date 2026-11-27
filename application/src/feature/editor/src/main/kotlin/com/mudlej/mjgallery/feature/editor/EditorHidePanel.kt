@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,13 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.outlined.Brush
 import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.OpenWith
@@ -51,6 +50,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.activity.compose.BackHandler
@@ -85,56 +85,66 @@ internal fun EditorHidePanel(state: EditorState, stage: HideStage) {
             return@Column
         }
         StyleRow(area, stage)
+        ShapeRow(area, stage)
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val style = area?.style ?: choice.style
             Box(Modifier.weight(1f)) {
                 if (style == HideStyle.REDACT) ColorRow(area, stage) else StrengthRow(area, stage)
             }
-            if (area != null) {
-                PanelAction(Icons.Outlined.Delete, stringResource(R.string.editor_hide_delete), "editor-hide-delete") {
-                    stage.onSelect(null)
-                    stage.actions.remove(area.id)
-                }
-                val index = recipe.hides.indexOf(area)
-                MjOverflowMenu(listOf(
-                    MjOverflowItem(stringResource(R.string.editor_mark_place), icon = Icons.Outlined.OpenWith) { stage.onPlacing(true) },
-                    MjOverflowItem(stringResource(R.string.editor_hide_later), enabled = index < recipe.hides.lastIndex,
-                        icon = Icons.Outlined.FlipToFront) { stage.actions.move(area.id, 1) },
-                    MjOverflowItem(stringResource(R.string.editor_hide_earlier), enabled = index > 0, icon = Icons.Outlined.FlipToBack) {
-                        stage.actions.move(area.id, -1)
-                    },
-                ), Modifier.testTag("editor-hide-more"))
+            if (area != null) PanelAction(Icons.Outlined.Delete, stringResource(R.string.editor_hide_delete), "editor-hide-delete") {
+                stage.onSelect(null)
+                stage.actions.remove(area.id)
             }
+            val index = recipe.hides.indexOf(area)
+            val add = MjOverflowItem(stringResource(R.string.editor_hide_add), icon = Icons.Default.Add) {
+                stage.actions.add(choice)?.let(stage.onSelect)
+            }
+            MjOverflowMenu(if (area == null) listOf(add) else listOf(
+                MjOverflowItem(stringResource(R.string.editor_mark_place), icon = Icons.Outlined.OpenWith) { stage.onPlacing(true) },
+                MjOverflowItem(stringResource(R.string.editor_hide_later), enabled = index < recipe.hides.lastIndex,
+                    icon = Icons.Outlined.FlipToFront) { stage.actions.move(area.id, 1) },
+                MjOverflowItem(stringResource(R.string.editor_hide_earlier), enabled = index > 0, icon = Icons.Outlined.FlipToBack) {
+                    stage.actions.move(area.id, -1)
+                },
+                add,
+            ), Modifier.testTag("editor-hide-more"))
         }
-        if (recipe.hides.isEmpty()) Text(stringResource(R.string.editor_hide_empty), Modifier.fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp).testTag("editor-hide-empty"), style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun StyleRow(area: HideArea?, stage: HideStage) {
     val choice = stage.choice
-    val styles = HideStyle.entries
-    Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        SegmentRow(styles.map { style ->
-            val name = stringResource(style.label)
-            Segment(name, "", "editor-hide-style-${style.name}") { Text(name, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
-        }, styles.indexOf(area?.style ?: choice.style), {
-            stage.onChoice(choice.copy(style = styles[it]))
-            if (area != null) stage.actions.style(area.id, styles[it])
-        }, Modifier.weight(1f))
-        val shape = area?.shape ?: choice.shape
-        val other = if (shape == EditShape.RECTANGLE) EditShape.ELLIPSE else EditShape.RECTANGLE
-        PanelAction(shape.icon, stringResource(if (other == EditShape.ELLIPSE) R.string.editor_hide_make_ellipse else R.string.editor_hide_make_rectangle),
-            "editor-hide-shape") {
-            stage.onChoice(choice.copy(shape = other))
-            if (area != null) stage.actions.shape(area.id, other)
+    SegmentRow(HIDE_STYLES.map { style ->
+        val name = stringResource(style.label)
+        Segment(name, "", "editor-hide-style-${style.name}") { Text(name, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
+    }, HIDE_STYLES.indexOf(area?.style ?: choice.style), {
+        stage.onChoice(choice.copy(style = HIDE_STYLES[it]))
+        if (area != null) stage.actions.style(area.id, HIDE_STYLES[it])
+    }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), height = 48.dp)
+}
+
+@Composable
+private fun ShapeRow(area: HideArea?, stage: HideStage) {
+    val choice = stage.choice
+    SegmentRow(HIDE_SHAPES.map { shape ->
+        val name = stringResource(shape.label)
+        Segment(name, "", "editor-hide-shape-${if (shape == EditShape.STROKE) "BRUSH" else shape.name}") {
+            Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(shape.icon, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+            }
         }
-        PanelAction(Icons.Default.Add, stringResource(R.string.editor_hide_add), "editor-hide-add") {
-            stage.actions.add(choice)?.let(stage.onSelect)
+    }, HIDE_SHAPES.indexOf(area?.shape ?: choice.shape), {
+        val picked = HIDE_SHAPES[it]
+        stage.onChoice(choice.copy(shape = picked))
+        when {
+            area == null || area.shape == picked -> Unit
+            area.shape == EditShape.STROKE || picked == EditShape.STROKE -> stage.onSelect(null)
+            else -> stage.actions.shape(area.id, picked)
         }
-    }
+    }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), height = 48.dp)
 }
 
 @Composable
@@ -211,21 +221,26 @@ private fun PanelAction(icon: ImageVector, label: String, tag: String, enabled: 
     }
 }
 
-private val HideStyle.label: Int @StringRes get() = when (this) {
+internal val HideStyle.label: Int @StringRes get() = when (this) {
     HideStyle.REDACT -> R.string.editor_hide_redact
     HideStyle.PIXELATE -> R.string.editor_hide_pixelate
     HideStyle.BLUR -> R.string.editor_hide_blur
 }
 
-private val EditShape.label: Int @StringRes get() = when (this) {
+internal val EditShape.label: Int @StringRes get() = when (this) {
     EditShape.RECTANGLE -> R.string.editor_hide_rectangle
     EditShape.ELLIPSE -> R.string.editor_hide_ellipse
+    EditShape.STROKE -> R.string.editor_hide_brush
 }
 
 private val EditShape.icon: ImageVector get() = when (this) {
     EditShape.RECTANGLE -> Icons.Outlined.CropSquare
     EditShape.ELLIPSE -> Icons.Outlined.PanoramaFishEye
+    EditShape.STROKE -> Icons.Outlined.Brush
 }
+
+internal val HIDE_STYLES = listOf(HideStyle.BLUR, HideStyle.PIXELATE, HideStyle.REDACT)
+private val HIDE_SHAPES = listOf(EditShape.STROKE, EditShape.RECTANGLE, EditShape.ELLIPSE)
 
 private val HideColor.label: Int @StringRes get() = when (this) {
     HideColor.BLACK -> R.string.editor_hide_black

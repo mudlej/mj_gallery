@@ -52,7 +52,7 @@ class VideoEditorViewModel @Inject constructor(
 ) : ViewModel(), CropActions, CommitActions, TrimActions, PartActions {
     private val mutableState = MutableStateFlow(VideoEditorState(
         item = editorItem { saved["$ITEM.$it"] },
-        tool = saved.get<String>(TOOL)?.let(::VideoEditorTool) ?: VideoEditorTool.TRIM,
+        tool = saved.get<String>(TOOL)?.let { VideoEditorTool(restoredToolId(it)).also { tool -> saved[TOOL] = tool.id } } ?: VideoEditorTool.TRIM,
         aspect = EditorAspect.entries.firstOrNull { it.name == saved.get<String>(ASPECT) } ?: EditorAspect.FREE,
         part = saved.get<Int>(PART) ?: 0,
         parted = saved.get<Boolean>(PARTED) ?: false,
@@ -265,7 +265,12 @@ class VideoEditorViewModel @Inject constructor(
         if (lookLoad != null) return
         lookLoad = viewModelScope.launch {
             val frame = current.thumbnails(listOf(current.playback.value.positionMs * 1000), heightPx).firstOrNull()
-            if (frame == null) lookLoad = null else lookFrames.value = tonedCopies(frame, Looks.all.map { it.tone(Looks.FULL) })
+            if (frame == null) lookLoad = null
+            else lookFrames.value = try {
+                tonedCopies(frame, Looks.all.map { it.tone(Looks.FULL) })
+            } finally {
+                frame.recycle()
+            }
         }
     }
 
@@ -446,6 +451,8 @@ class VideoEditorViewModel @Inject constructor(
     override fun keepEditing() = mutableState.update { it.copy(confirmingDiscard = false) }
 
     override fun onCleared() {
+        lookLoad?.cancel()
+        lookFrames.value = null
         edits.close(discard = state.value.exit != null)
         val current = session
         sessions.value = null

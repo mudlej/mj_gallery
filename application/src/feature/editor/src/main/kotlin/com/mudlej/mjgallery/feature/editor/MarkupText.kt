@@ -148,10 +148,8 @@ internal fun MarkTextDialog(markup: MarkupState) {
                     if (existing != null) {
                         markup.commit { MarkupEdits.replaced(it, existing.copy(body = hash, font = font, look = look, align = align)) }
                     } else markup.add { id ->
-                        val crop = recipe.crop
-                        val centre = markup.view.fromPicture((crop.left + crop.right) / 2.0, (crop.top + crop.bottom) / 2.0)
-                        TextMark(id, hash, at ?: ImagePoint(centre.x.toFloat(), centre.y.toFloat()), TEXT_SIZE,
-                            markup.colour.argb, font, look, align, recipe.orientation)
+                        TextMark(id, hash, at ?: MarkupEdits.centre(recipe, markup.view), MarkupEdits.TEXT_SIZE, markup.colour.argb, font, look,
+                            align, recipe.orientation)
                     }
                 }
             }) { Text(stringResource(R.string.editor_text_ok)) }
@@ -217,4 +215,3 @@ private fun <T> Choices(options: List<Pair<T, Int>>, chosen: T, tag: String, gro
 }
 
 private const val FONTS_PER_ROW = 4
-private const val TEXT_SIZE = 0.06f

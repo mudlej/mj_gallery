@@ -56,16 +56,34 @@ class MarkTextDeviceTest {
         assertTrue(differing > 1_000)
     }
 
+    private fun colourful(pixels: IntArray) = pixels.count {
+        val r = (it shr 16) and 0xff
+        val g = (it shr 8) and 0xff
+        val b = it and 0xff
+        max(r, max(g, b)) - minOf(r, g, b) > 80 && !(r < 40 && g < 140 && b > 200)
+    }
+
     @Test fun emojiKeepTheirColour() {
-        val pixels = drawn(MarkTextBody("😀", false, "en"), 800, 600, 600, EditWarp.NONE)
-        val colourful = pixels.count {
-            val r = (it shr 16) and 0xff
-            val g = (it shr 8) and 0xff
-            val b = it and 0xff
-            max(r, max(g, b)) - minOf(r, g, b) > 80 && !(r < 40 && g < 140 && b > 200)
-        }
+        val colourful = colourful(drawn(MarkTextBody("😀", false, "en"), 800, 600, 600, EditWarp.NONE))
         log("emoji pixels away from the ink colour: $colourful")
         assertTrue(colourful > 200)
+    }
+
+    @Test fun emojiOfSeveralCodePointsKeepTheirColourInEveryLookAndFont() {
+        val emoji = listOf("😀", "🇯🇵", "🏳️‍🌈", "👩🏽‍🚀", "👍🏽", "❤️")
+        for (text in emoji) {
+            val body = MarkTextBody(text, false, "en")
+            val plain = colourful(drawn(body, 800, 600, 600, EditWarp.NONE))
+            assertTrue("$text plain $plain", plain > 200)
+            assertTrue("$text is one glyph", painter.measure(body, MarkFonts.SANS).width < 2.5 * MarkTextPainter.LAYOUT_SIZE)
+            for (look in TextLook.entries) for (font in listOf(MarkFonts.SANS, MarkFonts.SERIF, MarkFonts.MONOSPACE)) {
+                val kept = colourful(drawn(body, 800, 600, 600, EditWarp.NONE, font, look))
+                log("$text $look '$font': $kept of $plain")
+                assertTrue("$text $look '$font' $kept of $plain", kept >= plain * 9 / 10)
+            }
+        }
+        val mixed = colourful(drawn(MarkTextBody("Hi 😀 مرحبا", false, "en"), 800, 600, 600, EditWarp.NONE))
+        assertTrue("mixed $mixed", mixed > 100)
     }
 
     @Test fun lineBreaksOnlyWhereTyped() {

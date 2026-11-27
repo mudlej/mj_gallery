@@ -36,6 +36,7 @@ import androidx.exifinterface.media.ExifInterface as X
 internal class StillEditCore(private val context: Context, private val fonts: MarkFonts = MarkFonts.PHONE) {
     private val resolver = context.contentResolver
     private val painter by lazy { AndroidMarkText(fonts) }
+    private val pictures = AndroidPictureDecoder
     private val renderer = StillRender(resolver)
     private val exports: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val staging: File by lazy {
@@ -86,7 +87,7 @@ internal class StillEditCore(private val context: Context, private val fonts: Ma
                     val carry = carries(format, output, uri)
                     val writer = StillWriters.of(output)
                     val rendered = renderer.render(uri, format, recipe, output, availableMemory(), ::admit, progress, carry,
-                        MarkSource(contents, painter)) { bitmap ->
+                        MarkSource(contents, painter, pictures)) { bitmap ->
                         val space = bitmap.colorSpace ?: StillDecoder.srgb()
                         if (output.heifFamily && bitmap.hasAlpha()) throw Refusal(EditFailure.ENCODE_FAILED)
                         phase(EditFailure.ENCODE_FAILED) { writer.write(bitmap, space, file, exif) }
@@ -167,7 +168,7 @@ internal class StillEditCore(private val context: Context, private val fonts: Ma
                 }
             }
             StillDecoder.relabel(original, decoded.colorSpace)
-            return StillPreviewSession(source, original, pixels, width, height, decoded.colorSpace, areas, painter)
+            return StillPreviewSession(source, original, pixels, width, height, decoded.colorSpace, areas, painter, pictures)
         } catch (failure: Throwable) {
             bitmap.recycle()
             throw failure
@@ -225,8 +226,10 @@ internal class StillEditCore(private val context: Context, private val fonts: Ma
         if (recipe.hides.none { it.style == HideStyle.REDACT }) return
         val header = StillHeaders.read(ImageDecoder.createSource(resolver, uri))
         val source = PixelSize(header.width, header.height)
-        val marks = if (recipe.marks.isEmpty()) null else MarkSource(contents, painter).library { it }.of(recipe)
-        HideCheck.verify(resolver, file, output, recipe, source, MarkCovers.of(recipe, source, marks))
+        val marks = if (recipe.marks.isEmpty()) null else MarkSource(contents, painter).library { it }.of(recipe, pictures = false)
+        val strokes = HideStrokeLibrary(contents).of(recipe)
+        if (strokes != null && strokes.missing) throw Refusal(EditFailure.UNREADABLE)
+        HideCheck.verify(resolver, file, output, recipe, source, MarkCovers.of(recipe, source, marks), strokes)
     }
 
     private fun decodes(file: File, output: StillOutput, size: PixelSize) {

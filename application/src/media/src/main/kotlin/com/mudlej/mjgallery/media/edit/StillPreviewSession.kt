@@ -45,8 +45,11 @@ internal class StillPreviewSession(
     private val colorSpace: ColorSpace,
     private val areas: StillAreaRead? = null,
     private val painter: MarkTextPainter? = null,
+    private val pictures: PictureDecoder? = null,
 ) : StillEditSession {
     private var marks: MarkLibrary? = null
+    private var textures: PictureTextures? = null
+    private var strokes: HideStrokeLibrary? = null
     private var contents: EditContents? = null
     private val picture = PixelSize(source.width, source.height)
     private val whole = EditCrop(0, 0, source.width, source.height)
@@ -86,19 +89,20 @@ internal class StillPreviewSession(
         renders.withLock {
             if (closed) throw CancellationException("Edit session closed")
             val drawn = if (recipe.marks.isEmpty()) null else withContext(Dispatchers.Default) { marks?.of(recipe) }
-            val pipeline = StillPipeline(recipe, picture, finish, StageInputs(drawn))
+            val brushed = strokes?.of(recipe)
+            val pipeline = StillPipeline(recipe, picture, finish, StageInputs(drawn, brushed))
             val warp = PictureWarp.of(recipe.warp, source.width, source.height)
             if (pipeline.isEmpty && warp == null) return@withLock original
             withContext(Dispatchers.Default) {
                 val frame = StageFrame.of(whole, width, height, picture, recipe.crop, wholeCache)
-                val result = marked.appended(recipe, finish, picture, StageInputs(drawn), frame) ?: run {
+                val result = marked.appended(recipe, finish, picture, StageInputs(drawn, brushed), frame) ?: run {
                     val input = warped(warp, frame)
                     adoptBases(pipeline, warp, recipe)
                     val base = preColoured(pipeline, frame, recipe, input)
                     (if (pipeline.colour.isEmpty()) base else runStages(pipeline.colour, scratch, frame, spare(pipeline.colour), base))
                         .also { marked.keep(recipe, finish, it); keepLate(pipeline, recipe, finish) }
                 }
-                val map = if (Build.VERSION.SDK_INT >= 34) hidden(gainmap(warp, recipe, drawn), recipe) else null
+                val map = if (Build.VERSION.SDK_INT >= 34) hidden(gainmap(warp, recipe, drawn), recipe, brushed) else null
                 synchronized(lock) {
                     if (closed) throw CancellationException("Edit session closed")
                     val slot = next
@@ -148,11 +152,11 @@ internal class StillPreviewSession(
     }
 
     @androidx.annotation.RequiresApi(34)
-    private fun hidden(map: Any?, recipe: EditRecipe): Any? {
+    private fun hidden(map: Any?, recipe: EditRecipe, brushed: HideStrokes?): Any? {
         if (map !is android.graphics.Gainmap || recipe.hides.isEmpty()) return map
         val key = listOf(map, recipe.warp, recipe.hides)
         hiddenMap?.takeIf { it.first == key }?.let { return it.second }
-        return NeutralGainMap.preview(map, recipe, picture).also { hiddenMap = key to it }
+        return NeutralGainMap.preview(map, recipe, picture, brushed).also { hiddenMap = key to it }
     }
 
     private suspend fun preColoured(pipeline: StillPipeline, frame: StageFrame, recipe: EditRecipe, input: IntArray): IntArray {
@@ -223,7 +227,8 @@ internal class StillPreviewSession(
                     val warp = PictureWarp.of(recipe.warp, source.width, source.height)
                     var sample = StillPreviewBudget.sample(area, max(1, width), max(1, height))
                     val drawn = marks?.of(recipe)
-                    val pipeline = StillPipeline(recipe, picture, finish, StageInputs(drawn))
+                    val brushed = strokes?.of(recipe)
+                    val pipeline = StillPipeline(recipe, picture, finish, StageInputs(drawn, brushed))
                     adoptBases(pipeline, warp, recipe)
                     adoptLate(pipeline, recipe, finish, warp)
                     val halo = pipeline.halo(sample.toDouble()) * sample
@@ -258,7 +263,7 @@ internal class StillPreviewSession(
                         if (pipeline.colour.isEmpty()) before else runStages(pipeline.colour, areaWork, frame, null, before)
                     }
                     val inner = inner(frame, area)
-                    val map = if (Build.VERSION.SDK_INT >= 34) hidden(gainmap(warp, recipe, drawn), recipe) else null
+                    val map = if (Build.VERSION.SDK_INT >= 34) hidden(gainmap(warp, recipe, drawn), recipe, brushed) else null
                     val original = areaOriginal ?: bitmap(input, frame, inner, map, warp != null).also { areaOriginal = it }
                     val view = StillAreaView(covered(frame, inner),
                         if (pipeline.isEmpty) original else bitmap(result, frame, inner, map, warp != null), original)
@@ -331,7 +336,7 @@ internal class StillPreviewSession(
                 draft ?: withContext(Dispatchers.Default) {
                     stillPreviewDraft(source, original, pixels, width, height, colorSpace, painter)
                 }?.also { half ->
-                    contents?.let(half::useContents)
+                    contents?.let { half.useContents(it, textures) }
                     draft = half
                 }
             } ?: return render(recipe, finish)
@@ -368,10 +373,16 @@ internal class StillPreviewSession(
         releaseIfIdle()
     }
 
-    override fun useContents(contents: EditContents) {
+    override fun useContents(contents: EditContents) = useContents(contents, null)
+
+    fun useContents(contents: EditContents, shared: PictureTextures?) {
         this.contents = contents
-        marks = MarkLibrary(contents, painter, MarkInk.of(colorSpace))
-        draft?.useContents(contents)
+        val ink = MarkInk.of(colorSpace)
+        val textures = shared ?: PictureTextures(pictures, ink)
+        this.textures = textures
+        marks = MarkLibrary(contents, painter, textures, ink)
+        strokes = HideStrokeLibrary(contents)
+        draft?.useContents(contents, textures)
     }
 
     override fun close() {

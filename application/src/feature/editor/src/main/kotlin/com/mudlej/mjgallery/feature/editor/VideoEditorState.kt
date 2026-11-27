@@ -21,6 +21,7 @@ value class VideoEditorTool(val id: String) {
         val CROP = VideoEditorTool("crop")
         val AUDIO = VideoEditorTool("audio")
         val SPEED = VideoEditorTool("speed")
+        val ADJUST = VideoEditorTool("adjust")
     }
 }
 

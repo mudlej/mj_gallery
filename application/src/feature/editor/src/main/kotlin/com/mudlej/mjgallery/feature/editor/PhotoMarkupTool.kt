@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import com.mudlej.mjgallery.media.edit.ContentHash
 import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.MarkItem
+import com.mudlej.mjgallery.media.edit.MarkPictures
 import com.mudlej.mjgallery.media.edit.MarkTextBody
 import com.mudlej.mjgallery.media.edit.MarkTextMeasure
 import com.mudlej.mjgallery.media.edit.PixelSize
@@ -97,6 +99,7 @@ internal class MarkupState(
     val recipe: EditRecipe,
     val picture: PixelSize,
     val texts: MarkTexts,
+    val pictures: MarkPictures,
     private val modeState: MutableState<MarkupMode>,
     private val colourState: MutableState<MarkColour>,
     private val widthState: MutableState<MarkWidth>,
@@ -142,12 +145,21 @@ internal val markupTool = PhotoTool(EditorTool("markup"), Icons.Outlined.Gesture
     val selected = rememberSaveable { mutableStateOf<Long?>(null) }
     val draft = rememberMarkTextDraft()
     val context = LocalContext.current
-    val texts = remember { MarkTexts(MarkTextMeasure(EditorMarkFonts(context.applicationContext))) }
+    val fonts = remember { EditorMarkFonts(context.applicationContext) }
+    val texts = remember { MarkTexts(MarkTextMeasure(fonts)) }
+    val pictures = remember { MarkPictures(model.contents, fonts) }
     val recipe = state.recipe
     val source = state.source
     LaunchedEffect(recipe?.marks) { recipe?.let { texts.load(it.marks, model) } }
+    val placed by model.placed.collectAsState()
+    LaunchedEffect(placed) {
+        placed?.let {
+            selected.value = it
+            model.placedShown()
+        }
+    }
     val markup = if (recipe == null || source == null) null else
-        MarkupState(model, recipe, PixelSize(source.width, source.height), texts, mode, colour, width, selected, draft)
+        MarkupState(model, recipe, PixelSize(source.width, source.height), texts, pictures, mode, colour, width, selected, draft)
     object : PhotoToolController {
         override val wholePicture = false
 

@@ -5,7 +5,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -40,8 +42,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,14 +56,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -71,6 +72,9 @@ import com.mudlej.mjgallery.design.MjModalSheet
 import com.mudlej.mjgallery.media.edit.Look
 import com.mudlej.mjgallery.media.edit.LookFamily
 import com.mudlej.mjgallery.media.edit.Looks
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterIsInstance
 
 internal fun shownLooks(chosen: Look?): List<Look> {
     val few = FEW_LOOKS.mapNotNull(Looks::byId)
@@ -78,9 +82,9 @@ internal fun shownLooks(chosen: Look?): List<Look> {
 }
 
 @Composable
-internal fun LookChoices(chosen: Look?, thumbnails: List<Bitmap?>?, onChoose: (Look) -> Unit, onPeek: (Look?) -> Unit) {
+internal fun LookChoices(chosen: Look?, thumbnails: List<Bitmap?>?, columns: MutableIntState, onChoose: (Look) -> Unit,
+    onPeek: (Look?) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
-    var columns by rememberSaveable { mutableIntStateOf(COLUMN_CHOICES.first()) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp).selectableGroup().testTag("editor-looks")) {
         shownLooks(chosen).forEach { look ->
             LookCell(stringResource(look.label), "editor-look-${look.id}", chosen == look, { if (chosen != look) onChoose(look) }) {
@@ -91,7 +95,7 @@ internal fun LookChoices(chosen: Look?, thumbnails: List<Bitmap?>?, onChoose: (L
             Icon(Icons.Outlined.GridView, null, Modifier.align(Alignment.Center))
         }
     }
-    if (open) LookSheet(chosen, thumbnails, columns, { columns = it }, { open = false; if (chosen != it) onChoose(it) }, onPeek) { open = false }
+    if (open) LookSheet(chosen, thumbnails, columns.intValue, { columns.intValue = it }, { open = false; if (chosen != it) onChoose(it) }, onPeek) { open = false }
 }
 
 @Composable
@@ -128,17 +132,13 @@ private fun LookSheet(chosen: Look?, thumbnails: List<Bitmap?>?, columns: Int, o
         scrimColor = if (peeking) Color.Transparent else BottomSheetDefaults.ScrimColor) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.editor_tool_looks), style = MaterialTheme.typography.titleLarge)
-                Text(stringResource(R.string.editor_look_sheet_hint), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text(stringResource(R.string.editor_tool_looks), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
             val numbers = integerFormat()
             SegmentRow(COLUMN_CHOICES.map { count ->
                 Segment(pluralStringResource(R.plurals.editor_look_columns, count, numbers.format(count)), "", "editor-look-columns-$count") {
                     Text(numbers.format(count), style = numberStyle())
                 }
-            }, COLUMN_CHOICES.indexOf(columns), { onColumns(COLUMN_CHOICES[it]) }, Modifier.width(176.dp).height(48.dp).testTag("editor-look-columns"))
+            }, COLUMN_CHOICES.indexOf(columns), { onColumns(COLUMN_CHOICES[it]) }, Modifier.width(48.dp * COLUMN_CHOICES.size).height(48.dp).testTag("editor-look-columns"))
         }
         LazyVerticalGrid(GridCells.Fixed(columns), Modifier.fillMaxWidth().testTag("editor-look-grid"),
             contentPadding = PaddingValues(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -166,22 +166,32 @@ private fun LookSheet(chosen: Look?, thumbnails: List<Bitmap?>?, columns: Int, o
 private fun LookTile(look: Look, thumbnail: Bitmap?, selected: Boolean, onChoose: () -> Unit, onHold: (Boolean) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(16.dp)
-    val choose by rememberUpdatedState(onChoose)
+    val interactions = remember { MutableInteractionSource() }
+    val press = remember { TilePress() }
     val hold by rememberUpdatedState(onHold)
-    Column(Modifier.clip(shape).pointerInput(look.id) {
-        var held = false
-        detectTapGestures(onLongPress = { held = true; hold(true) }, onTap = { choose() }, onPress = {
-            tryAwaitRelease()
-            if (held) {
-                held = false
-                hold(false)
+    val timeout = LocalViewConfiguration.current.longPressTimeoutMillis
+    LaunchedEffect(interactions, timeout) {
+        interactions.interactions.filterIsInstance<PressInteraction>().collectLatest { event ->
+            when (event) {
+                is PressInteraction.Press -> {
+                    press.pressed = true
+                    press.swallow = false
+                    delay(timeout)
+                    if (press.pressed) press.show(hold)
+                }
+                is PressInteraction.Release -> press.end(hold)
+                is PressInteraction.Cancel -> {
+                    press.end(hold)
+                    press.swallow = false
+                }
             }
-        })
-    }.semantics(mergeDescendants = true) {
-        role = Role.RadioButton
-        this.selected = selected
-        onClick { choose(); true }
-    }.testTag("editor-look-all-${look.id}"), horizontalAlignment = Alignment.CenterHorizontally) {
+        }
+    }
+    DisposableEffect(Unit) { onDispose { press.end(hold) } }
+    Column(Modifier.clip(shape).clickable(interactions, LocalIndication.current, role = Role.Button) {
+        press.pressed = false
+        if (press.swallow) press.swallow = false else onChoose()
+    }.semantics { this.selected = selected }.testTag("editor-look-all-${look.id}"), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(shape).background(colors.surfaceContainerHigh)
             .border(if (selected) 3.dp else 0.dp, if (selected) colors.primary else Color.Transparent, shape)) {
             if (thumbnail != null) LookPicture(thumbnail)
@@ -195,10 +205,31 @@ private fun LookTile(look: Look, thumbnail: Bitmap?, selected: Boolean, onChoose
     }
 }
 
+private class TilePress {
+    var pressed = false
+    var swallow = false
+    private var showing = false
+
+    fun show(hold: (Boolean) -> Unit) {
+        showing = true
+        swallow = true
+        hold(true)
+    }
+
+    fun end(hold: (Boolean) -> Unit) {
+        pressed = false
+        if (showing) {
+            showing = false
+            hold(false)
+        }
+    }
+}
+
 private val LOOK_FAMILIES = mapOf(LookFamily.WARM to R.string.editor_look_family_warm,
     LookFamily.COOL to R.string.editor_look_family_cool, LookFamily.FADED to R.string.editor_look_family_faded,
     LookFamily.DRAMATIC to R.string.editor_look_family_dramatic, LookFamily.MONO to R.string.editor_look_family_mono)
 
 private val FEW_LOOKS = listOf("none", "vivid", "warm", "cool", "mono")
 private val COLUMN_CHOICES = listOf(2, 3, 4, 5)
+internal const val LOOK_COLUMNS = 3
 internal const val LOOK_THUMBNAIL_PX = 360

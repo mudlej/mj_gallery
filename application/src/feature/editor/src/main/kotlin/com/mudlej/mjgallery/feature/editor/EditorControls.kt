@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjTooltip
@@ -89,12 +90,13 @@ internal fun EditorSlider(value: Float, range: ClosedFloatingPointRange<Float>, 
 internal class Segment(val name: String, val state: String, val tag: String, val content: @Composable () -> Unit)
 
 @Composable
-internal fun SegmentRow(segments: List<Segment>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+internal fun SegmentRow(segments: List<Segment>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
+    height: Dp = SEGMENT_HEIGHT) {
     val scheme = MaterialTheme.colorScheme
-    Row(modifier.heightIn(min = SEGMENT_HEIGHT).clip(RoundedCornerShape(14.dp)).background(scheme.surfaceContainerHigh).selectableGroup()) {
+    Row(modifier.heightIn(min = height).clip(RoundedCornerShape(14.dp)).background(scheme.surfaceContainerHigh).selectableGroup()) {
         segments.forEachIndexed { index, segment ->
             val chosen = index == selected
-            Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = SEGMENT_HEIGHT)
+            Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = height)
                 .selectable(selected = chosen, role = Role.RadioButton) { onSelect(index) }
                 .semantics { contentDescription = segment.name; stateDescription = segment.state }
                 .testTag(segment.tag).padding(3.dp).clip(RoundedCornerShape(11.dp))
