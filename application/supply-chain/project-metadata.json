@@ -8,7 +8,7 @@
   "authors": [
     "Mudlej"
   ],
-  "source": "https://gitlab.com/mudlej/mj-gallery",
-  "issues": "https://gitlab.com/mudlej/mj-gallery/-/issues",
+  "source": "https://github.com/mudlej/mj_gallery",
+  "issues": "https://github.com/mudlej/mj_gallery/issues",
   "licenseText": "LICENSES/GPL-3.0-or-later.txt"
 }

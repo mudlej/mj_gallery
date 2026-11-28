@@ -1,0 +1,8 @@
+MJ Gallery 1.0.0, the first public release:
+• Timeline, Albums, Folders, Memories and Trash
+• New photos appear almost instantly, even in very large libraries
+• One viewer for photos, videos, GIFs and animated WebP
+• Photo and video editor: crop, looks, adjust, markup, blur and redact, trim and more
+• Hidden items behind your screen lock
+• English and Arabic, light and dark, dynamic colors and eleven palettes
+• No Internet permission, no ads, no tracking

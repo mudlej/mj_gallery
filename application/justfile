@@ -15,12 +15,17 @@ default:
 environment:
     @bash "{{ root }}/../harness/scripts/check-android-environment.sh"
 
+# Owner only, inside the reviewed build box: record its Java, Python and Android SDK files as the reviewed toolchain, then verify.
+record-toolchain:
+    @env PATH=/usr/bin:/bin /usr/bin/python3.11 -I "{{ root }}/scripts/update-toolchain-manifest.py" --update
+    @bash "{{ root }}/../harness/scripts/check-android-environment.sh"
+
 # Resolve and configure the production root build.
 setup: environment
     @"{{ gradlew }}" -p "{{ root }}" help --stacktrace
     @python3 "{{ root }}/scripts/check-supply-chain-policy.py" --bootstrap
 
-# Build debug [scope], or the complete unsigned release app. Mode is required.
+# Build debug [scope], or the complete unsigned universal release app; release all also builds one APK per ABI. Mode is required.
 [positional-arguments]
 build mode *args:
     @bash "{{ root }}/../harness/scripts/run-gradle-command.sh" build "$@"
@@ -154,6 +159,16 @@ manifest-policy: environment
 # Check release APK contents and inventory reconciliation.
 apk-policy: environment
     @"{{ gradlew }}" -p "{{ root }}" verifyReleaseApkPolicy --stacktrace
+
+# Sign the release APKs into signed/: <keystore> [--alias NAME] [--expect-cert SHA256] [--out DIR]. Asks for the password.
+[no-cd]
+[positional-arguments]
+sign-release keystore *args:
+    @python3 "{{ root }}/scripts/sign-release.py" --keystore "$@"
+
+# After changing the release control tests: regenerate the members the release APK keeps for them.
+release-control-rules:
+    @python3 "{{ root }}/scripts/update-release-control-rules.py"
 
 # Generate deterministic CycloneDX 1.6 and dependency inventory.
 sbom: environment

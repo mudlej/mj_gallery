@@ -296,12 +296,12 @@ def appCycloneDxBom = supplyAppProject.tasks.register('generateCycloneDxBomData'
             ]
         }
         components = components.sort { it['bom-ref'] }
-        String appRef = 'pkg:apk/com.mudlej.mjgallery@0.1.0'
+        String appRef = 'pkg:apk/com.mudlej.mjgallery@1.0.0'
         Map<String, Object> bom = [
             bomFormat: 'CycloneDX',
             specVersion: '1.6',
             version: 1,
-            metadata: [component: [type: 'application', 'bom-ref': appRef, group: 'com.mudlej', name: 'mj-gallery', version: '0.1.0', licenses: [[license: [id: 'GPL-3.0-or-later']]]]],
+            metadata: [component: [type: 'application', 'bom-ref': appRef, group: 'com.mudlej', name: 'mj-gallery', version: '1.0.0', licenses: [[license: [id: 'GPL-3.0-or-later']]]]],
             components: components,
             dependencies: withBundledAssetEdges(releaseDependencyEdges(executingTask.project, appRef), appRef, bundledAssets(repositoryRoot),
                 nativeSourceComponents(repositoryRoot)),

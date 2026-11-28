@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.design
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,8 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.ButtonGroupDefaults
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -163,15 +165,16 @@ fun MjConnectedChoice(
 @Composable
 fun MjFloatingToolbar(
     modifier: Modifier = Modifier,
-    vibrant: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val light = colors.surface.luminance() > 0.5f
     Surface(
         modifier = modifier,
         shape = CircleShape,
-        color = if (vibrant) colors.primaryContainer else colors.surfaceContainerHigh,
-        contentColor = if (vibrant) colors.onPrimaryContainer else colors.onSurface,
+        color = colors.surfaceContainerHigh,
+        contentColor = colors.onSurfaceVariant,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (light) 0.45f else 0.3f)),
         shadowElevation = 3.dp,
     ) {
         Row(

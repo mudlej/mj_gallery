@@ -1,0 +1,96 @@
+width = 1440
+height = 2560
+title_color = "#171B2E"
+subtitle_color = "#4A5070"
+shadow = "#1C2240"
+shadow_strength = 80
+contrast = 1.0
+saturation = 1.0
+
+[[slide]]
+shot = "albums"
+palette = "Amber"
+background_top = "#FFE6AB"
+background_bottom = "#FED86F"
+title_color = "#594500"
+subtitle_color = "#6D5922"
+title = "Fast, private\nand HDR ready"
+subtitle = "No Internet permission, no ads, no tracking"
+
+[[slide]]
+shot = "timeline"
+palette = "Blue"
+background_top = "#E4E7FF"
+background_bottom = "#D5DBFF"
+title_color = "#1F3EA2"
+subtitle_color = "#505A81"
+title = "New photos\nshow up instantly"
+subtitle = "Even in libraries of tens of thousands"
+
+[[slide]]
+shot = "date_wheel"
+palette = "Rose"
+background_top = "#FFE0EE"
+background_bottom = "#FFD0E8"
+title_color = "#7D2162"
+subtitle_color = "#7A4E68"
+title = "Jump to\nany date"
+subtitle = "Roll the wheels to the exact day"
+
+[[slide]]
+shot = "editor_markup"
+palette = "Teal"
+background_top = "#ADF5F2"
+background_bottom = "#90F6F3"
+title_color = "#005C5A"
+subtitle_color = "#296462"
+title = "Draw, write\nand mark up"
+subtitle = "Tons more tools: crop, looks, adjust and hide"
+
+[[slide]]
+shot = "video_editor"
+palette = "Ocean"
+background_top = "#C3EFFF"
+background_bottom = "#B0EBFF"
+title_color = "#004E5F"
+subtitle_color = "#2D6272"
+title = "Edit your\nvideos too"
+subtitle = "Trim, cut, crop, speed, volume, looks, frames"
+
+[[slide]]
+shot = "memory_story"
+palette = "Red"
+background_top = "#FFE1E3"
+background_bottom = "#FFD2D5"
+title_color = "#852236"
+subtitle_color = "#824C52"
+title = "Your memories\nas stories"
+subtitle = "Relive this day one year ago, like a reel"
+
+[[slide]]
+shot = "folders"
+palette = "Forest"
+background_top = "#E9FCB3"
+background_bottom = "#DBF690"
+title_color = "#445900"
+subtitle_color = "#5C6A38"
+title = "Your folders,\nas a real tree"
+subtitle = "Browse every folder, just like a file manager"
+
+[[slide]]
+background_top = "#F3E2FF"
+background_bottom = "#EBD4FF"
+title_color = "#5E2D93"
+subtitle_color = "#67537C"
+title = "And so\nmuch more"
+subtitle = "Free and open source, with no ads"
+features = [
+    ["Hidden photos", "Locked behind your fingerprint or screen lock"],
+    ["Search", "By file name, album or folder"],
+    ["Private sharing", "Send photos without their location"],
+    ["Your colors", "Dark theme, dynamic colors and 11 palettes"],
+    ["Your way", "Start page, grid sizes, viewer and video settings"],
+    ["GIF and WebP", "Play and trim animated images"],
+    ["English and Arabic", "With full right-to-left layout"],
+    ["Trash with restore", "Nothing is lost by mistake"],
+]

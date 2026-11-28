@@ -13,6 +13,9 @@ val debugVersionCode = providers.gradleProperty("mjDebugVersionCode")
     }
     .orElse(1)
 
+val releaseAbis = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+val abiApks = providers.gradleProperty("mjAbiApks").isPresent
+
 android {
     namespace = "com.mudlej.mjgallery"
     testBuildType = providers.gradleProperty("mjTestBuildType")
@@ -32,12 +35,23 @@ android {
         applicationId = "com.mudlej.mjgallery"
         minSdk = 30
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 10
+        versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+        if (!abiApks) {
+            ndk {
+                abiFilters += releaseAbis
+            }
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = abiApks
+            reset()
+            include(*releaseAbis.toTypedArray())
+            isUniversalApk = false
         }
     }
 
@@ -49,6 +63,7 @@ android {
 
     androidResources {
         generateLocaleConfig = true
+        localeFilters += listOf("en", "ar")
     }
 
     sourceSets.getByName("main").assets.srcDir(
@@ -74,6 +89,7 @@ android {
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
+                "release-control-rules.pro",
             )
             testProguardFiles("test-proguard-rules.pro")
         }
@@ -113,7 +129,17 @@ androidComponents {
             output.versionCode.set(debugVersionCode)
         }
     }
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters.find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }
+            if (abi != null) {
+                output.versionCode.set(android.defaultConfig.versionCode!! + releaseAbis.indexOf(abi.identifier) + 1)
+            }
+        }
+    }
 }
+
+apply(from = rootProject.file("gradle/release-control-rules.gradle"))
 
 kotlin {
     jvmToolchain(17)
@@ -171,14 +197,14 @@ dependencies {
 
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
-    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestDebugImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
-    androidTestImplementation(libs.androidx.test.espresso.core)
-    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-    androidTestImplementation(libs.androidx.test.rules)
+    androidTestDebugImplementation(libs.androidx.test.espresso.core)
+    androidTestDebugImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestDebugImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.uiautomator)
-    androidTestImplementation(libs.androidx.room.runtime)
+    androidTestDebugImplementation(libs.androidx.room.runtime)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

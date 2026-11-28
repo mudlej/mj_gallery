@@ -1,10 +1,5 @@
 -dontwarn javax.lang.model.element.Modifier
 
--keep class androidx.tracing.** { *; }
--keep class arrow.core.** { *; }
--keep class kotlin.** { *; }
--keep class kotlinx.coroutines.** { *; }
-
 -keep class com.mudlej.mjgallery.MjGalleryApplication {
     public *;
 }

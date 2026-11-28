@@ -56,6 +56,7 @@ REQUIRED_CATALOG_VERSIONS = {
     "exifinterface": "1.4.2",
     "heifwriter": "1.2.0",
     "appcompat": "1.7.1",
+    "emoji2": "1.7.0",
     "core": "1.18.0",
     "benchmark": "1.4.1",
     "serialization": "1.10.0",

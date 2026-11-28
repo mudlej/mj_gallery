@@ -30,8 +30,13 @@ case "$operation" in
   *) fail "Expected build, test, lint, or check." ;;
 esac
 
+abi_apks=false
 if [[ "$mode" == release ]]; then
-  (( $# == 0 )) || fail "build release builds the complete app and does not accept a scope."
+  if [[ "$operation" == build && "${1:-}" == all ]]; then
+    abi_apks=true
+    shift
+  fi
+  (( $# == 0 )) || fail "build release builds the complete app and accepts only all, for the four ABI APKs too."
 fi
 max_arguments=1
 [[ "$operation" == test ]] && max_arguments=2
@@ -72,4 +77,12 @@ if [[ "$operation" == check ]]; then
   python3 "$ROOT_DIR/scripts/check-kotlin-size.py" "${size_arguments[@]}"
 fi
 bash "$REPOSITORY_ROOT/harness/scripts/check-android-environment.sh" build
-exec "$ROOT_DIR/gradlew" -p "$ROOT_DIR" "${tasks[@]}" --dependency-verification strict --stacktrace
+gradle=("$ROOT_DIR/gradlew" -p "$ROOT_DIR")
+if [[ "$abi_apks" == true ]]; then
+  abi_directory="$ROOT_DIR/src/app/build/outputs/apk/release-abi"
+  "${gradle[@]}" "${tasks[@]}" -PmjAbiApks --dependency-verification strict --stacktrace
+  rm -rf "$abi_directory"
+  mkdir -p "$abi_directory"
+  cp "$ROOT_DIR"/src/app/build/outputs/apk/release/app-*-release-unsigned.apk "$abi_directory/"
+fi
+exec "${gradle[@]}" "${tasks[@]}" --dependency-verification strict --stacktrace

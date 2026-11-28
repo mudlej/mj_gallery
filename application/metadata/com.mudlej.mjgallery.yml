@@ -2,20 +2,20 @@ Categories:
   - Graphics
 License: GPL-3.0-or-later
 AuthorName: Mudlej
-WebSite: https://gitlab.com/mudlej/mj-gallery
-SourceCode: https://gitlab.com/mudlej/mj-gallery
-IssueTracker: https://gitlab.com/mudlej/mj-gallery/-/issues
-Changelog: https://gitlab.com/mudlej/mj-gallery/-/releases
+WebSite: https://github.com/mudlej/mj_gallery
+SourceCode: https://github.com/mudlej/mj_gallery
+IssueTracker: https://github.com/mudlej/mj_gallery/issues
+Changelog: https://github.com/mudlej/mj_gallery/releases
 
 AutoName: MJ Gallery
-Summary: A local-only Android gallery
+Summary: A private, offline gallery for your photos and videos
 Description: |-
   MJ Gallery is a GPL-3.0-or-later, local-only Android gallery. It contains no
   tracking or advertising, requests no Internet permission, and is built only
   from reviewed source and free-software dependencies.
 
 RepoType: git
-Repo: https://gitlab.com/mudlej/mj-gallery.git
+Repo: https://github.com/mudlej/mj_gallery.git
 
-CurrentVersion: 0.1.0
-CurrentVersionCode: 1
+CurrentVersion: 1.0.0
+CurrentVersionCode: 10

@@ -11,10 +11,14 @@ default:
 environment:
     @just --justfile "{{ application_justfile }}" environment
 
+# Owner only, inside the reviewed build box: record its Java, Python and Android SDK files as the reviewed toolchain, then verify.
+record-toolchain:
+    @just --justfile "{{ application_justfile }}" record-toolchain
+
 setup:
     @just --justfile "{{ application_justfile }}" setup
 
-# Build debug [scope], or the complete unsigned release app. Mode is required.
+# Build debug [scope], or the complete unsigned universal release app; release all also builds one APK per ABI. Mode is required.
 [positional-arguments]
 build mode *args:
     @just --justfile "{{ application_justfile }}" build "$@"
@@ -48,6 +52,22 @@ size-check-test:
 test-device *args:
     @just --justfile "{{ application_justfile }}" test-device "$@"
 
+# To refresh the screenshots: <serial> --library DIR [--only a,b] [--keep-state] [--no-frame] [--pace N] [--list]. Builds and installs the debug app on one emulator, writes framed WebP files to assets/screenshots/.
+[positional-arguments]
+screenshots serial *options:
+    @just --justfile "{{ application_justfile }}" build debug
+    @python3 "{{ root }}/harness/scripts/screenshots/tour.py" --apk "{{ root }}/application/src/app/build/outputs/apk/debug/app-debug.apk" --serial "$@"
+
+# To build the demo library shown in the screenshots: <out> [--date YYYY-MM-DD]. About 70 Unsplash photos and one video, dated around that day, with a CREDITS.txt.
+[positional-arguments]
+screenshots-library out *options:
+    @python3 "{{ root }}/harness/scripts/screenshots/library.py" --out "$@"
+
+# To refresh the store listing images: puts the store screenshots under a headline, writes the PNG files Play and F-Droid show to fastlane/metadata/android/en-US/images/phoneScreenshots/.
+[positional-arguments]
+screenshots-store *options:
+    @python3 "{{ root }}/harness/scripts/screenshots/store.py" "$@"
+
 clean:
     @just --justfile "{{ application_justfile }}" clean
 
@@ -78,6 +98,16 @@ manifest-policy:
 
 apk-policy:
     @just --justfile "{{ application_justfile }}" apk-policy
+
+# Sign the release APKs into signed/: <keystore> [--alias NAME] [--expect-cert SHA256] [--out DIR]. Asks for the password.
+[no-cd]
+[positional-arguments]
+sign-release keystore *args:
+    @just --justfile "{{ application_justfile }}" sign-release "$@"
+
+# After changing the release control tests: regenerate the members the release APK keeps for them.
+release-control-rules:
+    @just --justfile "{{ application_justfile }}" release-control-rules
 
 sbom:
     @just --justfile "{{ application_justfile }}" sbom
