@@ -30,7 +30,7 @@ class GifAdmissionTest(unittest.TestCase):
         for relative in (
             "supply-chain/native-sources.json", "supply-chain/native-runtime-allowlist.txt",
             "supply-chain/license-policy.tsv",
-            "supply-chain/android-gif-drawable/BUILDING.md", "LICENSES/android-gif-drawable.txt",
+            "supply-chain/android-gif-drawable/BUILDING.md", "supply-chain/license-texts/android-gif-drawable.txt",
             "gradle/verification-metadata.xml", "gradle/libs.versions.toml",
         ):
             target = self.root / relative
@@ -75,7 +75,7 @@ class GifAdmissionTest(unittest.TestCase):
 
     def test_generic_mit_text_cannot_replace_bundled_notices(self):
         path = self.root / "supply-chain/license-policy.tsv"
-        path.write_text(path.read_text().replace("LICENSES/android-gif-drawable.txt", "LICENSES/MIT.txt"))
+        path.write_text(path.read_text().replace("supply-chain/license-texts/android-gif-drawable.txt", "supply-chain/license-texts/MIT.txt"))
         with self.assertRaisesRegex(supply.PolicyError, "notice routing"):
             supply.check_gif_source(self.root, self.gif)
 

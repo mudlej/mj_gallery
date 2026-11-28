@@ -336,7 +336,7 @@ def check_libwebp_admission_mutations(temporary: Path) -> None:
     abi_path = "lib/x86_64/libmjwebp.so"
     mutations = (
         ("changed COPYING", lambda r: edit(r / "supply-chain/libwebp/COPYING", "Google Inc.", "Google LLC"), "differ from upstream"),
-        ("notice without PATENTS", lambda r: edit(r / "LICENSES/libwebp.txt", "Additional IP Rights Grant", "Grant"), "carry COPYING and PATENTS"),
+        ("notice without PATENTS", lambda r: edit(r / "supply-chain/license-texts/libwebp.txt", "Additional IP Rights Grant", "Grant"), "carry COPYING and PATENTS"),
         ("version script exports everything", lambda r: edit(r / "src/media/src/main/cpp/mjwebp.map", "local:", "global2:"), "version script"),
         ("extra JNI export", lambda r: edit(r / "src/media/src/main/cpp/mj_webp_jni.cpp", 'extern "C" JNIEXPORT void JNICALL\n',
             'extern "C" JNIEXPORT void JNICALL\nJava_com_mudlej_mjgallery_media_webp_WebpNative_peek(JNIEnv*, jclass) {}\nextern "C" JNIEXPORT void JNICALL\n'),

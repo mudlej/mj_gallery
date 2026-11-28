@@ -4,7 +4,7 @@ com.getkeepsafe.relinker	Apache-2.0	Copyright 2015 KeepSafe Software Inc.	https:
 com.google.accompanist	Apache-2.0	Google LLC and Accompanist contributors	https://github.com/google/accompanist	LICENSES/Apache-2.0.txt
 com.google.android.material	Apache-2.0	The Android Open Source Project and Material Components contributors	https://github.com/material-components/material-components-android	LICENSES/Apache-2.0.txt
 com.google.auto	Apache-2.0	Google LLC and Auto contributors	https://github.com/google/auto	LICENSES/Apache-2.0.txt
-com.google.code.findbugs	BSD-3-Clause	University of Maryland	https://github.com/spotbugs/spotbugs	LICENSES/BSD-3-Clause.txt
+com.google.code.findbugs	BSD-3-Clause	University of Maryland	https://github.com/spotbugs/spotbugs	supply-chain/license-texts/BSD-3-Clause.txt
 com.google.code.gson	Apache-2.0	Google LLC and Gson contributors	https://github.com/google/gson	LICENSES/Apache-2.0.txt
 com.google.crypto.tink	Apache-2.0	Google LLC and Tink contributors	https://github.com/tink-crypto/tink-java	LICENSES/Apache-2.0.txt
 com.google.dagger	Apache-2.0	Google LLC and Dagger contributors	https://github.com/google/dagger	LICENSES/Apache-2.0.txt
@@ -12,7 +12,7 @@ com.google.errorprone	Apache-2.0	The Error Prone Authors	https://github.com/goog
 com.google.flatbuffers	Apache-2.0	Google LLC and FlatBuffers contributors	https://github.com/google/flatbuffers	LICENSES/Apache-2.0.txt
 com.google.guava	Apache-2.0	Google LLC	https://github.com/google/guava	LICENSES/Apache-2.0.txt
 com.google.j2objc	Apache-2.0	Google LLC	https://github.com/google/j2objc	LICENSES/Apache-2.0.txt
-com.google.protobuf	BSD-3-Clause	Google LLC and Protocol Buffers contributors	https://github.com/protocolbuffers/protobuf	LICENSES/BSD-3-Clause.txt
+com.google.protobuf	BSD-3-Clause	Google LLC and Protocol Buffers contributors	https://github.com/protocolbuffers/protobuf	supply-chain/license-texts/BSD-3-Clause.txt
 com.squareup.okio	Apache-2.0	Square, Inc.	https://github.com/square/okio	LICENSES/Apache-2.0.txt
 dev.drewhamilton.poko	Apache-2.0	Drew Hamilton and contributors	https://github.com/drewhamilton/Poko	LICENSES/Apache-2.0.txt
 io.arrow-kt	Apache-2.0	The Arrow Authors	https://github.com/arrow-kt/arrow	LICENSES/Apache-2.0.txt
@@ -20,14 +20,14 @@ io.coil-kt.coil3	Apache-2.0	Coil Contributors	https://github.com/coil-kt/coil	LI
 jakarta.inject	Apache-2.0	Jakarta Inject contributors	https://github.com/jakartaee/inject	LICENSES/Apache-2.0.txt
 javax.inject	Apache-2.0	The JSR-330 Expert Group	https://github.com/javax-inject/javax-inject	LICENSES/Apache-2.0.txt
 me.saket.telephoto	Apache-2.0	Saket Narayan and Telephoto contributors	https://github.com/saket/telephoto	LICENSES/Apache-2.0.txt
-org.checkerframework	MIT	The Checker Framework developers	https://github.com/typetools/checker-framework	LICENSES/MIT.txt
-org.codehaus.mojo	MIT	Codehaus contributors	https://github.com/mojohaus/animal-sniffer	LICENSES/MIT.txt
+org.checkerframework	MIT	The Checker Framework developers	https://github.com/typetools/checker-framework	supply-chain/license-texts/MIT.txt
+org.codehaus.mojo	MIT	Codehaus contributors	https://github.com/mojohaus/animal-sniffer	supply-chain/license-texts/MIT.txt
 org.jetbrains	Apache-2.0	JetBrains and contributors	https://github.com/JetBrains	LICENSES/Apache-2.0.txt
 org.jetbrains.androidx	Apache-2.0	JetBrains and Android Open Source Project contributors	https://github.com/JetBrains/compose-multiplatform-core	LICENSES/Apache-2.0.txt
 org.jetbrains.compose	Apache-2.0	JetBrains and Compose Multiplatform contributors	https://github.com/JetBrains/compose-multiplatform	LICENSES/Apache-2.0.txt
 org.jetbrains.kotlin	Apache-2.0	JetBrains and Kotlin contributors	https://github.com/JetBrains/kotlin	LICENSES/Apache-2.0.txt
 org.jetbrains.kotlinx	Apache-2.0	JetBrains and KotlinX contributors	https://github.com/Kotlin	LICENSES/Apache-2.0.txt
 org.jspecify	Apache-2.0	The JSpecify Authors	https://github.com/jspecify/jspecify	LICENSES/Apache-2.0.txt
-org.reactivestreams	CC0-1.0	Reactive Streams contributors	https://github.com/reactive-streams/reactive-streams-jvm	LICENSES/CC0-1.0.txt
-org.slf4j	MIT	SLF4J contributors	https://github.com/qos-ch/slf4j	LICENSES/MIT.txt
-pl.droidsonroids.gif	MIT AND BSD-3-Clause AND Apache-2.0	Karol Wrótniak, Droids on Roids LLC; Eric S. Raymond; Otto Moerbeek; Google Inc.; The Android Open Source Project; The Guava Authors	https://github.com/koral--/android-gif-drawable/tree/4684ce7067e7b741fef43574dc165d730a6cb4f2	LICENSES/android-gif-drawable.txt
+org.reactivestreams	CC0-1.0	Reactive Streams contributors	https://github.com/reactive-streams/reactive-streams-jvm	supply-chain/license-texts/CC0-1.0.txt
+org.slf4j	MIT	SLF4J contributors	https://github.com/qos-ch/slf4j	supply-chain/license-texts/MIT.txt
+pl.droidsonroids.gif	MIT AND BSD-3-Clause AND Apache-2.0	Karol Wrótniak, Droids on Roids LLC; Eric S. Raymond; Otto Moerbeek; Google Inc.; The Android Open Source Project; The Guava Authors	https://github.com/koral--/android-gif-drawable/tree/4684ce7067e7b741fef43574dc165d730a6cb4f2	supply-chain/license-texts/android-gif-drawable.txt

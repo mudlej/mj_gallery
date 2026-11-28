@@ -10,7 +10,7 @@ SPDX-FileCopyrightText = "2026 Mudlej"
 SPDX-License-Identifier = "GPL-3.0-or-later"
 
 [[annotations]]
-path = ["LICENSES/**", "supply-chain/libwebp/COPYING", "supply-chain/libwebp/PATENTS"]
+path = ["supply-chain/license-texts/**", "supply-chain/libwebp/COPYING", "supply-chain/libwebp/PATENTS"]
 precedence = "override"
 SPDX-FileCopyrightText = "NONE"
 SPDX-License-Identifier = "LicenseRef-License-Text"
@@ -25,4 +25,22 @@ SPDX-License-Identifier = "NOASSERTION"
 path = ["src/design/src/main/res/font/rubik.ttf"]
 precedence = "override"
 SPDX-FileCopyrightText = "2015 The Rubik Project Authors"
+SPDX-License-Identifier = "OFL-1.1"
+
+[[annotations]]
+path = ["src/feature/editor/src/main/res/font/editor_homemade_apple.ttf"]
+precedence = "override"
+SPDX-FileCopyrightText = "2010 Font Diner, Inc."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["src/feature/editor/src/main/res/font/editor_roboto_slab.ttf"]
+precedence = "override"
+SPDX-FileCopyrightText = "2018 The Roboto Slab Project Authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["src/feature/editor/src/main/res/font/editor_noto_naskh_arabic.ttf"]
+precedence = "override"
+SPDX-FileCopyrightText = "2014 Google Inc."
 SPDX-License-Identifier = "OFL-1.1"

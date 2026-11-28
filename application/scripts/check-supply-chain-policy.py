@@ -491,7 +491,7 @@ def check_libwebp_source(root: Path, component: dict) -> None:
     require(copying.is_file() and patents.is_file(), "libwebp COPYING/PATENTS are missing")
     require(sha256(copying) == LIBWEBP_COPYING_SHA256 and sha256(patents) == LIBWEBP_PATENTS_SHA256, "libwebp COPYING/PATENTS differ from upstream")
     notice = root / component["licenseText"]
-    require(component["licenseText"] == "LICENSES/libwebp.txt" and notice.is_file(), "libwebp packaged notice is missing")
+    require(component["licenseText"] == "supply-chain/license-texts/libwebp.txt" and notice.is_file(), "libwebp packaged notice is missing")
     notice_text = notice.read_text(encoding="utf-8")
     require(copying.read_text(encoding="utf-8") in notice_text and patents.read_text(encoding="utf-8") in notice_text,
             "libwebp packaged notice must carry COPYING and PATENTS in full")
@@ -555,7 +555,7 @@ def check_gif_source(root: Path, component: dict, require_generated: bool = True
     }, "GIF upstream native build pins mismatch")
     require((root / component["buildRecipe"]).is_file() and bool(component["updateOwner"]), "GIF build recipe/update owner missing")
     require(
-        component["copying"] == "LICENSES/android-gif-drawable.txt"
+        component["copying"] == "supply-chain/license-texts/android-gif-drawable.txt"
         and component["spdxLicenseExpression"] == "MIT AND BSD-3-Clause AND Apache-2.0"
         and sha256(root / component["copying"]) == "5b93748a17efd03bd8b58c1568d3309ead84a46a7558ed2dc5c211b6a238d14a",
         "GIF bundled license/notice mismatch",
@@ -606,8 +606,8 @@ def check_gif_source(root: Path, component: dict, require_generated: bool = True
 
 def check_legal(root: Path) -> None:
     for path in (
-        "LICENSE", "LICENSES/GPL-3.0-or-later.txt", "LICENSES/Apache-2.0.txt", "LICENSES/EPL-2.0.txt",
-        "LICENSES/MIT.txt", "LICENSES/BSD-2-Clause.txt", "LICENSES/BSD-3-Clause.txt", "AUTHORS", "COPYRIGHT",
+        "LICENSE", "LICENSES/GPL-3.0-or-later.txt", "LICENSES/Apache-2.0.txt", "supply-chain/license-texts/EPL-2.0.txt",
+        "supply-chain/license-texts/MIT.txt", "supply-chain/license-texts/BSD-2-Clause.txt", "supply-chain/license-texts/BSD-3-Clause.txt", "AUTHORS", "COPYRIGHT",
         "REUSE.toml", "BUILDING.md", "supply-chain/project-metadata.json", "supply-chain/license-policy.tsv",
         "supply-chain/bundled-assets.tsv", "supply-chain/POLICY.md", "metadata/com.mudlej.mjgallery.yml", "fdroid/source-inputs.yml",
     ):

@@ -1,0 +1,3 @@
+This file is a licence, copyright or patent notice text reproduced verbatim
+from the component it belongs to. It may be copied and distributed only in
+unmodified form, as each notice itself permits.
