@@ -46,6 +46,7 @@ class ReleaseInstalledShellControlTest {
     private lateinit var originalUserRotation: String
     private var originalSizeOverride: String? = null
     private var originalDensityOverride: String? = null
+    private var mediaAccess: ReleaseMediaAccess? = null
     private lateinit var expectedSizeOverride: String
 
     @Test
@@ -62,6 +63,7 @@ class ReleaseInstalledShellControlTest {
         )
 
         captureExternalState()
+        mediaAccess = ReleaseMediaAccess()
         launchProductionActivity()
         originalPreferences = currentPreferences()
 
@@ -88,11 +90,11 @@ class ReleaseInstalledShellControlTest {
             waitForFeatureTitle("Memories")
 
             openSettings(ENGLISH)
-            clickSettingOption("العربية")
+            listOf("General", "App language", "العربية").forEach(::clickSettingOption)
             waitForResumedActivity()
-            waitUntilSelected("العربية")
+            waitForText("العربية")
             waitForPreferences { it.locale == AppLocale.ARABIC }
-            device.pressBack()
+            repeat(2) { device.pressBack() }
             waitForNavigation(ARABIC.navigationDescription)
             assertExactConfiguration(
                 expectedFontScale = 1.0f,
@@ -114,7 +116,7 @@ class ReleaseInstalledShellControlTest {
                 expectedLayoutDirection = View.LAYOUT_DIRECTION_RTL,
             )
             assertReflowedNavigationRows(ARABIC.roots)
-            assertShellSemantics(ARABIC)
+            assertShellSemantics(ARABIC, settingsInToolbar = false)
             waitUntilSelected("المهملات")
             waitForFeatureTitle("المهملات")
         } finally {
@@ -221,7 +223,7 @@ class ReleaseInstalledShellControlTest {
         assertEquals(420, effectiveDensityDpi())
     }
 
-    private fun assertShellSemantics(locale: LocaleShell) {
+    private fun assertShellSemantics(locale: LocaleShell, settingsInToolbar: Boolean = true) {
         val navigation = waitForNavigation(locale.navigationDescription)
         assertFalse("Navigation semantic region was empty", navigation.visibleBounds.isEmpty)
         locale.roots.forEach { label ->
@@ -244,7 +246,7 @@ class ReleaseInstalledShellControlTest {
             1,
             locale.roots.sumOf { label -> selectableNodes(label).count { it.isSelected || it.isChecked } },
         )
-        assertTrue("Localized Settings resource was missing", actionableText(locale.settingsLabel).isClickable)
+        if (settingsInToolbar) assertTrue("Localized Settings resource was missing", actionableDescription(locale.settingsLabel).isClickable)
     }
 
     private fun routeToAndAssertFeature(label: String) {
@@ -264,7 +266,7 @@ class ReleaseInstalledShellControlTest {
     }
 
     private fun openSettings(locale: LocaleShell) {
-        actionableText(locale.settingsLabel).click()
+        actionableDescription(locale.settingsLabel).click()
         device.waitForIdle()
         waitForText(locale.settingsLabel)
     }
@@ -381,6 +383,7 @@ class ReleaseInstalledShellControlTest {
             }
         }
         if (::scenario.isInitialized) restore("production ActivityScenario") { scenario.close() }
+        mediaAccess?.let { restore("media management") { it.close() } }
         if (::originalAppLocales.isInitialized) restore("platform App Languages") {
             setExternalAppLocales(originalAppLocales)
             assertEquals(normalizedLocaleTags(originalAppLocales), normalizedLocaleTags(externalAppLocales()))
@@ -396,11 +399,7 @@ class ReleaseInstalledShellControlTest {
         }
         if (::originalUserRotation.isInitialized) restore("user rotation") {
             putSetting("system", "user_rotation", originalUserRotation)
-            if (originalAccelerometerRotation == "1") {
-                shell("wm user-rotation free")
-            } else {
-                shell("wm user-rotation lock $originalUserRotation")
-            }
+            shell(if (originalAccelerometerRotation == "1") "wm user-rotation free" else "wm user-rotation lock $originalUserRotation")
         }
 
         if (failures.isNotEmpty()) {
@@ -429,9 +428,9 @@ class ReleaseInstalledShellControlTest {
         device.wait(Until.findObject(By.text(text)), TIMEOUT_MILLIS)
             ?: throw AssertionError("Localized release resource '$text' did not become visible")
 
-    private fun actionableText(text: String): UiObject2 {
+    private fun actionableDescription(text: String): UiObject2 {
         repeat(40) {
-            device.findObjects(By.text(text)).forEach { node ->
+            device.findObjects(By.desc(text)).forEach { node ->
                 clickableAncestor(node)?.let { return it }
             }
             SystemClock.sleep(250)

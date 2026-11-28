@@ -66,6 +66,10 @@ android {
         localeFilters += listOf("en", "ar")
     }
 
+    packaging {
+        dex { useLegacyPackaging = true }
+    }
+
     sourceSets.getByName("main").assets.srcDir(
         rootProject.layout.buildDirectory.dir("generated/mjGalleryLicenses").get().asFile,
     )
