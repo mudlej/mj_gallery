@@ -35,6 +35,7 @@ import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjPalette
 import com.mudlej.mjgallery.design.MjThemeMode
 import com.mudlej.mjgallery.integration.toMjPalette
+import com.mudlej.mjgallery.integration.toMjThemeMode
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import androidx.core.view.WindowCompat
@@ -77,6 +78,7 @@ class ViewerActivity : AppCompatActivity() {
     @Inject lateinit var eligibility: com.mudlej.mjgallery.feature.editor.EditorEligibility
     @Inject lateinit var preferenceStore: PreferenceStore
     private var palette by mutableStateOf(MjPalette.DYNAMIC)
+    private var themeMode by mutableStateOf(MjThemeMode.SYSTEM)
     private var chromeVisible = true
     private var handoff: ViewerFrame? = null
     private var firstDraw: ViewTreeObserver.OnPreDrawListener? = null
@@ -128,7 +130,10 @@ class ViewerActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this) { closeViewer(checkNotNull(model.state.value.request)) }
         lifecycleScope.launch {
             val loaded = preferenceStore.state.first { it !is PreferenceLoadState.Loading }
-            if (loaded is PreferenceLoadState.Ready) palette = loaded.preferences.palette.toMjPalette()
+            if (loaded is PreferenceLoadState.Ready) {
+                palette = loaded.preferences.palette.toMjPalette()
+                themeMode = loaded.preferences.theme.toMjThemeMode()
+            }
         }
         lifecycleScope.launch { model.settings.collect { chrome(chromeVisible) } }
         setContent {
@@ -152,7 +157,9 @@ class ViewerActivity : AppCompatActivity() {
                             com.mudlej.mjgallery.feature.browse.MediaTransferBar(transfers, destination = null)
                         }
                         com.mudlej.mjgallery.feature.browse.MediaShareDialogs(sharing)
-                        com.mudlej.mjgallery.feature.browse.MediaDetailsSheet(details)
+                        MjGalleryTheme(themeMode = themeMode, palette = palette) {
+                            com.mudlej.mjgallery.feature.browse.MediaDetailsSheet(details)
+                        }
                         com.mudlej.mjgallery.feature.browse.MediaMutationDialogs(mutations, previews,
                             onCompleted = model::mutationCompleted)
                         com.mudlej.mjgallery.feature.browse.MediaTransferFeedback(transfers, snackbar = snackbar)
