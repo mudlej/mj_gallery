@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,7 +12,6 @@ from pathlib import Path
 
 APPLICATION_ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY_ROOT = APPLICATION_ROOT.parent
-APK_OUTPUTS = APPLICATION_ROOT / "src/app/build/outputs/apk"
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 
 
@@ -23,10 +22,11 @@ class PublishError(RuntimeError):
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(
         prog="publish-release.py",
-        description="Publish the draft GitHub release that the Release workflow made for a tag. The unsigned APKs "
-                    "from `just build release all` at that tag must be byte-identical to the ones CI attached to the "
-                    "draft. They are then signed here with the release keystore, uploaded in place of the unsigned "
-                    "ones, and the draft is published after a last question.",
+        description="Publish the draft GitHub release that the Release workflow made for a tag. The tag is checked "
+                    "out in a temporary worktree and built there with `just build release all`; its unsigned APKs "
+                    "must be byte-identical to the ones CI attached to the draft. They are then signed here with the "
+                    "release keystore, uploaded in place of the unsigned ones, and the draft is published after a "
+                    "last question. The signed APKs stay in signed/.",
         epilog="Exit status: 0 published, 1 a check or step failed, 2 usage.",
     )
     result.add_argument("tag", help="release tag, for example v1.0.0")
@@ -37,10 +37,18 @@ def parser() -> argparse.ArgumentParser:
 
 
 def run(command: list[str]) -> str:
-    result = subprocess.run(command, cwd=REPOSITORY_ROOT, text=True, capture_output=True)
+    try:
+        result = subprocess.run(command, cwd=REPOSITORY_ROOT, text=True, capture_output=True)
+    except FileNotFoundError:
+        raise PublishError(f"{command[0]} is not installed")
     if result.returncode != 0:
         raise PublishError(f"{' '.join(command[:3])} failed: {(result.stderr or result.stdout).strip()}")
     return result.stdout
+
+
+def run_visible(command: list[str], cwd: Path) -> None:
+    if subprocess.run(command, cwd=cwd).returncode != 0:
+        raise PublishError(f"{' '.join(command)} failed")
 
 
 def sha256(path: Path) -> str:
@@ -54,21 +62,31 @@ def draft(tag: str) -> list[str]:
     return [asset["name"] for asset in release["assets"]]
 
 
-def check_source(tag: str) -> None:
-    commit = run(["git", "rev-parse", f"{tag}^{{commit}}"]).strip()
-    if run(["git", "rev-parse", "HEAD"]).strip() != commit:
-        raise PublishError(f"check out {tag} and run just build release all there first")
-    if run(["git", "status", "--porcelain"]).strip():
-        raise PublishError("the working tree has changes; build the release from a clean checkout of the tag")
+def build(tag: str, workspace: Path) -> Path:
+    try:
+        commit = run(["git", "rev-parse", "--verify", f"{tag}^{{commit}}"]).strip()
+    except PublishError:
+        raise PublishError(f"no local tag {tag}; run git fetch origin tag {tag}")
+    worktree = workspace / "mj_gallery"
+    run(["git", "worktree", "add", "--detach", str(worktree), commit])
+    inputs = workspace / "source-inputs"
+    inputs.mkdir()
+    for archive in (REPOSITORY_ROOT / "source-inputs").glob("*.tar.gz"):
+        shutil.copy2(archive, inputs / archive.name)
+    print(f"Building {tag} ({commit[:8]}) in {worktree}")
+    run_visible(["just", "--justfile", str(worktree / "justfile"), "libwebp-prepare"], worktree)
+    run_visible(["just", "--justfile", str(worktree / "justfile"), "build", "release", "all"], worktree)
+    return worktree
 
 
-def local_apks(version: str) -> dict[str, Path]:
-    apks = {f"MJ-Gallery-v{version}-universal-unsigned.apk": APK_OUTPUTS / "release/app-release-unsigned.apk"}
+def built_apks(worktree: Path, version: str) -> dict[str, Path]:
+    outputs = worktree / "application/src/app/build/outputs/apk"
+    apks = {f"MJ-Gallery-v{version}-universal-unsigned.apk": outputs / "release/app-release-unsigned.apk"}
     for abi in ABIS:
-        apks[f"MJ-Gallery-v{version}-{abi}-unsigned.apk"] = APK_OUTPUTS / f"release-abi/app-{abi}-release-unsigned.apk"
+        apks[f"MJ-Gallery-v{version}-{abi}-unsigned.apk"] = outputs / f"release-abi/app-{abi}-release-unsigned.apk"
     missing = [path for path in apks.values() if not path.is_file()]
     if missing:
-        raise PublishError(f"no {missing[0].relative_to(REPOSITORY_ROOT)}, run just build release all")
+        raise PublishError(f"the tag's build made no {missing[0]}")
     return apks
 
 
@@ -85,17 +103,14 @@ def compare(tag: str, apks: dict[str, Path], assets: list[str]) -> None:
             print(f"Identical to CI: {name}\n  SHA-256: {ours}")
 
 
-def sign(options: argparse.Namespace) -> None:
-    spec = importlib.util.spec_from_file_location("sign_release", APPLICATION_ROOT / "scripts/sign-release.py")
-    signer = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(signer)
-    argv = ["--keystore", str(options.keystore)]
+def sign(options: argparse.Namespace, worktree: Path) -> None:
+    command = [sys.executable, str(worktree / "application/scripts/sign-release.py"), "--keystore",
+               str(options.keystore), "--out", str(REPOSITORY_ROOT / "signed")]
     if options.alias:
-        argv += ["--alias", options.alias]
+        command += ["--alias", options.alias]
     if options.expect_cert:
-        argv += ["--expect-cert", options.expect_cert]
-    if signer.main(argv) != 0:
-        raise PublishError("signing failed")
+        command += ["--expect-cert", options.expect_cert]
+    run_visible(command, worktree)
 
 
 def publish(tag: str, version: str, assets: list[str]) -> None:
@@ -108,7 +123,7 @@ def publish(tag: str, version: str, assets: list[str]) -> None:
     for name in assets:
         if "unsigned" in name:
             run(["gh", "release", "delete-asset", tag, name, "--yes"])
-    run(["gh", "release", "edit", tag, "--draft=false", "--latest"])
+    run(["gh", "release", "edit", tag, "--draft=false"])
     print(run(["gh", "release", "view", tag, "--json", "url", "--jq", ".url"]).strip())
 
 
@@ -120,11 +135,13 @@ def main(argv: list[str] | None = None) -> int:
     if not options.tag.startswith("v"):
         parser().error("the tag starts with v, for example v1.0.0")
     version = options.tag[1:]
+    workspace = Path(tempfile.mkdtemp(prefix="mj-gallery-publish-"))
+    worktree = None
     try:
         assets = draft(options.tag)
-        check_source(options.tag)
-        compare(options.tag, local_apks(version), assets)
-        sign(options)
+        worktree = build(options.tag, workspace)
+        compare(options.tag, built_apks(worktree, version), assets)
+        sign(options, worktree)
         publish(options.tag, version, assets)
     except (PublishError, OSError) as error:
         print(f"publish-release: {error}", file=sys.stderr)
@@ -132,6 +149,11 @@ def main(argv: list[str] | None = None) -> int:
     except (EOFError, KeyboardInterrupt):
         print(file=sys.stderr)
         return 1
+    finally:
+        if worktree is not None:
+            subprocess.run(["git", "worktree", "remove", "--force", str(worktree)], cwd=REPOSITORY_ROOT,
+                           capture_output=True)
+        shutil.rmtree(workspace, ignore_errors=True)
     return 0
 
 
