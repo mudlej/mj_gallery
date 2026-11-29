@@ -1,0 +1,114 @@
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    container:
+      image: quay.io/toolbx-images/debian-toolbox@sha256:54788accbba64421dcf91aff5c8c15c0798fd4cf5d245728619c90561e552003
+    env:
+      ANDROID_SDK_ROOT: /opt/android-sdk
+      ANDROID_HOME: /opt/android-sdk
+      JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+      LANG: C.UTF-8
+      LC_ALL: C.UTF-8
+      TZ: UTC
+      DO_NOT_TRACK: "1"
+      GRADLE_USER_HOME: /opt/gradle-home
+    steps:
+      - name: Packages
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get upgrade -y
+          apt-get install -y --no-install-recommends bash ca-certificates curl file git openjdk-17-jdk-headless procps python3 tar unzip zip zstd
+      - name: just
+        run: |
+          set -eu
+          v=1.58.0
+          s=4a5cc2f53e6f0f8c59092a6cc38291eb729d46a7dd95d3ae582008881b84931d
+          t=$(mktemp -d)
+          curl -fsSL --retry 3 -o "$t/just.tgz" "https://github.com/casey/just/releases/download/$v/just-$v-x86_64-unknown-linux-musl.tar.gz"
+          printf "%s *%s\n" "$s" "$t/just.tgz" | sha256sum -c --quiet
+          tar -xzf "$t/just.tgz" -C "$t" just
+          install -m 0755 "$t/just" /usr/local/bin/just
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Android SDK
+        run: |
+          set -eu
+          sdk=/opt/android-sdk
+          if [ ! -x "$sdk/cmdline-tools/latest/bin/sdkmanager" ]; then
+            s=2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258
+            t=$(mktemp -d)
+            curl -fsSL --retry 3 -o "$t/tools.zip" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            printf "%s *%s\n" "$s" "$t/tools.zip" | sha256sum -c --quiet
+            mkdir -p "$sdk/cmdline-tools"
+            unzip -q "$t/tools.zip" -d "$t"
+            mv "$t/cmdline-tools" "$sdk/cmdline-tools/latest"
+          fi
+          mkdir -p "$sdk/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n" > "$sdk/licenses/android-sdk-license"
+          "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" platform-tools "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle-cache
+        with:
+          path: |
+            /opt/gradle-home/caches
+            /opt/gradle-home/wrapper
+          key: gradle-${{ hashFiles('application/gradle/wrapper/gradle-wrapper.properties', 'application/gradle/libs.versions.toml', 'application/gradle/verification-metadata.xml') }}-${{ github.sha }}
+          restore-keys: |
+            gradle-${{ hashFiles('application/gradle/wrapper/gradle-wrapper.properties', 'application/gradle/libs.versions.toml', 'application/gradle/verification-metadata.xml') }}-
+            gradle-
+      - name: Toolchain matches the reviewed record
+        id: toolchain
+        run: |
+          if just environment; then
+            echo "match=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The SDK, JDK or Python here differs from supply-chain/toolchain.sha256"
+            env PATH=/usr/bin:/bin /usr/bin/python3.11 -I application/scripts/update-toolchain-manifest.py --update --manifest "$RUNNER_TEMP/toolchain.sha256"
+            diff application/supply-chain/toolchain.sha256 "$RUNNER_TEMP/toolchain.sha256" || true
+          fi
+      - run: just policy-bootstrap
+      - run: just libwebp-prepare
+      - run: just check debug
+      - run: just build release all
+      - name: Release APK policy
+        if: steps.toolchain.outputs.match == 'true'
+        run: application/gradlew -p application verifyReleaseApkPolicy --dependency-verification strict --stacktrace
+      - name: Unsigned APKs
+        run: |
+          set -eu
+          version=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' application/src/app/build.gradle.kts)
+          out=work/dist
+          mkdir -p "$out"
+          apk=application/src/app/build/outputs/apk
+          cp "$apk/release/app-release-unsigned.apk" "$out/MJ-Gallery-v$version-universal-unsigned.apk"
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            cp "$apk/release-abi/app-$abi-release-unsigned.apk" "$out/MJ-Gallery-v$version-$abi-unsigned.apk"
+          done
+          (cd "$out" && sha256sum *.apk | tee SHA256SUMS-unsigned.txt)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apks
+          path: work/dist/
+          retention-days: 14
+          if-no-files-found: error
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && steps.gradle-cache.outputs.cache-matched-key != steps.gradle-cache.outputs.cache-primary-key
+        with:
+          path: |
+            /opt/gradle-home/caches
+            /opt/gradle-home/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}

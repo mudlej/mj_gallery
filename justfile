@@ -105,6 +105,12 @@ apk-policy:
 sign-release keystore *args:
     @just --justfile "{{ application_justfile }}" sign-release "$@"
 
+# Publish the draft release CI made for <tag>: [--alias NAME] [--expect-cert SHA256]. Needs this tag's just build release all, identical to CI's.
+[no-cd]
+[positional-arguments]
+publish-release tag keystore *args:
+    @just --justfile "{{ application_justfile }}" publish-release "$@"
+
 # After changing the release control tests: regenerate the members the release APK keeps for them.
 release-control-rules:
     @just --justfile "{{ application_justfile }}" release-control-rules

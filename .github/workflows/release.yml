@@ -1,0 +1,73 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: The tag matches the app version and has a changelog
+        id: version
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          gradle=application/src/app/build.gradle.kts
+          version="$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' "$gradle")"
+          code="$(sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p' "$gradle")"
+          if [[ "$TAG" != "v$version" ]]; then
+            echo "::error::Tag $TAG does not match version $version"
+            exit 1
+          fi
+          changelog="fastlane/metadata/android/en-US/changelogs/$code.txt"
+          if [[ ! -s "$changelog" ]]; then
+            echo "::error::No changelog $changelog"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: refs/tags/${{ needs.version.outputs.tag }}
+
+  draft:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.version.outputs.tag }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-apks
+          path: dist
+      - name: Draft release with the unsigned APKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          code="$(sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p' application/src/app/build.gradle.kts)"
+          gh release create "$TAG" dist/*.apk dist/SHA256SUMS-unsigned.txt \
+            --draft --verify-tag --title "MJ Gallery $VERSION" \
+            --notes-file "fastlane/metadata/android/en-US/changelogs/$code.txt"

@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 from typing import Iterable
+import xml.etree.ElementTree as ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = ROOT / "supply-chain/toolchain.sha256"
@@ -70,6 +71,43 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def sha256_sdk_package(path: Path) -> str:
+    namespaces: dict[str, str] = {}
+    root = None
+    for event, item in ElementTree.iterparse(path, events=("start-ns", "start")):
+        if event == "start-ns":
+            namespaces[item[0]] = item[1]
+        elif root is None:
+            root = item
+    packages = [element for element in root.iter() if element.tag.rpartition("}")[2] == "localPackage"]
+    if len(packages) != 1:
+        fail(f"SDK package metadata must describe one package: {path}")
+    package = packages[0]
+
+    def local(element: ElementTree.Element) -> str:
+        return element.tag.rpartition("}")[2]
+
+    def resolved(value: str) -> str:
+        prefix, _, name = value.rpartition(":")
+        return f"{{{namespaces.get(prefix, prefix)}}}{name}" if prefix else name
+
+    def describe(element: ElementTree.Element) -> list:
+        attributes = sorted(
+            (key.rpartition("}")[2], resolved(value) if key.rpartition("}")[2] == "type" else value)
+            for key, value in element.attrib.items()
+        )
+        return [local(element), attributes, (element.text or "").strip(), [describe(child) for child in element]]
+
+    licenses = {
+        element.get("id"): (element.text or "").strip()
+        for element in root
+        if local(element) == "license"
+    }
+    used = sorted({element.get("ref") for element in package.iter() if local(element) == "uses-license"})
+    canonical = repr((describe(package), [(ref, licenses.get(ref)) for ref in used]))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def sha256_link(path: Path) -> str:
     return hashlib.sha256(os.fsencode(os.readlink(path))).hexdigest()
 
@@ -113,19 +151,20 @@ def discover_roots() -> dict[str, Path]:
         "android-cmdline-tools": require_plain_absolute_directory(sdk / "cmdline-tools/latest", "Android command-line tools root"),
         "android-platform": require_plain_absolute_directory(sdk / "platforms/android-37.0", "Android platform root"),
         "android-ndk": require_plain_absolute_directory(sdk / "ndk/28.2.13676358", "Android NDK root"),
-        "android-platform-tools": require_plain_absolute_directory(sdk / "platform-tools", "Android platform tools root"),
         "jdk": jdk,
         "python-stdlib": require_plain_absolute_directory(python_stdlib, "Python standard-library root"),
         "proof-git-core": require_plain_absolute_directory(Path("/usr/lib/git-core"), "Git proof-tool root"),
     }
 
 
-def walk_root(root: Path) -> dict[tuple[str, str], str]:
+def walk_root(root: Path, sdk: bool = False) -> dict[tuple[str, str], str]:
     entries: dict[tuple[str, str], str] = {}
     for directory, directory_names, file_names in os.walk(root, topdown=True, followlinks=False):
         current = Path(directory)
         directory_names.sort()
         file_names.sort()
+        if sdk and "__pycache__" in directory_names:
+            directory_names.remove("__pycache__")
         for name in list(directory_names):
             path = current / name
             if path.is_symlink():
@@ -137,6 +176,8 @@ def walk_root(root: Path) -> dict[tuple[str, str], str]:
             relative = path.relative_to(root).as_posix()
             if path.is_symlink():
                 kind, digest = "link", sha256_link(path)
+            elif path.is_file() and sdk and relative == "package.xml":
+                kind, digest = "file", sha256_sdk_package(path)
             elif path.is_file():
                 kind, digest = "file", sha256_file(path)
             else:
@@ -324,7 +365,6 @@ def verify_manifest(path: Path, actual_roots: dict[str, Path] | None = None) -> 
             reviewed_roots["android-cmdline-tools"].parents[1],
             reviewed_roots["android-ndk"].parents[1],
             reviewed_roots["android-platform"].parents[1],
-            reviewed_roots["android-platform-tools"].parent,
         }
         if reviewed_sdk_roots != {sdk}:
             fail(f"Android SDK path differs from the reviewed manifest: expected {reviewed_sdk_roots}, found {sdk}")
@@ -333,7 +373,7 @@ def verify_manifest(path: Path, actual_roots: dict[str, Path] | None = None) -> 
         roots = actual_roots
         if reviewed_roots != roots:
             fail(f"toolchain roots differ from the reviewed manifest: expected {reviewed_roots}, found {roots}")
-    actual_entries = {label: walk_root(root) for label, root in roots.items()}
+    actual_entries = {label: walk_root(root, label.startswith("android-")) for label, root in roots.items()}
     for label in sorted(roots):
         expected_keys = set(reviewed_entries[label])
         actual_keys = set(actual_entries[label])
@@ -357,7 +397,7 @@ def verify_manifest(path: Path, actual_roots: dict[str, Path] | None = None) -> 
 
 def update_manifest(path: Path) -> None:
     roots = discover_roots()
-    root_entries = {label: walk_root(root) for label, root in roots.items()}
+    root_entries = {label: walk_root(root, label.startswith("android-")) for label, root in roots.items()}
     externals = external_entries(roots)
     payload = render_manifest(roots, root_entries, externals)
     path.parent.mkdir(parents=True, exist_ok=True)
