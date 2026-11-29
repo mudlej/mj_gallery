@@ -29,6 +29,7 @@ jobs:
         run: |
           export DEBIAN_FRONTEND=noninteractive
           apt-get update
+          apt-get upgrade -y
           apt-get install -y --no-install-recommends bash ca-certificates curl file git openjdk-17-jdk-headless procps python3 tar unzip zip zstd
       - name: just
         run: |
