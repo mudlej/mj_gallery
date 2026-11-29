@@ -66,10 +66,10 @@ jobs:
           path: |
             /opt/gradle-home/caches
             /opt/gradle-home/wrapper
-          key: gradle-${{ hashFiles('application/gradle/wrapper/gradle-wrapper.properties', 'application/gradle/libs.versions.toml', 'application/gradle/verification-metadata.xml') }}-${{ github.sha }}
+          key: gradle-v2-${{ hashFiles('application/gradle/wrapper/gradle-wrapper.properties', 'application/gradle/libs.versions.toml', 'application/gradle/verification-metadata.xml') }}-${{ github.sha }}
           restore-keys: |
-            gradle-${{ hashFiles('application/gradle/wrapper/gradle-wrapper.properties', 'application/gradle/libs.versions.toml', 'application/gradle/verification-metadata.xml') }}-
-            gradle-
+            gradle-v2-${{ hashFiles('application/gradle/wrapper/gradle-wrapper.properties', 'application/gradle/libs.versions.toml', 'application/gradle/verification-metadata.xml') }}-
+            gradle-v2-
       - name: Toolchain matches the reviewed record
         id: toolchain
         run: |
@@ -106,7 +106,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always() && steps.gradle-cache.outputs.cache-matched-key != steps.gradle-cache.outputs.cache-primary-key
+        if: steps.gradle-cache.outputs.cache-matched-key != steps.gradle-cache.outputs.cache-primary-key
         with:
           path: |
             /opt/gradle-home/caches

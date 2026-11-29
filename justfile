@@ -105,7 +105,7 @@ apk-policy:
 sign-release keystore *args:
     @just --justfile "{{ application_justfile }}" sign-release "$@"
 
-# Publish the draft release CI made for <tag>: [--alias NAME] [--expect-cert SHA256]. Needs this tag's just build release all, identical to CI's.
+# Publish the draft release CI made for <tag>: [--alias NAME] [--expect-cert SHA256]. Builds the tag in a temporary worktree, checks it matches CI's APKs, signs here.
 [no-cd]
 [positional-arguments]
 publish-release tag keystore *args:

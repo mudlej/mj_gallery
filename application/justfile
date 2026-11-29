@@ -166,7 +166,7 @@ apk-policy: environment
 sign-release keystore *args:
     @python3 "{{ root }}/scripts/sign-release.py" --keystore "$@"
 
-# Publish the draft release CI made for <tag>: [--alias NAME] [--expect-cert SHA256]. Needs this tag's just build release all, identical to CI's.
+# Publish the draft release CI made for <tag>: [--alias NAME] [--expect-cert SHA256]. Builds the tag in a temporary worktree, checks it matches CI's APKs, signs here.
 [no-cd]
 [positional-arguments]
 publish-release tag keystore *args:
