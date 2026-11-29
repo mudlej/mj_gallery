@@ -21,7 +21,8 @@ import org.junit.jupiter.api.io.TempDir
 
 class InboxCopyTest {
     @TempDir lateinit var root: File
-    private val target get() = File(root, "part")
+    private var name = "part"
+    private val target get() = File(root, name)
     private val limits = InboxLimits(photoBytes = 1_000, videoBytes = 20L shl 20, reserveBytes = 0, headBytes = 16,
         openMillis = 600, stallMillis = 400)
 
@@ -121,6 +122,7 @@ class InboxCopyTest {
 
     @Test fun `a stream that stops sending is closed and reported within the stall time`() {
         for (wakes in listOf(true, false)) {
+            name = "part-$wakes"
             val stream = Stalling("VID0123456789abcdef", wakes)
             val source = Source { stream }
             val started = System.nanoTime()
