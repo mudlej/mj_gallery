@@ -1,6 +1,0 @@
-name: Probe A
-on:
-  pull_request:
-jobs:
-  call:
-    uses: ./.github/workflows/probe-d.yml

@@ -13,6 +13,9 @@ permissions:
 jobs:
   android:
     runs-on: ubuntu-24.04
+    concurrency:
+      group: build-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
     container:
       image: quay.io/toolbx-images/debian-toolbox@sha256:54788accbba64421dcf91aff5c8c15c0798fd4cf5d245728619c90561e552003
     env:
