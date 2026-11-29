@@ -23,6 +23,7 @@ jobs:
       LC_ALL: C.UTF-8
       TZ: UTC
       DO_NOT_TRACK: "1"
+      GRADLE_USER_HOME: /opt/gradle-home
     steps:
       - name: Packages
         run: |
@@ -62,8 +63,8 @@ jobs:
         id: gradle-cache
         with:
           path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
+            /opt/gradle-home/caches
+            /opt/gradle-home/wrapper
           key: gradle-${{ hashFiles('application/gradle/wrapper/gradle-wrapper.properties', 'application/gradle/libs.versions.toml', 'application/gradle/verification-metadata.xml') }}-${{ github.sha }}
           restore-keys: |
             gradle-${{ hashFiles('application/gradle/wrapper/gradle-wrapper.properties', 'application/gradle/libs.versions.toml', 'application/gradle/verification-metadata.xml') }}-
@@ -101,6 +102,6 @@ jobs:
         if: always() && steps.gradle-cache.outputs.cache-matched-key != steps.gradle-cache.outputs.cache-primary-key
         with:
           path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
+            /opt/gradle-home/caches
+            /opt/gradle-home/wrapper
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
