@@ -1,9 +1,6 @@
 name: Probe A
 on:
   pull_request:
-concurrency:
-  group: probe-${{ github.ref }}
-  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
