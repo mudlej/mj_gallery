@@ -1,0 +1,18 @@
+name: Probe D
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ""
+permissions:
+  contents: read
+jobs:
+  d:
+    runs-on: ubuntu-24.04
+    container:
+      image: quay.io/toolbx-images/debian-toolbox@sha256:54788accbba64421dcf91aff5c8c15c0798fd4cf5d245728619c90561e552003
+    env:
+      TZ: UTC
+    steps:
+      - run: echo ok
