@@ -42,10 +42,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /opt/android-sdk
-          key: android-sdk-37-36.0.0-28.2.13676358-3.22.1
       - name: Android SDK
         run: |
           set -eu
@@ -62,7 +58,8 @@ jobs:
           mkdir -p "$sdk/licenses"
           printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n" > "$sdk/licenses/android-sdk-license"
           "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" platform-tools "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle-cache
         with:
           path: |
             ~/.gradle/caches
@@ -76,8 +73,8 @@ jobs:
         continue-on-error: true
         run: just environment
       - run: just policy-bootstrap
-      - run: just check debug
       - run: just libwebp-prepare
+      - run: just check debug
       - run: just build release all
       - name: Release APK policy
         if: steps.toolchain.outcome == 'success'
@@ -100,3 +97,10 @@ jobs:
           path: work/dist/
           retention-days: 14
           if-no-files-found: error
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && steps.gradle-cache.outputs.cache-matched-key != steps.gradle-cache.outputs.cache-primary-key
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
