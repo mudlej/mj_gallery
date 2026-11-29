@@ -1,4 +1,10 @@
-signed/
+/signed/
+/source-inputs/
+
+/.idea/
+*.iml
+.DS_Store
+
 .gradle/
 .kotlin/
 **/build/
@@ -11,9 +17,3 @@ captures/
 *.log
 __pycache__/
 *.py[cod]
-
-.idea/
-*.iml
-.DS_Store
-
-/source-inputs/
