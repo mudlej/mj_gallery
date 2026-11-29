@@ -70,16 +70,13 @@ jobs:
             gradle-${{ hashFiles('application/gradle/wrapper/gradle-wrapper.properties', 'application/gradle/libs.versions.toml', 'application/gradle/verification-metadata.xml') }}-
             gradle-
       - name: Toolchain matches the reviewed record
-        id: toolchain
-        continue-on-error: true
-        run: just environment
+        run: just environment || echo "::warning::The SDK, JDK or Python here differs from supply-chain/toolchain.sha256"
       - run: just policy-bootstrap
       - run: just libwebp-prepare
       - run: just check debug
       - run: just build release all
       - name: Release APK policy
-        if: steps.toolchain.outcome == 'success'
-        run: just apk-policy
+        run: application/gradlew -p application verifyReleaseApkPolicy --dependency-verification strict --stacktrace
       - name: Unsigned APKs
         run: |
           set -eu
