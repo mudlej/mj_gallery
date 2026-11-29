@@ -1,9 +1,0 @@
-name: Probe B
-on:
-  pull_request:
-jobs:
-  call:
-    concurrency:
-      group: probe-${{ github.ref }}
-      cancel-in-progress: true
-    uses: ./.github/workflows/probe-d.yml
