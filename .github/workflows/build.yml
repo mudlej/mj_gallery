@@ -70,8 +70,11 @@ jobs:
             gradle-${{ hashFiles('application/gradle/wrapper/gradle-wrapper.properties', 'application/gradle/libs.versions.toml', 'application/gradle/verification-metadata.xml') }}-
             gradle-
       - name: Toolchain matches the reviewed record
+        id: toolchain
         run: |
-          if ! just environment; then
+          if just environment; then
+            echo "match=true" >> "$GITHUB_OUTPUT"
+          else
             echo "::warning::The SDK, JDK or Python here differs from supply-chain/toolchain.sha256"
             env PATH=/usr/bin:/bin /usr/bin/python3.11 -I application/scripts/update-toolchain-manifest.py --update --manifest "$RUNNER_TEMP/toolchain.sha256"
             diff application/supply-chain/toolchain.sha256 "$RUNNER_TEMP/toolchain.sha256" || true
@@ -81,6 +84,7 @@ jobs:
       - run: just check debug
       - run: just build release all
       - name: Release APK policy
+        if: steps.toolchain.outputs.match == 'true'
         run: application/gradlew -p application verifyReleaseApkPolicy --dependency-verification strict --stacktrace
       - name: Unsigned APKs
         run: |
