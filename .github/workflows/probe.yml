@@ -1,8 +1,9 @@
 name: Probe A
 on:
   pull_request:
-permissions:
-  contents: read
+concurrency:
+  group: probe-static
+  cancel-in-progress: true
 jobs:
   call:
     uses: ./.github/workflows/probe-d.yml
