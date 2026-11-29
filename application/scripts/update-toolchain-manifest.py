@@ -163,6 +163,8 @@ def walk_root(root: Path, sdk: bool = False) -> dict[tuple[str, str], str]:
         current = Path(directory)
         directory_names.sort()
         file_names.sort()
+        if sdk and "__pycache__" in directory_names:
+            directory_names.remove("__pycache__")
         for name in list(directory_names):
             path = current / name
             if path.is_symlink():
