@@ -1,6 +1,6 @@
 # Building MJ Gallery from source
 
-MJ Gallery is GPL-3.0-or-later software. The preferred source is the signed tag from `https://github.com/mudlej/mj_gallery`. Builds use only the root project; `archived/**` is historical evidence and is not a build input.
+MJ Gallery is GPL-3.0-or-later software. The preferred source is the signed tag from `https://github.com/mudlej/mj_gallery`.
 
 ## Pinned environment
 

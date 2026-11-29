@@ -169,6 +169,7 @@ class MemoryStoryViewModel internal constructor(
         reconcile()
     }
 
+    // Some decoders draw black after switching surfaces.
     fun videoSurface(key: MediaKey, ready: Boolean) {
         val next = if (ready) key else surfaceKey.takeIf { it != key }
         if (next == surfaceKey) return
@@ -176,6 +177,7 @@ class MemoryStoryViewModel internal constructor(
         reconcile()
     }
 
+    // A paused player draws nothing on a new surface until it seeks.
     fun videoFrameNeeded(key: MediaKey) {
         val snapshot = machine.state
         val engine = video ?: return

@@ -7,6 +7,7 @@ import java.io.IOException
 import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 
+// Fields are only appended; readers skip unknown section tags and default missing fields.
 object EditStateFormat {
     const val VERSION = 2
     private const val MAGIC = 0x4D4A4553

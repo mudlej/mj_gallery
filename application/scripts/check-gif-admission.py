@@ -2,8 +2,6 @@
 # SPDX-FileCopyrightText: 2026 Mudlej
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Offline inspection of explicitly downloaded GIF/ReLinker admission inputs, not an APK gate."""
-
 import argparse
 import importlib.util
 import json
@@ -61,7 +59,7 @@ def inspect_payload(path: Path, component: dict) -> list[tuple]:
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description="Check downloaded GIF and ReLinker inputs offline.")
     parser.add_argument("inputs", type=Path, help="directory containing the six Maven files and two source tar.gz archives")
     args = parser.parse_args()
     components = json.loads((ROOT / "supply-chain/native-sources.json").read_text())["components"]

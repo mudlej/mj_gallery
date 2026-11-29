@@ -1,3 +1,4 @@
+# Used by the release-control test APK.
 -keep class com.mudlej.mjgallery.preferences.AppLocale { public *; }
 -keep class com.mudlej.mjgallery.preferences.AppTheme { public *; }
 -keep class com.mudlej.mjgallery.preferences.AppPalette { public *; }

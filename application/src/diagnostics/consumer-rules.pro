@@ -1,3 +1,4 @@
+# Used by the release-control test APK.
 -keep interface com.mudlej.mjgallery.diagnostics.DiagnosticSink {
     public *;
 }

@@ -38,8 +38,10 @@ data class EditFinish(val vignette: Int = 0, val grain: Int = 0, val grainSeed: 
     }
 }
 
+// Saved by ordinal; append new values only.
 enum class EditShape { RECTANGLE, ELLIPSE, STROKE }
 
+// Saved by ordinal; append new values only.
 enum class HideStyle { REDACT, PIXELATE, BLUR }
 
 data class HideArea(
@@ -53,6 +55,7 @@ data class HideArea(
     val width: Float = 0f,
 )
 
+// Saved by ordinal; append new values only.
 enum class MarkKind { PEN, HIGHLIGHTER, LINE, ARROW, RECTANGLE, ELLIPSE, TEXT, PICTURE }
 
 sealed interface MarkItem {
@@ -93,8 +96,10 @@ data class ShapeMark(
     override val kind: MarkKind get() = if (shape == EditShape.ELLIPSE) MarkKind.ELLIPSE else MarkKind.RECTANGLE
 }
 
+// Saved by ordinal; append new values only.
 enum class TextLook { PLAIN, PLATE, OUTLINE }
 
+// Saved by ordinal; append new values only.
 enum class MarkTextAlign { START, CENTER, END }
 
 data class TextMark(

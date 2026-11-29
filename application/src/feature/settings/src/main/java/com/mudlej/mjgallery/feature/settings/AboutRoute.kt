@@ -41,6 +41,7 @@ fun AboutRoute(
             onCopyVersion = {
                 context.getSystemService(ClipboardManager::class.java)
                     .setPrimaryClip(ClipData.newPlainText(appName, versionText))
+                // Android 13+ shows its own copy confirmation.
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
                     Toast.makeText(context, copied, Toast.LENGTH_SHORT).show()
                 }
