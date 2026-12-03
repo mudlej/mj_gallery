@@ -51,12 +51,3 @@ def read(data: bytes) -> Archive:
         entries.append(Entry(name, data[offset:local_end], data[position:record_end]))
         position, expected = record_end, local_end
     return Archive(tuple(entries), expected, start, data[end:])
-
-
-def write(entries: list[Entry] | tuple[Entry, ...], end_record: bytes) -> bytes:
-    body, directory = bytearray(), bytearray()
-    for entry in entries:
-        directory += entry.central[:42] + struct.pack("<I", len(body)) + entry.central[46:]
-        body += entry.local
-    return bytes(body + directory + end_record[:8] + struct.pack("<HHII", len(entries), len(entries),
-                                                                   len(directory), len(body)) + end_record[20:])

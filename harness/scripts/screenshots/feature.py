@@ -64,7 +64,8 @@ def main():
     target = arguments.out.parent / FILE_NAME
     target.parent.mkdir(parents=True, exist_ok=True)
     compose(style, arguments.source, ICON).save(target, optimize=True)
-    print(f"wrote {target.relative_to(ROOT) if target.is_relative_to(ROOT) else target}  {target.stat().st_size // 1024} KB")
+    shown = target.relative_to(ROOT) if target.is_relative_to(ROOT) else target
+    print(f"wrote {shown}  {target.stat().st_size // 1024} KB")
     return 0
 
 

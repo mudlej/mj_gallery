@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +12,7 @@ BUILD_FILE_IN_GIT = BUILD_FILE.relative_to(REPOSITORY_ROOT).as_posix()
 OUTPUTS = APPLICATION_ROOT / "src/app/build/outputs"
 ABIS = ("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
 RELEASE_STEP = 10
+BUILD_TOOLS_VERSION = "36.0.0"
 
 VERSION_NAME = re.compile(r'^\s*versionName = "([^"]+)"\s*$', re.MULTILINE)
 VERSION_CODE = re.compile(r"^\s*versionCode = (\d+)\s*$", re.MULTILINE)
@@ -42,6 +44,13 @@ def parse_version(build_file_text: str) -> Version:
 
 def current_version() -> Version:
     return parse_version(BUILD_FILE.read_text(encoding="utf-8"))
+
+
+def build_tools_directory() -> Path:
+    sdk = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
+    if not sdk:
+        raise FileNotFoundError("set ANDROID_SDK_ROOT to the Android SDK")
+    return Path(sdk) / "build-tools" / BUILD_TOOLS_VERSION
 
 
 def universal_apk(outputs: Path = OUTPUTS) -> Path:

@@ -10,8 +10,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from release_build import (ABIS, OUTPUTS, REPOSITORY_ROOT, signed_apk_name, signed_bundle_name, signed_sums_name,
-                           unsigned_assets)
+import bundle_content
+from release_build import (ABIS, OUTPUTS, REPOSITORY_ROOT, build_tools_directory, signed_apk_name, signed_bundle_name,
+                           signed_sums_name, unsigned_assets)
 
 SIGNED_DIRECTORY = REPOSITORY_ROOT / "signed"
 
@@ -24,10 +25,12 @@ def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(
         prog="publish-release.py",
         description="Publish the draft GitHub release that the Release workflow made for a tag. The tag is checked "
-                    "out in a temporary worktree and built there with `just build release all`; its unsigned APKs "
-                    "and Play bundle must be byte-identical to the ones CI attached to the draft. They are then "
-                    "signed here with the release keystore, the APKs are uploaded in place of the unsigned files, "
-                    "and the draft is published after a last question. The signed APKs and bundle stay in signed/.",
+                    "out in a temporary worktree and built there with `just build release all`. Its unsigned APKs "
+                    "must be byte-identical to the ones CI attached to the draft, and its Play bundle must have the "
+                    "same content; the bundle's resource origins and R8 mapping line order depend on the machine. "
+                    "They are then signed here with the release keystore, the APKs are uploaded in place of the "
+                    "unsigned files, and the draft is published after a last question. The signed APKs and bundle "
+                    "stay in signed/.",
         epilog="Exit status: 0 published, 1 a check or step failed, 2 usage.",
     )
     result.add_argument("tag", help="release tag, for example v1.0.0")
@@ -95,9 +98,17 @@ def compare(tag: str, files: dict[str, Path], assets: list[str]) -> None:
     with tempfile.TemporaryDirectory() as directory:
         run(["gh", "release", "download", tag, "--dir", directory, "--pattern", "*-unsigned.*"])
         for name, local in files.items():
-            ours, theirs = sha256(local), sha256(Path(directory) / name)
-            if ours != theirs:
-                raise PublishError(f"{name} differs: this build {ours}, CI {theirs}; compare them with diffoscope")
+            theirs = Path(directory) / name
+            if name.endswith(".aab"):
+                table = bundle_content.resource_table(build_tools_directory() / "aapt2")
+                differing = bundle_content.bundle_differences(local, theirs, table)
+                if differing:
+                    raise PublishError(f"{name} differs from CI's in {differing[0]}; compare them with diffoscope")
+                print(f"Same content as CI: {name}")
+                continue
+            ours, ci = sha256(local), sha256(theirs)
+            if ours != ci:
+                raise PublishError(f"{name} differs: this build {ours}, CI {ci}; compare them with diffoscope")
             print(f"Identical to CI: {name}\n  SHA-256: {ours}")
 
 
@@ -141,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
         compare(options.tag, built_files(worktree, version), assets)
         sign(options, worktree)
         publish(options.tag, version, assets)
-    except (PublishError, OSError) as error:
+    except (PublishError, OSError, ValueError) as error:
         print(f"publish-release: {error}", file=sys.stderr)
         return 1
     except (EOFError, KeyboardInterrupt):

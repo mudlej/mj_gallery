@@ -13,6 +13,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
+import bundle_content
 import release_build
 import zip_entries
 from release_build import ABIS, BUILD_FILE, Version
@@ -30,7 +31,6 @@ def load(name: str):
 
 tag_check = load("check-release-tag")
 notes = load("store-notes")
-order = load("order-bundle-entries")
 signing = load("sign-release")
 staging = load("stage-unsigned")
 
@@ -59,10 +59,19 @@ def zipped(files: list[tuple[str, bytes]], streamed: bool = False) -> bytes:
     return bytes(target.data if streamed else target.getvalue())
 
 
+def rebuilt(entries, end_record: bytes) -> bytes:
+    body, directory = bytearray(), bytearray()
+    for entry in entries:
+        directory += entry.central[:42] + struct.pack("<I", len(body)) + entry.central[46:]
+        body += entry.local
+    return bytes(body + directory + end_record[:8] + struct.pack("<HHII", len(entries), len(entries),
+                                                                   len(directory), len(body)) + end_record[20:])
+
+
 def with_signing_block(data: bytes, added: list[tuple[str, bytes]], padding: bytes = b"") -> bytes:
     archive = zip_entries.read(zipped(added))
     entries = [*zip_entries.read(data).entries, *archive.entries]
-    joined = zip_entries.write(entries, zip_entries.read(data).end_record)
+    joined = rebuilt(entries, zip_entries.read(data).end_record)
     signed = zip_entries.read(joined)
     pairs = struct.pack("<Q", 12) + struct.pack("<I", 0x7109871A) + b"signature"[:8]
     size = len(pairs) + 8 + 16
@@ -75,7 +84,8 @@ def with_signing_block(data: bytes, added: list[tuple[str, bytes]], padding: byt
 
 class ReleaseBuildTest(unittest.TestCase):
     def test_reads_the_version(self):
-        self.assertEqual(Version("1.2.0", 30), release_build.parse_version(BUILD_FILE_TEXT.format(code=30, name="1.2.0")))
+        parsed = release_build.parse_version(BUILD_FILE_TEXT.format(code=30, name="1.2.0"))
+        self.assertEqual(Version("1.2.0", 30), parsed)
 
     def test_refuses_a_build_file_without_one_version(self):
         with self.assertRaises(ValueError):
@@ -193,38 +203,20 @@ class StoreNotesTest(unittest.TestCase):
                          notes.note_problems(self.version, self.metadata))
 
 
-class OrderBundleEntriesTest(unittest.TestCase):
-    symbols = [f"{order.DEBUG_SYMBOLS}{abi}/lib{name}.so.sym" for abi in ABIS for name in ("a", "b")]
+class ZipEntriesTest(unittest.TestCase):
+    files = [("a.txt", b"a" * 40), ("classes.dex", b"dex" * 100), ("b/c.bin", b"c")]
 
-    def bundle(self, symbols: list[str], streamed: bool = False) -> bytes:
-        files = [("BundleConfig.pb", b"config"), *[(name, name.encode()) for name in symbols],
-                 ("base/dex/classes.dex", b"dex" * 100)]
-        return zipped(files, streamed)
-
-    def test_two_listing_orders_give_the_same_bytes(self):
+    def test_reads_entries_with_and_without_data_descriptors(self):
         for streamed in (False, True):
-            shuffled = self.symbols.copy()
-            random.Random(7).shuffle(shuffled)
-            first, second = order.ordered(self.bundle(self.symbols, streamed)), order.ordered(self.bundle(shuffled, streamed))
-            self.assertEqual(first, second)
-            self.assertEqual(first, order.ordered(first))
+            data = zipped(self.files, streamed)
+            archive = zip_entries.read(data)
+            self.assertEqual(["a.txt", "classes.dex", "b/c.bin"], [entry.name for entry in archive.entries])
+            self.assertEqual(archive.directory_start, archive.entries_end)
+            self.assertEqual(data, rebuilt(archive.entries, archive.end_record))
 
-    def test_keeps_the_other_entries_and_every_byte(self):
-        shuffled = list(reversed(self.symbols))
-        result = order.ordered(self.bundle(shuffled, streamed=True))
-        with zipfile.ZipFile(io.BytesIO(result)) as archive:
-            self.assertIsNone(archive.testzip())
-            names = archive.namelist()
-            self.assertEqual(["BundleConfig.pb", *sorted(self.symbols), "base/dex/classes.dex"], names)
-            self.assertEqual(b"dex" * 100, archive.read("base/dex/classes.dex"))
-
-    def test_refuses_data_between_entries_and_directory(self):
-        archive = zip_entries.read(self.bundle(self.symbols))
-        data = self.bundle(self.symbols)
-        gap = data[:archive.directory_start] + b"junk" + data[archive.directory_start:]
-        gap = gap[:-zip_entries.END_SIZE + 16] + struct.pack("<I", archive.directory_start + 4) + gap[-2:]
+    def test_refuses_data_that_is_not_a_zip(self):
         with self.assertRaises(ValueError):
-            order.ordered(gap)
+            zip_entries.read(b"not a zip")
 
 
 class SignatureOnlyTest(unittest.TestCase):
@@ -271,22 +263,79 @@ class BundleCheckTest(unittest.TestCase):
         files = dict(self.payload) | (changes or {})
         renamed = {"classes.dex": "base/dex/classes.dex", "assets/dexopt/baseline.prof":
                    "BUNDLE-METADATA/com.android.tools.build.profiles/baseline.prof"}
-        entries = [(renamed.get(name) or ("base/" if name.startswith(("lib/", "assets/")) else "base/root/") + name, data)
-                   for name, data in files.items() if data is not None]
+        folder = lambda name: "base/" if name.startswith(("lib/", "assets/")) else "base/root/"
+        entries = [(renamed.get(name) or folder(name) + name, data) for name, data in files.items() if data is not None]
         path = self.folder / "app.aab"
         path.write_bytes(zipped([*entries, ("base/manifest/AndroidManifest.xml", b"proto xml"),
                                  ("base/res/other-name.png", b"original name"), ("BundleConfig.pb", b"config")]))
         return path
 
     def test_accepts_the_same_payload(self):
-        signing.check_bundle(self.universal, self.bundle())
+        self.assertEqual([], bundle_content.payload_differences(self.universal, self.bundle()))
 
     def test_refuses_any_differing_part(self):
         for changes in ({"classes.dex": b"other"}, {"lib/x86/libx.so": b"old native code"},
                         {"lib/arm64-v8a/libx.so": None}, {"assets/notes.txt": b"old"},
                         {"assets/dexopt/baseline.prof": b"old"}, {"DebugProbesKt.bin": None}):
-            with self.subTest(changes=changes), self.assertRaises(signing.SigningError):
-                signing.check_bundle(self.universal, self.bundle(changes))
+            with self.subTest(changes=changes):
+                self.assertTrue(bundle_content.payload_differences(self.universal, self.bundle(changes)))
+
+
+class BundleManifestTest(unittest.TestCase):
+    def test_resource_paths_do_not_count(self):
+        apk = "package: name='a' versionCode='20'\napplication: label='MJ' icon='res/NL.xml'\n"
+        bundled = apk.replace("res/NL.xml", "res/mipmap-anydpi-v33/mj_launcher.xml")
+        self.assertEqual(bundle_content.comparable_badging(apk), bundle_content.comparable_badging(bundled))
+        other_version = bundle_content.comparable_badging(bundled.replace("20", "30"))
+        self.assertNotEqual(bundle_content.comparable_badging(apk), other_version)
+
+    def test_the_base_module_is_laid_out_as_an_apk(self):
+        with tempfile.TemporaryDirectory() as directory:
+            candidate = Path(directory) / "app.aab"
+            candidate.write_bytes(zipped([("base/manifest/AndroidManifest.xml", b"m"), ("base/resources.pb", b"r"),
+                                          ("base/dex/classes.dex", b"d"), ("BundleConfig.pb", b"c")]))
+            module = bundle_content.base_module_apk(candidate, Path(directory) / "base.apk")
+            with zipfile.ZipFile(module) as archive:
+                self.assertEqual(["AndroidManifest.xml", "resources.pb", "dex/classes.dex"], archive.namelist())
+
+
+class BundleDifferencesTest(unittest.TestCase):
+    header = [b"# compiler: R8", b"# pg_map_id: 1"]
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+
+    def bundle(self, name: str, mapping: list[bytes], resources: bytes = b"table", extra: bytes = b"x") -> Path:
+        path = self.folder / name
+        path.write_bytes(zipped([("base/dex/classes.dex", b"dex"), ("base/assets/a", extra),
+                                 (bundle_content.RESOURCE_TABLE, resources),
+                                 (bundle_content.MAPPING, b"\n".join(mapping))]))
+        return path
+
+    def table(self, bundle: Path) -> str:
+        with zipfile.ZipFile(bundle) as archive:
+            return re.sub(r" src=\S+", "", archive.read(bundle_content.RESOURCE_TABLE).decode())
+
+    def test_machine_dependent_metadata_does_not_count(self):
+        first = self.bundle("one.aab", [*self.header, b"# pg_map_hash: SHA-256 aa", b"A -> a:", b"B -> b:"],
+                            b"string x src=/home/one/.gradle/a.xml")
+        second = self.bundle("two.aab", [*self.header, b"# pg_map_hash: SHA-256 bb", b"B -> b:", b"A -> a:"],
+                             b"string x src=/opt/gradle-home/a.xml")
+        self.assertEqual([], bundle_content.bundle_differences(first, second, self.table))
+
+    def test_reports_real_differences(self):
+        mapping = [*self.header, b"A -> a:"]
+        first = self.bundle("one.aab", mapping)
+        changed_asset = self.bundle("two.aab", mapping, extra=b"y")
+        self.assertEqual(["base/assets/a"], bundle_content.bundle_differences(first, changed_asset, self.table))
+        self.assertEqual([bundle_content.MAPPING],
+                         bundle_content.bundle_differences(first, self.bundle("three.aab", [*self.header, b"A -> b:"]),
+                                                           self.table))
+        changed_table = self.bundle("four.aab", mapping, b"other")
+        self.assertEqual([bundle_content.RESOURCE_TABLE],
+                         bundle_content.bundle_differences(first, changed_table, self.table))
 
 
 class JarSignersTest(unittest.TestCase):

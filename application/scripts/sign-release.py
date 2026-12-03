@@ -14,18 +14,15 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import bundle_content
 import zip_entries
-from release_build import (ABIS, REPOSITORY_ROOT, Version, abi_apk, bundle, signed_apk_name, signed_bundle_name,
-                           signed_sums_name, universal_apk)
+from release_build import (ABIS, REPOSITORY_ROOT, Version, abi_apk, build_tools_directory, bundle, signed_apk_name,
+                           signed_bundle_name, signed_sums_name, universal_apk)
 
 PASSWORD_VARIABLE = "MJ_GALLERY_KEYSTORE_PASSWORD"
 DEFAULT_OUT_DIRECTORY = REPOSITORY_ROOT / "signed"
-BUILD_TOOLS_VERSION = "36.0.0"
 PACKAGE_NAME = "com.mudlej.mjgallery"
 SIGNING_BLOCK_MAGIC = b"APK Sig Block 42"
-COMPILED_DIFFERENTLY = ("res/", "resources.arsc", "AndroidManifest.xml")
-BUNDLE_PAYLOAD = {"base/dex/": "", "base/lib/": "lib/", "base/assets/": "assets/", "base/root/": "",
-                  "BUNDLE-METADATA/com.android.tools.build.profiles/": "assets/dexopt/"}
 
 
 class SigningError(RuntimeError):
@@ -69,10 +66,10 @@ def parser() -> argparse.ArgumentParser:
 
 
 def build_tools() -> Path:
-    sdk = os.environ.get("ANDROID_SDK_ROOT") or os.environ.get("ANDROID_HOME")
-    if not sdk:
-        raise SigningError("set ANDROID_SDK_ROOT to the Android SDK")
-    tools = Path(sdk) / "build-tools" / BUILD_TOOLS_VERSION
+    try:
+        tools = build_tools_directory()
+    except FileNotFoundError as error:
+        raise SigningError(str(error)) from error
     for tool in ("apksigner", "zipalign", "aapt2"):
         if not (tools / tool).is_file():
             raise SigningError(f"no {tool} in {tools}")
@@ -124,37 +121,18 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def digests(archive: zipfile.ZipFile, names: dict[str, str]) -> dict[str, str]:
-    return {key: hashlib.sha256(archive.read(name)).hexdigest() for name, key in names.items()}
-
-
 def contents(apk: Path) -> tuple[dict[str, str], dict[str, str]]:
     with zipfile.ZipFile(apk) as archive:
         names = [name for name in archive.namelist() if not name.endswith("/")]
-        libraries = digests(archive, {name: name for name in names if name.startswith("lib/")})
-        shared = digests(archive, {name: name for name in names if not name.startswith(("lib/", "META-INF/"))
+        libraries = bundle_content.digests(archive, {name: name for name in names if name.startswith("lib/")})
+        shared = bundle_content.digests(archive, {name: name for name in names
+                                                  if not name.startswith(("lib/", "META-INF/"))
                                    and name != "AndroidManifest.xml"})
     return shared, libraries
 
 
 def abis_of(libraries: dict[str, str]) -> set[str]:
     return {name.split("/")[1] for name in libraries}
-
-
-def apk_payload(apk: Path) -> dict[str, str]:
-    with zipfile.ZipFile(apk) as archive:
-        return digests(archive, {name: name for name in archive.namelist() if not name.endswith("/")
-                                 and not name.startswith(COMPILED_DIFFERENTLY)})
-
-
-def bundle_payload(candidate: Path) -> dict[str, str]:
-    with zipfile.ZipFile(candidate) as archive:
-        names = {}
-        for name in archive.namelist():
-            prefix = next((prefix for prefix in BUNDLE_PAYLOAD if name.startswith(prefix)), None)
-            if prefix is not None and not name.endswith("/"):
-                names[name] = BUNDLE_PAYLOAD[prefix] + name.removeprefix(prefix)
-        return digests(archive, names)
 
 
 def is_padded_signing_block(gap: bytes) -> bool:
@@ -174,11 +152,13 @@ def only_signature_added(unsigned_data: bytes, signed_data: bytes) -> bool:
             and is_padded_signing_block(signed_data[signed.entries_end:signed.directory_start]))
 
 
-def check_bundle(universal: Path, candidate: Path) -> None:
-    expected, bundled = apk_payload(universal), bundle_payload(candidate)
-    if bundled != expected:
-        differing = sorted(name for name in expected.keys() | bundled.keys() if expected.get(name) != bundled.get(name))
+def check_bundle(tools: Path, universal: Path, candidate: Path) -> None:
+    differing = bundle_content.payload_differences(universal, candidate)
+    if differing:
         raise SigningError(f"{candidate.name} differs from the universal APK in {differing[0]}, "
+                           "run just build release all")
+    if not bundle_content.manifest_matches(tools / "aapt2", universal, candidate):
+        raise SigningError(f"{candidate.name} has another version or manifest than the universal APK, "
                            "run just build release all")
 
 
@@ -208,7 +188,7 @@ def find_unsigned(tools: Path) -> Unsigned:
         apks.append(Apk(abi, path, version.abi_code(abi)))
     if not bundle().is_file():
         raise SigningError(f"no {bundle().relative_to(REPOSITORY_ROOT)}, run just build release all")
-    check_bundle(universal, bundle())
+    check_bundle(tools, universal, bundle())
     return Unsigned(name, tuple(apks), bundle())
 
 

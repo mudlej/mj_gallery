@@ -85,7 +85,5 @@ if [[ "$abi_apks" == true ]]; then
   mkdir -p "$abi_directory"
   cp "$ROOT_DIR"/src/app/build/outputs/apk/release/app-*-release-unsigned.apk "$abi_directory/"
   tasks+=(":app:bundleRelease")
-  "${gradle[@]}" "${tasks[@]}" --dependency-verification strict --stacktrace
-  exec python3 "$ROOT_DIR/scripts/order-bundle-entries.py" "$ROOT_DIR/src/app/build/outputs/bundle/release/app-release.aab"
 fi
 exec "${gradle[@]}" "${tasks[@]}" --dependency-verification strict --stacktrace
