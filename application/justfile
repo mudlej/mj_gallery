@@ -54,6 +54,10 @@ size-check *args:
 size-check-test:
     @python3 "{{ root }}/scripts/test-kotlin-size.py"
 
+# Exercise the release scripts: version tag, store notes, staging, bundle order and signing checks.
+release-scripts-test:
+    @python3 "{{ root }}/scripts/test-release-scripts.py"
+
 # Debug instrumentation: <serial> <scope> [exact-class-or-Class#method].
 [positional-arguments]
 test-device *args:
@@ -173,8 +177,9 @@ publish-release tag keystore *args:
     @python3 "{{ root }}/scripts/publish-release.py" "$1" --keystore "${@:2}"
 
 # After writing a release's store notes: copies them to the ABI APK codes F-Droid and IzzyOnDroid read; --check only checks.
+[positional-arguments]
 store-notes *args:
-    @python3 "{{ root }}/scripts/store-notes.py" {{ args }}
+    @python3 "{{ root }}/scripts/store-notes.py" "$@"
 
 # After changing the release control tests: regenerate the members the release APK keeps for them.
 release-control-rules:

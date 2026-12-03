@@ -47,6 +47,11 @@ size-check *args:
 size-check-test:
     @just --justfile "{{ application_justfile }}" size-check-test
 
+# Exercise the release scripts and the build, check, lint and test commands.
+scripts-test:
+    @just --justfile "{{ application_justfile }}" release-scripts-test
+    @python3 "{{ root }}/harness/scripts/test-gradle-commands.py"
+
 # Debug instrumentation: <serial> <scope> [exact-class-or-Class#method].
 [positional-arguments]
 test-device *args:
@@ -113,8 +118,9 @@ publish-release tag keystore *args:
     @just --justfile "{{ application_justfile }}" publish-release "$@"
 
 # After writing a release's store notes: copies them to the ABI APK codes F-Droid and IzzyOnDroid read; --check only checks.
+[positional-arguments]
 store-notes *args:
-    @just --justfile "{{ application_justfile }}" store-notes {{ args }}
+    @just --justfile "{{ application_justfile }}" store-notes "$@"
 
 # After changing the release control tests: regenerate the members the release APK keeps for them.
 release-control-rules:

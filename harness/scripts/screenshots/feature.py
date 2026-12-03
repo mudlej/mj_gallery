@@ -1,53 +1,49 @@
 #!/usr/bin/env python3
 import argparse
+import tomllib
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
-from store import FONT, ROOT, boosted, fitted, rgb
+from store import FONT, ROOT, background, boosted, fitted, place_phone, rgb
 
-WIDTH, HEIGHT = 1024, 500
-TOP, BOTTOM = "#F3F8EC", "#D6EACB"
-TITLE_COLOR, SUBTITLE_COLOR = "#184634", "#3C6250"
-PHONES = (("timeline", 0.54, 0.24), ("albums", 0.71, 0.11), ("editor_markup", 0.88, 0.24))
-PHONE_WIDTH = 0.2
-
-
-def background():
-    column = Image.linear_gradient("L").resize((WIDTH, HEIGHT))
-    return Image.composite(Image.new("RGB", (WIDTH, HEIGHT), rgb(BOTTOM)),
-                           Image.new("RGB", (WIDTH, HEIGHT), rgb(TOP)), column)
-
-
-def place(canvas, phone, centre_x, top):
-    left = round(WIDTH * centre_x - phone.width / 2)
-    shadow = Image.new("L", canvas.size, 0)
-    shadow.paste(phone.getchannel("A").point(lambda value: value * 90 // 255), (left, top + 10))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(14))
-    canvas = Image.composite(Image.new("RGB", canvas.size, rgb("#1B3A2C")), canvas, shadow)
-    canvas.paste(phone, (left, top), phone)
-    return canvas
+IMAGES = ROOT / "fastlane/metadata/android/en-US/images"
+LEFT = 64
+ICON_SIZE = 132
+ICON_TOP = 92
+ICON_INSET = 8
+TEXT_TOP = 250
+TEXT_WIDTH = 0.43
+TITLE_SIZE = 64
+SUBTITLE_SIZE = 27
+TITLE_GAP = 1.3
+SUBTITLE_LINE = 1.35
+SHADOW_DROP = 10
+SHADOW_BLUR = 14
 
 
-def compose(shots, icon, title, subtitle):
-    canvas = background()
-    width = round(WIDTH * PHONE_WIDTH)
-    for name, centre_x, top in sorted(PHONES, key=lambda phone: phone[2], reverse=True):
-        phone = boosted(Image.open(shots / f"{name}.webp").convert("RGBA"), 1.04, 1.06)
-        phone = phone.resize((width, round(phone.height * width / phone.width)), Image.LANCZOS)
-        canvas = place(canvas, phone, centre_x, round(HEIGHT * top))
-    mark = Image.open(icon).convert("RGBA").resize((132, 132), Image.LANCZOS)
-    left = 64
-    canvas.paste(mark, (left - 8, 92), mark)
+def compose(style, shots, icon):
+    width, height = style["width"], style["height"]
+    canvas = background(style)
+    phone_width = round(width * style["phone_width"])
+    for spot in sorted(style["phone"], key=lambda spot: spot["top"], reverse=True):
+        phone = boosted(Image.open(shots / f"{spot['shot']}.webp").convert("RGBA"), style["contrast"],
+                        style["saturation"])
+        phone = phone.resize((phone_width, round(phone.height * phone_width / phone.width)), Image.LANCZOS)
+        position = (round(width * spot["centre"] - phone.width / 2), round(height * spot["top"]))
+        canvas = place_phone(canvas, phone, position, rgb(style["shadow"]), style["shadow_strength"], SHADOW_DROP,
+                             SHADOW_BLUR)
+    mark = Image.open(icon).convert("RGBA").resize((ICON_SIZE, ICON_SIZE), Image.LANCZOS)
+    canvas.paste(mark, (LEFT - ICON_INSET, ICON_TOP), mark)
     draw = ImageDraw.Draw(canvas)
-    limit = WIDTH * 0.43 - left
-    title_font = fitted(title, FONT, "SemiBold", 64, limit)
-    subtitle_font = fitted(subtitle, FONT, "Regular", 27, limit)
-    draw.text((left, 250), title, font=title_font, fill=rgb(TITLE_COLOR))
-    y = 250 + title_font.size * 1.3
-    for line in subtitle.split("\n"):
-        draw.text((left, y), line, font=subtitle_font, fill=rgb(SUBTITLE_COLOR))
-        y += subtitle_font.size * 1.35
+    limit = width * TEXT_WIDTH - LEFT
+    title_font = fitted(style["title"], FONT, "SemiBold", TITLE_SIZE, limit)
+    subtitle_font = fitted(style["subtitle"], FONT, "Regular", SUBTITLE_SIZE, limit)
+    draw.text((LEFT, TEXT_TOP), style["title"], font=title_font, fill=rgb(style["title_color"]))
+    y = TEXT_TOP + title_font.size * TITLE_GAP
+    for line in style["subtitle"].split("\n"):
+        draw.text((LEFT, y), line, font=subtitle_font, fill=rgb(style["subtitle_color"]))
+        y += subtitle_font.size * SUBTITLE_LINE
     return canvas
 
 
@@ -56,13 +52,11 @@ def main():
                                                  "store screenshots and the app icon.")
     parser.add_argument("--from", dest="source", type=Path, default=ROOT / "assets/screenshots/store",
                         help="folder of the themed screenshots that tour.py writes for the store scene")
-    parser.add_argument("--out", type=Path,
-                        default=ROOT / "fastlane/metadata/android/en-US/images/featureGraphic.png")
-    parser.add_argument("--title", default="MJ Gallery")
-    parser.add_argument("--subtitle", default="A private, fast gallery\nfor your photos and videos")
+    parser.add_argument("--out", type=Path, default=IMAGES / "featureGraphic.png")
+    parser.add_argument("--slides", type=Path, default=Path(__file__).with_name("store.toml"))
     arguments = parser.parse_args()
-    image = compose(arguments.source, ROOT / "fastlane/metadata/android/en-US/images/icon.png",
-                    arguments.title, arguments.subtitle)
+    style = tomllib.loads(arguments.slides.read_text())["feature"]
+    image = compose(style, arguments.source, IMAGES / "icon.png")
     arguments.out.parent.mkdir(parents=True, exist_ok=True)
     image.save(arguments.out, optimize=True)
     print(f"wrote {arguments.out}  {arguments.out.stat().st_size // 1024} KB")

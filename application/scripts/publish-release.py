@@ -10,9 +10,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-APPLICATION_ROOT = Path(__file__).resolve().parent.parent
-REPOSITORY_ROOT = APPLICATION_ROOT.parent
-ABIS = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
+from release_build import (ABIS, OUTPUTS, REPOSITORY_ROOT, signed_apk_name, signed_bundle_name, signed_sums_name,
+                           unsigned_assets)
+
+SIGNED_DIRECTORY = REPOSITORY_ROOT / "signed"
 
 
 class PublishError(RuntimeError):
@@ -79,25 +80,21 @@ def build(tag: str, workspace: Path) -> Path:
     return worktree
 
 
-def built_apks(worktree: Path, version: str) -> dict[str, Path]:
-    outputs = worktree / "application/src/app/build/outputs/apk"
-    apks = {f"MJ-Gallery-v{version}-universal-unsigned.apk": outputs / "release/app-release-unsigned.apk"}
-    for abi in ABIS:
-        apks[f"MJ-Gallery-v{version}-{abi}-unsigned.apk"] = outputs / f"release-abi/app-{abi}-release-unsigned.apk"
-    apks[f"MJ-Gallery-v{version}-unsigned.aab"] = outputs.parent / "bundle/release/app-release.aab"
-    missing = [path for path in apks.values() if not path.is_file()]
+def built_files(worktree: Path, version: str) -> dict[str, Path]:
+    files = unsigned_assets(version, worktree / OUTPUTS.relative_to(REPOSITORY_ROOT))
+    missing = [path for path in files.values() if not path.is_file()]
     if missing:
         raise PublishError(f"the tag's build made no {missing[0]}")
-    return apks
+    return files
 
 
-def compare(tag: str, apks: dict[str, Path], assets: list[str]) -> None:
-    absent = sorted(set(apks) - set(assets))
+def compare(tag: str, files: dict[str, Path], assets: list[str]) -> None:
+    absent = sorted(set(files) - set(assets))
     if absent:
         raise PublishError(f"the draft has no {absent[0]}")
     with tempfile.TemporaryDirectory() as directory:
         run(["gh", "release", "download", tag, "--dir", directory, "--pattern", "*-unsigned.*"])
-        for name, local in apks.items():
+        for name, local in files.items():
             ours, theirs = sha256(local), sha256(Path(directory) / name)
             if ours != theirs:
                 raise PublishError(f"{name} differs: this build {ours}, CI {theirs}; compare them with diffoscope")
@@ -106,7 +103,7 @@ def compare(tag: str, apks: dict[str, Path], assets: list[str]) -> None:
 
 def sign(options: argparse.Namespace, worktree: Path) -> None:
     command = [sys.executable, str(worktree / "application/scripts/sign-release.py"), "--keystore",
-               str(options.keystore), "--out", str(REPOSITORY_ROOT / "signed")]
+               str(options.keystore), "--out", str(SIGNED_DIRECTORY)]
     if options.alias:
         command += ["--alias", options.alias]
     if options.expect_cert:
@@ -115,9 +112,8 @@ def sign(options: argparse.Namespace, worktree: Path) -> None:
 
 
 def publish(tag: str, version: str, assets: list[str]) -> None:
-    signed_directory = REPOSITORY_ROOT / "signed"
-    signed = [signed_directory / f"MJ-Gallery-v{version}-{variant}.apk" for variant in ("universal", *ABIS)]
-    sums = signed_directory / f"MJ-Gallery-v{version}-SHA256SUMS.txt"
+    signed = [SIGNED_DIRECTORY / signed_apk_name(version, variant) for variant in ("universal", *ABIS)]
+    sums = SIGNED_DIRECTORY / signed_sums_name(version)
     if input(f"Publish MJ Gallery {version} on GitHub? [y/N] ").strip().lower() != "y":
         raise PublishError("not published; the draft and the signed APKs are kept")
     run(["gh", "release", "upload", tag, *map(str, signed), str(sums)])
@@ -126,7 +122,7 @@ def publish(tag: str, version: str, assets: list[str]) -> None:
             run(["gh", "release", "delete-asset", tag, name, "--yes"])
     run(["gh", "release", "edit", tag, "--draft=false"])
     print(run(["gh", "release", "view", tag, "--json", "url", "--jq", ".url"]).strip())
-    print(f"The Play bundle is {signed_directory / f'MJ-Gallery-v{version}.aab'}")
+    print(f"The Play bundle is {SIGNED_DIRECTORY / signed_bundle_name(version)}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -142,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         assets = draft(options.tag)
         worktree = build(options.tag, workspace)
-        compare(options.tag, built_apks(worktree, version), assets)
+        compare(options.tag, built_files(worktree, version), assets)
         sign(options, worktree)
         publish(options.tag, version, assets)
     except (PublishError, OSError) as error:

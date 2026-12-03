@@ -120,6 +120,16 @@ def feature_cards(style, canvas, top):
     return canvas
 
 
+def place_phone(canvas, phone, position, colour, strength, drop, blur):
+    left, top = position
+    shadow = Image.new("L", canvas.size, 0)
+    shadow.paste(phone.getchannel("A").point(lambda value: value * strength // 255), (left, top + drop))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(blur))
+    canvas = Image.composite(Image.new("RGB", canvas.size, colour), canvas, shadow)
+    canvas.paste(phone, (left, top), phone)
+    return canvas
+
+
 def compose(style, source):
     width, height = style["width"], style["height"]
     limit = width * (1 - 2 * SIDE_MARGIN)
@@ -156,14 +166,8 @@ def compose(style, source):
     if subtitle:
         centred(draw, subtitle, subtitle_font, subtitle_top, width, subtitle_line, rgb(style["subtitle_color"]))
 
-    strength = style.get("shadow_strength", 110)
-    shadow = Image.new("L", (width, height), 0)
-    shadow.paste(phone.getchannel("A").point(lambda value: value * strength // 255),
-                 (left, top + round(width * SHADOW_DROP)))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(width * SHADOW_BLUR))
-    canvas = Image.composite(Image.new("RGB", (width, height), rgb(style.get("shadow", "#000000"))), canvas, shadow)
-    canvas.paste(phone, (left, top), phone)
-    return canvas
+    return place_phone(canvas, phone, (left, top), rgb(style.get("shadow", "#000000")),
+                       style.get("shadow_strength", 110), round(width * SHADOW_DROP), width * SHADOW_BLUR)
 
 
 def main():

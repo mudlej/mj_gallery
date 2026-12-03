@@ -94,3 +94,33 @@ features = [
     ["English and Arabic", "With full right-to-left layout"],
     ["Trash with restore", "Nothing is lost by mistake"],
 ]
+
+[feature]
+width = 1024
+height = 500
+background_top = "#F3F8EC"
+background_bottom = "#D6EACB"
+title_color = "#184634"
+subtitle_color = "#3C6250"
+shadow = "#1B3A2C"
+shadow_strength = 90
+contrast = 1.04
+saturation = 1.06
+phone_width = 0.2
+title = "MJ Gallery"
+subtitle = "A private, fast gallery\nfor your photos and videos"
+
+[[feature.phone]]
+shot = "timeline"
+centre = 0.54
+top = 0.24
+
+[[feature.phone]]
+shot = "albums"
+centre = 0.71
+top = 0.11
+
+[[feature.phone]]
+shot = "editor_markup"
+centre = 0.88
+top = 0.24
