@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-import argparse
+import sys
 import tomllib
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from store import FONT, ROOT, background, boosted, fitted, place_phone, rgb
+from store import FONT, ROOT, background, boosted, fitted, options, place_phone, rgb, wanted_names
 
-IMAGES = ROOT / "fastlane/metadata/android/en-US/images"
+ICON = ROOT / "fastlane/metadata/android/en-US/images/icon.png"
+NAME = "feature"
+FILE_NAME = "featureGraphic.png"
 LEFT = 64
 ICON_SIZE = 132
 ICON_TOP = 92
@@ -48,19 +50,23 @@ def compose(style, shots, icon):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Composes the 1024x500 store feature graphic from the framed "
-                                                 "store screenshots and the app icon.")
-    parser.add_argument("--from", dest="source", type=Path, default=ROOT / "assets/screenshots/store",
-                        help="folder of the themed screenshots that tour.py writes for the store scene")
-    parser.add_argument("--out", type=Path, default=IMAGES / "featureGraphic.png")
-    parser.add_argument("--slides", type=Path, default=Path(__file__).with_name("store.toml"))
-    arguments = parser.parse_args()
+    arguments = options(f"Composes the 1024x500 store feature graphic, {FILE_NAME} next to the --out folder, from "
+                        "the framed store screenshots and the app icon.").parse_args()
+    wanted = wanted_names(arguments)
+    if wanted and NAME not in wanted:
+        return 0
     style = tomllib.loads(arguments.slides.read_text())["feature"]
-    image = compose(style, arguments.source, IMAGES / "icon.png")
-    arguments.out.parent.mkdir(parents=True, exist_ok=True)
-    image.save(arguments.out, optimize=True)
-    print(f"wrote {arguments.out}  {arguments.out.stat().st_size // 1024} KB")
+    missing = [f"{spot['shot']}.webp" for spot in style["phone"]
+               if not (arguments.source / f"{spot['shot']}.webp").exists()]
+    if missing:
+        print("missing: " + ", ".join(missing))
+        return 1
+    target = arguments.out.parent / FILE_NAME
+    target.parent.mkdir(parents=True, exist_ok=True)
+    compose(style, arguments.source, ICON).save(target, optimize=True)
+    print(f"wrote {target.relative_to(ROOT) if target.is_relative_to(ROOT) else target}  {target.stat().st_size // 1024} KB")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

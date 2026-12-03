@@ -72,7 +72,7 @@ screenshots-library out *options:
 [positional-arguments]
 screenshots-store *options:
     @python3 "{{ root }}/harness/scripts/screenshots/store.py" "$@"
-    @python3 "{{ root }}/harness/scripts/screenshots/feature.py"
+    @python3 "{{ root }}/harness/scripts/screenshots/feature.py" "$@"
 
 clean:
     @just --justfile "{{ application_justfile }}" clean

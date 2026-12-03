@@ -255,30 +255,58 @@ class SignatureOnlyTest(unittest.TestCase):
 
 
 class BundleCheckTest(unittest.TestCase):
+    payload = [("classes.dex", b"dex"), *[(f"lib/{abi}/libx.so", abi.encode()) for abi in ABIS],
+               ("assets/notes.txt", b"notes"), ("assets/dexopt/baseline.prof", b"profile"),
+               ("DebugProbesKt.bin", b"probes"), ("META-INF/x.version", b"1")]
+
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.folder = Path(temporary.name)
         self.universal = self.folder / "universal.apk"
-        self.universal.write_bytes(zipped([("classes.dex", b"one"), ("classes2.dex", b"two")]))
+        self.universal.write_bytes(zipped([*self.payload, ("AndroidManifest.xml", b"binary xml"),
+                                           ("resources.arsc", b"table"), ("res/a.png", b"shrunk name")]))
 
-    def bundle(self, dex: bytes, abis: tuple[str, ...] = ABIS) -> Path:
+    def bundle(self, changes: dict[str, bytes | None] | None = None) -> Path:
+        files = dict(self.payload) | (changes or {})
+        renamed = {"classes.dex": "base/dex/classes.dex", "assets/dexopt/baseline.prof":
+                   "BUNDLE-METADATA/com.android.tools.build.profiles/baseline.prof"}
+        entries = [(renamed.get(name) or ("base/" if name.startswith(("lib/", "assets/")) else "base/root/") + name, data)
+                   for name, data in files.items() if data is not None]
         path = self.folder / "app.aab"
-        files = [("base/dex/classes.dex", b"one"), ("base/dex/classes2.dex", dex),
-                 *[(f"base/lib/{abi}/libx.so", b"so") for abi in abis]]
-        path.write_bytes(zipped(files))
+        path.write_bytes(zipped([*entries, ("base/manifest/AndroidManifest.xml", b"proto xml"),
+                                 ("base/res/other-name.png", b"original name"), ("BundleConfig.pb", b"config")]))
         return path
 
-    def test_accepts_the_same_code_and_all_abis(self):
-        signing.check_bundle(self.universal, self.bundle(b"two"))
+    def test_accepts_the_same_payload(self):
+        signing.check_bundle(self.universal, self.bundle())
 
-    def test_refuses_other_code(self):
-        with self.assertRaises(signing.SigningError):
-            signing.check_bundle(self.universal, self.bundle(b"changed"))
+    def test_refuses_any_differing_part(self):
+        for changes in ({"classes.dex": b"other"}, {"lib/x86/libx.so": b"old native code"},
+                        {"lib/arm64-v8a/libx.so": None}, {"assets/notes.txt": b"old"},
+                        {"assets/dexopt/baseline.prof": b"old"}, {"DebugProbesKt.bin": None}):
+            with self.subTest(changes=changes), self.assertRaises(signing.SigningError):
+                signing.check_bundle(self.universal, self.bundle(changes))
 
-    def test_refuses_a_missing_abi(self):
-        with self.assertRaises(signing.SigningError):
-            signing.check_bundle(self.universal, self.bundle(b"two", ABIS[:3]))
+
+class JarSignersTest(unittest.TestCase):
+    certificate = "Certificate #{n}:\nOwner: CN={n}\nCertificate fingerprints:\n\t SHA1: AA\n\t SHA256: {digest}\n"
+
+    def fingerprint(self, byte: str) -> str:
+        return ":".join([byte] * 32)
+
+    def test_reads_the_leaf_of_a_chain_as_one_signer(self):
+        output = ("Signer #1:\n" + self.certificate.format(n=1, digest=self.fingerprint("AB"))
+                  + self.certificate.format(n=2, digest=self.fingerprint("CD")))
+        self.assertEqual(["ab" * 32], signing.jar_signers(output))
+
+    def test_counts_every_signer(self):
+        output = "".join(f"Signer #{n}:\n" + self.certificate.format(n=1, digest=self.fingerprint(byte))
+                         for n, byte in ((1, "AB"), (2, "CD")))
+        self.assertEqual(["ab" * 32, "cd" * 32], signing.jar_signers(output))
+
+    def test_an_unsigned_jar_has_no_signers(self):
+        self.assertEqual([], signing.jar_signers("Not a signed jar file\n"))
 
 
 class StageTest(unittest.TestCase):

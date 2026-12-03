@@ -170,18 +170,26 @@ def compose(style, source):
                        style.get("shadow_strength", 110), round(width * SHADOW_DROP), width * SHADOW_BLUR)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Composes the store screenshots from the framed screenshots.")
+def options(description):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--from", dest="source", type=Path, default=ROOT / "assets/screenshots/store",
                         help="folder of the themed screenshots that tour.py writes for the store scene")
     parser.add_argument("--out", type=Path, default=ROOT / "fastlane/metadata/android/en-US/images/phoneScreenshots",
-                        help="folder the store uploads, its other PNG files are removed on a full run")
+                        help="folder the store uploads, its other PNG files are removed on a full run; the feature "
+                             "graphic goes next to it")
     parser.add_argument("--slides", type=Path, default=Path(__file__).with_name("store.toml"))
-    parser.add_argument("--only", help="comma separated screenshot names")
-    arguments = parser.parse_args()
+    parser.add_argument("--only", help="comma separated screenshot names, feature for the feature graphic")
+    return parser
 
+
+def wanted_names(arguments):
+    return set(arguments.only.split(",")) if arguments.only else None
+
+
+def main():
+    arguments = options("Composes the store screenshots from the framed screenshots.").parse_args()
     style = tomllib.loads(arguments.slides.read_text())
-    wanted = set(arguments.only.split(",")) if arguments.only else None
+    wanted = wanted_names(arguments)
     arguments.out.mkdir(parents=True, exist_ok=True)
     missing = []
     written = set()

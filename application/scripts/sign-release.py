@@ -23,7 +23,9 @@ DEFAULT_OUT_DIRECTORY = REPOSITORY_ROOT / "signed"
 BUILD_TOOLS_VERSION = "36.0.0"
 PACKAGE_NAME = "com.mudlej.mjgallery"
 SIGNING_BLOCK_MAGIC = b"APK Sig Block 42"
-DEX = re.compile(r"classes\d*\.dex")
+COMPILED_DIFFERENTLY = ("res/", "resources.arsc", "AndroidManifest.xml")
+BUNDLE_PAYLOAD = {"base/dex/": "", "base/lib/": "lib/", "base/assets/": "assets/", "base/root/": "",
+                  "BUNDLE-METADATA/com.android.tools.build.profiles/": "assets/dexopt/"}
 
 
 class SigningError(RuntimeError):
@@ -122,15 +124,37 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def contents(apk: Path) -> tuple[dict[str, str], set[str]]:
-    shared, abis = {}, set()
+def digests(archive: zipfile.ZipFile, names: dict[str, str]) -> dict[str, str]:
+    return {key: hashlib.sha256(archive.read(name)).hexdigest() for name, key in names.items()}
+
+
+def contents(apk: Path) -> tuple[dict[str, str], dict[str, str]]:
     with zipfile.ZipFile(apk) as archive:
-        for entry in archive.infolist():
-            if entry.filename.startswith("lib/"):
-                abis.add(entry.filename.split("/")[1])
-            elif not entry.filename.startswith("META-INF/") and entry.filename != "AndroidManifest.xml":
-                shared[entry.filename] = hashlib.sha256(archive.read(entry)).hexdigest()
-    return shared, abis
+        names = [name for name in archive.namelist() if not name.endswith("/")]
+        libraries = digests(archive, {name: name for name in names if name.startswith("lib/")})
+        shared = digests(archive, {name: name for name in names if not name.startswith(("lib/", "META-INF/"))
+                                   and name != "AndroidManifest.xml"})
+    return shared, libraries
+
+
+def abis_of(libraries: dict[str, str]) -> set[str]:
+    return {name.split("/")[1] for name in libraries}
+
+
+def apk_payload(apk: Path) -> dict[str, str]:
+    with zipfile.ZipFile(apk) as archive:
+        return digests(archive, {name: name for name in archive.namelist() if not name.endswith("/")
+                                 and not name.startswith(COMPILED_DIFFERENTLY)})
+
+
+def bundle_payload(candidate: Path) -> dict[str, str]:
+    with zipfile.ZipFile(candidate) as archive:
+        names = {}
+        for name in archive.namelist():
+            prefix = next((prefix for prefix in BUNDLE_PAYLOAD if name.startswith(prefix)), None)
+            if prefix is not None and not name.endswith("/"):
+                names[name] = BUNDLE_PAYLOAD[prefix] + name.removeprefix(prefix)
+        return digests(archive, names)
 
 
 def is_padded_signing_block(gap: bytes) -> bool:
@@ -150,21 +174,12 @@ def only_signature_added(unsigned_data: bytes, signed_data: bytes) -> bool:
             and is_padded_signing_block(signed_data[signed.entries_end:signed.directory_start]))
 
 
-def dex_digests(archive: zipfile.ZipFile, prefix: str = "") -> dict[str, str]:
-    return {name.removeprefix(prefix): hashlib.sha256(archive.read(name)).hexdigest()
-            for name in archive.namelist() if DEX.fullmatch(name.removeprefix(prefix)) and name.startswith(prefix)}
-
-
 def check_bundle(universal: Path, candidate: Path) -> None:
-    with zipfile.ZipFile(universal) as archive:
-        dex = dex_digests(archive)
-    with zipfile.ZipFile(candidate) as archive:
-        bundled = dex_digests(archive, "base/dex/")
-        abis = {name.split("/")[2] for name in archive.namelist() if name.startswith("base/lib/")}
-    if not dex or bundled != dex:
-        raise SigningError(f"{candidate.name} does not carry the universal APK's code, run just build release all")
-    if abis != set(ABIS):
-        raise SigningError(f"{candidate.name} holds {sorted(abis)}, not all four ABIs")
+    expected, bundled = apk_payload(universal), bundle_payload(candidate)
+    if bundled != expected:
+        differing = sorted(name for name in expected.keys() | bundled.keys() if expected.get(name) != bundled.get(name))
+        raise SigningError(f"{candidate.name} differs from the universal APK in {differing[0]}, "
+                           "run just build release all")
 
 
 def find_unsigned(tools: Path) -> Unsigned:
@@ -172,9 +187,9 @@ def find_unsigned(tools: Path) -> Unsigned:
     if not universal.is_file():
         raise SigningError(f"no {universal.relative_to(REPOSITORY_ROOT)}, run just build release first")
     name, code = badging(tools, universal)
-    universal_shared, universal_abis = contents(universal)
-    if universal_abis != set(ABIS):
-        raise SigningError(f"the universal APK holds {sorted(universal_abis)}, not all four ABIs")
+    universal_shared, universal_libraries = contents(universal)
+    if abis_of(universal_libraries) != set(ABIS):
+        raise SigningError(f"the universal APK holds {sorted(abis_of(universal_libraries))}, not all four ABIs")
     present = [abi for abi in ABIS if abi_apk(abi).is_file()]
     if not present:
         return Unsigned(name, (Apk("universal", universal, code),), None)
@@ -187,7 +202,8 @@ def find_unsigned(tools: Path) -> Unsigned:
         if badging(tools, path) != (name, version.abi_code(abi)):
             raise SigningError(f"{path.name} is not version {name} ({version.abi_code(abi)}), "
                                "run just build release all")
-        if contents(path) != (universal_shared, {abi}):
+        own_libraries = {name: digest for name, digest in universal_libraries.items() if name.startswith(f"lib/{abi}/")}
+        if contents(path) != (universal_shared, own_libraries):
             raise SigningError(f"{path.name} does not match the universal APK, run just build release all")
         apks.append(Apk(abi, path, version.abi_code(abi)))
     if not bundle().is_file():
@@ -230,11 +246,20 @@ def sign_bundle(keystore: Path, alias: str | None, password: str, source: Path, 
          key_alias(keystore, alias, environment)], environment=environment)
     if "jar verified." not in run([jdk_tool("jarsigner"), "-verify", str(target)]):
         raise SigningError("jarsigner could not verify the signed bundle")
-    output = run([jdk_tool("keytool"), "-printcert", "-jarfile", str(target)])
-    digests = set(re.findall(r"SHA256: ([0-9A-F:]{95})", output))
-    if len(digests) != 1:
-        raise SigningError(f"expected one signer on the bundle, found {len(digests)}")
-    return digests.pop().replace(":", "").lower()
+    signers = jar_signers(run([jdk_tool("keytool"), "-printcert", "-jarfile", str(target)]))
+    if len(signers) != 1:
+        raise SigningError(f"expected one signer on the bundle, found {len(signers)}")
+    return signers[0]
+
+
+def jar_signers(printcert: str) -> list[str]:
+    leaves = []
+    for signer in re.split(r"^Signer #\d+:", printcert, flags=re.MULTILINE)[1:]:
+        leaf = re.search(r"SHA256: ([0-9A-F:]{95})", signer)
+        if leaf is None:
+            raise SigningError("keytool printed a bundle signer without a SHA-256 fingerprint")
+        leaves.append(leaf.group(1).replace(":", "").lower())
+    return leaves
 
 
 def unverified(final: Path) -> Path:
