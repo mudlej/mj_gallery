@@ -23,7 +23,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
           fetch-depth: 0
-      - name: The tag matches the app version and has a changelog
+      - name: The tag matches the app version and has store notes
         id: version
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -47,9 +47,8 @@ jobs:
               exit 1
             fi
           fi
-          changelog="fastlane/metadata/android/en-US/changelogs/$code.txt"
-          if [[ ! -s "$changelog" ]]; then
-            echo "::error::No changelog $changelog"
+          if ! notes="$(python3 application/scripts/store-notes.py --check 2>&1)"; then
+            echo "::error::Store notes not ready: ${notes//$'\n'/; }"
             exit 1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"

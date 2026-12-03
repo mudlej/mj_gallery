@@ -111,6 +111,10 @@ sign-release keystore *args:
 publish-release tag keystore *args:
     @just --justfile "{{ application_justfile }}" publish-release "$@"
 
+# After writing a release's store notes: copies them to the ABI APK codes F-Droid and IzzyOnDroid read; --check only checks.
+store-notes *args:
+    @just --justfile "{{ application_justfile }}" store-notes {{ args }}
+
 # After changing the release control tests: regenerate the members the release APK keeps for them.
 release-control-rules:
     @just --justfile "{{ application_justfile }}" release-control-rules
