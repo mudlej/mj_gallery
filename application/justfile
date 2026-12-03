@@ -25,7 +25,7 @@ setup: environment
     @"{{ gradlew }}" -p "{{ root }}" help --stacktrace
     @python3 "{{ root }}/scripts/check-supply-chain-policy.py" --bootstrap
 
-# Build debug [scope], or the complete unsigned universal release app; release all also builds one APK per ABI. Mode is required.
+# Build debug [scope], or the complete unsigned universal release app; release all also builds one APK per ABI and the Play bundle. Mode is required.
 [positional-arguments]
 build mode *args:
     @bash "{{ root }}/../harness/scripts/run-gradle-command.sh" build "$@"
@@ -53,6 +53,10 @@ size-check *args:
 # Exercise the standalone Kotlin source-size checker.
 size-check-test:
     @python3 "{{ root }}/scripts/test-kotlin-size.py"
+
+# Exercise the release scripts: version tag, store notes, staging, bundle order and signing checks.
+release-scripts-test:
+    @python3 "{{ root }}/scripts/test-release-scripts.py"
 
 # Debug instrumentation: <serial> <scope> [exact-class-or-Class#method].
 [positional-arguments]
@@ -171,6 +175,11 @@ sign-release keystore *args:
 [positional-arguments]
 publish-release tag keystore *args:
     @python3 "{{ root }}/scripts/publish-release.py" "$1" --keystore "${@:2}"
+
+# After writing a release's store notes: copies them to the ABI APK codes F-Droid and IzzyOnDroid read; --check only checks.
+[positional-arguments]
+store-notes *args:
+    @python3 "{{ root }}/scripts/store-notes.py" "$@"
 
 # After changing the release control tests: regenerate the members the release APK keeps for them.
 release-control-rules:

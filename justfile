@@ -18,7 +18,7 @@ record-toolchain:
 setup:
     @just --justfile "{{ application_justfile }}" setup
 
-# Build debug [scope], or the complete unsigned universal release app; release all also builds one APK per ABI. Mode is required.
+# Build debug [scope], or the complete unsigned universal release app; release all also builds one APK per ABI and the Play bundle. Mode is required.
 [positional-arguments]
 build mode *args:
     @just --justfile "{{ application_justfile }}" build "$@"
@@ -47,6 +47,11 @@ size-check *args:
 size-check-test:
     @just --justfile "{{ application_justfile }}" size-check-test
 
+# Exercise the release scripts and the build, check, lint and test commands.
+scripts-test:
+    @just --justfile "{{ application_justfile }}" release-scripts-test
+    @python3 "{{ root }}/harness/scripts/test-gradle-commands.py"
+
 # Debug instrumentation: <serial> <scope> [exact-class-or-Class#method].
 [positional-arguments]
 test-device *args:
@@ -63,10 +68,11 @@ screenshots serial *options:
 screenshots-library out *options:
     @python3 "{{ root }}/harness/scripts/screenshots/library.py" --out "$@"
 
-# To refresh the store listing images: puts the store screenshots under a headline, writes the PNG files Play and F-Droid show to fastlane/metadata/android/en-US/images/phoneScreenshots/.
+# To refresh the store listing images: puts the store screenshots under a headline, writes the PNG files Play and F-Droid show to fastlane/metadata/android/en-US/images/phoneScreenshots/, and the feature graphic next to them.
 [positional-arguments]
 screenshots-store *options:
     @python3 "{{ root }}/harness/scripts/screenshots/store.py" "$@"
+    @python3 "{{ root }}/harness/scripts/screenshots/feature.py" "$@"
 
 clean:
     @just --justfile "{{ application_justfile }}" clean
@@ -110,6 +116,11 @@ sign-release keystore *args:
 [positional-arguments]
 publish-release tag keystore *args:
     @just --justfile "{{ application_justfile }}" publish-release "$@"
+
+# After writing a release's store notes: copies them to the ABI APK codes F-Droid and IzzyOnDroid read; --check only checks.
+[positional-arguments]
+store-notes *args:
+    @just --justfile "{{ application_justfile }}" store-notes "$@"
 
 # After changing the release control tests: regenerate the members the release APK keeps for them.
 release-control-rules:

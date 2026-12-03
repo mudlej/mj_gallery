@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import io
 from pathlib import Path
 import tempfile
@@ -271,7 +272,7 @@ project(":benchmark").projectDir = file("src/benchmark")
         self.assertNotIn("300", stderr)
         self.assertNotIn("warning", stderr.lower())
 
-    def test_discovery_read_and_decode_errors_fail_closed(self) -> None:
+    def test_decode_errors_fail_closed(self) -> None:
         self.source("src/app/src/main/kotlin/InvalidUtf8.kt", b"\xff\n")
         status, stdout, stderr = self.run_check()
         self.assertEqual(2, status, stdout + stderr)
@@ -279,7 +280,8 @@ project(":benchmark").projectDir = file("src/benchmark")
         self.assertIn("could not decode", stderr)
         self.assertNotIn("passed", stderr)
 
-        (self.application / "src/app/src/main/kotlin/InvalidUtf8.kt").unlink()
+    @unittest.skipIf(os.geteuid() == 0, "root reads files and folders whatever their mode")
+    def test_discovery_and_read_errors_fail_closed(self) -> None:
         unreadable = self.source("src/app/src/main/kotlin/Unreadable.kt", b"line\n")
         unreadable.chmod(0)
         self.addCleanup(lambda: unreadable.chmod(0o600))

@@ -202,6 +202,27 @@ os.execv(sys.executable, [sys.executable, str(implementation), *sys.argv[1:]])
     def test_build_release_defaults_to_app(self):
         self.assert_cases([(["build", "release"], [":app:assembleRelease"])])
 
+    def test_build_release_all_builds_abi_apks_then_the_universal_apk_and_bundle(self):
+        outputs = self.application / "src/app/build/outputs"
+        for frontend in FRONTENDS:
+            with self.subTest(frontend=frontend):
+                for abi in ("armeabi-v7a", "arm64-v8a", "x86", "x86_64"):
+                    apk = outputs / f"apk/release/app-{abi}-release-unsigned.apk"
+                    apk.parent.mkdir(parents=True, exist_ok=True)
+                    apk.write_bytes(abi.encode())
+                result, events = self.invoke(frontend, ["build", "release", "all"])
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                gradle = [event["argv"] for event in events if event["program"] == "gradle"]
+                self.assertEqual(2, len(gradle))
+                self.assertIn("-PmjAbiApks", gradle[0])
+                self.assertEqual([":app:assembleRelease"], [argument for argument in gradle[0] if argument.startswith(":")])
+                self.assertNotIn("-PmjAbiApks", gradle[1])
+                self.assertEqual([":app:assembleRelease", ":app:bundleRelease"],
+                                 [argument for argument in gradle[1] if argument.startswith(":")])
+                self.assertEqual(["app-arm64-v8a-release-unsigned.apk", "app-armeabi-v7a-release-unsigned.apk",
+                                  "app-x86-release-unsigned.apk", "app-x86_64-release-unsigned.apk"],
+                                 sorted(path.name for path in (outputs / "apk/release-abi").iterdir()))
+
     def test_build_debug_accepts_exact_module_paths(self):
         self.assert_cases([
             (["build", "debug", ":app"], [":app:assembleDebug"]),

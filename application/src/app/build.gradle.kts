@@ -14,7 +14,10 @@ val debugVersionCode = providers.gradleProperty("mjDebugVersionCode")
     .orElse(1)
 
 val releaseAbis = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
-val abiApks = providers.gradleProperty("mjAbiApks").isPresent
+val onlyAbi = providers.gradleProperty("mjAbi").orNull?.also { abi ->
+    require(abi in releaseAbis) { "mjAbi must be one of $releaseAbis" }
+}
+val abiApks = providers.gradleProperty("mjAbiApks").isPresent || onlyAbi != null
 
 android {
     namespace = "com.mudlej.mjgallery"
@@ -50,9 +53,13 @@ android {
         abi {
             isEnable = abiApks
             reset()
-            include(*releaseAbis.toTypedArray())
+            include(*(onlyAbi?.let(::listOf) ?: releaseAbis).toTypedArray())
             isUniversalApk = false
         }
+    }
+
+    dependenciesInfo {
+        includeInApk = false
     }
 
     buildFeatures {
