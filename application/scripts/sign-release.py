@@ -7,6 +7,7 @@ import hashlib
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import zipfile
@@ -116,6 +117,25 @@ def contents(apk: Path) -> tuple[dict[str, str], set[str]]:
     return shared, abis
 
 
+def central_directory(data: bytes) -> tuple[int, bytes]:
+    end = data.rfind(b"PK\x05\x06")
+    size, start = struct.unpack("<II", data[end + 12:end + 20])
+    return start, data[start:start + size]
+
+
+def only_signature_added(unsigned: Path, signed: Path) -> bool:
+    plain, sealed = unsigned.read_bytes(), signed.read_bytes()
+    plain_start, plain_directory = central_directory(plain)
+    sealed_start, sealed_directory = central_directory(sealed)
+    if sealed[sealed_start - 16:sealed_start] != b"APK Sig Block 42":
+        return False
+    with zipfile.ZipFile(unsigned) as before, zipfile.ZipFile(signed) as after:
+        names, signed_names = before.namelist(), after.namelist()
+    added = signed_names[len(names):]
+    return (sealed[:plain_start] == plain[:plain_start] and sealed_directory.startswith(plain_directory)
+            and signed_names[:len(names)] == names and all(name.startswith("META-INF/") for name in added))
+
+
 def check_bundle() -> None:
     with zipfile.ZipFile(UNIVERSAL_APK) as archive:
         dex = {entry.filename: hashlib.sha256(archive.read(entry)).hexdigest() for entry in archive.infolist()
@@ -200,7 +220,8 @@ def sign(tools: Path, keystore: Path, alias: str | None, password: str, expected
         for variant, source, version_code in chosen:
             run([str(tools / "zipalign"), "-c", "-P", "16", "4", str(source)])
             command = [str(tools / "apksigner"), "sign", "--ks", str(keystore), "--ks-pass", "stdin",
-                       "--v4-signing-enabled", "false", "--out", str(temporaries[variant])]
+                       "--v4-signing-enabled", "false", "--alignment-preserved", "true",
+                       "--out", str(temporaries[variant])]
             if alias:
                 command += ["--ks-key-alias", alias]
             run(command + [str(source)], stdin=password + "\n")
@@ -211,6 +232,9 @@ def sign(tools: Path, keystore: Path, alias: str | None, password: str, expected
                 raise SigningError("the signed APKs carry different certificates")
             digest = signer
             run([str(tools / "zipalign"), "-c", "-P", "16", "4", str(temporaries[variant])])
+            if not only_signature_added(source, temporaries[variant]):
+                raise SigningError(f"signing changed the {variant} APK's entries, so F-Droid could not copy its "
+                                   "signature")
             if badging(tools, temporaries[variant]) != (version_name, version_code):
                 raise SigningError(f"the signed {variant} APK's version differs from the unsigned one")
         if bundle and sign_bundle(keystore, alias, password, bundle_temporary) != digest:
