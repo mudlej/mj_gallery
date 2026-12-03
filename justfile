@@ -63,10 +63,11 @@ screenshots serial *options:
 screenshots-library out *options:
     @python3 "{{ root }}/harness/scripts/screenshots/library.py" --out "$@"
 
-# To refresh the store listing images: puts the store screenshots under a headline, writes the PNG files Play and F-Droid show to fastlane/metadata/android/en-US/images/phoneScreenshots/.
+# To refresh the store listing images: puts the store screenshots under a headline, writes the PNG files Play and F-Droid show to fastlane/metadata/android/en-US/images/phoneScreenshots/, and the feature graphic next to them.
 [positional-arguments]
 screenshots-store *options:
     @python3 "{{ root }}/harness/scripts/screenshots/store.py" "$@"
+    @python3 "{{ root }}/harness/scripts/screenshots/feature.py"
 
 clean:
     @just --justfile "{{ application_justfile }}" clean
