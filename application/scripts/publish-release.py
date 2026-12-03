@@ -24,9 +24,9 @@ def parser() -> argparse.ArgumentParser:
         prog="publish-release.py",
         description="Publish the draft GitHub release that the Release workflow made for a tag. The tag is checked "
                     "out in a temporary worktree and built there with `just build release all`; its unsigned APKs "
-                    "must be byte-identical to the ones CI attached to the draft. They are then signed here with the "
-                    "release keystore, uploaded in place of the unsigned ones, and the draft is published after a "
-                    "last question. The signed APKs stay in signed/.",
+                    "and Play bundle must be byte-identical to the ones CI attached to the draft. They are then "
+                    "signed here with the release keystore, the APKs are uploaded in place of the unsigned files, "
+                    "and the draft is published after a last question. The signed APKs and bundle stay in signed/.",
         epilog="Exit status: 0 published, 1 a check or step failed, 2 usage.",
     )
     result.add_argument("tag", help="release tag, for example v1.0.0")
@@ -84,6 +84,7 @@ def built_apks(worktree: Path, version: str) -> dict[str, Path]:
     apks = {f"MJ-Gallery-v{version}-universal-unsigned.apk": outputs / "release/app-release-unsigned.apk"}
     for abi in ABIS:
         apks[f"MJ-Gallery-v{version}-{abi}-unsigned.apk"] = outputs / f"release-abi/app-{abi}-release-unsigned.apk"
+    apks[f"MJ-Gallery-v{version}-unsigned.aab"] = outputs.parent / "bundle/release/app-release.aab"
     missing = [path for path in apks.values() if not path.is_file()]
     if missing:
         raise PublishError(f"the tag's build made no {missing[0]}")
@@ -95,7 +96,7 @@ def compare(tag: str, apks: dict[str, Path], assets: list[str]) -> None:
     if absent:
         raise PublishError(f"the draft has no {absent[0]}")
     with tempfile.TemporaryDirectory() as directory:
-        run(["gh", "release", "download", tag, "--dir", directory, "--pattern", "*-unsigned.apk"])
+        run(["gh", "release", "download", tag, "--dir", directory, "--pattern", "*-unsigned.*"])
         for name, local in apks.items():
             ours, theirs = sha256(local), sha256(Path(directory) / name)
             if ours != theirs:
@@ -125,6 +126,7 @@ def publish(tag: str, version: str, assets: list[str]) -> None:
             run(["gh", "release", "delete-asset", tag, name, "--yes"])
     run(["gh", "release", "edit", tag, "--draft=false"])
     print(run(["gh", "release", "view", tag, "--json", "url", "--jq", ".url"]).strip())
+    print(f"The Play bundle is {signed_directory / f'MJ-Gallery-v{version}.aab'}")
 
 
 def main(argv: list[str] | None = None) -> int:

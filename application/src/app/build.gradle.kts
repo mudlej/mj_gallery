@@ -55,6 +55,10 @@ android {
         }
     }
 
+    dependenciesInfo {
+        includeInApk = false
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

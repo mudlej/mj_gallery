@@ -6,6 +6,7 @@ import getpass
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -16,6 +17,8 @@ REPOSITORY_ROOT = APPLICATION_ROOT.parent
 APK_OUTPUTS = APPLICATION_ROOT / "src/app/build/outputs/apk"
 UNIVERSAL_APK = APK_OUTPUTS / "release/app-release-unsigned.apk"
 ABI_DIRECTORY = APK_OUTPUTS / "release-abi"
+BUNDLE = APPLICATION_ROOT / "src/app/build/outputs/bundle/release/app-release.aab"
+PASSWORD_VARIABLE = "MJ_GALLERY_KEYSTORE_PASSWORD"
 ABI_OFFSETS = {"armeabi-v7a": 1, "arm64-v8a": 2, "x86": 3, "x86_64": 4}
 DEFAULT_OUT_DIRECTORY = REPOSITORY_ROOT / "signed"
 BUILD_TOOLS_VERSION = "36.0.0"
@@ -29,12 +32,12 @@ class SigningError(RuntimeError):
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(
         prog="sign-release.py",
-        description="Sign the unsigned universal release APK from `just build release`, and the four ABI APKs when "
-                    "`just build release all` made them, with the release keystore. Every signed APK is verified "
-                    "for its certificate, version and 16 KiB alignment, and the ABI APKs must carry the universal "
-                    "APK's exact code and resources. Writes MJ-Gallery-v<version>-<variant>.apk and one SHA-256 "
-                    "list. The keystore password is asked for once and never stored. Signed APKs of an existing "
-                    "version are never replaced.",
+        description="Sign the unsigned universal release APK from `just build release`, and the four ABI APKs and "
+                    "the Play bundle when `just build release all` made them, with the release keystore. Every "
+                    "signed APK is verified for its certificate, version and 16 KiB alignment, and the ABI APKs and "
+                    "the bundle must carry the universal APK's exact code. Writes MJ-Gallery-v<version>-<variant>.apk, "
+                    "one SHA-256 list of the APKs, and MJ-Gallery-v<version>.aab for Play. The keystore password is "
+                    "asked for once and never stored. Signed files of an existing version are never replaced.",
         epilog="Exit status: 0 signed and verified, 1 signing or verification problem, 2 usage.",
     )
     result.add_argument("--keystore", required=True, type=Path, metavar="PATH", help="release keystore")
@@ -57,8 +60,19 @@ def build_tools() -> Path:
     return tools
 
 
-def run(command: list[str], stdin: str | None = None) -> str:
-    result = subprocess.run(command, input=stdin, text=True, capture_output=True)
+def jdk_tool(name: str) -> str:
+    home = os.environ.get("JAVA_HOME")
+    found = Path(home) / "bin" / name if home else None
+    if found is not None and found.is_file():
+        return str(found)
+    path = shutil.which(name)
+    if path is None:
+        raise SigningError(f"no {name}; install a full JDK or set JAVA_HOME")
+    return path
+
+
+def run(command: list[str], stdin: str | None = None, environment: dict | None = None) -> str:
+    result = subprocess.run(command, input=stdin, text=True, capture_output=True, env=environment)
     if result.returncode != 0:
         lines = [line for line in (result.stderr or result.stdout).strip().splitlines() if not line.startswith("\t")]
         raise SigningError(f"{Path(command[0]).name} failed: {' '.join(lines[:3])}")
@@ -102,6 +116,45 @@ def contents(apk: Path) -> tuple[dict[str, str], set[str]]:
     return shared, abis
 
 
+def check_bundle() -> None:
+    with zipfile.ZipFile(UNIVERSAL_APK) as archive:
+        dex = {entry.filename: hashlib.sha256(archive.read(entry)).hexdigest() for entry in archive.infolist()
+               if re.fullmatch(r"classes\d*\.dex", entry.filename)}
+    with zipfile.ZipFile(BUNDLE) as archive:
+        names = archive.namelist()
+        bundled = {name.removeprefix("base/dex/"): hashlib.sha256(archive.read(name)).hexdigest()
+                   for name in names if re.fullmatch(r"base/dex/classes\d*\.dex", name)}
+        abis = {name.split("/")[2] for name in names if name.startswith("base/lib/")}
+    if not dex or bundled != dex:
+        raise SigningError(f"{BUNDLE.name} does not carry the universal APK's code, run just build release all")
+    if abis != set(ABI_OFFSETS):
+        raise SigningError(f"{BUNDLE.name} holds {sorted(abis)}, not all four ABIs")
+
+
+def key_alias(keystore: Path, alias: str | None, environment: dict) -> str:
+    if alias:
+        return alias
+    output = run([jdk_tool("keytool"), "-list", "-keystore", str(keystore), "-storepass:env", PASSWORD_VARIABLE],
+                 environment=environment)
+    aliases = [line.split(",")[0] for line in output.splitlines() if "PrivateKeyEntry" in line]
+    if len(aliases) != 1:
+        raise SigningError(f"the keystore holds {len(aliases)} keys, choose one with --alias")
+    return aliases[0]
+
+
+def sign_bundle(keystore: Path, alias: str | None, password: str, target: Path) -> str:
+    environment = {**os.environ, PASSWORD_VARIABLE: password}
+    run([jdk_tool("jarsigner"), "-keystore", str(keystore), "-storepass:env", PASSWORD_VARIABLE,
+         "-signedjar", str(target), str(BUNDLE), key_alias(keystore, alias, environment)], environment=environment)
+    if "jar verified." not in run([jdk_tool("jarsigner"), "-verify", str(target)]):
+        raise SigningError("jarsigner could not verify the signed bundle")
+    output = run([jdk_tool("keytool"), "-printcert", "-jarfile", str(target)])
+    digests = re.findall(r"SHA256: ([0-9A-F:]{95})", output)
+    if len(set(digests)) != 1:
+        raise SigningError(f"expected one signer on the bundle, found {len(set(digests))}")
+    return digests[0].replace(":", "").lower()
+
+
 def inputs(tools: Path) -> tuple[str, list[tuple[str, Path, int]]]:
     if not UNIVERSAL_APK.is_file():
         raise SigningError(f"no {UNIVERSAL_APK.relative_to(REPOSITORY_ROOT)}, run just build release first")
@@ -122,6 +175,10 @@ def inputs(tools: Path) -> tuple[str, list[tuple[str, Path, int]]]:
         if abis != {abi} or shared != universal_shared:
             raise SigningError(f"{path.name} does not match the universal APK, run just build release all")
         chosen.append((abi, path, expected[1]))
+    if present:
+        if not BUNDLE.is_file():
+            raise SigningError(f"no {BUNDLE.relative_to(REPOSITORY_ROOT)}, run just build release all")
+        check_bundle()
     return version_name, chosen
 
 
@@ -130,7 +187,9 @@ def sign(tools: Path, keystore: Path, alias: str | None, password: str, expected
     version_name, chosen = inputs(tools)
     finals = {variant: out / f"MJ-Gallery-v{version_name}-{variant}.apk" for variant, _, _ in chosen}
     sums = out / f"MJ-Gallery-v{version_name}-SHA256SUMS.txt"
-    existing = [path for path in [*finals.values(), sums] if path.exists()]
+    bundle = out / f"MJ-Gallery-v{version_name}.aab" if len(chosen) > 1 else None
+    bundle_temporary = out / f".{bundle.stem}.unverified.aab" if bundle else None
+    existing = [path for path in [*finals.values(), sums, bundle] if path is not None and path.exists()]
     if existing:
         raise SigningError(f"{existing[0]} already exists; a published version is never re-signed, so delete it "
                            "yourself only if it was never published")
@@ -154,14 +213,19 @@ def sign(tools: Path, keystore: Path, alias: str | None, password: str, expected
             run([str(tools / "zipalign"), "-c", "-P", "16", "4", str(temporaries[variant])])
             if badging(tools, temporaries[variant]) != (version_name, version_code):
                 raise SigningError(f"the signed {variant} APK's version differs from the unsigned one")
+        if bundle and sign_bundle(keystore, alias, password, bundle_temporary) != digest:
+            raise SigningError("the signed bundle's certificate differs from the APKs'")
         for variant, temporary in temporaries.items():
             temporary.replace(finals[variant])
+        if bundle:
+            bundle_temporary.replace(bundle)
     finally:
-        for temporary in temporaries.values():
-            temporary.unlink(missing_ok=True)
+        for temporary in [*temporaries.values(), bundle_temporary]:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
     signed = [(path, sha256(path)) for path in finals.values()]
     sums.write_text("".join(f"{checksum}  {path.name}\n" for path, checksum in signed), encoding="utf-8")
-    return signed, digest
+    return signed + ([(bundle, sha256(bundle))] if bundle else []), digest
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -22,6 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
       - name: The tag matches the app version and has a changelog
         id: version
         env:
@@ -33,6 +34,18 @@ jobs:
           if [[ "$TAG" != "v$version" ]]; then
             echo "::error::Tag $TAG does not match version $version"
             exit 1
+          fi
+          if (( code % 10 != 0 )); then
+            echo "::error::Version code $code is not a multiple of 10"
+            exit 1
+          fi
+          previous="$(git tag --list 'v*' --sort=-v:refname --merged HEAD | grep -vx "$TAG" | head -n 1 || true)"
+          if [[ -n "$previous" ]]; then
+            before="$(git show "$previous:$gradle" | sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p')"
+            if (( code <= before )); then
+              echo "::error::Version code $code is not above $before of $previous"
+              exit 1
+            fi
           fi
           changelog="fastlane/metadata/android/en-US/changelogs/$code.txt"
           if [[ ! -s "$changelog" ]]; then
@@ -68,6 +81,6 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           code="$(sed -n 's/^ *versionCode = \([0-9]*\)$/\1/p' application/src/app/build.gradle.kts)"
-          gh release create "$TAG" dist/*.apk dist/SHA256SUMS-unsigned.txt \
+          gh release create "$TAG" dist/*.apk dist/*.aab dist/SHA256SUMS-unsigned.txt \
             --draft --verify-tag --title "MJ Gallery $VERSION" \
             --notes-file "fastlane/metadata/android/en-US/changelogs/$code.txt"
