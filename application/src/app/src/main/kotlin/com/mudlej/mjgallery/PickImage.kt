@@ -17,3 +17,30 @@ class PickImage : ActivityResultContract<Unit, Uri?>() {
 internal fun <T> pickedImage(resultCode: Int, data: T?): T? = data.takeIf { resultCode == Activity.RESULT_OK }
 
 internal fun MediaTile.pickableImage(): Boolean = key.kind == MediaKind.IMAGE
+
+data class PickRequest(val external: Boolean, val images: Boolean, val videos: Boolean, val multiple: Boolean, val mimes: List<String>) {
+    fun accepts(tile: MediaTile): Boolean {
+        val kindOk = if (tile.key.kind == MediaKind.IMAGE) images else videos
+        return kindOk && (mimes.isEmpty() || mimes.any { mimeMatches(it, tile.mimeType) })
+    }
+    companion object {
+        val INTERNAL = PickRequest(external = false, images = true, videos = false, multiple = false, mimes = emptyList())
+        fun of(action: String?, type: String?, extraMimes: Array<String>?, allowMultiple: Boolean): PickRequest {
+            if (action != Intent.ACTION_GET_CONTENT && action != Intent.ACTION_PICK) return INTERNAL
+            val wanted = (extraMimes?.takeIf { it.isNotEmpty() }?.toList() ?: listOfNotNull(type)).map { it.lowercase().trim() }
+                .filter { it.isNotEmpty() }
+                .map { when (it) { "vnd.android.cursor.dir/image" -> "image/*"; "vnd.android.cursor.dir/video" -> "video/*"; else -> it } }
+            val any = wanted.isEmpty() || wanted.any { it == "*/*" }
+            val images = any || wanted.any { it.startsWith("image/") }
+            val videos = any || wanted.any { it.startsWith("video/") }
+            val exact = if (any) emptyList() else wanted.filter { it.startsWith("image/") || it.startsWith("video/") }
+            return PickRequest(true, images, videos, allowMultiple, exact)
+        }
+    }
+}
+
+internal fun mimeMatches(pattern: String, mime: String): Boolean {
+    val p = pattern.lowercase()
+    val m = mime.lowercase()
+    return p == "*/*" || p == m || (p.endsWith("/*") && m.startsWith(p.dropLast(1)))
+}

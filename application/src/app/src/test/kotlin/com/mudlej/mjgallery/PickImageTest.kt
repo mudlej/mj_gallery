@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery
 
 import android.app.Activity
+import android.content.Intent
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
@@ -26,5 +27,43 @@ class PickImageTest {
         assertTrue(tile(MediaKind.IMAGE, "image/gif").pickableImage())
         assertTrue(tile(MediaKind.IMAGE, "image/webp").pickableImage())
         assertFalse(tile(MediaKind.VIDEO, "video/mp4").pickableImage())
+    }
+
+    @Test fun `the app's own picker takes still and animated images only`() {
+        assertEquals(PickRequest.INTERNAL, PickRequest.of(null, null, null, false))
+        assertTrue(PickRequest.INTERNAL.accepts(tile(MediaKind.IMAGE, "image/jpeg")))
+        assertTrue(PickRequest.INTERNAL.accepts(tile(MediaKind.IMAGE, "image/gif")))
+        assertFalse(PickRequest.INTERNAL.accepts(tile(MediaKind.VIDEO, "video/mp4")))
+    }
+
+    @Test fun `another app can ask for images, videos or both`() {
+        val images = PickRequest.of(Intent.ACTION_GET_CONTENT, "image/*", null, false)
+        assertTrue(images.accepts(tile(MediaKind.IMAGE, "image/png")))
+        assertFalse(images.accepts(tile(MediaKind.VIDEO, "video/mp4")))
+
+        val videos = PickRequest.of(Intent.ACTION_GET_CONTENT, "video/*", null, false)
+        assertTrue(videos.accepts(tile(MediaKind.VIDEO, "video/mp4")))
+        assertFalse(videos.accepts(tile(MediaKind.IMAGE, "image/png")))
+
+        val both = PickRequest.of(Intent.ACTION_GET_CONTENT, "*/*", null, false)
+        assertTrue(both.accepts(tile(MediaKind.IMAGE, "image/png")))
+        assertTrue(both.accepts(tile(MediaKind.VIDEO, "video/mp4")))
+
+        val picked = PickRequest.of(Intent.ACTION_PICK, "vnd.android.cursor.dir/image", null, false)
+        assertTrue(picked.accepts(tile(MediaKind.IMAGE, "image/jpeg")))
+        assertFalse(picked.accepts(tile(MediaKind.VIDEO, "video/mp4")))
+
+        val mixed = PickRequest.of(Intent.ACTION_GET_CONTENT, "*/*", arrayOf("image/jpeg", "video/mp4"), true)
+        assertTrue(mixed.accepts(tile(MediaKind.IMAGE, "image/jpeg")))
+        assertTrue(mixed.accepts(tile(MediaKind.VIDEO, "video/mp4")))
+        assertFalse(mixed.accepts(tile(MediaKind.IMAGE, "image/png")))
+        assertTrue(mixed.multiple)
+        assertTrue(mixed.external)
+    }
+
+    @Test fun `mime patterns match by type and wildcard`() {
+        assertTrue(mimeMatches("image/*", "image/HEIC"))
+        assertFalse(mimeMatches("image/jpeg", "image/png"))
+        assertTrue(mimeMatches("*/*", "video/mp4"))
     }
 }

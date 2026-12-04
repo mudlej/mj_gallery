@@ -13,6 +13,7 @@ enum class MediaPath(val kind: MediaKind?) { IMAGES(MediaKind.IMAGE), VIDEO(Medi
 
 sealed interface EditUriTarget {
     data class Media(val volume: String, val path: MediaPath, val id: Long) : EditUriTarget
+    data class File(val path: String) : EditUriTarget
     data object Document : EditUriTarget
     data object Foreign : EditUriTarget
     data class Refused(val reason: ExternalEditRefusal) : EditUriTarget
@@ -46,6 +47,12 @@ data class EditAccess(val managementMissing: Boolean, val images: MediaGrant, va
 
 data class LocatedMedia(val volume: String, val kind: MediaKind?)
 
+sealed interface FileLookup {
+    data class Indexed(val uri: EditUri) : FileLookup
+    data object Unindexed : FileLookup
+    data object Outside : FileLookup
+}
+
 sealed interface EditRow {
     data class Found(val tile: MediaTile, val active: Boolean) : EditRow
     data object Missing : EditRow
@@ -55,6 +62,7 @@ sealed interface EditRow {
 interface ExternalEditSource {
     suspend fun access(): EditAccess
     suspend fun documentMediaUri(): EditUri?
+    suspend fun fileMediaUri(path: String): FileLookup
     suspend fun volumes(): Set<String>
     suspend fun locate(volume: String, path: MediaPath, id: Long): LocatedMedia?
     suspend fun row(key: MediaKey): EditRow
@@ -69,6 +77,15 @@ private val DIGITS = Regex("[0-9]{1,18}")
 fun ownEditAuthorities(applicationId: String) = setOf("$applicationId.diagnostics", "$applicationId.privateshare")
 
 fun classifyEditUri(uri: EditUri, ownAuthorities: Set<String>): EditUriTarget {
+    if (uri.scheme == "file") {
+        val authority = uri.authority
+        if (authority != null && authority.isNotBlank()) return EditUriTarget.Refused(ExternalEditRefusal.UNSUPPORTED)
+        val segments = uri.segments
+        if (segments.isEmpty() || segments.any { it == "." || it == ".." }) return EditUriTarget.Refused(ExternalEditRefusal.UNSUPPORTED)
+        val first = segments.first()
+        if (first != "storage" && first != "sdcard") return EditUriTarget.Refused(ExternalEditRefusal.UNSUPPORTED)
+        return EditUriTarget.File("/" + segments.joinToString("/"))
+    }
     if (uri.scheme != "content") return EditUriTarget.Refused(ExternalEditRefusal.UNSUPPORTED)
     val authority = uri.authority?.takeIf { it.isNotBlank() } ?: return EditUriTarget.Refused(ExternalEditRefusal.UNSUPPORTED)
     if ('@' in authority || ownAuthorities.any { it.equals(authority, ignoreCase = true) }) {
@@ -129,6 +146,14 @@ class ExternalEditResolver(
             return refused(ExternalEditRefusal.NEEDS_ACCESS)
         }
         if (target == EditUriTarget.Foreign) return ExternalEditOutcome.Foreign
+        if (target is EditUriTarget.File) {
+            target = when (val file = source.fileMediaUri(target.path)) {
+                is FileLookup.Indexed -> classifyEditUri(file.uri, ownAuthorities)
+                FileLookup.Unindexed -> return ExternalEditOutcome.Foreign
+                FileLookup.Outside -> return refused(ExternalEditRefusal.UNSUPPORTED)
+            }
+            if (target is EditUriTarget.Refused) return refused(target.reason)
+        }
         if (target == EditUriTarget.Document) {
             target = source.documentMediaUri()?.let { classifyEditUri(it, ownAuthorities) } ?: EditUriTarget.Document
             if (target is EditUriTarget.Refused) return refused(target.reason)
