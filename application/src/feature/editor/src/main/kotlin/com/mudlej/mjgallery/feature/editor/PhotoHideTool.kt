@@ -112,6 +112,7 @@ internal class HideActions(private val model: EditorViewModel) {
     fun brush(id: Long, points: List<ImagePoint>, spacing: Float, choice: HideChoice, onDone: () -> Unit = {}) {
         val thinned = HideAreas.thinned(points, spacing).take(StrokePoints.MAX_POINTS)
         val (area, bytes) = HideAreas.brushed(id, thinned, choice.style, choice.strength, choice.color.argb, choice.brush.width) ?: run {
+            pending -= id
             model.finishChange()
             return onDone()
         }
@@ -137,6 +138,12 @@ internal class HideActions(private val model: EditorViewModel) {
     }
 
     fun nextId(): Long? = recipe?.let(::freeId)
+
+    fun reserveId(): Long? = nextId()?.also { pending += it }
+
+    fun release(id: Long) {
+        pending -= id
+    }
 
     private fun freeId(recipe: EditRecipe): Long = maxOf(HideAreas.nextId(recipe), (pending.maxOrNull() ?: 0L) + 1)
 

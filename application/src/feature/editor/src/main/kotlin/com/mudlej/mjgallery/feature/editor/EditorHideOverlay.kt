@@ -114,7 +114,7 @@ internal fun HideOverlay(state: EditorState, display: PixelSize, crop: EditCrop,
             }
             if (currentEvent.changes.count { it.pressed } > 1) return@awaitEachGesture
             if (target == null && brush) {
-                val id = current.actions.nextId() ?: return@awaitEachGesture
+                val id = current.actions.reserveId() ?: return@awaitEachGesture
                 val choice = current.choice
                 val shownSize = EditGeometry.displaySize(upright.width, upright.height, shown.orientation)
                 val radius = choice.brush.width * minOf(upright.width, upright.height) / 2
@@ -140,8 +140,10 @@ internal fun HideOverlay(state: EditorState, display: PixelSize, crop: EditCrop,
                         add(change.position)
                     }
                 } finally {
-                    if (points.isEmpty()) live = null
-                    else current.actions.brush(id, points.toList(), spacing, choice) { stroke.landed = true }
+                    if (points.isEmpty()) {
+                        live = null
+                        current.actions.release(id)
+                    } else current.actions.brush(id, points.toList(), spacing, choice) { stroke.landed = true }
                 }
                 return@awaitEachGesture
             }

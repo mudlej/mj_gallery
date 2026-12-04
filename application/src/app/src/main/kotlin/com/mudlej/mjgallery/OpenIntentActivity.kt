@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import android.widget.Toast
@@ -39,19 +40,21 @@ class OpenIntentActivity : AppCompatActivity() {
         if (closedForShareLock(shareLock)) return
         val uri = intent.data ?: return finish()
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
-        open(uri, savedInstanceState?.getBoolean(SHOWING) == true)
+        val secure = intent.action == MediaStore.ACTION_REVIEW_SECURE
+        if (secure) setShowWhenLocked(true)
+        open(uri, secure, savedInstanceState?.getBoolean(SHOWING) == true)
     }
 
-    private fun open(uri: Uri, restored: Boolean) {
+    private fun open(uri: Uri, secure: Boolean, restored: Boolean) {
         lifecycleScope.launch {
-            when (val target = if (restored) ViewTarget.Outside else sources.view(uri)) {
+            when (val target = if (restored || secure) ViewTarget.Outside else sources.view(uri)) {
                 is ViewTarget.Library -> {
                     val membership = target.album?.let { MediaCollectionMembership.Album(it) } ?: MediaCollectionMembership.Timeline
                     val collection = MediaCollection(membership)
                     startActivity(ViewerActivity.intent(this@OpenIntentActivity, MediaViewingRequest(collection, target.tile)))
                     finish()
                 }
-                ViewTarget.Outside -> if (restored || readable(uri)) showOutside(uri) else refuse()
+                ViewTarget.Outside -> if (restored || readable(uri)) showOutside(uri, secure) else refuse()
                 ViewTarget.Refused -> refuse()
             }
         }
@@ -66,7 +69,7 @@ class OpenIntentActivity : AppCompatActivity() {
         finish()
     }
 
-    private suspend fun showOutside(uri: Uri) {
+    private suspend fun showOutside(uri: Uri, secure: Boolean) {
         showing = true
         val (mime, name) = withContext(Dispatchers.IO) {
             val mime = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
@@ -80,7 +83,8 @@ class OpenIntentActivity : AppCompatActivity() {
         }
         setContent {
             MjGalleryTheme {
-                OutsideViewerScreen(uri, mime, name, canShare = uri.scheme == ContentResolver.SCHEME_CONTENT, canEdit = mime != null,
+                OutsideViewerScreen(uri, mime, name, canShare = !secure && uri.scheme == ContentResolver.SCHEME_CONTENT,
+                    canEdit = !secure && mime != null,
                     onShare = { share(uri, mime) }, onEdit = { edit(uri, mime) }, onClose = ::finish)
             }
         }
