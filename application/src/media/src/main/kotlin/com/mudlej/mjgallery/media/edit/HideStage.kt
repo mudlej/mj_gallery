@@ -138,6 +138,13 @@ internal class HideBase(private val layout: HideLayout, private val grids: List<
             for (column in first..last) {
                 val x = frame.x(column)
                 var value = pixels[row * frame.width + column]
+                for (at in count - 1 downTo 0) {
+                    val place = places[active[at]]
+                    if (place.area.style == HideStyle.REDACT && place.contains(x, y)) {
+                        value = place.color
+                        break
+                    }
+                }
                 for (at in 0 until count) {
                     val index = active[at]
                     val place = places[index]
@@ -152,7 +159,6 @@ internal class HideBase(private val layout: HideLayout, private val grids: List<
                         sum[cell + 3] += a * (value and 0xff)
                         sum[cell + 4] += 1
                     }
-                    if (place.area.style == HideStyle.REDACT && place.contains(x, y)) value = place.color
                 }
             }
         }

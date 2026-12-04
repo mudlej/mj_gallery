@@ -19,7 +19,8 @@ internal object MarkGainMap {
     fun exact(map: GainPlane, picture: PixelSize, target: PixelSize, recipe: EditRecipe, set: MarkSet?, strokes: HideStrokes?,
         neutral: Int, warp: PictureWarp? = null): GainPlane {
         if (!local(recipe)) return map
-        val scaled = GainMapResampler.scaled(map, max(map.width, target.width), max(map.height, target.height))
+        val size = PixelSize(max(map.width, target.width), max(map.height, target.height))
+        val scaled = GainMapResampler.scaled(HideGainMap.withoutRedacted(map, picture, size, recipe, strokes, neutral), size.width, size.height)
         HideGainMap.apply(scaled, picture, recipe, strokes, neutral)
         val placed = if (warp == null) scaled
             else GainMapResampler.warped(scaled, picture.width, picture.height, EditCrop(0, 0, picture.width, picture.height), warp)

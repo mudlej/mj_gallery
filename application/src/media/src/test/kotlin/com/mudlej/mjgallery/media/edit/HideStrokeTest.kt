@@ -51,6 +51,30 @@ class HideStrokeTest {
 
     private fun whole(vararg hides: HideArea) = EditRecipe(EditCrop(0, 0, width, height), hides = hides.toList())
 
+    @Test fun `nothing under a redaction reaches the saved picture, whatever is drawn over or under it`() {
+        val box = ImageRect(60f, 40f, 200f, 150f)
+        val stacks = listOf(
+            listOf(HideArea(1, EditShape.RECTANGLE, box, HideStyle.REDACT, 0), stroke(2, HideStyle.BLUR)),
+            listOf(stroke(1, HideStyle.BLUR), HideArea(2, EditShape.RECTANGLE, box, HideStyle.REDACT, 0)),
+            listOf(stroke(1, HideStyle.PIXELATE), HideArea(2, EditShape.ELLIPSE, box, HideStyle.REDACT, 0)),
+            listOf(HideArea(1, EditShape.ELLIPSE, box, HideStyle.BLUR, 40), stroke(2, HideStyle.REDACT),
+                HideArea(3, EditShape.RECTANGLE, ImageRect(20f, 100f, 280f, 190f), HideStyle.PIXELATE, 20)),
+            listOf(HideArea(1, EditShape.RECTANGLE, box, HideStyle.BLUR, 10), HideArea(2, EditShape.ELLIPSE, box, HideStyle.REDACT, 0, 0xff336699.toInt()),
+                stroke(3, HideStyle.BLUR), stroke(4, HideStyle.REDACT, listOf(ImagePoint(30f, 30f), ImagePoint(270f, 180f)))),
+        )
+        val other = StillGoldenCases.photo(width, height, 77)
+        for (hides in stacks) for (rows in listOf(Int.MAX_VALUE, 17)) {
+            val recipe = whole(*hides.toTypedArray())
+            val secret = HideLayout(recipe.hides, picture, null, strokes(recipe)).places.filter { it.area.style == HideStyle.REDACT }
+            val changed = IntArray(width * height) { at ->
+                if (secret.any { it.inSource(at % width + 0.5, at / width + 0.5) }) other[at] else photo[at]
+            }
+            assertTrue(changed.indices.count { changed[it] != photo[it] } > 2_000)
+            assertArrayEquals(export(recipe, rows).values, StillArrays.export(changed, width, height, recipe, rows, pipeline = pipeline(recipe)).values,
+                "${hides.map { it.style }} in bands of $rows")
+        }
+    }
+
     @Test fun `a pixel belongs to a stroke when its centre is within half the brush width of the path`() {
         val area = stroke(1, HideStyle.REDACT)
         val place = HidePlace(area, picture, null, strokes(whole(area)))

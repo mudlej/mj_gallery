@@ -73,6 +73,63 @@ class HideGainMapTest {
         }
     }
 
+    private fun area(id: Long, style: HideStyle, shape: EditShape) = HideArea(id, shape, ImageRect(100f, 70f, 230f, 170f), style, 30)
+
+    private fun stacks() = listOf(
+        listOf(area(1, HideStyle.REDACT, EditShape.RECTANGLE), stroke(2, HideStyle.BLUR)),
+        listOf(stroke(1, HideStyle.BLUR), area(2, HideStyle.REDACT, EditShape.RECTANGLE)),
+        listOf(area(1, HideStyle.REDACT, EditShape.ELLIPSE), stroke(2, HideStyle.PIXELATE)),
+        listOf(stroke(1, HideStyle.REDACT), area(2, HideStyle.BLUR, EditShape.ELLIPSE)),
+        listOf(stroke(1, HideStyle.REDACT), area(2, HideStyle.PIXELATE, EditShape.RECTANGLE), box(3, HideStyle.BLUR)),
+        listOf(box(1, HideStyle.PIXELATE), area(2, HideStyle.REDACT, EditShape.ELLIPSE), stroke(3, HideStyle.BLUR), box(4, HideStyle.REDACT)),
+    )
+
+    private fun redacted(recipe: EditRecipe, strokes: HideStrokes?): BooleanArray {
+        val places = HideLayout(recipe.hides, picture, null, strokes).places.filter { it.area.style == HideStyle.REDACT }
+        return BooleanArray(width * height) { at -> places.any { it.inSource(at % width + 0.5, at / width + 0.5) } }
+    }
+
+    @Test fun `the gain under a redaction never reaches the saved map, whatever is drawn over or under it`() {
+        for (hides in stacks()) for (channels in listOf(1, 3)) {
+            val recipe = whole(*hides.toTypedArray())
+            val brushed = strokes(recipe)
+            val secret = redacted(recipe, brushed)
+            assertTrue(secret.count { it } > 2_000)
+            val first = noise(channels, 21)
+            val other = noise(channels, 22)
+            val second = GainPlane(width, height, channels, IntArray(width * height) { if (secret[it]) other.pixels[it] else first.pixels[it] })
+            HideGainMap.apply(first, picture, recipe, brushed, 9)
+            HideGainMap.apply(second, picture, recipe, brushed, 9)
+            for (at in 0 until width * height) assertEquals(first.pixels[at], second.pixels[at],
+                "${hides.map { it.style }} $channels at ${at % width}, ${at / width}")
+        }
+    }
+
+    @Test fun `a smaller gain map gives away nothing under a redaction either, not even along its edge`() {
+        val small = PixelSize(100, 75)
+        val step = width / small.width
+        for (hides in stacks()) for (channels in listOf(1, 3)) {
+            val recipe = whole(*hides.toTypedArray())
+            val brushed = strokes(recipe)
+            val secret = redacted(recipe, brushed)
+            val touched = BooleanArray(small.width * small.height) { texel ->
+                val left = texel % small.width * step
+                val top = texel / small.width * step
+                (0 until step).any { dy -> (0 until step).any { dx -> secret[(top + dy) * width + left + dx] } }
+            }
+            val first = noise(channels, 31, small.width, small.height)
+            val other = noise(channels, 32, small.width, small.height)
+            val second = GainPlane(small.width, small.height, channels,
+                IntArray(small.width * small.height) { if (touched[it]) other.pixels[it] else first.pixels[it] })
+            val kept = first.pixels.copyOf()
+            val a = MarkGainMap.exact(first, picture, picture, recipe, null, brushed, 9)
+            val b = MarkGainMap.exact(second, picture, picture, recipe, null, brushed, 9)
+            assertTrue(kept.contentEquals(first.pixels))
+            for (at in 0 until width * height) assertEquals(a.pixels[at], b.pixels[at],
+                "${hides.map { it.style }} $channels at ${at % width}, ${at / width}")
+        }
+    }
+
     @Test fun `blur smooths the gain map and pixelate makes it cells, so no detail is left under either`() {
         for (style in listOf(HideStyle.BLUR, HideStyle.PIXELATE)) {
             val recipe = whole(stroke(1, style))

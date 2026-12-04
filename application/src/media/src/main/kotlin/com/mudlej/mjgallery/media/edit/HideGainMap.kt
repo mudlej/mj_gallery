@@ -18,21 +18,25 @@ internal object HideGainMap {
         places.forEachIndexed { index, place ->
             if (place.empty) return@forEachIndexed
             val redact = place.area.style == HideStyle.REDACT
-            val grid = if (redact) null else HideGrid(place).also { grids[index] = it }
-            val sum = grid?.let { DoubleArray(it.size * FIELDS) }.also { sums[index] = it }
             each(map, place, sx, sy) { at, x, y ->
-                if (grid != null && sum != null && place.collects(x, y)) {
-                    val cell = grid.index(x, y) * FIELDS
-                    val value = if (redacted[at]) neutral else map.pixels[at]
-                    sum[cell] += ((value shr 16) and 0xff).toDouble()
-                    sum[cell + 1] += ((value shr 8) and 0xff).toDouble()
-                    sum[cell + 2] += (value and 0xff).toDouble()
-                    sum[cell + 3] += 1.0
-                }
                 if (place.inSource(x, y)) {
                     top[at] = index
                     if (redact) redacted.set(at)
                 }
+            }
+        }
+        places.forEachIndexed { index, place ->
+            if (place.empty || place.area.style == HideStyle.REDACT) return@forEachIndexed
+            val grid = HideGrid(place).also { grids[index] = it }
+            val sum = DoubleArray(grid.size * FIELDS).also { sums[index] = it }
+            each(map, place, sx, sy) { at, x, y ->
+                if (!place.collects(x, y)) return@each
+                val cell = grid.index(x, y) * FIELDS
+                val value = if (redacted[at]) neutral else map.pixels[at]
+                sum[cell] += ((value shr 16) and 0xff).toDouble()
+                sum[cell + 1] += ((value shr 8) and 0xff).toDouble()
+                sum[cell + 2] += (value and 0xff).toDouble()
+                sum[cell + 3] += 1.0
             }
         }
         val taps = DoubleArray(FIELDS)
@@ -74,6 +78,48 @@ internal object HideGainMap {
         }
     }
 
+    fun withoutRedacted(map: GainPlane, picture: PixelSize, lattice: PixelSize, recipe: EditRecipe, strokes: HideStrokes?,
+        neutral: Int): GainPlane {
+        val redacts = HideLayout(recipe.hides, picture, null, strokes).places.filter { !it.empty && it.area.style == HideStyle.REDACT }
+        if (redacts.isEmpty()) return map
+        val tx = map.width.toDouble() / picture.width
+        val ty = map.height.toDouble() / picture.height
+        val touched = java.util.BitSet(map.width * map.height)
+        for (place in redacts) {
+            val fine = place.width * place.height <= FINE_PIXELS
+            val stepX = if (fine) 1.0 else picture.width.toDouble() / lattice.width
+            val stepY = if (fine) 1.0 else picture.height.toDouble() / lattice.height
+            val spread = if (fine) 0 else 1
+            var any = false
+            var y = (floor(place.top / stepY) + 0.5) * stepY
+            while (y < place.bottom) {
+                val j = (y * ty).toInt().coerceIn(0, map.height - 1)
+                var x = (floor(place.left / stepX) + 0.5) * stepX
+                while (x < place.right) {
+                    if (place.inSource(x, y)) {
+                        val i = (x * tx).toInt().coerceIn(0, map.width - 1)
+                        for (v in max(0, j - spread)..min(map.height - 1, j + spread)) {
+                            touched.set(v * map.width + max(0, i - spread), v * map.width + min(map.width - 1, i + spread) + 1)
+                        }
+                        any = true
+                    }
+                    x += stepX
+                }
+                y += stepY
+            }
+            if (!any) for (j in (place.top * ty).toInt()..min(map.height - 1, (place.bottom * ty).toInt())) {
+                touched.set(j * map.width + (place.left * tx).toInt(), j * map.width + min(map.width - 1, (place.right * tx).toInt()) + 1)
+            }
+        }
+        val out = map.pixels.copyOf()
+        var at = touched.nextSetBit(0)
+        while (at >= 0) {
+            out[at] = neutral
+            at = touched.nextSetBit(at + 1)
+        }
+        return GainPlane(map.width, map.height, map.channels, out)
+    }
+
     private inline fun each(map: GainPlane, place: HidePlace, sx: Double, sy: Double, visit: (at: Int, x: Double, y: Double) -> Unit) {
         val left = max(0, floor(place.left / sx - 1).toInt())
         val right = min(map.width, ceil(place.right / sx + 1).toInt())
@@ -92,4 +138,5 @@ internal object HideGainMap {
     }
 
     private const val FIELDS = 4
+    private const val FINE_PIXELS = 2_000_000.0
 }
