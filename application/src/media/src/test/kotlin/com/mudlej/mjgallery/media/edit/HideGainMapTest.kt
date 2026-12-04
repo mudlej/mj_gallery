@@ -130,6 +130,31 @@ class HideGainMapTest {
         }
     }
 
+    @Test fun `a gain map finer than the picture along one side gives away nothing under a redaction`() {
+        val fine = PixelSize(width * 2, height / 2)
+        for (hides in stacks()) for (channels in listOf(1, 3)) {
+            val recipe = whole(*hides.toTypedArray())
+            val brushed = strokes(recipe)
+            val places = HideLayout(recipe.hides, picture, null, brushed).places.filter { it.area.style == HideStyle.REDACT }
+            val touched = BooleanArray(fine.width * fine.height) { texel ->
+                val x = (texel % fine.width + 0.5) / 2
+                val top = texel / fine.width * 2
+                places.any { it.inSource(x, top + 0.5) || it.inSource(x, top + 1.5) }
+            }
+            assertTrue(touched.count { it } > 1_000)
+            val first = noise(channels, 41, fine.width, fine.height)
+            val other = noise(channels, 42, fine.width, fine.height)
+            val second = GainPlane(fine.width, fine.height, channels,
+                IntArray(fine.width * fine.height) { if (touched[it]) other.pixels[it] else first.pixels[it] })
+            val a = MarkGainMap.exact(first, picture, picture, recipe, null, brushed, 9)
+            val b = MarkGainMap.exact(second, picture, picture, recipe, null, brushed, 9)
+            assertEquals(fine.width, a.width)
+            assertEquals(height, a.height)
+            for (at in a.pixels.indices) assertEquals(a.pixels[at], b.pixels[at],
+                "${hides.map { it.style }} $channels at ${at % a.width}, ${at / a.width}")
+        }
+    }
+
     @Test fun `blur smooths the gain map and pixelate makes it cells, so no detail is left under either`() {
         for (style in listOf(HideStyle.BLUR, HideStyle.PIXELATE)) {
             val recipe = whole(stroke(1, style))

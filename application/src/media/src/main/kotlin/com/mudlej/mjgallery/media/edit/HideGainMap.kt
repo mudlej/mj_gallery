@@ -87,8 +87,8 @@ internal object HideGainMap {
         val touched = java.util.BitSet(map.width * map.height)
         for (place in redacts) {
             val fine = place.width * place.height <= FINE_PIXELS
-            val stepX = if (fine) 1.0 else picture.width.toDouble() / lattice.width
-            val stepY = if (fine) 1.0 else picture.height.toDouble() / lattice.height
+            val stepX = if (fine) min(1.0, 1 / tx) else picture.width.toDouble() / lattice.width
+            val stepY = if (fine) min(1.0, 1 / ty) else picture.height.toDouble() / lattice.height
             val spread = if (fine) 0 else 1
             var any = false
             var y = (floor(place.top / stepY) + 0.5) * stepY
