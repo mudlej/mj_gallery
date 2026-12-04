@@ -47,6 +47,7 @@ fun AlbumsRoute(
     onOpenSettings: () -> Unit,
     layoutRegions: List<MjRootLayoutRegion>,
     onHideAlbum: AlbumHideAction? = null,
+    onLock: MediaLockAction? = null,
     onOpenSearch: (() -> Unit)? = null,
     pick: MediaPick? = null,
 ) {
@@ -100,6 +101,7 @@ fun AlbumsRoute(
                 preferences.albumContentSortDirection, preferences.albumContentSortField) },
             onAlbumDetails = details::show,
             onHideAlbum = onHideAlbum?.let { { album, name, count -> hideRequest = AlbumChangeRequest(album, name, count) } },
+            onLockAlbum = onLock?.let { lock -> { album -> lock(album.lock()) } },
             onOpenAlbum = onOpenAlbum,
             onOpenSettings = onOpenSettings,
             onOpenSearch = onOpenSearch,

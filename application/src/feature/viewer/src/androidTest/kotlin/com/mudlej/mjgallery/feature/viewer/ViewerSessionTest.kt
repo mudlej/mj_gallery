@@ -136,7 +136,8 @@ class ViewerSessionTest {
                 remove("membership")
                 putString("surface", request.collection.surface.name)
                 when (val membership = request.collection.membership) {
-                    is MediaCollectionMembership.Trash, is MediaCollectionMembership.Hidden, is MediaCollectionMembership.Search ->
+                    is MediaCollectionMembership.Trash, is MediaCollectionMembership.Hidden, is MediaCollectionMembership.Search,
+                    MediaCollectionMembership.Locked ->
                         error("Not a legacy descriptor")
                     MediaCollectionMembership.Timeline -> {
                         putString("directory.volume", null)

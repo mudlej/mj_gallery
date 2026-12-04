@@ -49,6 +49,7 @@
     <string name="viewer_restore">استعادة</string>
     <string name="viewer_unhide">إظهار</string>
     <string name="viewer_hide">إخفاء</string>
+    <string name="viewer_lock">قفل للعرض</string>
     <string name="viewer_delete_forever">حذف نهائي</string>
     <string name="viewer_copy">نسخ</string>
     <string name="viewer_move">نقل</string>

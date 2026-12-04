@@ -7,6 +7,7 @@ import com.mudlej.mjgallery.feature.viewer.ViewerCommand.DELETE_FOREVER
 import com.mudlej.mjgallery.feature.viewer.ViewerCommand.DETAILS
 import com.mudlej.mjgallery.feature.viewer.ViewerCommand.EDIT
 import com.mudlej.mjgallery.feature.viewer.ViewerCommand.HIDE
+import com.mudlej.mjgallery.feature.viewer.ViewerCommand.LOCK
 import com.mudlej.mjgallery.feature.viewer.ViewerCommand.MOVE
 import com.mudlej.mjgallery.feature.viewer.ViewerCommand.RESTORE
 import com.mudlej.mjgallery.feature.viewer.ViewerCommand.SHARE
@@ -27,6 +28,19 @@ class ViewerCommandsTest {
         }
         assertEquals(ViewerCommands(listOf(SHARE, TRASH), listOf(HIDE)),
             viewerCommands(MediaCollectionMembership.Timeline, details = false, transfers = false, playing = false))
+    }
+
+    @Test fun `a gallery item can be locked from the menu, and a locked item offers no action at all`() {
+        listOf(MediaCollectionMembership.Timeline, MediaCollectionMembership.Album(album)).forEach { membership ->
+            assertEquals(ViewerCommands(listOf(SHARE, DETAILS, TRASH), listOf(COPY, MOVE, HIDE, LOCK)),
+                viewerCommands(membership, details = true, transfers = true, playing = false, lock = true))
+        }
+        listOf(MediaCollectionMembership.Hidden(), MediaCollectionMembership.Trash()).forEach { membership ->
+            val commands = viewerCommands(membership, details = true, transfers = true, playing = false, lock = true)
+            assertEquals(false, LOCK in commands.island + commands.menu)
+        }
+        for (playing in listOf(false, true)) assertEquals(ViewerCommands(emptyList(), emptyList()),
+            viewerCommands(MediaCollectionMembership.Locked, details = true, transfers = true, playing = playing, edit = true, lock = true))
     }
 
     @Test fun `an editable gallery item offers Edit between Share and Details, and it joins the menu while a video plays`() {

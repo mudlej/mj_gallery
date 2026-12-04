@@ -74,6 +74,7 @@ class ViewerActivity : AppCompatActivity() {
     private val transfers: com.mudlej.mjgallery.feature.browse.MediaTransferViewModel by viewModels()
     @Inject lateinit var previews: com.mudlej.mjgallery.media.PreviewRenderer
     @Inject lateinit var hiddenAccess: HiddenAccess
+    @Inject lateinit var shareLock: com.mudlej.mjgallery.library.ShareLockStore
     @Inject lateinit var hideTips: com.mudlej.mjgallery.feature.browse.HideTipRequests
     @Inject lateinit var eligibility: com.mudlej.mjgallery.feature.editor.EditorEligibility
     @Inject lateinit var preferenceStore: PreferenceStore
@@ -101,6 +102,14 @@ class ViewerActivity : AppCompatActivity() {
         lifecycleScope.launch { snackbar.show(message, if (kept) MessageLength.MEDIUM else MessageLength.SHORT) }
     }
 
+    private fun lock(item: MediaTile) {
+        lifecycleScope.launch {
+            hiddenAccess.close()
+            if (shareLock.lock(com.mudlej.mjgallery.domain.media.ShareLock.Items(listOf(item.key)))) openLocked()
+            else snackbar.show(getString(R.string.mj_lock_failed), MessageLength.MEDIUM)
+        }
+    }
+
     private fun edit(item: MediaTile) {
         if (editing) return
         editing = true
@@ -115,7 +124,9 @@ class ViewerActivity : AppCompatActivity() {
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
         val request = intent.getBundleExtra(EXTRA_REQUEST)?.viewerRequest()
-        if (request == null || !hiddenAccess.allows(request.collection)) { finish(); return }
+        val locked = request?.collection?.membership == MediaCollectionMembership.Locked
+        if (request == null || !hiddenAccess.allows(request.collection) || locked != shareLock.active.value) { finish(); return }
+        lifecycleScope.launch { shareLock.active.first { it != locked }; finish() }
         val hidden = request.collection.membership is MediaCollectionMembership.Hidden
         if (hidden) {
             window.secureForHidden()
@@ -150,6 +161,7 @@ class ViewerActivity : AppCompatActivity() {
                                     onTransfer = { action, item -> transfers.begin(action, listOf(item)) },
                                     onDetails = details::show,
                                     onEdit = ::edit,
+                                    onLock = ::lock,
                                     editable = ::editable,
                                     animatedEditable = eligibility::canEdit)
                                 MjSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding())

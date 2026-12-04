@@ -67,6 +67,7 @@ internal class AppRouteInputs(
     val onHide: com.mudlej.mjgallery.feature.browse.MediaHideAction? = null,
     val onHideAlbum: com.mudlej.mjgallery.feature.browse.AlbumHideAction? = null,
     val onDetails: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
+    val onLock: com.mudlej.mjgallery.feature.browse.MediaLockAction? = null,
     val proposedFolder: FolderId? = null,
     val newFolderAction: @Composable (FolderId) -> Unit = {},
 )
@@ -97,6 +98,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onTransfer = inputs.onTransfer,
                 onHide = inputs.onHide,
                 onDetails = inputs.onDetails,
+                onLock = inputs.onLock,
                         viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(root) },
                         onViewerReturnPlaced = inputs.viewer.returnPlaced,
                         onOpenSearch = { inputs.navigate(SearchKey) },
@@ -113,6 +115,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                         onOpenSettings = { inputs.navigate(SettingsKey) },
                         layoutRegions = inputs.rootRegions,
                         onHideAlbum = inputs.onHideAlbum,
+                        onLock = inputs.onLock,
                         onOpenSearch = { inputs.navigate(SearchKey) },
                     )
                 },
@@ -137,6 +140,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onTransfer = inputs.onTransfer,
                 onHide = inputs.onHide,
                 onDetails = inputs.onDetails,
+                onLock = inputs.onLock,
                         viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(root) },
                         onViewerReturnPlaced = inputs.viewer.returnPlaced,
                         onOpenSearch = { inputs.navigate(SearchKey) },
@@ -189,6 +193,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onTransfer = inputs.onTransfer,
                 onHide = inputs.onHide,
                 onDetails = inputs.onDetails,
+                onLock = inputs.onLock,
                 viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(key) },
                 onViewerReturnPlaced = inputs.viewer.returnPlaced,
                 album = key.album,
@@ -218,6 +223,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onTransfer = inputs.onTransfer,
                 onHide = inputs.onHide,
                 onDetails = inputs.onDetails,
+                onLock = inputs.onLock,
                 viewerReturn = inputs.viewer.returned.value.takeIf { inputs.visible(key) },
                 onViewerReturnPlaced = inputs.viewer.returnPlaced,
                 layoutRegions = inputs.folderRegions,
@@ -242,6 +248,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onTransfer = inputs.onTransfer,
                 onHide = inputs.onHide,
                 onDetails = inputs.onDetails,
+                onLock = inputs.onLock,
             )
         }
         entry<HiddenKey> { key ->

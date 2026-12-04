@@ -19,7 +19,7 @@ fun MediaViewingRequest.toViewerBundle(): Bundle = Bundle().apply {
     putInt("version", MEDIA_COLLECTION_DESCRIPTOR_VERSION)
     putString("membership", collection.membership.surface.name)
     when (val membership = collection.membership) {
-        MediaCollectionMembership.Timeline -> Unit
+        MediaCollectionMembership.Timeline, MediaCollectionMembership.Locked -> Unit
         is MediaCollectionMembership.Hidden -> membership.album?.let {
             putString("identity.volume", it.volumeName)
             putString("identity.path", it.relativePath)
@@ -103,6 +103,7 @@ private fun Bundle.membership(): MediaCollectionMembership? = when (getString("m
     }
     MediaCollectionSurface.HIDDEN.name -> if (getString("identity.volume") == null && getString("identity.path") == null)
         MediaCollectionMembership.Hidden() else identity()?.let { (volume, path) -> MediaCollectionMembership.Hidden(AlbumId(volume, path)) }
+    MediaCollectionSurface.LOCKED.name -> MediaCollectionMembership.Locked
     MediaCollectionSurface.SEARCH.name -> if (getInt("version") >= 6 && getString("identity.volume") == null &&
         getString("identity.path") == null) getString("search.query")?.let { MediaCollectionMembership.Search(it) } else null
     else -> null
@@ -113,7 +114,8 @@ private fun Bundle.legacyMembership(): MediaCollectionMembership? {
     val volume = getString("directory.volume")
     val path = getString("directory.path")
     return when (surface) {
-        MediaCollectionSurface.TRASH, MediaCollectionSurface.HIDDEN, MediaCollectionSurface.SEARCH -> null
+        MediaCollectionSurface.TRASH, MediaCollectionSurface.HIDDEN, MediaCollectionSurface.SEARCH,
+        MediaCollectionSurface.LOCKED -> null
         MediaCollectionSurface.TIMELINE -> if (volume == null && path == null) MediaCollectionMembership.Timeline else null
         MediaCollectionSurface.ALBUM -> legacyIdentity(volume, path)?.let { (validVolume, validPath) ->
             MediaCollectionMembership.Album(AlbumId(validVolume, validPath))

@@ -65,6 +65,7 @@ class ViewerReturnViewModelTest {
                 MediaCollectionSurface.FOLDER -> FolderKey(FolderId(ALBUM.volumeName, ALBUM.relativePath))
                 MediaCollectionSurface.HIDDEN -> com.mudlej.mjgallery.navigation.HiddenKey
                 MediaCollectionSurface.SEARCH -> com.mudlej.mjgallery.navigation.SearchKey
+                MediaCollectionSurface.LOCKED -> null
             }
             assertTrue(request.matches(route))
             if (surface == MediaCollectionSurface.SEARCH) assertFalse(request.matches(RootKey(RootDestination.TIMELINE)))
@@ -194,6 +195,7 @@ class ViewerReturnViewModelTest {
             MediaCollectionSurface.TIMELINE -> MediaCollectionMembership.Timeline
             MediaCollectionSurface.HIDDEN -> MediaCollectionMembership.Hidden()
             MediaCollectionSurface.SEARCH -> MediaCollectionMembership.Search("Été ٢٠٢٣")
+            MediaCollectionSurface.LOCKED -> MediaCollectionMembership.Locked
             MediaCollectionSurface.ALBUM -> MediaCollectionMembership.Album(ALBUM)
             MediaCollectionSurface.FOLDER -> MediaCollectionMembership.Folder(
                 FolderId(ALBUM.volumeName, ALBUM.relativePath),

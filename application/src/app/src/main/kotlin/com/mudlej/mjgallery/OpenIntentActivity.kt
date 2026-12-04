@@ -30,11 +30,13 @@ import kotlinx.coroutines.withContext
 @AndroidEntryPoint
 class OpenIntentActivity : AppCompatActivity() {
     @Inject lateinit var sources: ExternalEditSources
+    @Inject lateinit var shareLock: com.mudlej.mjgallery.library.ShareLockStore
 
     private var showing = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (closedForShareLock(shareLock)) return
         val uri = intent.data ?: return finish()
         val secure = intent.action == MediaStore.ACTION_REVIEW_SECURE
         if (secure) setShowWhenLocked(true)

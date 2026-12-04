@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_lock">قفل للعرض</string>
+    <string name="browse_lock_album">قفل الألبوم للعرض</string>
+    <string name="browse_lock_folder">قفل المجلد للعرض</string>
+    <string name="browse_title_locked">مشاركة مقفلة</string>
+    <string name="browse_locked_unlock">فتح القفل</string>
+    <string name="browse_locked_loading">جارٍ تحميل العناصر المقفلة…</string>
+    <string name="browse_locked_unavailable">العناصر المقفلة غير متاحة الآن.</string>
+    <string name="browse_locked_empty_title">لا يوجد ما يُعرض</string>
+    <string name="browse_locked_empty_message">العناصر المقفلة لم تعد متاحة.</string>
+</resources>

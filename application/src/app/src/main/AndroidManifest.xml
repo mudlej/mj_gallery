@@ -33,6 +33,9 @@
         <activity
             android:name=".PickImageActivity"
             android:exported="false" />
+        <activity
+            android:name=".LockedActivity"
+            android:exported="false" />
         <activity-alias
             android:name=".PickMediaActivity"
             android:targetActivity=".PickImageActivity"

@@ -143,6 +143,7 @@ internal fun ViewerReturnRequest.matches(route: AppNavKey?): Boolean = when (val
     is MediaCollectionMembership.Trash -> route == RootKey(RootDestination.TRASH)
     MediaCollectionMembership.Timeline -> route == RootKey(RootDestination.TIMELINE)
     is MediaCollectionMembership.Hidden -> route == HiddenKey
+    MediaCollectionMembership.Locked -> route == null
     is MediaCollectionMembership.Search -> route == SearchKey
     is MediaCollectionMembership.Album -> route is AlbumKey && route.album == membership.album
     is MediaCollectionMembership.Folder -> when (route) {

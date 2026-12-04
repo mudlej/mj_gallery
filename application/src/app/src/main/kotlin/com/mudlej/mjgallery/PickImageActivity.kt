@@ -35,6 +35,7 @@ class PickImageActivity : AppCompatActivity() {
     @Inject lateinit var preferenceStore: PreferenceStore
     @Inject lateinit var previewRenderer: PreviewRenderer
     @Inject lateinit var previewPrefetchLifecycle: PreviewPrefetchLifecycle
+    @Inject lateinit var shareLock: com.mudlej.mjgallery.library.ShareLockStore
 
     private var chosen by mutableStateOf<List<MediaTile>>(emptyList())
 
@@ -42,6 +43,7 @@ class PickImageActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setResult(RESULT_CANCELED)
+        if (closedForShareLock(shareLock)) return
         val request = PickRequest.of(intent.action, intent.type, intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES),
             intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
         lifecycleScope.launch {

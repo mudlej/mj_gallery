@@ -5,6 +5,7 @@
     <string name="mj_preference_update_failed">The preference change could not be saved. Existing settings were kept.</string>
     <string name="mj_media_operation_unavailable">This action needs an accessible media library. No media operation was started.</string>
     <string name="mj_unlock_title">Confirm it\'s you</string>
+    <string name="mj_lock_failed">Couldn\'t lock. Try again.</string>
     <string name="mj_edit_entry_unsupported">MJ Gallery can\'t open this item for editing.</string>
     <string name="mj_edit_entry_unreadable">This item can\'t be opened. It may have been moved or deleted.</string>
     <string name="mj_edit_entry_format">MJ Gallery can\'t edit this file type.</string>

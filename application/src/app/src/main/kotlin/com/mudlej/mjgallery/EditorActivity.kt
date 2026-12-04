@@ -55,12 +55,14 @@ class EditorActivity : AppCompatActivity() {
     @Inject lateinit var eligibility: EditorEligibility
     @Inject lateinit var inbox: EditInbox
     @Inject lateinit var preferences: PreferenceStore
+    @Inject lateinit var shareLock: com.mudlej.mjgallery.library.ShareLockStore
     private var palette by mutableStateOf(MjPalette.DYNAMIC)
     private val pickPicture = registerForActivityResult(PickImage()) { uri -> uri?.let(photo::addPicture) }
     private val picturePicker = PicturePicker { pickPicture.launch(Unit) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (closedForShareLock(shareLock)) return
         val item = intent.getBundleExtra(EXTRA_ITEM)?.toEditorItem()
         if (item == null) { finish(); return }
         enableEdgeToEdge()

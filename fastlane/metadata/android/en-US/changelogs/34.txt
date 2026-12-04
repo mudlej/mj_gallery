@@ -2,6 +2,7 @@ MJ Gallery 1.1.0:
 • Open photos and videos from other apps, and from your camera's thumbnail
 • Pick photos and videos for other apps, one or many
 • Edit files other apps share as file links
+• Lock the app to chosen photos, an album or a folder before handing your phone to someone
 • Smooth, instant blur and pixelate brush, in five sizes
 • Two thicker pen sizes in markup
 • Markup on HDR photos no longer gets a halo

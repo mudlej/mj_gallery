@@ -8,6 +8,7 @@ import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.ShareLock
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.db.AccessPhase
@@ -35,7 +36,12 @@ interface ViewerReader {
 }
 
 @Singleton
-class RoomViewerReader @Inject constructor(private val database: LibraryDatabase) : ViewerReader {
+class RoomViewerReader internal constructor(
+    private val database: LibraryDatabase,
+    private val lock: suspend () -> ShareLock? = { null },
+) : ViewerReader {
+    @Inject constructor(database: LibraryDatabase, store: ShareLockStore) : this(database, store::current)
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observeTrash(collection: MediaCollection, anchor: com.mudlej.mjgallery.domain.media.TrashPosition) =
         database.invalidationTracker.createFlow("trash_item", "trash_state", "access_state", "volume_checkpoint")
@@ -50,27 +56,18 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
             .mapLatest {
                 when (val membership = collection.membership) {
                     is MediaCollectionMembership.Hidden -> hidden(anchor, membership)
+                    MediaCollectionMembership.Locked -> readLocked(database, lock()).map { listWindow(it, anchor, revision()) }
                     is MediaCollectionMembership.Search -> RoomSearchReader(database).window(membership.query, anchor)
                     else -> read(collection, anchor)
                 }
             }
 
+    private suspend fun revision() = database.timelineDao().presentationSnapshot()?.presentationRevision ?: 0L
+
     private suspend fun hidden(anchor: TimelinePosition, membership: MediaCollectionMembership.Hidden): Either<TimelineReaderFailure, ViewerWindow> {
-        val revision = database.timelineDao().presentationSnapshot()?.presentationRevision ?: 0L
+        val revision = revision()
         val read = membership.album?.let { readHiddenAlbum(database, it) } ?: readHiddenItems(database).map { items -> items.map { it.media } }
-        return read.map { media ->
-            val index = media.indexOfFirst { it.key == anchor.key }
-            if (index < 0) {
-                ViewerWindow(media.take(12), null, emptyList(), 0, media.size, revision)
-            } else ViewerWindow(
-                before = media.subList((index - 12).coerceAtLeast(0), index),
-                current = media[index],
-                after = media.subList(index + 1, (index + 13).coerceAtMost(media.size)),
-                ordinal = index,
-                count = media.size,
-                revision = revision,
-            )
-        }
+        return read.map { listWindow(it, anchor, revision) }
     }
 
     private suspend fun read(
@@ -85,8 +82,8 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
         } else {
             val revision = snapshot.presentationRevision
             val window = when (val membership = collection.membership) {
-                is MediaCollectionMembership.Trash, is MediaCollectionMembership.Hidden, is MediaCollectionMembership.Search ->
-                    error("Trash, Hidden and Search use their own readers")
+                is MediaCollectionMembership.Trash, is MediaCollectionMembership.Hidden, is MediaCollectionMembership.Search,
+                MediaCollectionMembership.Locked -> error("Trash, Hidden, Search and Locked use their own readers")
                 MediaCollectionMembership.Timeline -> if (collection.field == MediaSortField.DATE_TAKEN) {
                     timelineWindow(collection.direction, revision, snapshot.itemCount, anchor)
                 } else OrderedMediaRows(database.orderedMediaDao(), MediaScope.TIMELINE, collection.field, collection.direction,
@@ -136,6 +133,19 @@ class RoomViewerReader @Inject constructor(private val database: LibraryDatabase
             revision = revision,
         )
     }
+}
+
+private fun listWindow(media: List<MediaTile>, anchor: TimelinePosition, revision: Long): ViewerWindow {
+    val index = media.indexOfFirst { it.key == anchor.key }
+    return if (index < 0) ViewerWindow(media.take(12), null, emptyList(), 0, media.size, revision)
+    else ViewerWindow(
+        before = media.subList((index - 12).coerceAtLeast(0), index),
+        current = media[index],
+        after = media.subList(index + 1, (index + 13).coerceAtMost(media.size)),
+        ordinal = index,
+        count = media.size,
+        revision = revision,
+    )
 }
 
 private suspend fun orderedWindow(

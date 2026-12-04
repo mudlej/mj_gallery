@@ -76,6 +76,7 @@ fun FoldersRoute(
     additionalActions: @Composable () -> Unit = {},
     retainEmpty: Boolean = false,
     onOpenSearch: (() -> Unit)? = null,
+    onLock: MediaLockAction? = null,
 ) {
     val model: FoldersViewModel = viewModel(factory = hiltViewModelFactory)
     val covers: CollectionCoverViewModel = viewModel(factory = hiltViewModelFactory)
@@ -143,7 +144,7 @@ fun FoldersRoute(
             pagingIdentity = paging.identity,
             preview = preview,
             additionalActions = additionalActions,
-            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer, onHide, onDetails) } } else null,
+            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer, onHide, onDetails, onLock) } } else null,
             coverPreview = coverPreview,
             prefetch = previewPrefetchLifecycle,
             onOpenFolder = onOpenFolder,
@@ -173,6 +174,7 @@ fun FoldersRoute(
             returnedKey = returnedKey,
             sort = sort,
             onOpenSearch = onOpenSearch,
+            onLock = if (folder != null && onLock != null) { { onLock(folder.lock()) } } else null,
         )
         MjSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }

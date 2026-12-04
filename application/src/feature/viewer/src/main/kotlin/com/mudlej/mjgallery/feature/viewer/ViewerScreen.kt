@@ -113,6 +113,7 @@ fun ViewerScreen(
     onDetails: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
     snackbar: SnackbarHostState? = null,
     onEdit: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
+    onLock: ((com.mudlej.mjgallery.domain.media.MediaTile) -> Unit)? = null,
     editable: (com.mudlej.mjgallery.domain.media.MediaTile) -> Boolean = { false },
     animatedEditable: suspend (com.mudlej.mjgallery.domain.media.MediaTile) -> Boolean = { false },
 ) {
@@ -351,7 +352,8 @@ fun ViewerScreen(
                 (shown.firstOrdinal + pager.currentPage + 1).coerceAtLeast(1), shown.count)
             ViewerChrome(request.item.displayName, position,
                 viewerCommands(request.collection.membership, onDetails != null, onTransfer != null, playing,
-                    edit = onEdit != null && (if (request.item.mayAnimate()) trimmable else editable(request.item))),
+                    edit = onEdit != null && (if (request.item.mayAnimate()) trimmable else editable(request.item)),
+                    lock = onLock != null),
                 actionable, chromeInsets, onClose = close) { command ->
                 val item = request.item
                 when (command) {
@@ -365,6 +367,7 @@ fun ViewerScreen(
                     ViewerCommand.COPY -> onTransfer?.invoke(com.mudlej.mjgallery.library.TransferKind.COPY, item)
                     ViewerCommand.MOVE -> onTransfer?.invoke(com.mudlej.mjgallery.library.TransferKind.MOVE, item)
                     ViewerCommand.HIDE -> model.hide()
+                    ViewerCommand.LOCK -> onLock?.invoke(item)
                 }
             }
         }

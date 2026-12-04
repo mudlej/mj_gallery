@@ -120,6 +120,7 @@ internal fun AlbumsScreen(
     onWarmupAlbumPage: (suspend (AlbumId, Long) -> List<com.mudlej.mjgallery.domain.media.MediaTile>)? = null,
     onAlbumDetails: (AlbumId, String) -> Unit = { _, _ -> },
     onHideAlbum: ((AlbumId, String, Int) -> Unit)? = null,
+    onLockAlbum: ((AlbumId) -> Unit)? = null,
     onOpenSearch: (() -> Unit)? = null,
     pick: MediaPick? = null,
 ) {
@@ -230,6 +231,7 @@ internal fun AlbumsScreen(
                         onWarmupAlbumPage,
                         onAlbumDetails,
                         onHideAlbum,
+                        onLockAlbum,
                         headerScroll,
                     )
                 }
@@ -256,6 +258,7 @@ private fun AlbumsGrid(
     onWarmupAlbumPage: (suspend (AlbumId, Long) -> List<com.mudlej.mjgallery.domain.media.MediaTile>)?,
     onAlbumDetails: (AlbumId, String) -> Unit,
     onHideAlbum: ((AlbumId, String, Int) -> Unit)?,
+    onLockAlbum: ((AlbumId) -> Unit)?,
     headerScroll: MjHeaderScroll,
 ) {
     val pagedValues = items.itemSnapshotList.items
@@ -396,6 +399,7 @@ private fun AlbumsGrid(
                         listPosition = groupPosition(index, pageValues.size),
                         onDetails = onAlbumDetails,
                         onHide = onHideAlbum,
+                        onLock = onLockAlbum,
                     )
                 } else if (layout == CollectionLayout.GRID) {
                     Box(Modifier.fillMaxWidth().aspectRatio(ALBUM_COVER_ASPECT_RATIO).clip(albumCoverShape(tileEdgePx))
@@ -421,6 +425,7 @@ private fun AlbumCard(
     listPosition: GroupPosition,
     onDetails: (AlbumId, String) -> Unit,
     onHide: ((AlbumId, String, Int) -> Unit)?,
+    onLock: ((AlbumId) -> Unit)?,
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val haptics = LocalHapticFeedback.current
@@ -435,6 +440,7 @@ private fun AlbumCard(
         onHide?.let { hide ->
             MjOverflowItem(stringResource(R.string.browse_hide_album), icon = Icons.Rounded.VisibilityOff) { hide(item.summary.id, name, item.summary.itemCount) }
         },
+        onLock?.let { lock -> lockItem(R.string.browse_lock_album) { lock(item.summary.id) } },
     )
     val count = NumberFormat.getIntegerInstance(locale).format(item.summary.itemCount)
     val countText = pluralStringResource(
