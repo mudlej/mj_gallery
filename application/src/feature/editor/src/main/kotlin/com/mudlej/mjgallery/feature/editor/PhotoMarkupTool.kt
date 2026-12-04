@@ -67,7 +67,9 @@ internal enum class MarkColour(val argb: Int, @StringRes val label: Int) {
 internal enum class MarkWidth(val fraction: Float, @StringRes val label: Int) {
     THIN(0.004f, R.string.editor_mark_thin),
     MEDIUM(0.008f, R.string.editor_mark_medium),
-    THICK(0.016f, R.string.editor_mark_thick);
+    THICK(0.016f, R.string.editor_mark_thick),
+    THICKER(0.032f, R.string.editor_mark_thicker),
+    THICKEST(0.064f, R.string.editor_mark_thickest);
 
     fun of(mode: MarkupMode): Float = if (mode == MarkupMode.HIGHLIGHTER) fraction * HIGHLIGHTER else fraction
 

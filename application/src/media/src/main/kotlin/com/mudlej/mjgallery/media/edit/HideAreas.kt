@@ -11,6 +11,7 @@ object HideRules {
     const val MIN_CELL = 2.0
     const val GROWTH = 3.0
     const val STRENGTH_LIMIT = 100
+    const val BRUSH_CELLS = 48
 
     fun cell(width: Double, height: Double, strength: Int): Double {
         val least = max(max(min(width, height) / SHORT_CELLS, max(width, height) / LONG_CELLS), MIN_CELL)
@@ -18,15 +19,19 @@ object HideRules {
     }
 
     fun count(length: Double, cell: Double): Int = max(1, floor(length / cell).toInt())
+
+    fun brushCell(source: PixelSize, strength: Int): Double =
+        max(min(source.width, source.height).toDouble() / BRUSH_CELLS, MIN_CELL) * (1 + GROWTH * strength.coerceIn(0, STRENGTH_LIMIT) / STRENGTH_LIMIT)
 }
 
 internal class HidePlace(val area: HideArea, source: PixelSize, private val warp: PictureWarp?, strokes: HideStrokes? = null) {
-    private val reach = HideStrokes.radius(area, source)
+    val reach = HideStrokes.radius(area, source)
     private val stroke: StrokeReach? = strokes?.reach(area, source)
-    val left: Double = (area.frame.left - reach).coerceIn(0.0, source.width.toDouble())
-    val top: Double = (area.frame.top - reach).coerceIn(0.0, source.height.toDouble())
-    val right: Double = (area.frame.right + reach).coerceIn(left, source.width.toDouble())
-    val bottom: Double = (area.frame.bottom + reach).coerceIn(top, source.height.toDouble())
+    val brushCell: Double? = if (stroke != null && area.style != HideStyle.REDACT) HideRules.brushCell(source, area.strength) else null
+    val left: Double = snap(area.frame.left - reach, false).coerceIn(0.0, source.width.toDouble())
+    val top: Double = snap(area.frame.top - reach, false).coerceIn(0.0, source.height.toDouble())
+    val right: Double = snap(area.frame.right + reach, true).coerceIn(left, source.width.toDouble())
+    val bottom: Double = snap(area.frame.bottom + reach, true).coerceIn(top, source.height.toDouble())
     val width: Double get() = right - left
     val height: Double get() = bottom - top
     val empty: Boolean get() = width <= 0.0 || height <= 0.0
@@ -54,6 +59,19 @@ internal class HidePlace(val area: HideArea, source: PixelSize, private val warp
         val u = (x - cx) * ix
         val v = (y - cy) * iy
         return u * u + v * v < 1.0
+    }
+
+    private fun snap(at: Double, up: Boolean): Double {
+        val cell = brushCell ?: return at
+        return (if (up) ceil(at / cell) else floor(at / cell)) * cell
+    }
+
+    fun collects(x: Double, y: Double): Boolean {
+        if (brushCell == null) return contains(x, y)
+        if (empty) return false
+        val sx = sourceX(x, y)
+        val sy = sourceY(x, y)
+        return sx >= left && sx < right && sy >= top && sy < bottom
     }
 
     fun contains(x: Double, y: Double): Boolean {
@@ -143,11 +161,12 @@ internal class HidePlace(val area: HideArea, source: PixelSize, private val warp
 data class PlaneBox(val left: Double, val top: Double, val right: Double, val bottom: Double)
 
 internal class HideGrid(val place: HidePlace) {
-    private val cell = HideRules.cell(place.width, place.height, place.area.strength)
-    val columns: Int = HideRules.count(place.width, cell)
-    val rows: Int = HideRules.count(place.height, cell)
-    private val sx = if (place.width > 0) columns / place.width else 0.0
-    private val sy = if (place.height > 0) rows / place.height else 0.0
+    private val brush = place.brushCell
+    private val cell = brush ?: HideRules.cell(place.width, place.height, place.area.strength)
+    val columns: Int = if (brush == null) HideRules.count(place.width, cell) else max(1, ceil(place.width / cell - EDGE).toInt())
+    val rows: Int = if (brush == null) HideRules.count(place.height, cell) else max(1, ceil(place.height / cell - EDGE).toInt())
+    private val sx = if (brush != null) 1 / cell else if (place.width > 0) columns / place.width else 0.0
+    private val sy = if (brush != null) 1 / cell else if (place.height > 0) rows / place.height else 0.0
 
     val size: Int get() = columns * rows
 
@@ -160,6 +179,10 @@ internal class HideGrid(val place: HidePlace) {
     fun u(x: Double): Double = (x - place.left) * sx - 0.5
 
     fun v(y: Double): Double = (y - place.top) * sy - 0.5
+
+    private companion object {
+        const val EDGE = 1e-9
+    }
 }
 
 internal class HideLayout(hides: List<HideArea>, val source: PixelSize, warp: PictureWarp?, strokes: HideStrokes? = null) {

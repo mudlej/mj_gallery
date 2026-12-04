@@ -13,6 +13,8 @@
     <string name="editor_mark_thin">رفيع</string>
     <string name="editor_mark_medium">متوسط</string>
     <string name="editor_mark_thick">سميك</string>
+    <string name="editor_mark_thicker">أسمك</string>
+    <string name="editor_mark_thickest">الأسمك</string>
     <string name="editor_colour_white">أبيض</string>
     <string name="editor_colour_black">أسود</string>
     <string name="editor_colour_red">أحمر</string>

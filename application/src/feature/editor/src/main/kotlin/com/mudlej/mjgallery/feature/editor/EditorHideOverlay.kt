@@ -21,7 +21,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -35,7 +34,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.Key
@@ -75,18 +73,21 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 @Composable
-internal fun HideOverlay(state: EditorState, display: PixelSize, crop: EditCrop, stage: HideStage) {
+internal fun HideOverlay(state: EditorState, display: PixelSize, crop: EditCrop, stage: HideStage, preview: EditorPreview?) {
     val source = state.source ?: return
     val recipe = state.recipe ?: return
     val upright = PixelSize(source.width, source.height)
+    val layer = rememberHideLayer(preview, upright, stage.choice)
+    var live by remember { mutableStateOf<LiveStroke?>(null) }
+    LaunchedEffect(live?.landed, preview?.generation, recipe.hides) {
+        val stroke = live?.takeIf { it.landed } ?: return@LaunchedEffect
+        if (recipe.hides.none { it.id == stroke.id } || preview?.recipe?.hides.orEmpty().any { it.id == stroke.id }) live = null
+    }
     val zoom = LocalZoomView.current
     val current by rememberUpdatedState(stage)
     val currentRecipe by rememberUpdatedState(recipe)
     val currentZoom by rememberUpdatedState(zoom)
     val accent = MaterialTheme.colorScheme.primary
-    val paths = stage.actions.paths
-    val painted = remember { mutableStateListOf<List<Offset>>() }
-    var painting by remember { mutableStateOf<List<Offset>>(emptyList()) }
     LaunchedEffect(recipe.hides.mapNotNull { it.points }) { stage.actions.load(recipe) }
     Canvas(Modifier.fillMaxSize().clipToBounds().testTag("editor-hide-overlay").pointerInput(display) {
         awaitEachGesture {
@@ -113,19 +114,21 @@ internal fun HideOverlay(state: EditorState, display: PixelSize, crop: EditCrop,
             }
             if (currentEvent.changes.count { it.pressed } > 1) return@awaitEachGesture
             if (target == null && brush) {
+                val id = current.actions.nextId() ?: return@awaitEachGesture
                 val choice = current.choice
                 val shownSize = EditGeometry.displaySize(upright.width, upright.height, shown.orientation)
-                val points = ArrayList<ImagePoint>()
-                val screen = ArrayList<Offset>()
+                val radius = choice.brush.width * minOf(upright.width, upright.height) / 2
+                val spacing = maxOf(0.75f / fit.scale, radius / 8)
+                val stroke = LiveStroke(id, choice, radius)
+                val points = stroke.points
                 fun add(position: Offset) {
                     val at = place.display(position.x, position.y) ?: return
                     val source = EditGeometry.toSource(at.x.coerceIn(0.0, shownSize.width.toDouble()), at.y.coerceIn(0.0, shownSize.height.toDouble()),
                         upright.width, upright.height, shown.orientation)
                     points += ImagePoint(source.x.toFloat(), source.y.toFloat())
-                    screen += position
-                    painting = screen.toList()
                 }
                 current.onSelect(null)
+                live = stroke
                 try {
                     add(down.position)
                     add(slop.position)
@@ -137,13 +140,8 @@ internal fun HideOverlay(state: EditorState, display: PixelSize, crop: EditCrop,
                         add(change.position)
                     }
                 } finally {
-                    val drawn = painting
-                    painting = emptyList()
-                    if (points.isNotEmpty()) {
-                        painted += drawn
-                        val radius = HideAreas.BRUSH * minOf(upright.width, upright.height) / 2
-                        current.actions.brush(points, maxOf(0.75f / fit.scale, radius / 8), choice) { painted.remove(drawn) }
-                    }
+                    if (points.isEmpty()) live = null
+                    else current.actions.brush(id, points.toList(), spacing, choice) { stroke.landed = true }
                 }
                 return@awaitEachGesture
             }
@@ -191,14 +189,11 @@ internal fun HideOverlay(state: EditorState, display: PixelSize, crop: EditCrop,
     }) {
         val fit = cropStageFit(size.width, size.height, display, zoom)
         val place = HidePlacement(upright, recipe, fit)
-        drawOutside(fit.screen(crop), fit.screen(EditCrop(0, 0, display.width, display.height)))
-        val band = HideAreas.BRUSH * minOf(upright.width, upright.height) * fit.scale
-        for (stroke in painted + listOf(painting)) band(stroke, band)
-        for (area in recipe.hides) {
-            val chosen = area.id == stage.selected?.id
-            val path = area.points?.let { paths[it] }
-            if (path != null) outline(place.path(area, path), Color.White, 1.5.dp.toPx(), closed = false)
-            if (path == null || chosen) outline(place.outline(area), if (chosen) accent else Color.White, if (chosen) 2.5.dp.toPx() else 1.5.dp.toPx())
+        val picture = fit.screen(EditCrop(0, 0, display.width, display.height))
+        live?.let { drawLive(it, layer, place, fit, source, recipe, picture) }
+        drawOutside(fit.screen(crop), picture)
+        recipe.hides.firstOrNull { it.id == stage.selected?.id }?.let { area ->
+            outline(place.outline(area), accent, 2.5.dp.toPx())
         }
         stage.selected?.let { area ->
             val handles = place.handles(HideAreas.display(area, upright, recipe))
@@ -301,16 +296,6 @@ private fun DrawScope.outline(points: List<PlanePoint>, color: Color, width: Flo
     }
     drawPath(path, Color.Black.copy(alpha = 0.6f), style = Stroke(width + 2.dp.toPx(), cap = StrokeCap.Round))
     drawPath(path, color, style = Stroke(width, cap = StrokeCap.Round))
-}
-
-private fun DrawScope.band(points: List<Offset>, width: Float) {
-    if (points.isEmpty()) return
-    val path = Path().apply {
-        moveTo(points[0].x, points[0].y)
-        for (point in points.drop(1)) lineTo(point.x, point.y)
-        if (points.size == 1) lineTo(points[0].x, points[0].y)
-    }
-    drawPath(path, Color.White.copy(alpha = 0.45f), style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
 @Composable

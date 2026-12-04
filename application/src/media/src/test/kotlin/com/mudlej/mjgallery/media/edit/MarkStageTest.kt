@@ -218,24 +218,58 @@ class MarkStageTest {
         assertTrue(StillPipeline(recipe, PixelSize(w, h)).isEmpty)
     }
 
-    @Test fun `the gain map is neutral under every mark and untouched away from them`() {
+    @Test fun `the gain map follows each mark's drawn shape, never its box`() {
         val w = 400
         val h = 300
         val map = GainPlane(100, 75, 1, IntArray(100 * 75) { 200 })
         val line = LineMark(1, false, ImagePoint(40f, 40f), ImagePoint(360f, 260f), 0.01f, red)
         val text = fixtures.text(2, MarkTextBody("HDR", false, "en"), ImagePoint(300f, 80f), 0.1f, blue)
         val recipe = EditRecipe(EditCrop(0, 0, w, h), marks = listOf(line, text))
-        MarkGainMap.neutralise(map, PixelSize(w, h), recipe, checkNotNull(fixtures.set(recipe)), 7)
+        val set = checkNotNull(fixtures.set(recipe))
+        val exact = MarkGainMap.exact(map, PixelSize(w, h), PixelSize(w, h), recipe, set, null, 7)
         for (t in 0..100) {
-            val x = 40 + 320.0 * t / 100
-            val y = 40 + 220.0 * t / 100
-            assertEquals(7, GainMapResampler.sample(map, x / 4 - 0.5, y / 4 - 0.5), "line at $t")
+            val x = (40 + 320.0 * t / 100).toInt()
+            val y = (40 + 220.0 * t / 100).toInt()
+            assertEquals(7, exact.pixels[y * w + x], "line at $t")
         }
-        val box = TextPlacement.box(text, checkNotNull(fixtures.set(recipe)).texts.getValue(text.body to text.font).second, PixelSize(w, h))
-        assertEquals(7, GainMapResampler.sample(map, box.left / 4.0, box.top / 4.0))
-        assertEquals(7, GainMapResampler.sample(map, box.right / 4.0 - 1, box.bottom / 4.0 - 1))
-        assertEquals(200, map.pixels[70 * 100 + 5])
-        assertEquals(200, map.pixels[5 * 100 + 95])
+        val box = TextPlacement.box(text, set.texts.getValue(text.body to text.font).second, PixelSize(w, h))
+        var inBox = 0
+        var changed = 0
+        for (y in box.top.toInt() until box.bottom.toInt()) for (x in box.left.toInt() until box.right.toInt()) {
+            inBox++
+            if (exact.pixels[y * w + x] != 200) changed++
+        }
+        assertTrue(changed > 0 && changed * 10 < inBox * 9, "$changed of $inBox")
+        for (y in 0 until h) for (x in 0 until w) {
+            val far = distance(x + 0.5, y + 0.5, 40.0, 40.0, 360.0, 260.0) > 3.5 &&
+                (x < box.left - 2 || x > box.right + 2 || y < box.top - 2 || y > box.bottom + 2)
+            if (far) assertEquals(200, exact.pixels[y * w + x], "$x, $y")
+        }
+    }
+
+    @Test fun `an exact gain map hugs the mark instead of leaving a wide ring`() {
+        val w = 400
+        val h = 300
+        val map = GainPlane(100, 75, 1, IntArray(100 * 75) { 200 })
+        val line = LineMark(1, false, ImagePoint(40f, 40f), ImagePoint(360f, 260f), 0.01f, red)
+        val recipe = EditRecipe(EditCrop(0, 0, w, h), marks = listOf(line))
+        val set = checkNotNull(fixtures.set(recipe))
+        val exact = MarkGainMap.exact(map, PixelSize(w, h), PixelSize(w, h), recipe, set, null, 7)
+        assertEquals(w, exact.width)
+        assertEquals(h, exact.height)
+        for (y in 0 until h) for (x in 0 until w) {
+            val d = distance(x + 0.5, y + 0.5, 40.0, 40.0, 360.0, 260.0)
+            if (d < 1.0) assertEquals(7, exact.pixels[y * w + x], "on the line at $x, $y")
+            if (d > 2.6) assertEquals(200, exact.pixels[y * w + x], "beside the line at $x, $y")
+        }
+        assertEquals(200, map.pixels[0])
+    }
+
+    private fun distance(x: Double, y: Double, ax: Double, ay: Double, bx: Double, by: Double): Double {
+        val dx = bx - ax
+        val dy = by - ay
+        val t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).coerceIn(0.0, 1.0)
+        return kotlin.math.hypot(x - ax - t * dx, y - ay - t * dy)
     }
 
     private fun error(a: IntArray, b: IntArray, w: Int, h: Int): Pair<Int, Double> {

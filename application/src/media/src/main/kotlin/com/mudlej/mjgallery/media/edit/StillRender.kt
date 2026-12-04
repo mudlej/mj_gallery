@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.annotation.RequiresApi
 import com.mudlej.mjgallery.media.privacy.ImageContainer
+import kotlin.math.max
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -126,19 +127,25 @@ internal class StillRender(
     @RequiresApi(34)
     private fun mapMemory(map: GainMapSource, header: StillHeader, recipe: EditRecipe): Long {
         val upright = map.upright
-        val carried = GainMapResampler.size(recipe.crop, header.width, header.height, upright.width, upright.height, recipe.orientation)
-        return UltraHdrMaps.readMemory(map.image) + UltraHdrMaps.carryMemory(carried.width.toLong() * carried.height, map.image.channels)
+        val exact = if (!MarkGainMap.local(recipe)) null else MarkGainMap.target(PixelSize(header.width, header.height))
+        val mapWidth = max(upright.width, exact?.width ?: 0)
+        val mapHeight = max(upright.height, exact?.height ?: 0)
+        val carried = GainMapResampler.size(recipe.crop, header.width, header.height, mapWidth, mapHeight, recipe.orientation)
+        val copies = if (recipe.warp == EditWarp.NONE) 1 else 2
+        val scaled = if (exact == null) 0L else copies * mapWidth.toLong() * mapHeight * Int.SIZE_BYTES
+        return UltraHdrMaps.readMemory(map.image) + scaled +
+            UltraHdrMaps.carryMemory(carried.width.toLong() * carried.height, map.image.channels)
     }
 
     @RequiresApi(34)
     private fun carry(uri: Uri, map: GainMapSource, header: StillHeader, recipe: EditRecipe, out: Bitmap, marks: MarkSet?,
         strokes: HideStrokes?): CarriedGainMap {
-        val source = UltraHdrMaps.read(resolver, uri, map) ?: throw Refusal(EditFailure.UNREADABLE)
-        if (marks != null) MarkGainMap.neutralise(source, PixelSize(header.width, header.height), recipe, marks, gainNeutral(map.metadata, source.channels))
-        val plane = GainMapResampler.carry(source, header.width, header.height, recipe.crop, recipe.orientation,
-            PictureWarp.of(recipe.warp, header.width, header.height))
-        if (recipe.hides.isNotEmpty()) NeutralGainMap.apply(plane, PixelSize(out.width, out.height), NeutralGainMap.value(plane, map.metadata),
-            HideCovers.of(recipe, PixelSize(header.width, header.height), strokes))
+        val read = UltraHdrMaps.read(resolver, uri, map) ?: throw Refusal(EditFailure.UNREADABLE)
+        val picture = PixelSize(header.width, header.height)
+        val warp = PictureWarp.of(recipe.warp, header.width, header.height)
+        val plane = if (!MarkGainMap.local(recipe)) GainMapResampler.carry(read, header.width, header.height, recipe.crop, recipe.orientation, warp)
+            else GainMapResampler.carry(MarkGainMap.exact(read, picture, MarkGainMap.target(picture), recipe, marks, strokes,
+                gainNeutral(map.metadata, read.channels), warp), header.width, header.height, recipe.crop, recipe.orientation)
         UltraHdrMaps.attach(out, plane, map.metadata)
         return CarriedGainMap(plane, UltraHdrMaps.describe(map.metadata))
     }

@@ -4,50 +4,53 @@ import kotlin.math.max
 import kotlin.math.min
 
 internal object MarkGainMap {
-    const val REACH = 2.0
+    const val EXACT_PIXELS = 8_000_000L
+    private const val BAND_ROWS = 256
 
-    fun neutralise(map: GainPlane, picture: PixelSize, recipe: EditRecipe, set: MarkSet, neutral: Int) {
-        if (recipe.marks.isEmpty()) return
-        val sx = map.width.toDouble() / picture.width
-        val sy = map.height.toDouble() / picture.height
-        val space = MarkSpace { x, y -> PlanePoint(x * sx - 0.5, y * sy - 0.5) }
-        val mask = IntArray(map.width * map.height)
-        val cover = MarkRaster.Cover()
-        for (mark in recipe.marks) {
-            if (mark is TextMark) {
-                val extent = set.texts[mark.body to mark.font]?.second ?: continue
-                val box = TextPlacement.of(mark, extent, picture, space).bounds()
-                val grow = REACH.toInt()
-                for (y in max(0, box[1] - grow) until min(map.height, box[3] + grow)) {
-                    val from = (box[0] - grow).coerceIn(0, map.width)
-                    val to = (box[2] + grow).coerceIn(from, map.width)
-                    if (from < to) java.util.Arrays.fill(mask, y * map.width + from, y * map.width + to, -1)
-                }
-                continue
+    fun target(picture: PixelSize): PixelSize {
+        val pixels = picture.width.toLong() * picture.height
+        if (pixels <= EXACT_PIXELS) return picture
+        val scale = kotlin.math.sqrt(EXACT_PIXELS.toDouble() / pixels)
+        return PixelSize(max(1, (picture.width * scale).toInt()), max(1, (picture.height * scale).toInt()))
+    }
+
+    fun local(recipe: EditRecipe): Boolean = recipe.marks.isNotEmpty() || recipe.hides.isNotEmpty()
+
+    fun exact(map: GainPlane, picture: PixelSize, target: PixelSize, recipe: EditRecipe, set: MarkSet?, strokes: HideStrokes?,
+        neutral: Int, warp: PictureWarp? = null): GainPlane {
+        if (!local(recipe)) return map
+        val scaled = GainMapResampler.scaled(map, max(map.width, target.width), max(map.height, target.height))
+        HideGainMap.apply(scaled, picture, recipe, strokes, neutral)
+        val placed = if (warp == null) scaled
+            else GainMapResampler.warped(scaled, picture.width, picture.height, EditCrop(0, 0, picture.width, picture.height), warp)
+        if (set != null) cover(placed, picture, recipe, set, neutral)
+        return placed
+    }
+
+    fun cover(map: GainPlane, picture: PixelSize, recipe: EditRecipe, set: MarkSet, neutral: Int) {
+        val stage = MarksStage.create(recipe, picture, StageInputs(marks = set)) ?: return
+        val stepX = picture.width.toDouble() / map.width
+        val stepY = picture.height.toDouble() / map.height
+        val band = IntArray(map.width * min(BAND_ROWS, map.height))
+        var top = 0
+        while (top < map.height) {
+            val rows = min(BAND_ROWS, map.height - top)
+            java.util.Arrays.fill(band, 0, map.width * rows, 0)
+            stage.on(StageFrame(0.0, top * stepY, stepX, stepY, map.width, rows, picture, recipe.crop)).apply(band, 0, rows)
+            for (i in 0 until map.width * rows) {
+                val alpha = band[i] ushr 24
+                if (alpha == 0) continue
+                val at = top * map.width + i
+                map.pixels[at] = mixed(map.pixels[at], neutral, alpha, map.channels)
             }
-            if (mark is PictureMark) {
-                val a = space.map(mark.frame.left.toDouble(), mark.frame.top.toDouble())
-                val b = space.map(mark.frame.right.toDouble(), mark.frame.bottom.toDouble())
-                val from = (kotlin.math.floor(a.x - REACH).toInt()).coerceIn(0, map.width)
-                val to = (kotlin.math.ceil(b.x + REACH).toInt() + 1).coerceIn(from, map.width)
-                for (y in max(0, kotlin.math.floor(a.y - REACH).toInt()) until min(map.height, kotlin.math.ceil(b.y + REACH).toInt() + 1)) {
-                    if (from < to) java.util.Arrays.fill(mask, y * map.width + from, y * map.width + to, -1)
-                }
-                continue
-            }
-            val points = if (mark is StrokeMark) set.points[mark.points] ?: continue else null
-            val extent = MarkShapes.extent(mark) ?: continue
-            val width = when (mark) {
-                is StrokeMark -> mark.width
-                is LineMark -> mark.width
-                is ShapeMark -> mark.width
-                else -> 0f
-            }
-            val centre = PlanePoint((extent.left + extent.right) / 2.0, (extent.top + extent.bottom) / 2.0)
-            val shape = MarkShapes.shape(MarkShapes.lines(mark, picture, points), MarkShapes.widthPixels(width, picture), centre, space,
-                -1, MarkRaster.ONE, grow = REACH)
-            MarkRaster.paint(shape, mask, map.width, 0, map.height, cover)
+            top += rows
         }
-        for (i in 0 until map.width * map.height) if (mask[i] != 0) map.pixels[i] = neutral
+    }
+
+    private fun mixed(gain: Int, neutral: Int, alpha: Int, channels: Int): Int {
+        if (alpha >= 255) return neutral
+        fun channel(shift: Int) = (((gain shr shift) and 0xff) * (255 - alpha) + ((neutral shr shift) and 0xff) * alpha + 127) / 255
+        if (channels == 1) return channel(0)
+        return OPAQUE_BLACK or (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
     }
 }

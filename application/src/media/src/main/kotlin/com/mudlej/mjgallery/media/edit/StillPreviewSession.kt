@@ -83,7 +83,6 @@ internal class StillPreviewSession(
     private var lookBase: Pair<Any, LookBase>? = null
     private val marked = MarkedPreview()
     private var lateBases: Pair<Any, List<StageBase>>? = null
-    private var hiddenMap: Pair<Any, Any>? = null
 
     override suspend fun render(recipe: EditRecipe, finish: Boolean): Bitmap = try {
         renders.withLock {
@@ -102,7 +101,7 @@ internal class StillPreviewSession(
                     (if (pipeline.colour.isEmpty()) base else runStages(pipeline.colour, scratch, frame, spare(pipeline.colour), base))
                         .also { marked.keep(recipe, finish, it); keepLate(pipeline, recipe, finish) }
                 }
-                val map = if (Build.VERSION.SDK_INT >= 34) hidden(gainmap(warp, recipe, drawn), recipe, brushed) else null
+                val map = if (Build.VERSION.SDK_INT >= 34) gainmap(warp, recipe, drawn, brushed) else null
                 synchronized(lock) {
                     if (closed) throw CancellationException("Edit session closed")
                     val slot = next
@@ -134,10 +133,10 @@ internal class StillPreviewSession(
     }
 
     @androidx.annotation.RequiresApi(34)
-    private fun gainmap(warp: PictureWarp?, recipe: EditRecipe, drawn: MarkSet?): Any? {
+    private fun gainmap(warp: PictureWarp?, recipe: EditRecipe, drawn: MarkSet?, brushed: HideStrokes?): Any? {
         val map = original.gainmap ?: return null
-        if (warp == null && drawn == null) return map
-        val key = listOf(warp?.warp, recipe.marks)
+        if (warp == null && !MarkGainMap.local(recipe)) return map
+        val key = listOf(warp?.warp, recipe.marks, recipe.hides)
         warpedMap?.takeIf { it.first == key }?.let { return it.second }
         val contents = map.gainmapContents
         val channels = when (contents.config) {
@@ -146,17 +145,10 @@ internal class StillPreviewSession(
             else -> return map
         }
         val plane = UltraHdrMaps.plane(contents, channels)
-        if (drawn != null) MarkGainMap.neutralise(plane, picture, recipe, drawn, gainNeutral(map, channels))
-        val shown = if (warp == null) plane else GainMapResampler.warped(plane, source.width, source.height, whole, warp)
+        val shown = if (MarkGainMap.local(recipe)) {
+            MarkGainMap.exact(plane, picture, PixelSize(width, height), recipe, drawn, brushed, gainNeutral(map, channels), warp)
+        } else GainMapResampler.warped(plane, source.width, source.height, whole, checkNotNull(warp))
         return withContents(map, UltraHdrMaps.bitmap(shown)).also { warpedMap = key to it }
-    }
-
-    @androidx.annotation.RequiresApi(34)
-    private fun hidden(map: Any?, recipe: EditRecipe, brushed: HideStrokes?): Any? {
-        if (map !is android.graphics.Gainmap || recipe.hides.isEmpty()) return map
-        val key = listOf(map, recipe.warp, recipe.hides)
-        hiddenMap?.takeIf { it.first == key }?.let { return it.second }
-        return NeutralGainMap.preview(map, recipe, picture, brushed).also { hiddenMap = key to it }
     }
 
     private suspend fun preColoured(pipeline: StillPipeline, frame: StageFrame, recipe: EditRecipe, input: IntArray): IntArray {
@@ -263,7 +255,7 @@ internal class StillPreviewSession(
                         if (pipeline.colour.isEmpty()) before else runStages(pipeline.colour, areaWork, frame, null, before)
                     }
                     val inner = inner(frame, area)
-                    val map = if (Build.VERSION.SDK_INT >= 34) hidden(gainmap(warp, recipe, drawn), recipe, brushed) else null
+                    val map = if (Build.VERSION.SDK_INT >= 34) gainmap(warp, recipe, drawn, brushed) else null
                     val original = areaOriginal ?: bitmap(input, frame, inner, map, warp != null).also { areaOriginal = it }
                     val view = StillAreaView(covered(frame, inner),
                         if (pipeline.isEmpty) original else bitmap(result, frame, inner, map, warp != null), original)

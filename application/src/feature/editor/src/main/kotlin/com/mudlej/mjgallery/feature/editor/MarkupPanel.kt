@@ -143,7 +143,7 @@ private fun ToolRow(markup: MarkupState, onEmoji: () -> Unit) {
 }
 
 @Composable
-private fun IconChoice(name: String, chosen: Boolean, tag: String, modifier: Modifier, again: String? = null, onClick: () -> Unit,
+internal fun IconChoice(name: String, chosen: Boolean, tag: String, modifier: Modifier, again: String? = null, onClick: () -> Unit,
     button: Boolean = false, content: @Composable () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     Box(modifier) {
@@ -232,7 +232,7 @@ private fun StyleRow(markup: MarkupState, selected: MarkItem?, onList: () -> Uni
 @Composable
 private fun WidthChoices(markup: MarkupState, selected: MarkItem?) {
     val width = selected?.let(::widthOf)
-    Row(Modifier.width(144.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).selectableGroup()) {
+    Row(Modifier.width(230.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).selectableGroup()) {
         MarkWidth.entries.forEachIndexed { index, entry ->
             val mode = selected?.let(::modeOf) ?: markup.mode
             val chosen = if (selected == null) markup.width == entry else width == entry.of(mode)
@@ -364,6 +364,6 @@ private fun rewidened(mark: MarkItem, width: Float): MarkItem = when (mark) {
 }
 
 private val TOOL_CELL = 36.dp
-private val WIDTH_DOTS = listOf(6.dp, 10.dp, 16.dp)
+private val WIDTH_DOTS = listOf(6.dp, 10.dp, 15.dp, 20.dp, 25.dp)
 private const val STEPS = 200f
 private const val SCALE_STEP = 1.05f

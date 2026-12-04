@@ -1,6 +1,5 @@
 package com.mudlej.mjgallery.media.edit
 
-import android.graphics.Bitmap
 import android.graphics.Gainmap
 import androidx.annotation.RequiresApi
 import kotlin.math.ceil
@@ -13,42 +12,8 @@ internal fun interface OutputCover {
 }
 
 internal object NeutralGainMap {
-    fun apply(plane: GainPlane, output: PixelSize, value: Int, covers: List<OutputCover>) {
-        if (covers.isEmpty()) return
-        val spans = ArrayList<IntRange>()
-        for (j in 0 until plane.height) {
-            val firstRow = max(0, floor((j - 1).toDouble() * output.height / plane.height).toInt())
-            val lastRow = min(output.height - 1, ceil((j + 2).toDouble() * output.height / plane.height).toInt())
-            spans.clear()
-            for (row in firstRow..lastRow) for (cover in covers) cover.spans(row, spans)
-            for (span in spans) {
-                if (span.isEmpty()) continue
-                val left = max(0, floor(span.first.toDouble() * plane.width / output.width).toInt() - 1)
-                val right = min(plane.width - 1, floor((span.last + 1).toDouble() * plane.width / output.width).toInt() + 1)
-                if (left <= right) java.util.Arrays.fill(plane.pixels, j * plane.width + left, j * plane.width + right + 1, value)
-            }
-        }
-    }
-
-    @RequiresApi(34)
-    fun preview(map: Gainmap, recipe: EditRecipe, picture: PixelSize, strokes: HideStrokes? = null): Gainmap {
-        val contents = map.gainmapContents
-        val channels = when (contents.config) {
-            Bitmap.Config.ALPHA_8 -> 1
-            Bitmap.Config.ARGB_8888 -> 3
-            else -> return map
-        }
-        val plane = UltraHdrMaps.plane(contents, channels)
-        val whole = recipe.copy(crop = EditCrop(0, 0, picture.width, picture.height), orientation = EditOrientation())
-        apply(plane, picture, value(plane, map), HideCovers.of(whole, picture, strokes))
-        return withContents(map, UltraHdrMaps.bitmap(plane))
-    }
-
     @RequiresApi(34)
     fun encoding(gainmap: Gainmap): GainEncoding = GainEncoding(gainmap.ratioMin, gainmap.ratioMax, gainmap.gamma)
-
-    @RequiresApi(34)
-    fun value(plane: GainPlane, metadata: Gainmap): Int = GainMapResampler.neutral(encoding(metadata), plane.channels)
 }
 
 internal object HideCovers {
