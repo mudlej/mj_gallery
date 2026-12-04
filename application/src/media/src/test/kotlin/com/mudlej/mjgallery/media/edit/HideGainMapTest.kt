@@ -62,6 +62,17 @@ class HideGainMapTest {
         for (at in 0 until width * height) if (top[at] >= 0) assertEquals(OPAQUE_BLACK or 0x101010, map.pixels[at])
     }
 
+    @Test fun `a blur or pixelate drawn over a redaction takes nothing from the gain under it`() {
+        for (style in listOf(HideStyle.BLUR, HideStyle.PIXELATE)) for (channels in listOf(1, 3)) {
+            val neutral = if (channels == 1) 0x40 else OPAQUE_BLACK or 0x404040
+            val cover = HideArea(1, EditShape.RECTANGLE, ImageRect(0f, 0f, width.toFloat(), height.toFloat()), HideStyle.REDACT, 0)
+            val recipe = whole(cover, stroke(2, style))
+            val map = noise(channels, 11)
+            HideGainMap.apply(map, picture, recipe, strokes(recipe), neutral)
+            for (at in 0 until width * height) assertEquals(neutral, map.pixels[at], "$style $channels at ${at % width}, ${at / width}")
+        }
+    }
+
     @Test fun `blur smooths the gain map and pixelate makes it cells, so no detail is left under either`() {
         for (style in listOf(HideStyle.BLUR, HideStyle.PIXELATE)) {
             val recipe = whole(stroke(1, style))

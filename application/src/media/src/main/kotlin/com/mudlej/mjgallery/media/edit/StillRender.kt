@@ -131,7 +131,7 @@ internal class StillRender(
         val mapWidth = max(upright.width, exact?.width ?: 0)
         val mapHeight = max(upright.height, exact?.height ?: 0)
         val carried = GainMapResampler.size(recipe.crop, header.width, header.height, mapWidth, mapHeight, recipe.orientation)
-        val copies = if (recipe.warp == EditWarp.NONE) 1 else 2
+        val copies = if (recipe.warp == EditWarp.NONE && recipe.hides.isEmpty()) 1 else 2
         val scaled = if (exact == null) 0L else copies * mapWidth.toLong() * mapHeight * Int.SIZE_BYTES
         return UltraHdrMaps.readMemory(map.image) + scaled +
             UltraHdrMaps.carryMemory(carried.width.toLong() * carried.height, map.image.channels)

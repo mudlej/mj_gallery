@@ -15,6 +15,7 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,24 +61,28 @@ class FileShareLockStore internal constructor(
         emitAll(lockState)
     }
 
-    override suspend fun lock(lock: ShareLock): Boolean = mutex.withLock {
-        val written = withContext(io) { write(lock) }
-        if (written) {
-            loaded = true
-            lockState.value = lock
-            activeState.value = true
+    override suspend fun lock(lock: ShareLock): Boolean = withContext(NonCancellable) {
+        mutex.withLock {
+            val written = withContext(io) { write(lock) }
+            if (written) {
+                loaded = true
+                lockState.value = lock
+                activeState.value = true
+            }
+            written
         }
-        written
     }
 
-    override suspend fun unlock(): Boolean = mutex.withLock {
-        val removed = withContext(io) { !file.exists() || file.delete() }
-        if (removed) {
-            loaded = true
-            lockState.value = null
-            activeState.value = false
+    override suspend fun unlock(): Boolean = withContext(NonCancellable) {
+        mutex.withLock {
+            val removed = withContext(io) { !file.exists() || file.delete() }
+            if (removed) {
+                loaded = true
+                lockState.value = null
+                activeState.value = false
+            }
+            removed
         }
-        removed
     }
 
     private fun read(): ShareLock? {

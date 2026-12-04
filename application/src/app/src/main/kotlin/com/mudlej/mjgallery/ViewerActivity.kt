@@ -75,6 +75,7 @@ class ViewerActivity : AppCompatActivity() {
     @Inject lateinit var previews: com.mudlej.mjgallery.media.PreviewRenderer
     @Inject lateinit var hiddenAccess: HiddenAccess
     @Inject lateinit var shareLock: com.mudlej.mjgallery.library.ShareLockStore
+    @Inject lateinit var shareLocking: com.mudlej.mjgallery.integration.ShareLocking
     @Inject lateinit var hideTips: com.mudlej.mjgallery.feature.browse.HideTipRequests
     @Inject lateinit var eligibility: com.mudlej.mjgallery.feature.editor.EditorEligibility
     @Inject lateinit var preferenceStore: PreferenceStore
@@ -104,9 +105,8 @@ class ViewerActivity : AppCompatActivity() {
 
     private fun lock(item: MediaTile) {
         lifecycleScope.launch {
-            hiddenAccess.close()
-            if (shareLock.lock(com.mudlej.mjgallery.domain.media.ShareLock.Items(listOf(item.key)))) openLocked()
-            else snackbar.show(getString(R.string.mj_lock_failed), MessageLength.MEDIUM)
+            val refused = shareLocking.lock(com.mudlej.mjgallery.domain.media.ShareLock.Items(listOf(item.key)))
+            if (refused == null) openLocked() else snackbar.show(getString(refused), MessageLength.MEDIUM)
         }
     }
 

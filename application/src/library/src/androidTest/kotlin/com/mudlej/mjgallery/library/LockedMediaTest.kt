@@ -51,6 +51,7 @@ class LockedMediaTest {
             assertEquals(3, window.count)
             val outside = withContext(Dispatchers.Main) { requireNotNull(viewer.observe(collection, position(3)).first().getOrNull()) }
             assertNull(outside.current)
+            assertEquals(outside.before.size, outside.ordinal)
             assertEquals(3, outside.count)
         } finally { fixture.close() }
     }

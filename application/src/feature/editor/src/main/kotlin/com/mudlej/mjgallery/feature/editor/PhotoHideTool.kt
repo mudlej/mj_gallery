@@ -98,7 +98,7 @@ internal class HideActions(private val model: EditorViewModel) {
     private val recipe: EditRecipe? get() = model.state.value.recipe
     private val source: PixelSize? get() = model.state.value.source?.let { PixelSize(it.width, it.height) }
     private var dragStart: Pair<Long, EditCrop>? = null
-    private var brushSerial = 0L
+    private val pending = HashSet<Long>()
 
     val paths = mutableStateMapOf<ContentHash, FloatArray>()
 
@@ -110,15 +110,15 @@ internal class HideActions(private val model: EditorViewModel) {
     }
 
     fun brush(id: Long, points: List<ImagePoint>, spacing: Float, choice: HideChoice, onDone: () -> Unit = {}) {
-        val serial = ++brushSerial
         val thinned = HideAreas.thinned(points, spacing).take(StrokePoints.MAX_POINTS)
         val (area, bytes) = HideAreas.brushed(id, thinned, choice.style, choice.strength, choice.color.argb, choice.brush.width) ?: run {
             model.finishChange()
             return onDone()
         }
+        pending += id
         model.keepContent(bytes) { hash ->
-            val current = recipe
-            if (hash != null && current != null && serial == brushSerial) {
+            pending -= id
+            if (hash != null && recipe != null) {
                 StrokePoints.decode(bytes)?.let { paths[hash] = it }
                 model.change { HideAreas.drawn(it, area.copy(points = hash)) }
             }
@@ -130,13 +130,15 @@ internal class HideActions(private val model: EditorViewModel) {
     fun add(choice: HideChoice): Long? {
         val current = recipe ?: return null
         val size = source ?: return null
-        val id = HideAreas.nextId(current)
+        val id = freeId(current)
         model.change { HideAreas.added(it, size, choice.shape, id, choice.style, choice.strength, choice.color.argb) }
         model.finishChange()
         return id
     }
 
-    fun nextId(): Long? = recipe?.let(HideAreas::nextId)
+    fun nextId(): Long? = recipe?.let(::freeId)
+
+    private fun freeId(recipe: EditRecipe): Long = maxOf(HideAreas.nextId(recipe), (pending.maxOrNull() ?: 0L) + 1)
 
     fun draw(id: Long, choice: HideChoice, fromX: Double, fromY: Double, toX: Double, toY: Double) {
         val size = source ?: return

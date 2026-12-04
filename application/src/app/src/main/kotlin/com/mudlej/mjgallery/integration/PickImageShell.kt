@@ -42,6 +42,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.mudlej.mjgallery.PickRequest
 import com.mudlej.mjgallery.R
 import com.mudlej.mjgallery.design.MjConnectedChoice
+import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.feature.browse.AlbumsRoute
@@ -62,7 +63,7 @@ internal fun PickImageShell(
     previewRenderer: PreviewRenderer,
     previewPrefetchLifecycle: PreviewPrefetchLifecycle,
     request: PickRequest,
-    chosen: List<MediaTile>,
+    chosen: List<MediaKey>,
     onToggle: (MediaTile) -> Unit,
     onDone: () -> Unit,
     onPick: (MediaTile) -> Unit,
@@ -79,7 +80,7 @@ internal fun PickImageShell(
         else -> R.string.mj_pick_item_title
     })
     val pick = MediaPick(title, onClose, { tile -> if (request.accepts(tile)) { if (request.multiple) onToggle(tile) else onPick(tile) } },
-        accepts = request::accepts, selected = chosen.map { it.key }.toSet())
+        accepts = request::accepts, selected = chosen.toSet())
     val labels = listOf(
         stringResource(com.mudlej.mjgallery.design.R.string.design_nav_timeline),
         stringResource(com.mudlej.mjgallery.design.R.string.design_nav_albums),
@@ -90,8 +91,9 @@ internal fun PickImageShell(
         contentColor = MaterialTheme.colorScheme.onBackground) {
         Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.safeDrawing).background(MaterialTheme.colorScheme.surface))
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             NavDisplay(
+                modifier = Modifier.weight(1f),
                 backStack = backStack,
                 onBack = { backStack.removeLastOrNull() },
                 entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator<NavKey>(), rememberViewModelStoreNavEntryDecorator<NavKey>()),
@@ -127,15 +129,6 @@ internal fun PickImageShell(
                             }
                             MjConnectedChoice(labels, tab, { tab = it },
                                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("pick-image-tabs"))
-                            if (request.multiple) {
-                                Button(
-                                    onClick = onDone,
-                                    enabled = chosen.isNotEmpty(),
-                                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).testTag("pick-done"),
-                                ) {
-                                    Text(pluralStringResource(R.plurals.mj_pick_done, chosen.size, chosen.size))
-                                }
-                            }
                         }
                     }
                     entry<AlbumKey> { key ->
@@ -154,6 +147,15 @@ internal fun PickImageShell(
                     }
                 },
             )
+            if (request.multiple) {
+                Button(
+                    onClick = onDone,
+                    enabled = chosen.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).testTag("pick-done"),
+                ) {
+                    Text(pluralStringResource(R.plurals.mj_pick_done, chosen.size, chosen.size))
+                }
+            }
         }
         }
     }

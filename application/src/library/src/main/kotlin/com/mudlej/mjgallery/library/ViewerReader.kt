@@ -137,7 +137,7 @@ class RoomViewerReader internal constructor(
 
 private fun listWindow(media: List<MediaTile>, anchor: TimelinePosition, revision: Long): ViewerWindow {
     val index = media.indexOfFirst { it.key == anchor.key }
-    return if (index < 0) ViewerWindow(media.take(12), null, emptyList(), 0, media.size, revision)
+    return if (index < 0) media.take(12).let { ViewerWindow(it, null, emptyList(), it.size, media.size, revision) }
     else ViewerWindow(
         before = media.subList((index - 12).coerceAtLeast(0), index),
         current = media[index],

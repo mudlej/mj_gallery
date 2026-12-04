@@ -58,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var warmupReader: StartupPreviewWarmupReader
     @Inject lateinit var hiddenAccess: HiddenAccess
     @Inject lateinit var shareLock: com.mudlej.mjgallery.library.ShareLockStore
+    @Inject lateinit var shareLocking: com.mudlej.mjgallery.integration.ShareLocking
     private var sessionRestored = false
     private var shellShown = false
 
@@ -154,7 +155,7 @@ class MainActivity : AppCompatActivity() {
                         previewRenderer = previewRenderer,
                         previewPrefetchLifecycle = previewPrefetchLifecycle,
                         hiddenAccess = hiddenAccess,
-                        shareLock = shareLock,
+                        shareLocking = shareLocking,
                         foldingFeature = foldingFeature,
                         startupWarmup = { preferences, rootWidthPx, rootHeightPx ->
                             StartupBrowsePreviewWarmup(library, preferences, rootWidthPx, rootHeightPx, warmupReader, previewPrefetchLifecycle)

@@ -111,7 +111,7 @@ internal fun AppShell(
     previewRenderer: PreviewRenderer,
     previewPrefetchLifecycle: PreviewPrefetchLifecycle,
     hiddenAccess: HiddenAccess,
-    shareLock: com.mudlej.mjgallery.library.ShareLockStore? = null,
+    shareLocking: ShareLocking? = null,
     foldingFeature: FoldingFeature? = rememberFoldingFeature(activity),
     startupWarmup: @Composable (preferences: AppPreferences, rootWidthPx: Int, rootHeightPx: Int) -> Unit = { _, _, _ -> },
 ) {
@@ -400,11 +400,10 @@ internal fun AppShell(
                 onHide = hiding::hide,
                 onHideAlbum = hiding::hideAlbum,
                 onDetails = details::show,
-                onLock = shareLock?.let { store -> { lock ->
+                onLock = shareLocking?.let { locking -> { lock ->
                     scope.launch {
-                        hiddenAccess.close()
-                        if (store.lock(lock)) activity.openLocked()
-                        else snackbar.show(activity.getString(R.string.mj_lock_failed), MessageLength.MEDIUM)
+                        val refused = locking.lock(lock)
+                        if (refused == null) activity.openLocked() else snackbar.show(activity.getString(refused), MessageLength.MEDIUM)
                     }
                 } },
                 proposedFolder = transfers.operation?.browsing,

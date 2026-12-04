@@ -6,6 +6,7 @@
     <string name="mj_media_operation_unavailable">يتطلب هذا الإجراء مكتبة وسائط يمكن الوصول إليها. لم تبدأ أي عملية على الوسائط.</string>
     <string name="mj_unlock_title">أكّد هويتك</string>
     <string name="mj_lock_failed">تعذّر القفل. حاول مرة أخرى.</string>
+    <string name="mj_lock_needs_screen_lock">اضبط قفل شاشة لهاتفك أولًا.</string>
     <string name="mj_edit_entry_unsupported">لا يمكن لمعرض إم جي فتح هذا العنصر لتعديله.</string>
     <string name="mj_edit_entry_unreadable">تعذّر فتح هذا العنصر. ربما نُقل أو حُذف.</string>
     <string name="mj_edit_entry_format">لا يمكن لمعرض إم جي تعديل هذا النوع من الملفات.</string>

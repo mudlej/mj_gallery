@@ -12,36 +12,45 @@ internal object HideGainMap {
         val sx = picture.width.toDouble() / map.width
         val sy = picture.height.toDouble() / map.height
         val top = IntArray(map.width * map.height) { -1 }
+        val redacted = java.util.BitSet(map.width * map.height)
+        val grids = arrayOfNulls<HideGrid>(places.size)
+        val sums = arrayOfNulls<DoubleArray>(places.size)
         places.forEachIndexed { index, place ->
             if (place.empty) return@forEachIndexed
-            each(map, place, sx, sy) { at, x, y -> if (place.inSource(x, y)) top[at] = index }
-        }
-        val out = map.pixels.copyOf()
-        places.forEachIndexed { index, place ->
-            if (place.empty) return@forEachIndexed
-            if (place.area.style == HideStyle.REDACT) {
-                each(map, place, sx, sy) { at, _, _ -> if (top[at] == index) out[at] = neutral }
-                return@forEachIndexed
-            }
-            val grid = HideGrid(place)
-            val sums = DoubleArray(grid.size * FIELDS)
+            val redact = place.area.style == HideStyle.REDACT
+            val grid = if (redact) null else HideGrid(place).also { grids[index] = it }
+            val sum = grid?.let { DoubleArray(it.size * FIELDS) }.also { sums[index] = it }
             each(map, place, sx, sy) { at, x, y ->
-                if (!place.collects(x, y)) return@each
-                val cell = grid.index(x, y) * FIELDS
-                val value = map.pixels[at]
-                sums[cell] += ((value shr 16) and 0xff).toDouble()
-                sums[cell + 1] += ((value shr 8) and 0xff).toDouble()
-                sums[cell + 2] += (value and 0xff).toDouble()
-                sums[cell + 3] += 1.0
+                if (grid != null && sum != null && place.collects(x, y)) {
+                    val cell = grid.index(x, y) * FIELDS
+                    val value = if (redacted[at]) neutral else map.pixels[at]
+                    sum[cell] += ((value shr 16) and 0xff).toDouble()
+                    sum[cell + 1] += ((value shr 8) and 0xff).toDouble()
+                    sum[cell + 2] += (value and 0xff).toDouble()
+                    sum[cell + 3] += 1.0
+                }
+                if (place.inSource(x, y)) {
+                    top[at] = index
+                    if (redact) redacted.set(at)
+                }
             }
+        }
+        val taps = DoubleArray(FIELDS)
+        places.forEachIndexed { index, place ->
+            if (place.empty) return@forEachIndexed
+            val grid = grids[index]
+            val sum = sums[index]
             val pixelate = place.area.style == HideStyle.PIXELATE
-            val taps = DoubleArray(FIELDS)
             each(map, place, sx, sy) { at, x, y ->
                 if (top[at] != index) return@each
+                if (grid == null || sum == null) {
+                    map.pixels[at] = neutral
+                    return@each
+                }
                 java.util.Arrays.fill(taps, 0.0)
                 if (pixelate) {
                     val cell = grid.index(x, y) * FIELDS
-                    for (f in 0 until FIELDS) taps[f] = sums[cell + f]
+                    for (f in 0 until FIELDS) taps[f] = sum[cell + f]
                 } else {
                     val u = grid.u(x)
                     val v = grid.v(y)
@@ -56,14 +65,13 @@ internal object HideGainMap {
                             if (column < 0 || column >= grid.columns) continue
                             val w = wy * bSpline(u - i, dx)
                             val cell = (row * grid.columns + column) * FIELDS
-                            for (f in 0 until FIELDS) taps[f] += w * sums[cell + f]
+                            for (f in 0 until FIELDS) taps[f] += w * sum[cell + f]
                         }
                     }
                 }
-                out[at] = if (taps[3] <= 0.0) neutral else pack(taps, map.channels)
+                map.pixels[at] = if (taps[3] <= 0.0) neutral else pack(taps, map.channels)
             }
         }
-        System.arraycopy(out, 0, map.pixels, 0, map.width * map.height)
     }
 
     private inline fun each(map: GainPlane, place: HidePlace, sx: Double, sy: Double, visit: (at: Int, x: Double, y: Double) -> Unit) {

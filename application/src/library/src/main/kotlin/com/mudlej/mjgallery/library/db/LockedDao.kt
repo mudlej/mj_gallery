@@ -22,6 +22,6 @@ abstract class LockedDao {
     @Query("$LOCKED_ROWS AND m.volumeName = :volume AND m.relativePath = :path")
     abstract suspend fun album(volume: String, path: String): List<HiddenMediaRow>
 
-    @Query("$LOCKED_ROWS AND m.volumeName = :volume AND substr(m.relativePath, 1, length(:path)) = :path")
+    @Query("$LOCKED_ROWS AND m.volumeName = :volume AND substr(COALESCE(m.relativePath, ''), 1, length(:path)) = :path")
     abstract suspend fun folder(volume: String, path: String): List<HiddenMediaRow>
 }

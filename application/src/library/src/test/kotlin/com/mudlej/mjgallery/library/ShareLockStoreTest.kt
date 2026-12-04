@@ -8,7 +8,12 @@ import com.mudlej.mjgallery.domain.media.ShareLock
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -48,6 +53,17 @@ class ShareLockStoreTest {
         assertNull(store.current())
         assertFalse(store().active.value)
         assertNull(store().current())
+    }
+
+    @Test fun `a lock saved while its caller is cancelled still reports locked`() = runTest {
+        val io = StandardTestDispatcher(testScheduler)
+        val store = FileShareLockStore(File(directory, "share-lock"), io)
+        val caller = launch(UnconfinedTestDispatcher(testScheduler)) { store.lock(ShareLock.Album(AlbumId("external_primary", "DCIM/"))) }
+        caller.cancel()
+        advanceUntilIdle()
+        assertTrue(File(directory, "share-lock").exists())
+        assertTrue(store.active.value)
+        assertEquals(ShareLock.Album(AlbumId("external_primary", "DCIM/")), store.current())
     }
 
     @Test fun `a damaged lock file stays locked and shows nothing`() = runBlocking {

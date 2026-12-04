@@ -195,6 +195,21 @@ class HideControlTest {
         assertTrue(model.recipe.hides.isEmpty())
     }
 
+    @Test fun `strokes and areas started while an earlier stroke is still being saved all stay`() {
+        val model = opened(SavedStateHandle())
+        val actions = HideActions(model)
+        val choice = HideChoice(HideStyle.BLUR, EditShape.STROKE, HideColor.BLACK, 25)
+        val first = checkNotNull(actions.nextId())
+        actions.brush(first, path, 0.5f, choice)
+        val second = checkNotNull(actions.nextId())
+        actions.brush(second, listOf(ImagePoint(50f, 50f), ImagePoint(90f, 200f), ImagePoint(300f, 210f)), 0.5f, choice)
+        val box = checkNotNull(actions.add(choice.copy(shape = EditShape.RECTANGLE)))
+        idle()
+        assertEquals(3, setOf(first, second, box).size)
+        assertEquals(setOf(first, second, box), model.recipe.hides.map { it.id }.toSet())
+        assertEquals(2, model.recipe.hides.mapNotNull { it.points }.toSet().size)
+    }
+
     @Test fun `a stroke is brushed at the chosen size and its size can be changed after`() {
         val model = opened(SavedStateHandle())
         val actions = HideActions(model)

@@ -42,7 +42,7 @@ class ExternalEditSources @Inject constructor(
     suspend fun resolve(uri: Uri?): ExternalEditOutcome = resolver(uri).resolve(uri?.editUri())
 
     suspend fun view(uri: Uri?): ViewTarget {
-        val outcome = ExternalEditResolver(ownEditAuthorities(context.packageName), Source(uri), { true }, { null })
+        val outcome = ExternalEditResolver(ownEditAuthorities(context.packageName), Source(uri, viewing = true), { true }, { null })
             .resolve(uri?.editUri())
         val tile = ((outcome as? ExternalEditOutcome.Open)?.item as? EditSubject.Library)?.tile
         if (tile == null) {
@@ -75,8 +75,9 @@ class ExternalEditSources @Inject constructor(
         }
     }
 
-    private inner class Source(private val uri: Uri?) : ExternalEditSource {
-        override suspend fun access() = permissions.currentScope().let { EditAccess(management.requiresGrant(), it.images, it.videos) }
+    private inner class Source(private val uri: Uri?, private val viewing: Boolean = false) : ExternalEditSource {
+        override suspend fun access() =
+            permissions.currentScope().let { EditAccess(!viewing && management.requiresGrant(), it.images, it.videos) }
 
         override suspend fun documentMediaUri(): EditUri? = withContext(Dispatchers.IO) {
             try {

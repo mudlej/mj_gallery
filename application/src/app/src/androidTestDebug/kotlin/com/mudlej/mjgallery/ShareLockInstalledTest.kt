@@ -36,12 +36,17 @@ class ShareLockInstalledTest {
     private lateinit var store: ShareLockStore
 
     @Before fun findStore() {
-        viewer(MediaCollectionMembership.Timeline).use { scenario -> scenario.onActivity { store = it.shareLock } }
+        for (membership in listOf(MediaCollectionMembership.Timeline, MediaCollectionMembership.Locked)) {
+            viewer(membership).use { scenario ->
+                if (scenario.state != Lifecycle.State.DESTROYED) scenario.onActivity { store = it.shareLock }
+            }
+            if (::store.isInitialized) break
+        }
         runBlocking { store.unlock() }
     }
 
     @After fun unlock() {
-        runBlocking { store.unlock() }
+        if (::store.isInitialized) runBlocking { store.unlock() }
         resumed().forEach { activity -> instrumentation.runOnMainSync { activity.finish() } }
     }
 
