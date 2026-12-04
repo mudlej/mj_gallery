@@ -79,7 +79,7 @@ internal fun MemoryStoryEnd(
     Box(
         modifier.fillMaxSize().testTag(MEMORY_STORY_END_TEST_TAG)
             .background(MaterialTheme.colorScheme.scrim.copy(alpha = END_SCRIM_ALPHA))
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
             .semantics { paneTitle = title }
             .windowInsetsPadding(insets).padding(24.dp),
         contentAlignment = Alignment.Center,
