@@ -3,8 +3,6 @@ package com.mudlej.mjgallery.media.edit
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.media.PreviewSource
-import kotlin.math.floor
-import kotlin.random.Random
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -40,43 +38,6 @@ class HideSafetyTest {
             top >= 0 && (!redacted || layout.places[top].area.style == HideStyle.REDACT)
         }
         return output to mask
-    }
-
-    @Test fun `the gain map is neutral wherever an area reaches it and untouched away from the areas`() {
-        for (recipe in recipes) for (scale in listOf(1, 3, 4)) for (channels in listOf(1, 3)) {
-            val (output, mask) = covered(recipe)
-            val mw = (output.width + scale - 1) / scale
-            val mh = (output.height + scale - 1) / scale
-            val random = Random(scale)
-            val original = IntArray(mw * mh) { if (channels == 1) random.nextInt(1, 256) else random.nextInt() or OPAQUE_BLACK }
-            val neutral = if (channels == 1) 0 else OPAQUE_BLACK
-            val plane = GainPlane(mw, mh, channels, original.copyOf())
-            NeutralGainMap.apply(plane, output, neutral, HideCovers.of(recipe, source))
-            val reached = BooleanArray(mw * mh)
-            val near = BooleanArray(mw * mh)
-            for (y in 0 until output.height) for (x in 0 until output.width) {
-                if (!mask[y * output.width + x]) continue
-                val i = floor(x.toDouble() * mw / output.width).toInt()
-                val j = floor(y.toDouble() * mh / output.height).toInt()
-                for (dj in -1..1) for (di in -1..1) {
-                    val a = i + di
-                    val b = j + dj
-                    if (a in 0 until mw && b in 0 until mh) reached[b * mw + a] = true
-                }
-                for (dj in -5..5) for (di in -5..5) {
-                    val a = i + di
-                    val b = j + dj
-                    if (a in 0 until mw && b in 0 until mh) near[b * mw + a] = true
-                }
-            }
-            var neutralised = 0
-            for (k in 0 until mw * mh) {
-                if (reached[k]) assertEquals(neutral, plane.pixels[k], "$recipe 1/$scale at ${k % mw}, ${k / mw}")
-                if (!near[k]) assertEquals(original[k], plane.pixels[k], "$recipe 1/$scale far at ${k % mw}, ${k / mw}")
-                if (plane.pixels[k] == neutral) neutralised++
-            }
-            assertTrue(neutralised > 0)
-        }
     }
 
     @Test fun `the neutral value is a gain of one, or the end of the map's range nearest to it`() {

@@ -99,6 +99,7 @@ fun TimelineRoute(
     onHideAlbum: AlbumHideAction? = null,
     onOpenSearch: (() -> Unit)? = null,
     pick: MediaPick? = null,
+    onLock: MediaLockAction? = null,
 ) {
     val legacyState: LegacyTimelineSavedState? = legacyViewModelStoreOwner?.let { owner ->
         viewModel(viewModelStoreOwner = owner, key = LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY) {
@@ -272,7 +273,7 @@ fun TimelineRoute(
             ),
             callbacks = callbacks,
             preview = preview,
-            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer, onHide, onDetails) } } else null,
+            selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer, onHide, onDetails, onLock) } } else null,
             previewPrefetchLifecycle = previewPrefetchLifecycle,
             neighborLookup = content?.let { displayed ->
                 { anchor, direction, limit -> model.warmupNeighbors(displayed.generationIdentity.query,
@@ -293,6 +294,7 @@ fun TimelineRoute(
                                 hideRequest = AlbumChangeRequest(it, title, content?.itemCount ?: 0)
                             }
                         },
+                        onLock?.let { lock -> lockItem(R.string.browse_lock_album) { lock(it.lock()) } },
                     ), sort.takeIf { pick == null })
             } ?: TimelineChrome(title = pick?.title, sort = sort.takeIf { pick == null }, onSearch = onOpenSearch,
                 onClose = pick?.onClose),

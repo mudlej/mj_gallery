@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Visibility
@@ -51,7 +52,7 @@ import com.mudlej.mjgallery.design.MjToolbarAction
 import com.mudlej.mjgallery.design.MjTooltip
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 
-internal enum class ViewerCommand { SHARE, EDIT, DETAILS, TRASH, RESTORE, DELETE_FOREVER, UNHIDE, COPY, MOVE, HIDE }
+internal enum class ViewerCommand { SHARE, EDIT, DETAILS, TRASH, RESTORE, DELETE_FOREVER, UNHIDE, COPY, MOVE, HIDE, LOCK }
 
 internal data class ViewerCommands(val island: List<ViewerCommand>, val menu: List<ViewerCommand>)
 
@@ -61,7 +62,9 @@ internal fun viewerCommands(
     transfers: Boolean,
     playing: Boolean,
     edit: Boolean = false,
+    lock: Boolean = false,
 ): ViewerCommands {
+    if (membership == MediaCollectionMembership.Locked) return ViewerCommands(emptyList(), emptyList())
     val info = ViewerCommand.DETAILS.takeIf { details }
     val primary = when (membership) {
         is MediaCollectionMembership.Trash -> listOfNotNull(ViewerCommand.RESTORE, info, ViewerCommand.DELETE_FOREVER)
@@ -72,7 +75,7 @@ internal fun viewerCommands(
     val secondary = when (membership) {
         is MediaCollectionMembership.Trash, is MediaCollectionMembership.Hidden -> emptyList()
         else -> listOfNotNull(ViewerCommand.COPY.takeIf { transfers }, ViewerCommand.MOVE.takeIf { transfers },
-            ViewerCommand.HIDE)
+            ViewerCommand.HIDE, ViewerCommand.LOCK.takeIf { lock })
     }
     return if (playing) ViewerCommands(emptyList(), primary + secondary) else ViewerCommands(primary, secondary)
 }
@@ -140,6 +143,7 @@ private fun ViewerCommand.label(): String = stringResource(when (this) {
     ViewerCommand.COPY -> R.string.viewer_copy
     ViewerCommand.MOVE -> R.string.viewer_move
     ViewerCommand.HIDE -> R.string.viewer_hide
+    ViewerCommand.LOCK -> R.string.viewer_lock
 })
 
 private fun ViewerCommand.icon(): ImageVector? = when (this) {
@@ -153,6 +157,7 @@ private fun ViewerCommand.icon(): ImageVector? = when (this) {
     ViewerCommand.COPY -> Icons.Rounded.ContentCopy
     ViewerCommand.MOVE -> Icons.AutoMirrored.Rounded.DriveFileMove
     ViewerCommand.HIDE -> Icons.Rounded.VisibilityOff
+    ViewerCommand.LOCK -> Icons.Rounded.Lock
 }
 
 @Composable

@@ -51,6 +51,30 @@ class HideStrokeTest {
 
     private fun whole(vararg hides: HideArea) = EditRecipe(EditCrop(0, 0, width, height), hides = hides.toList())
 
+    @Test fun `nothing under a redaction reaches the saved picture, whatever is drawn over or under it`() {
+        val box = ImageRect(60f, 40f, 200f, 150f)
+        val stacks = listOf(
+            listOf(HideArea(1, EditShape.RECTANGLE, box, HideStyle.REDACT, 0), stroke(2, HideStyle.BLUR)),
+            listOf(stroke(1, HideStyle.BLUR), HideArea(2, EditShape.RECTANGLE, box, HideStyle.REDACT, 0)),
+            listOf(stroke(1, HideStyle.PIXELATE), HideArea(2, EditShape.ELLIPSE, box, HideStyle.REDACT, 0)),
+            listOf(HideArea(1, EditShape.ELLIPSE, box, HideStyle.BLUR, 40), stroke(2, HideStyle.REDACT),
+                HideArea(3, EditShape.RECTANGLE, ImageRect(20f, 100f, 280f, 190f), HideStyle.PIXELATE, 20)),
+            listOf(HideArea(1, EditShape.RECTANGLE, box, HideStyle.BLUR, 10), HideArea(2, EditShape.ELLIPSE, box, HideStyle.REDACT, 0, 0xff336699.toInt()),
+                stroke(3, HideStyle.BLUR), stroke(4, HideStyle.REDACT, listOf(ImagePoint(30f, 30f), ImagePoint(270f, 180f)))),
+        )
+        val other = StillGoldenCases.photo(width, height, 77)
+        for (hides in stacks) for (rows in listOf(Int.MAX_VALUE, 17)) {
+            val recipe = whole(*hides.toTypedArray())
+            val secret = HideLayout(recipe.hides, picture, null, strokes(recipe)).places.filter { it.area.style == HideStyle.REDACT }
+            val changed = IntArray(width * height) { at ->
+                if (secret.any { it.inSource(at % width + 0.5, at / width + 0.5) }) other[at] else photo[at]
+            }
+            assertTrue(changed.indices.count { changed[it] != photo[it] } > 2_000)
+            assertArrayEquals(export(recipe, rows).values, StillArrays.export(changed, width, height, recipe, rows, pipeline = pipeline(recipe)).values,
+                "${hides.map { it.style }} in bands of $rows")
+        }
+    }
+
     @Test fun `a pixel belongs to a stroke when its centre is within half the brush width of the path`() {
         val area = stroke(1, HideStyle.REDACT)
         val place = HidePlace(area, picture, null, strokes(whole(area)))
@@ -105,16 +129,60 @@ class HideStrokeTest {
         }
     }
 
-    @Test fun `a brushed area has the cells of a box of the same size`() {
+    @Test fun `a brushed area covers whole cells of the photo around its band`() {
         val area = stroke(1, HideStyle.BLUR, strength = 40)
         val place = HidePlace(area, picture, null, strokes(whole(area)))
+        val cell = HideRules.brushCell(picture, 40)
         val f = area.frame
-        val box = HideArea(2, EditShape.RECTANGLE, ImageRect((f.left - radius).toFloat(), (f.top - radius).toFloat(), (f.right + radius).toFloat(),
-            (f.bottom + radius).toFloat()), HideStyle.BLUR, 40)
-        val boxed = HideGrid(HidePlace(box, picture, null))
-        assertEquals(boxed.columns, HideGrid(place).columns)
-        assertEquals(boxed.rows, HideGrid(place).rows)
-        assertEquals(HidePlace(box, picture, null).width, place.width, 1e-3)
+        for (edge in listOf(place.left, place.top)) assertEquals(kotlin.math.round(edge / cell), edge / cell, 1e-9)
+        assertTrue(place.left <= f.left - radius && place.top <= f.top - radius)
+        assertTrue(place.right >= minOf(width.toDouble(), f.right + radius) && place.bottom >= minOf(height.toDouble(), f.bottom + radius))
+    }
+
+    @Test fun `a brushed blur is sized by the photo and its cells line up between strokes`() {
+        val long = stroke(1, HideStyle.BLUR, listOf(ImagePoint(10f, 10f), ImagePoint(290f, 200f)))
+        val short = stroke(2, HideStyle.BLUR, listOf(ImagePoint(120f, 90f), ImagePoint(170f, 100f)))
+        val recipe = whole(long, short)
+        val cell = HideRules.brushCell(picture, 0)
+        assertEquals(min(width, height) / HideRules.BRUSH_CELLS.toDouble(), cell, 1e-9)
+        val a = HideGrid(HidePlace(long, picture, null, strokes(recipe)))
+        val b = HideGrid(HidePlace(short, picture, null, strokes(recipe)))
+        for (x in listOf(121.0, 140.5, 169.9)) assertEquals(kotlin.math.floor(a.u(x)), kotlin.math.floor(b.u(x)) + (b.place.left - a.place.left) / cell, 1e-6)
+        val box = HideGrid(HidePlace(long.copy(shape = EditShape.RECTANGLE, points = null, width = 0f), picture, null))
+        assertTrue(a.columns > 4 * box.columns)
+    }
+
+    @Test fun `a brushed blur is smooth inside the band, with no steps between cells`() {
+        val area = stroke(1, HideStyle.BLUR)
+        val recipe = whole(area)
+        val out = export(recipe).values
+        val place = HidePlace(area, picture, null, strokes(recipe))
+        var largest = 0
+        for (y in 0 until height) for (x in 0 until width - 1) {
+            if (!place.contains(x + 0.5, y + 0.5) || !place.contains(x + 1.5, y + 0.5)) continue
+            val p = out[y * width + x]
+            val q = out[y * width + x + 1]
+            for (shift in intArrayOf(0, 8, 16)) largest = maxOf(largest, kotlin.math.abs((p shr shift and 0xff) - (q shr shift and 0xff)))
+        }
+        assertTrue(largest <= 12, "largest step $largest")
+    }
+
+    @Test fun `a stroke whose box covers an earlier stroke leaves the earlier one blurred, never empty`() {
+        val first = stroke(1, HideStyle.BLUR, listOf(ImagePoint(30f, 30f), ImagePoint(270f, 190f)))
+        val second = stroke(2, HideStyle.PIXELATE, listOf(ImagePoint(260f, 20f), ImagePoint(60f, 190f)))
+        val recipe = whole(first, second)
+        val out = export(recipe).values
+        val a = HidePlace(first, picture, null, strokes(recipe))
+        val b = HidePlace(second, picture, null, strokes(recipe))
+        var checked = 0
+        for (y in 0 until height) for (x in 0 until width) {
+            if (!a.contains(x + 0.5, y + 0.5) || b.contains(x + 0.5, y + 0.5)) continue
+            checked++
+            val p = out[y * width + x]
+            assertEquals(0xff, p ushr 24, "alpha at $x, $y")
+            assertTrue((p and 0xffffff) != 0, "black at $x, $y")
+        }
+        assertTrue(checked > 1_000)
     }
 
     @Test fun `a moved or resized stroke follows its frame`() {

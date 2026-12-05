@@ -31,11 +31,13 @@ class ExternalEditTest {
         var document: EditUri? = null,
         var located: LocatedMedia? = null,
         val rows: MutableMap<MediaKey, EditRow> = mutableMapOf(),
+        val files: MutableMap<String, FileLookup> = mutableMapOf(),
         var failing: Boolean = false,
     ) : ExternalEditSource {
         val reads = mutableListOf<String>()
         override suspend fun access() = access.also { reads += "access" }
         override suspend fun documentMediaUri() = document.also { reads += "document" }
+        override suspend fun fileMediaUri(path: String): FileLookup = (files[path] ?: FileLookup.Unindexed).also { reads += "file $path" }
         override suspend fun volumes() = setOf("external_primary", "1234-abcd")
         override suspend fun locate(volume: String, path: MediaPath, id: Long): LocatedMedia? {
             reads += "locate $volume $path $id"
@@ -60,8 +62,8 @@ class ExternalEditTest {
     private fun imported(kind: MediaKind = MediaKind.IMAGE, mime: String = "image/jpeg") =
         EditSubject.Imported("/inbox/slot/source.jpg", "a.jpg", kind, mime, 10, 20)
 
-    @Test fun `only content URIs are accepted, before anything is read`() {
-        listOf(null, "file:///sdcard/DCIM/a.jpg", "http://media/external/images/media/1", "CONTENT://media/external/images/media/1",
+    @Test fun `only content and shared-storage file URIs are accepted, before anything is read`() {
+        listOf(null, "http://media/external/images/media/1", "CONTENT://media/external/images/media/1",
             "content:///external/images/media/1", "android.resource://com.x/1").forEach { text ->
             val source = Fake()
             assertEquals(refused(ExternalEditRefusal.UNSUPPORTED), resolve(text, source), text)
@@ -157,6 +159,33 @@ class ExternalEditTest {
             "content://10@com.example.files/a.jpg", "file:///data/data/com.example/a.jpg", "content:///a.jpg",
             "http://com.example.files/a.jpg").forEach { text ->
             assertEquals(refused(ExternalEditRefusal.UNSUPPORTED), resolve(text, Fake()), text)
+        }
+    }
+
+    @Test fun `a shared-storage file opens the library row MediaStore maps it to`() {
+        val t = tile()
+        val source = Fake(located = LocatedMedia("external_primary", MediaKind.IMAGE))
+        source.files["/storage/emulated/0/DCIM/a.jpg"] = FileLookup.Indexed(uri("content://media/external_primary/file/42"))
+        source.rows[t.key] = EditRow.Found(t, true)
+        assertEquals(opened(t), resolve("file:///storage/emulated/0/DCIM/a.jpg", source))
+    }
+
+    @Test fun `a shared-storage file MediaStore does not know goes to the import path`() {
+        assertEquals(ExternalEditOutcome.Foreign, resolve("file:///sdcard/Download/a.jpg", Fake()))
+    }
+
+    @Test fun `a shared-storage path that really leads outside shared storage is refused`() {
+        val source = Fake()
+        source.files["/sdcard/Download/link.jpg"] = FileLookup.Outside
+        assertEquals(refused(ExternalEditRefusal.UNSUPPORTED), resolve("file:///sdcard/Download/link.jpg", source))
+    }
+
+    @Test fun `file paths outside shared storage or climbing out are refused before anything is read`() {
+        listOf("file:///data/data/x/a.jpg", "file:///storage/emulated/0/../../data/a.jpg", "file:///sdcardx/a.jpg",
+            "file://host/storage/a.jpg", "file:///").forEach { text ->
+            val source = Fake()
+            assertEquals(refused(ExternalEditRefusal.UNSUPPORTED), resolve(text, source), text)
+            assertTrue(source.reads.isEmpty(), text)
         }
     }
 

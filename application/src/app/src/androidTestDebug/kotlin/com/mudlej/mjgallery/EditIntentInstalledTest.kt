@@ -193,7 +193,7 @@ class EditIntentInstalledTest {
     private fun cropSize() = withoutBidiControls(compose.onNodeWithTag("editor-crop-size", useUnmergedTree = true)
         .fetchSemanticsNode().config[SemanticsProperties.Text].joinToString(""))
 
-    @Test fun androidListsOnlyTheEditEntryForContentImagesAndVideos() {
+    @Test fun androidListsOnlyTheEditEntryForImagesAndVideos() {
         val image = seed()
         val entry = listOf(EditIntentActivity::class.java.name)
         assertEquals(entry, ours(edit(image)))
@@ -203,8 +203,8 @@ class EditIntentInstalledTest {
         listOf("audio/mpeg", "application/pdf", "text/plain", "application/octet-stream").forEach { type ->
             assertTrue(type, ours(edit(Uri.parse("content://com.example.files/a"), type)).isEmpty())
         }
-        assertTrue(ours(edit(Uri.parse("file:///sdcard/Pictures/a.png"))).isEmpty())
-        assertTrue(ours(edit(Uri.parse("file:///sdcard/Movies/a.mp4"), "video/mp4")).isEmpty())
+        assertEquals(entry, ours(edit(Uri.parse("file:///sdcard/Pictures/a.png"))))
+        assertEquals(entry, ours(edit(Uri.parse("file:///sdcard/Movies/a.mp4"), "video/mp4")))
         assertTrue(ours(Intent(Intent.ACTION_EDIT).setData(Uri.parse("content://com.example.files/a"))).isEmpty())
         val info = context.packageManager.getActivityInfo(ComponentName(context, EditIntentActivity::class.java), 0)
         assertTrue(info.exported)
@@ -326,7 +326,7 @@ class EditIntentInstalledTest {
 
     @Test fun refusedRequestsShowAMessageAndFinish() {
         val cases = listOf(
-            Uri.parse("file:///sdcard/Pictures/a.png") to R.string.mj_edit_entry_unsupported,
+            Uri.parse("file:///data/local/tmp/a.png") to R.string.mj_edit_entry_unsupported,
             Uri.parse("content://${context.packageName}.privateshare/share/a.png") to R.string.mj_edit_entry_unsupported,
             Uri.parse("content://${context.packageName}.diagnostics/exports/a.png") to R.string.mj_edit_entry_unsupported,
             Uri.parse("content://com.example.missing.provider/a.png") to R.string.mj_edit_entry_provider_failed,

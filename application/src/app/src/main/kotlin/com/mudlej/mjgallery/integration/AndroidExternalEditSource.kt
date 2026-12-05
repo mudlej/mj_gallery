@@ -4,11 +4,13 @@ import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
 import arrow.core.Either
+import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.feature.editor.EditorEligibility
+import com.mudlej.mjgallery.library.HiddenMedia
 import com.mudlej.mjgallery.library.MediaManagementGateway
 import com.mudlej.mjgallery.library.MediaPermissionGateway
 import com.mudlej.mjgallery.library.MediaStoreFailure
@@ -23,6 +25,7 @@ import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 class ExternalEditSources @Inject constructor(
@@ -33,9 +36,26 @@ class ExternalEditSources @Inject constructor(
     private val mounts: MountedVolumeGateway,
     private val eligibility: EditorEligibility,
     private val videos: VideoEditEngine,
+    private val hidden: HiddenMedia,
     val inbox: EditInbox,
 ) {
     suspend fun resolve(uri: Uri?): ExternalEditOutcome = resolver(uri).resolve(uri?.editUri())
+
+    suspend fun view(uri: Uri?): ViewTarget {
+        val outcome = ExternalEditResolver(ownEditAuthorities(context.packageName), Source(uri), { true }, { null })
+            .resolve(uri?.editUri())
+        val tile = ((outcome as? ExternalEditOutcome.Open)?.item as? EditSubject.Library)?.tile
+        if (tile == null) {
+            val unsupported = outcome is ExternalEditOutcome.Refused && outcome.reason == ExternalEditRefusal.UNSUPPORTED
+            return if (unsupported) ViewTarget.Refused else ViewTarget.Outside
+        }
+        val relative = (media.queryExact(tile.key) as? Either.Right)?.value?.relativePath
+        val album = relative?.let { AlbumId(tile.key.volumeName, it) }
+        val hiddenNow = hidden.observe().first().getOrNull()
+        val isHidden = hiddenNow == null || hiddenNow.items.any { it.media.key == tile.key } ||
+            (album != null && hiddenNow.albums.any { it.album == album })
+        return if (isHidden) ViewTarget.Outside else ViewTarget.Library(tile, album)
+    }
 
     suspend fun import(uri: Uri, slot: String, progress: ImportProgress): ExternalEditOutcome =
         when (val imported = inbox.import(uri, slot, progress = progress)) {
@@ -63,6 +83,27 @@ class ExternalEditSources @Inject constructor(
                 uri?.let { MediaStore.getMediaUri(context, it) }?.editUri()
             } catch (_: RuntimeException) {
                 null
+            }
+        }
+
+        @Suppress("DEPRECATION")
+        override suspend fun fileMediaUri(path: String): FileLookup = withContext(Dispatchers.IO) {
+            val canonical = runCatching { java.io.File(path).canonicalPath }.getOrNull()
+            if (canonical == null || !canonical.startsWith("/storage/")) return@withContext FileLookup.Outside
+            try {
+                context.contentResolver.query(
+                    MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
+                    arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.VOLUME_NAME),
+                    "${MediaStore.MediaColumns.DATA} = ?",
+                    arrayOf(canonical),
+                    null,
+                )?.use { cursor ->
+                    if (!cursor.moveToFirst()) return@use null
+                    val volume = cursor.getString(1) ?: return@use null
+                    FileLookup.Indexed(EditUri("content", "media", listOf(volume, "file", cursor.getLong(0).toString())))
+                } ?: FileLookup.Unindexed
+            } catch (_: RuntimeException) {
+                FileLookup.Unindexed
             }
         }
 
@@ -104,6 +145,12 @@ class ExternalEditSources @Inject constructor(
 }
 
 private fun Uri.editUri() = EditUri(scheme, authority, pathSegments.orEmpty())
+
+sealed interface ViewTarget {
+    data class Library(val tile: MediaTile, val album: AlbumId?) : ViewTarget
+    data object Outside : ViewTarget
+    data object Refused : ViewTarget
+}
 
 internal fun ImportRefusal.refusal() = when (this) {
     ImportRefusal.TOO_LARGE -> ExternalEditRefusal.TOO_LARGE

@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.editor
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -44,17 +46,19 @@ internal val hideTool = PhotoTool(EditorTool("hide"), Icons.Outlined.HideImage, 
     var style by rememberSaveable { mutableStateOf(HideStyle.BLUR) }
     var shape by rememberSaveable { mutableStateOf(EditShape.STROKE) }
     var color by rememberSaveable { mutableStateOf(HideColor.BLACK) }
-    var strength by rememberSaveable { mutableIntStateOf(0) }
+    var strength by rememberSaveable { mutableIntStateOf(DEFAULT_STRENGTH) }
+    var brush by rememberSaveable { mutableStateOf(BrushSize.MEDIUM) }
     val actions = remember(model) { HideActions(model) }
     val selected = state.recipe?.hides.orEmpty().firstOrNull { it.id == chosen }
     val stage = HideStage(selected, {
         if (it != chosen) placing = false
         chosen = it ?: NO_AREA
-    }, edge, { edge = it }, actions, HideChoice(style, shape, color, strength), {
+    }, edge, { edge = it }, actions, HideChoice(style, shape, color, strength, brush), {
         style = it.style
         shape = it.shape
         color = it.color
         strength = it.strength
+        brush = it.brush
     }, placing && selected != null, { placing = it })
     object : PhotoToolController {
         override val wholePicture = true
@@ -64,13 +68,27 @@ internal val hideTool = PhotoTool(EditorTool("hide"), Icons.Outlined.HideImage, 
 
         @Composable
         override fun Overlay(display: PixelSize, crop: EditCrop) {
-            HideOverlay(state, display, crop, stage)
+            val preview by model.preview.collectAsState()
+            HideOverlay(state, display, crop, stage, preview)
             if (stage.placing) HideRulers(state, display, stage)
         }
     }
 }
 
-internal data class HideChoice(val style: HideStyle, val shape: EditShape, val color: HideColor, val strength: Int)
+internal data class HideChoice(val style: HideStyle, val shape: EditShape, val color: HideColor, val strength: Int,
+    val brush: BrushSize = BrushSize.MEDIUM)
+
+internal enum class BrushSize(val width: Float, @StringRes val label: Int) {
+    THIN(0.03f, R.string.editor_mark_thin),
+    MEDIUM(HideAreas.BRUSH, R.string.editor_mark_medium),
+    THICK(0.09f, R.string.editor_mark_thick),
+    THICKER(0.13f, R.string.editor_mark_thicker),
+    THICKEST(0.18f, R.string.editor_mark_thickest);
+
+    companion object {
+        fun of(width: Float): BrushSize? = entries.firstOrNull { kotlin.math.abs(it.width - width) < 1e-4f }
+    }
+}
 
 internal class HideStage(val selected: HideArea?, val onSelect: (Long?) -> Unit, val edge: CropEdge, val onEdge: (CropEdge) -> Unit,
     val actions: HideActions, val choice: HideChoice, val onChoice: (HideChoice) -> Unit, val placing: Boolean,
@@ -80,6 +98,7 @@ internal class HideActions(private val model: EditorViewModel) {
     private val recipe: EditRecipe? get() = model.state.value.recipe
     private val source: PixelSize? get() = model.state.value.source?.let { PixelSize(it.width, it.height) }
     private var dragStart: Pair<Long, EditCrop>? = null
+    private val pending = HashSet<Long>()
 
     val paths = mutableStateMapOf<ContentHash, FloatArray>()
 
@@ -90,17 +109,21 @@ internal class HideActions(private val model: EditorViewModel) {
         }
     }
 
-    fun brush(points: List<ImagePoint>, spacing: Float, choice: HideChoice, onDone: () -> Unit = {}) {
+    fun brush(id: Long, points: List<ImagePoint>, spacing: Float, choice: HideChoice, onDone: () -> Unit = {}) {
         val thinned = HideAreas.thinned(points, spacing).take(StrokePoints.MAX_POINTS)
-        val (area, bytes) = HideAreas.brushed(0, thinned, choice.style, choice.strength, choice.color.argb) ?: return onDone()
+        val (area, bytes) = HideAreas.brushed(id, thinned, choice.style, choice.strength, choice.color.argb, choice.brush.width) ?: run {
+            pending -= id
+            model.finishChange()
+            return onDone()
+        }
+        pending += id
         model.keepContent(bytes) { hash ->
-            val current = recipe
-            if (hash != null && current != null) {
+            pending -= id
+            if (hash != null && recipe != null) {
                 StrokePoints.decode(bytes)?.let { paths[hash] = it }
-                val id = HideAreas.nextId(current)
-                model.change { HideAreas.drawn(it, area.copy(id = id, points = hash)) }
-                model.finishChange()
+                model.change { HideAreas.drawn(it, area.copy(points = hash)) }
             }
+            model.finishChange()
             onDone()
         }
     }
@@ -108,13 +131,21 @@ internal class HideActions(private val model: EditorViewModel) {
     fun add(choice: HideChoice): Long? {
         val current = recipe ?: return null
         val size = source ?: return null
-        val id = HideAreas.nextId(current)
+        val id = freeId(current)
         model.change { HideAreas.added(it, size, choice.shape, id, choice.style, choice.strength, choice.color.argb) }
         model.finishChange()
         return id
     }
 
-    fun nextId(): Long? = recipe?.let(HideAreas::nextId)
+    fun nextId(): Long? = recipe?.let(::freeId)
+
+    fun reserveId(): Long? = nextId()?.also { pending += it }
+
+    fun release(id: Long) {
+        pending -= id
+    }
+
+    private fun freeId(recipe: EditRecipe): Long = maxOf(HideAreas.nextId(recipe), (pending.maxOrNull() ?: 0L) + 1)
 
     fun draw(id: Long, choice: HideChoice, fromX: Double, fromY: Double, toX: Double, toY: Double) {
         val size = source ?: return
@@ -136,6 +167,10 @@ internal class HideActions(private val model: EditorViewModel) {
     }
 
     fun color(id: Long, color: HideColor) = once { HideAreas.changed(it, id) { area -> area.copy(color = color.argb) } }
+
+    fun brush(id: Long, size: BrushSize) = once {
+        HideAreas.changed(it, id) { area -> if (area.shape == EditShape.STROKE) area.copy(width = size.width) else area }
+    }
 
     fun strength(id: Long, value: Int) = model.change {
         HideAreas.changed(it, id) { area -> area.copy(strength = value.coerceIn(0, HideRules.STRENGTH_LIMIT)) }
@@ -203,3 +238,4 @@ internal fun HideSaveNote(facts: SaveFacts) {
 }
 
 private const val NO_AREA = -1L
+private const val DEFAULT_STRENGTH = 25

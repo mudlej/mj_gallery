@@ -59,10 +59,12 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class EditIntentActivity : AppCompatActivity() {
     private val entry: ExternalEditViewModel by viewModels()
+    @Inject lateinit var shareLock: com.mudlej.mjgallery.library.ShareLockStore
     private val editor = registerForActivityResult(ActivityResultContracts.StartActivityForResult(), ::finishWith)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (closedForShareLock(shareLock)) return
         entry.resolve(intent.data)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {

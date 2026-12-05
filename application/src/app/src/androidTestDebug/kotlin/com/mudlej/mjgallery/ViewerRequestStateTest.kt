@@ -39,6 +39,11 @@ class ViewerRequestStateTest {
         assertNull(unknown.viewerRequest())
     }
 
+    @Test fun aLockedCollectionSurvivesTheBundle() {
+        val locked = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Locked), tile)
+        assertEquals(locked, locked.toViewerBundle().viewerRequest())
+    }
+
     @Test fun aSearchKeepsItsQueryAndOlderVersionsStillDecode() {
         val search = MediaViewingRequest(MediaCollection(MediaCollectionMembership.Search("Été ٢٠٢٣ %_")), tile)
         val bundle = search.toViewerBundle()

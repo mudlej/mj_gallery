@@ -121,6 +121,24 @@ class MemoryStoryScreenTest {
     }
 
     @Test
+    fun theEndScreenButtonsWorkWhenTheFingerMovesDuringTheTap() {
+        show(state(PHOTO, 8, 9).copy(ended = true, earlierDay = LocalDate.of(2026, 8, 9), laterDay = LocalDate.of(2026, 9, 2)))
+
+        val previous = compose.onNodeWithContentDescription("Previous day, Sunday, August 9, 2026")
+        val next = compose.onNodeWithContentDescription("Next day, Wednesday, September 2, 2026")
+        val close = compose.onNode(hasText("Close") and hasClickAction())
+        listOf(previous, next, close).forEach { node ->
+            node.performTouchInput {
+                down(center)
+                moveBy(Offset(6f, 0f))
+                moveBy(Offset(6f, 0f))
+                up()
+            }
+        }
+        compose.runOnIdle { assertEquals(listOf("previous day", "next day", "close"), calls) }
+    }
+
+    @Test
     fun aDayThatDoesNotExistHasNoButtonAndAPlainDayIsTitledByItsDate() {
         InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
         show(state(PHOTO, 0, 9).copy(plainDay = true, ended = true, laterDay = LocalDate.of(2026, 9, 2)))

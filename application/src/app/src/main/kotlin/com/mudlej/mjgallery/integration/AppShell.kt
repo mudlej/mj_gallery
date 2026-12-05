@@ -88,6 +88,7 @@ import com.mudlej.mjgallery.preferences.LastViewedMediaState
 import com.mudlej.mjgallery.preferences.PreferenceUpdateFailure
 import com.mudlej.mjgallery.navigation.AppNavKey
 import com.mudlej.mjgallery.navigation.RootKey
+import com.mudlej.mjgallery.openLocked
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.Job
@@ -110,6 +111,7 @@ internal fun AppShell(
     previewRenderer: PreviewRenderer,
     previewPrefetchLifecycle: PreviewPrefetchLifecycle,
     hiddenAccess: HiddenAccess,
+    shareLocking: ShareLocking? = null,
     foldingFeature: FoldingFeature? = rememberFoldingFeature(activity),
     startupWarmup: @Composable (preferences: AppPreferences, rootWidthPx: Int, rootHeightPx: Int) -> Unit = { _, _, _ -> },
 ) {
@@ -398,6 +400,12 @@ internal fun AppShell(
                 onHide = hiding::hide,
                 onHideAlbum = hiding::hideAlbum,
                 onDetails = details::show,
+                onLock = shareLocking?.let { locking -> { lock ->
+                    scope.launch {
+                        val refused = locking.lock(lock)
+                        if (refused == null) activity.openLocked() else snackbar.show(activity.getString(refused), MessageLength.MEDIUM)
+                    }
+                } },
                 proposedFolder = transfers.operation?.browsing,
                 newFolderAction = { parent ->
                     if (transfers.operation?.phase == com.mudlej.mjgallery.library.TransferPhase.PICKING) {

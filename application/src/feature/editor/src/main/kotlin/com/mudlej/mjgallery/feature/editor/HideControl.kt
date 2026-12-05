@@ -47,7 +47,7 @@ internal object HideAreas {
         return ImageRect(area.frame.left - r, area.frame.top - r, area.frame.right + r, area.frame.bottom + r)
     }
 
-    fun brushed(id: Long, points: List<ImagePoint>, style: HideStyle, strength: Int, color: Int): Pair<HideArea, ByteArray>? {
+    fun brushed(id: Long, points: List<ImagePoint>, style: HideStyle, strength: Int, color: Int, width: Float = BRUSH): Pair<HideArea, ByteArray>? {
         if (points.isEmpty()) return null
         val path = StrokePoints.bounds(points)
         fun span(from: Float, to: Float): Pair<Float, Float> {
@@ -58,7 +58,7 @@ internal object HideAreas {
         val (left, right) = span(path.left, path.right)
         val (top, bottom) = span(path.top, path.bottom)
         val frame = ImageRect(left, top, right, bottom)
-        return HideArea(id, EditShape.STROKE, frame, style, strength, color, width = BRUSH) to StrokePoints.encode(points, frame)
+        return HideArea(id, EditShape.STROKE, frame, style, strength, color, width = width) to StrokePoints.encode(points, frame)
     }
 
     fun hit(area: HideArea, x: Double, y: Double, source: PixelSize, path: FloatArray?): Boolean {

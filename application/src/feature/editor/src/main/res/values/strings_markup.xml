@@ -13,6 +13,8 @@
     <string name="editor_mark_thin">Thin</string>
     <string name="editor_mark_medium">Medium</string>
     <string name="editor_mark_thick">Thick</string>
+    <string name="editor_mark_thicker">Thicker</string>
+    <string name="editor_mark_thickest">Thickest</string>
     <string name="editor_colour_white">White</string>
     <string name="editor_colour_black">Black</string>
     <string name="editor_colour_red">Red</string>

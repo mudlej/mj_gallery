@@ -253,18 +253,22 @@ class PlacedPictureTest {
         }
     }
 
-    @Test fun `the gain map is neutral under a picture's frame and untouched away from it`() {
+    @Test fun `the gain map is neutral under a picture's opaque pixels and untouched under its clear ones`() {
         val w = 400
         val h = 300
         val map = GainPlane(100, 75, 1, IntArray(100 * 75) { 200 })
-        val mark = fixtures.picture(1, IntArray(16), 4, 4, ImageRect(100f, 60f, 300f, 200f))
+        val half = IntArray(16) { if (it % 4 < 2) -0x10000 else 0 }
+        val mark = fixtures.picture(1, half, 4, 4, ImageRect(100f, 60f, 300f, 200f))
         val recipe = EditRecipe(EditCrop(0, 0, w, h), marks = listOf(mark))
-        MarkGainMap.neutralise(map, PixelSize(w, h), recipe, checkNotNull(fixtures.set(recipe)), 7)
-        for (y in 60..200 step 10) for (x in 100..300 step 10) assertEquals(7, GainMapResampler.sample(map, x / 4.0 - 0.5, y / 4.0 - 0.5), "$x $y")
-        assertEquals(200, map.pixels[10 * 100 + 50])
-        assertEquals(200, map.pixels[40 * 100 + 20])
-        assertEquals(200, map.pixels[40 * 100 + 80])
-        assertEquals(200, map.pixels[55 * 100 + 50])
+        val exact = MarkGainMap.exact(map, PixelSize(w, h), PixelSize(w, h), recipe, checkNotNull(fixtures.set(recipe)), null, 7)
+        for (y in 70..190 step 10) {
+            for (x in 105..170 step 13) assertEquals(7, exact.pixels[y * w + x], "opaque $x $y")
+            for (x in 230..295 step 13) assertEquals(200, exact.pixels[y * w + x], "clear $x $y")
+        }
+        assertEquals(200, exact.pixels[40 * w + 200])
+        assertEquals(200, exact.pixels[150 * w + 50])
+        assertEquals(200, exact.pixels[150 * w + 350])
+        assertEquals(200, exact.pixels[250 * w + 200])
     }
 
     @Test fun `the items list draws a picture mark as itself`() {

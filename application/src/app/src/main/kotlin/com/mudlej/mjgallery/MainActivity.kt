@@ -57,11 +57,14 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var libraryCoordinator: LibraryCoordinator
     @Inject lateinit var warmupReader: StartupPreviewWarmupReader
     @Inject lateinit var hiddenAccess: HiddenAccess
+    @Inject lateinit var shareLock: com.mudlej.mjgallery.library.ShareLockStore
+    @Inject lateinit var shareLocking: com.mudlej.mjgallery.integration.ShareLocking
     private var sessionRestored = false
     private var shellShown = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (closedForShareLock(shareLock)) return
         sessionRestored = savedInstanceState?.getBoolean(SHELL_SHOWN) == true
         if (BuildConfig.BUILD_TYPE == "benchmark") {
             previewPerformanceCounters.setEnabled(true)
@@ -152,6 +155,7 @@ class MainActivity : AppCompatActivity() {
                         previewRenderer = previewRenderer,
                         previewPrefetchLifecycle = previewPrefetchLifecycle,
                         hiddenAccess = hiddenAccess,
+                        shareLocking = shareLocking,
                         foldingFeature = foldingFeature,
                         startupWarmup = { preferences, rootWidthPx, rootHeightPx ->
                             StartupBrowsePreviewWarmup(library, preferences, rootWidthPx, rootHeightPx, warmupReader, previewPrefetchLifecycle)

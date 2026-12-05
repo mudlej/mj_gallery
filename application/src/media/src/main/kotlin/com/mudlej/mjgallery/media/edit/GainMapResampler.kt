@@ -38,6 +38,14 @@ internal object GainMapResampler {
         return GainPlane(size.width, size.height, warped.channels, turned)
     }
 
+    fun scaled(map: GainPlane, width: Int, height: Int): GainPlane {
+        val out = IntArray(width * height)
+        val sx = map.width.toDouble() / width
+        val sy = map.height.toDouble() / height
+        for (y in 0 until height) for (x in 0 until width) out[y * width + x] = sample(map, (x + 0.5) * sx - 0.5, (y + 0.5) * sy - 0.5)
+        return GainPlane(width, height, map.channels, out)
+    }
+
     fun warped(map: GainPlane, pictureWidth: Int, pictureHeight: Int, area: EditCrop, warp: PictureWarp): GainPlane {
         val width = span(area.width, pictureWidth, map.width)
         val height = span(area.height, pictureHeight, map.height)

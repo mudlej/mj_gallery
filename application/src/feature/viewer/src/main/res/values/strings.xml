@@ -41,6 +41,7 @@
     <string name="viewer_restore">Restore</string>
     <string name="viewer_unhide">Unhide</string>
     <string name="viewer_hide">Hide</string>
+    <string name="viewer_lock">Lock for viewing</string>
     <string name="viewer_delete_forever">Delete forever</string>
     <string name="viewer_copy">Copy</string>
     <string name="viewer_move">Move</string>

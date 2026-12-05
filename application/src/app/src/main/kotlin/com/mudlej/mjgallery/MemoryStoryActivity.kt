@@ -54,11 +54,13 @@ import kotlinx.coroutines.launch
 class MemoryStoryActivity : AppCompatActivity() {
     @Inject lateinit var images: PreviewLoader
     @Inject lateinit var preferences: PreferenceStore
+    @Inject lateinit var shareLock: com.mudlej.mjgallery.library.ShareLockStore
     private val model: MemoryStoryViewModel by viewModels()
     private val sharing: MediaShareViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (closedForShareLock(shareLock)) return
         if (Build.VERSION.SDK_INT >= 34) window.colorMode = ActivityInfo.COLOR_MODE_HDR
         if (Build.VERSION.SDK_INT >= 35) window.setDesiredHdrHeadroom(0f)
         val switchedDay = savedInstanceState == null && model.state.value.plainDay

@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -27,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -36,8 +39,10 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import com.mudlej.mjgallery.PickRequest
 import com.mudlej.mjgallery.R
 import com.mudlej.mjgallery.design.MjConnectedChoice
+import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.feature.browse.AlbumsRoute
@@ -47,7 +52,6 @@ import com.mudlej.mjgallery.media.PreviewPrefetchLifecycle
 import com.mudlej.mjgallery.media.PreviewRenderer
 import com.mudlej.mjgallery.navigation.AlbumKey
 import com.mudlej.mjgallery.navigation.RootKey
-import com.mudlej.mjgallery.pickableImage
 import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.preferences.PreferenceStore
 
@@ -58,15 +62,25 @@ internal fun PickImageShell(
     preferenceStore: PreferenceStore,
     previewRenderer: PreviewRenderer,
     previewPrefetchLifecycle: PreviewPrefetchLifecycle,
+    request: PickRequest,
+    chosen: List<MediaKey>,
+    onToggle: (MediaTile) -> Unit,
+    onDone: () -> Unit,
     onPick: (MediaTile) -> Unit,
     onClose: () -> Unit,
 ) {
     val backStack = rememberNavBackStack(RootKey(RootDestination.TIMELINE))
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val tabs = rememberSaveableStateHolder()
-    val pick = MediaPick(stringResource(R.string.mj_pick_image_title), onClose) { tile ->
-        if (tile.pickableImage()) onPick(tile)
-    }
+    val title = stringResource(when {
+        !request.external -> R.string.mj_pick_image_title
+        request.multiple -> R.string.mj_pick_items_title
+        request.images && !request.videos -> R.string.mj_pick_image_title
+        request.videos && !request.images -> R.string.mj_pick_video_title
+        else -> R.string.mj_pick_item_title
+    })
+    val pick = MediaPick(title, onClose, { tile -> if (request.accepts(tile)) { if (request.multiple) onToggle(tile) else onPick(tile) } },
+        accepts = request::accepts, selected = chosen.toSet())
     val labels = listOf(
         stringResource(com.mudlej.mjgallery.design.R.string.design_nav_timeline),
         stringResource(com.mudlej.mjgallery.design.R.string.design_nav_albums),
@@ -77,8 +91,9 @@ internal fun PickImageShell(
         contentColor = MaterialTheme.colorScheme.onBackground) {
         Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.safeDrawing).background(MaterialTheme.colorScheme.surface))
-        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             NavDisplay(
+                modifier = Modifier.weight(1f),
                 backStack = backStack,
                 onBack = { backStack.removeLastOrNull() },
                 entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator<NavKey>(), rememberViewModelStoreNavEntryDecorator<NavKey>()),
@@ -132,6 +147,15 @@ internal fun PickImageShell(
                     }
                 },
             )
+            if (request.multiple) {
+                Button(
+                    onClick = onDone,
+                    enabled = chosen.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp).testTag("pick-done"),
+                ) {
+                    Text(pluralStringResource(R.plurals.mj_pick_done, chosen.size, chosen.size))
+                }
+            }
         }
         }
     }

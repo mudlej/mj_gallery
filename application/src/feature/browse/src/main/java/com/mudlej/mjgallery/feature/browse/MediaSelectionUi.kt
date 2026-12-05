@@ -1,6 +1,8 @@
 package com.mudlej.mjgallery.feature.browse
 
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
+import com.mudlej.mjgallery.domain.media.ShareLock
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -75,7 +77,7 @@ internal fun rememberMediaSelection(
 }
 
 @Composable
-internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, onRetry: () -> Unit, onShare: (List<MediaTile>) -> Unit, onTrash: (List<MediaTile>) -> Unit = {}, onTransfer: MediaTransferAction? = null, onHide: MediaHideAction? = null, onDetails: ((MediaTile) -> Unit)? = null) {
+internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, onRetry: () -> Unit, onShare: (List<MediaTile>) -> Unit, onTrash: (List<MediaTile>) -> Unit = {}, onTransfer: MediaTransferAction? = null, onHide: MediaHideAction? = null, onDetails: ((MediaTile) -> Unit)? = null, onLock: MediaLockAction? = null) {
     val count = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(state.items.size)
     val title = pluralStringResource(R.plurals.browse_selection_count, state.items.size, count)
     MjTopAppBar(
@@ -102,6 +104,9 @@ internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, 
                 }
                 if (onHide != null) add(MjOverflowItem(stringResource(R.string.browse_hide), enabled, Icons.Rounded.VisibilityOff) {
                     onHide(state.items.values.toList(), onClear)
+                })
+                if (onLock != null) add(MjOverflowItem(stringResource(R.string.browse_lock), enabled, Icons.Rounded.Lock) {
+                    onLock(ShareLock.Items(state.items.keys.toList()))
                 })
                 if (onDetails != null) {
                     val target = state.detailsTarget()

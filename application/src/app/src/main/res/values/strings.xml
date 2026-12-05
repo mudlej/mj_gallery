@@ -5,6 +5,8 @@
     <string name="mj_preference_update_failed">The preference change could not be saved. Existing settings were kept.</string>
     <string name="mj_media_operation_unavailable">This action needs an accessible media library. No media operation was started.</string>
     <string name="mj_unlock_title">Confirm it\'s you</string>
+    <string name="mj_lock_failed">Couldn\'t lock. Try again.</string>
+    <string name="mj_lock_needs_screen_lock">Set a screen lock on your phone first.</string>
     <string name="mj_edit_entry_unsupported">MJ Gallery can\'t open this item for editing.</string>
     <string name="mj_edit_entry_unreadable">This item can\'t be opened. It may have been moved or deleted.</string>
     <string name="mj_edit_entry_format">MJ Gallery can\'t edit this file type.</string>
@@ -19,5 +21,21 @@
     <string name="mj_edit_entry_provider_failed">The other app couldn\'t provide this file.</string>
     <string name="mj_edit_entry_provider_stalled">The other app stopped sending this file.</string>
     <string name="mj_edit_entry_open_app">Open MJ Gallery</string>
+    <string name="mj_open_unsupported">MJ Gallery can\'t open this item.</string>
+    <string name="mj_outside_photo">Photo</string>
+    <string name="mj_outside_video">Video</string>
+    <string name="mj_outside_play">Play</string>
+    <string name="mj_outside_pause">Pause</string>
+    <string name="mj_outside_failed">This video can\'t be played.</string>
+    <string name="mj_outside_share">Share</string>
+    <string name="mj_outside_edit">Edit</string>
+    <string name="mj_outside_close">Close</string>
     <string name="mj_pick_image_title">Choose a photo</string>
+    <string name="mj_pick_video_title">Choose a video</string>
+    <string name="mj_pick_item_title">Choose a photo or video</string>
+    <string name="mj_pick_items_title">Choose photos and videos</string>
+    <plurals name="mj_pick_done">
+        <item quantity="one">Done (%1$d)</item>
+        <item quantity="other">Done (%1$d)</item>
+    </plurals>
 </resources>

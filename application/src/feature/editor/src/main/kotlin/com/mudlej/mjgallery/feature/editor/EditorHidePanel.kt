@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.outlined.PanoramaFishEye
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -86,6 +88,7 @@ internal fun EditorHidePanel(state: EditorState, stage: HideStage) {
         }
         StyleRow(area, stage)
         ShapeRow(area, stage)
+        if ((area?.shape ?: choice.shape) == EditShape.STROKE) SizeRow(area, stage)
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             val style = area?.style ?: choice.style
             Box(Modifier.weight(1f)) {
@@ -145,6 +148,21 @@ private fun ShapeRow(area: HideArea?, stage: HideStage) {
             else -> stage.actions.shape(area.id, picked)
         }
     }, Modifier.fillMaxWidth().padding(horizontal = 12.dp), height = 48.dp)
+}
+
+@Composable
+private fun SizeRow(area: HideArea?, stage: HideStage) {
+    val current = area?.let { BrushSize.of(it.width) } ?: stage.choice.brush
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        Row(Modifier.width(230.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).selectableGroup()) {
+            BrushSize.entries.forEachIndexed { index, size ->
+                IconChoice(stringResource(size.label), size == current, "editor-hide-size-${size.name}", Modifier.weight(1f), onClick = {
+                    stage.onChoice(stage.choice.copy(brush = size))
+                    if (area != null) stage.actions.brush(area.id, size)
+                }) { Box(Modifier.size(SIZE_DOTS[index]).background(LocalContentColor.current, CircleShape)) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -238,6 +256,8 @@ private val EditShape.icon: ImageVector get() = when (this) {
     EditShape.ELLIPSE -> Icons.Outlined.PanoramaFishEye
     EditShape.STROKE -> Icons.Outlined.Brush
 }
+
+private val SIZE_DOTS = listOf(6.dp, 10.dp, 15.dp, 20.dp, 25.dp)
 
 internal val HIDE_STYLES = listOf(HideStyle.BLUR, HideStyle.PIXELATE, HideStyle.REDACT)
 private val HIDE_SHAPES = listOf(EditShape.STROKE, EditShape.RECTANGLE, EditShape.ELLIPSE)

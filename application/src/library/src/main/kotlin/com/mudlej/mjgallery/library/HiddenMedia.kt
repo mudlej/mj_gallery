@@ -260,7 +260,7 @@ private fun albumPinRank(path: String): Int {
     }
 }
 
-private fun HiddenMediaRow.item() = HiddenMediaItem(
+internal fun HiddenMediaRow.item() = HiddenMediaItem(
     media = MediaTile(
         key = persistedMediaKey(volumeName, kind, mediaStoreId),
         displayName = displayName,

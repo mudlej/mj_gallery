@@ -102,9 +102,10 @@ class MarkExportTest {
         val saved = checkNotNull(UltraHdrMaps.prepare(context.contentResolver, savedUri, staged.width, staged.height))
         val actual = checkNotNull(UltraHdrMaps.read(context.contentResolver, savedUri, saved))
         val set = checkNotNull(MarkLibrary(contents, null) { it }.of(recipe))
-        val expected = GainMapResampler.carry(GainPlane(plane.width, plane.height, 1, plane.pixels.copyOf()).also {
-            MarkGainMap.neutralise(it, PixelSize(640, 480), recipe, set, neutral)
-        }, 640, 480, recipe.crop, recipe.orientation)
+        val picture = PixelSize(640, 480)
+        val exact = MarkGainMap.exact(GainPlane(plane.width, plane.height, 1, plane.pixels.copyOf()), picture, MarkGainMap.target(picture),
+            recipe, set, null, neutral)
+        val expected = GainMapResampler.carry(exact, 640, 480, recipe.crop, recipe.orientation)
         val (largest, mean) = UltraHdrMaps.difference(expected, actual)
         log("gain map under marks: neutral $neutral, largest $largest, mean $mean")
         assertTrue(UltraHdrMaps.matches(expected, actual))

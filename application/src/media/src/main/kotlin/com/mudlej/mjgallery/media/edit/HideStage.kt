@@ -138,24 +138,28 @@ internal class HideBase(private val layout: HideLayout, private val grids: List<
             for (column in first..last) {
                 val x = frame.x(column)
                 var value = pixels[row * frame.width + column]
-                var top = -1
+                for (at in count - 1 downTo 0) {
+                    val place = places[active[at]]
+                    if (place.area.style == HideStyle.REDACT && place.contains(x, y)) {
+                        value = place.color
+                        break
+                    }
+                }
                 for (at in 0 until count) {
                     val index = active[at]
-                    if (!places[index].contains(x, y)) continue
-                    if (top >= 0 && places[top].area.style == HideStyle.REDACT) value = places[top].color
-                    top = index
+                    val place = places[index]
+                    val grid = grids[index]
+                    if (grid != null && place.collects(x, y)) {
+                        val cell = grid.index(place.sourceX(x, y), place.sourceY(x, y)) * FIELDS
+                        val sum = checkNotNull(sums[index])
+                        val a = (value ushr 24).toLong()
+                        sum[cell] += a
+                        sum[cell + 1] += a * ((value shr 16) and 0xff)
+                        sum[cell + 2] += a * ((value shr 8) and 0xff)
+                        sum[cell + 3] += a * (value and 0xff)
+                        sum[cell + 4] += 1
+                    }
                 }
-                if (top < 0) continue
-                val grid = grids[top] ?: continue
-                val place = places[top]
-                val cell = grid.index(place.sourceX(x, y), place.sourceY(x, y)) * FIELDS
-                val sum = checkNotNull(sums[top])
-                val a = (value ushr 24).toLong()
-                sum[cell] += a
-                sum[cell + 1] += a * ((value shr 16) and 0xff)
-                sum[cell + 2] += a * ((value shr 8) and 0xff)
-                sum[cell + 3] += a * (value and 0xff)
-                sum[cell + 4] += 1
             }
         }
     }
@@ -192,7 +196,7 @@ internal class HideBase(private val layout: HideLayout, private val grids: List<
         for (dy in 0..3) {
             val row = j - 1 + dy
             if (row < 0 || row >= grid.rows) continue
-            val w = spline(t, dy)
+            val w = bSpline(t, dy)
             var at = row * columns * FIELDS
             for (i in 0 until columns * FIELDS) out[i] += w * values[at++]
         }
@@ -212,7 +216,7 @@ internal class HideBase(private val layout: HideLayout, private val grids: List<
         for (dx in 0..3) {
             val column = i - 1 + dx
             if (column < 0 || column >= grid.columns) continue
-            val w = spline(t, dx)
+            val w = bSpline(t, dx)
             val at = column * FIELDS
             a += w * row[at]
             r += w * row[at + 1]
@@ -223,16 +227,6 @@ internal class HideBase(private val layout: HideLayout, private val grids: List<
         if (a <= 0.0 || n <= 0.0) return 0
         fun level(value: Double) = (value + 0.5).toInt().coerceIn(0, 255)
         return (level(a / n) shl 24) or (level(r / a) shl 16) or (level(g / a) shl 8) or level(b / a)
-    }
-
-    private fun spline(t: Double, tap: Int): Double {
-        val s = 1 - t
-        return when (tap) {
-            0 -> s * s * s / 6
-            1 -> (3 * t * t * t - 6 * t * t + 4) / 6
-            2 -> (-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6
-            else -> t * t * t / 6
-        }
     }
 
     private companion object {

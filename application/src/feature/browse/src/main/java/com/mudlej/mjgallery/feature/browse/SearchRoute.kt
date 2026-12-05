@@ -60,6 +60,7 @@ fun SearchRoute(
     onTrash: (List<MediaTile>) -> Unit = {},
     onTransfer: MediaTransferAction? = null,
     onHide: MediaHideAction? = null,
+    onLock: MediaLockAction? = null,
     onDetails: ((MediaTile) -> Unit)? = null,
 ) {
     val model: SearchViewModel = viewModel(factory = hiltViewModelFactory)
@@ -130,7 +131,7 @@ fun SearchRoute(
             onRequestAccess = requestAccess,
         ),
         selectionBar = {
-            MediaSelectionBar(selected, selection::clear, selection::retry, onShare, onTrash, onTransfer, onHide, onDetails)
+            MediaSelectionBar(selected, selection::clear, selection::retry, onShare, onTrash, onTransfer, onHide, onDetails, onLock)
         },
         density = density,
         permissionRequired = library is LibraryState.Denied,

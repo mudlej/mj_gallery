@@ -166,7 +166,7 @@ class HideExportTest {
         }
     }
 
-    @Test fun theGainMapIsNeutralUnderEveryHiddenArea() = runBlocking {
+    @Test fun theGainMapFollowsEachHiddenAreaExactlyWithNoBlocksAround() = runBlocking {
         assumeTrue(Build.VERSION.SDK_INT >= 34 && UltraHdrMaps.encoderWritesMap)
         val maps = UltraHdrFixtures(fixtures)
         for (channels in listOf(1, 3)) {
@@ -181,25 +181,29 @@ class HideExportTest {
             val savedSource = checkNotNull(UltraHdrMaps.prepare(resolver, fixtures.uri(staged.file), staged.width, staged.height))
             val saved = checkNotNull(UltraHdrMaps.read(resolver, fixtures.uri(staged.file), savedSource))
             val neutral = GainMapResampler.neutral(NeutralGainMap.encoding(prepared.metadata), channels)
-            val carried = GainMapResampler.carry(original, 640, 480, hdr.crop, hdr.orientation)
+            val expected = GainMapResampler.carry(MarkGainMap.exact(original, picture, MarkGainMap.target(picture), hdr, null, null, neutral),
+                640, 480, hdr.crop, hdr.orientation)
+            val (largest, mean) = UltraHdrMaps.difference(expected, saved)
+            log("gain map $channels channels: ${saved.width}x${saved.height}, largest $largest, mean $mean")
+            assertTrue(UltraHdrMaps.matches(expected, saved))
             val output = PixelSize(staged.width, staged.height)
             val layout = HideLayout.of(hdr, picture)
-            var under = 0
-            var largest = 0
-            var before = 0L
+            var redacted = 0
+            var furthest = 0
             for (j in 0 until saved.height) for (i in 0 until saved.width) {
                 val x = ((i + 0.5) * output.width / saved.width).toInt()
                 val y = ((j + 0.5) * output.height / saved.height).toInt()
                 val p = EditGeometry.toSource(x + 0.5, y + 0.5, hdr.crop.width, hdr.crop.height, hdr.orientation)
-                if (layout.top(p.x + hdr.crop.left, p.y + hdr.crop.top) < 0) continue
-                under++
-                largest = maxOf(largest, difference(saved.pixels[j * saved.width + i], neutral, channels))
-                before += difference(carried.pixels[j * saved.width + i], neutral, channels)
+                val sx = p.x + hdr.crop.left
+                val sy = p.y + hdr.crop.top
+                val top = layout.top(sx, sy)
+                if (top < 0 || layout.places[top].area.style != HideStyle.REDACT) continue
+                if ((-1..1).any { dy -> (-1..1).any { dx -> layout.top(sx + 3 * dx, sy + 3 * dy) != top } }) continue
+                redacted++
+                furthest = maxOf(furthest, difference(saved.pixels[j * saved.width + i], neutral, channels))
             }
-            log("gain map $channels channels: $under map pixels under areas, largest from neutral $largest, mean before ${before / maxOf(1, under)}")
-            assertTrue(under > 100)
-            assertTrue("largest $largest", largest <= 16)
-            assertTrue(before / under > 40)
+            assertTrue(redacted > 1_000)
+            assertTrue("furthest $furthest", furthest <= 16)
             core.discard(staged.file)
         }
     }

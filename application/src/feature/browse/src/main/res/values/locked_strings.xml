@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browse_lock">Lock for viewing</string>
+    <string name="browse_lock_album">Lock album for viewing</string>
+    <string name="browse_lock_folder">Lock folder for viewing</string>
+    <string name="browse_title_locked">Locked Sharing</string>
+    <string name="browse_locked_unlock">Unlock</string>
+    <string name="browse_locked_loading">Loading locked items…</string>
+    <string name="browse_locked_unavailable">Locked items are unavailable right now.</string>
+    <string name="browse_locked_empty_title">Nothing to show</string>
+    <string name="browse_locked_empty_message">The locked items are no longer available.</string>
+</resources>

@@ -9,7 +9,7 @@ data class MediaCollection(
         get() = membership.surface
 }
 
-enum class MediaCollectionSurface { TIMELINE, ALBUM, FOLDER, TRASH, HIDDEN, SEARCH }
+enum class MediaCollectionSurface { TIMELINE, ALBUM, FOLDER, TRASH, HIDDEN, SEARCH, LOCKED }
 
 sealed interface MediaCollectionMembership {
     val surface: MediaCollectionSurface
@@ -36,6 +36,10 @@ sealed interface MediaCollectionMembership {
 
     data class Search(val query: String) : MediaCollectionMembership {
         override val surface = MediaCollectionSurface.SEARCH
+    }
+
+    data object Locked : MediaCollectionMembership {
+        override val surface = MediaCollectionSurface.LOCKED
     }
 }
 

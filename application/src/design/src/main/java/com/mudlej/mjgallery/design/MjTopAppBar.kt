@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.FileCopy
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PermMedia
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
@@ -69,6 +70,7 @@ enum class MjIconGlyph {
     SETTINGS,
     ALBUMS,
     CHEVRON_FORWARD,
+    UNLOCK,
 }
 
 const val MJ_TOP_APP_BAR_TITLE_TAG = "mj-top-app-bar-title"
@@ -183,6 +185,7 @@ internal fun MjIconGlyph.imageVector(selected: Boolean): ImageVector = when (thi
     MjIconGlyph.MANAGE_ACCESS -> Icons.Rounded.PermMedia
     MjIconGlyph.REFRESH -> Icons.Rounded.Refresh
     MjIconGlyph.SETTINGS -> Icons.Rounded.Settings
+    MjIconGlyph.UNLOCK -> Icons.Rounded.LockOpen
     MjIconGlyph.ALBUMS -> Icons.Rounded.PhotoLibrary
     MjIconGlyph.CHEVRON_FORWARD -> Icons.AutoMirrored.Rounded.KeyboardArrowRight
 }

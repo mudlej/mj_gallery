@@ -5,6 +5,8 @@
     <string name="mj_preference_update_failed">تعذّر حفظ تغيير التفضيل. تم الاحتفاظ بالإعدادات الحالية.</string>
     <string name="mj_media_operation_unavailable">يتطلب هذا الإجراء مكتبة وسائط يمكن الوصول إليها. لم تبدأ أي عملية على الوسائط.</string>
     <string name="mj_unlock_title">أكّد هويتك</string>
+    <string name="mj_lock_failed">تعذّر القفل. حاول مرة أخرى.</string>
+    <string name="mj_lock_needs_screen_lock">اضبط قفل شاشة لهاتفك أولًا.</string>
     <string name="mj_edit_entry_unsupported">لا يمكن لمعرض إم جي فتح هذا العنصر لتعديله.</string>
     <string name="mj_edit_entry_unreadable">تعذّر فتح هذا العنصر. ربما نُقل أو حُذف.</string>
     <string name="mj_edit_entry_format">لا يمكن لمعرض إم جي تعديل هذا النوع من الملفات.</string>
@@ -19,5 +21,25 @@
     <string name="mj_edit_entry_provider_failed">تعذّر على التطبيق الآخر توفير هذا الملف.</string>
     <string name="mj_edit_entry_provider_stalled">توقّف التطبيق الآخر عن إرسال هذا الملف.</string>
     <string name="mj_edit_entry_open_app">فتح معرض إم جي</string>
+    <string name="mj_open_unsupported">لا يستطيع MJ Gallery فتح هذا العنصر.</string>
+    <string name="mj_outside_photo">صورة</string>
+    <string name="mj_outside_video">فيديو</string>
+    <string name="mj_outside_play">تشغيل</string>
+    <string name="mj_outside_pause">إيقاف مؤقت</string>
+    <string name="mj_outside_failed">لا يمكن تشغيل هذا الفيديو.</string>
+    <string name="mj_outside_share">مشاركة</string>
+    <string name="mj_outside_edit">تعديل</string>
+    <string name="mj_outside_close">إغلاق</string>
     <string name="mj_pick_image_title">اختر صورة</string>
+    <string name="mj_pick_video_title">اختر فيديو</string>
+    <string name="mj_pick_item_title">اختر صورة أو فيديو</string>
+    <string name="mj_pick_items_title">اختر صورًا ومقاطع فيديو</string>
+    <plurals name="mj_pick_done">
+        <item quantity="zero">تم (%1$d)</item>
+        <item quantity="one">تم (%1$d)</item>
+        <item quantity="two">تم (%1$d)</item>
+        <item quantity="few">تم (%1$d)</item>
+        <item quantity="many">تم (%1$d)</item>
+        <item quantity="other">تم (%1$d)</item>
+    </plurals>
 </resources>

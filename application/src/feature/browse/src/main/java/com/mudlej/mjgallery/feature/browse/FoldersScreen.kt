@@ -54,6 +54,7 @@ import com.mudlej.mjgallery.design.MjErrorState
 import com.mudlej.mjgallery.design.MjIcon
 import com.mudlej.mjgallery.design.MjIconGlyph
 import com.mudlej.mjgallery.design.MjLoadingState
+import com.mudlej.mjgallery.design.MjOverflowMenu
 import com.mudlej.mjgallery.design.MjPermissionScope
 import com.mudlej.mjgallery.design.MjPermissionState
 import com.mudlej.mjgallery.design.MjRegionAwareRootLayout
@@ -108,6 +109,7 @@ internal fun FoldersScreen(
     additionalActions: @Composable () -> Unit = {},
     sort: MediaSortControl? = null,
     onOpenSearch: (() -> Unit)? = null,
+    onLock: (() -> Unit)? = null,
 ) {
     val content = state as? FoldersState.Content
     val pageRefreshFailed = content != null && !content.outdated && pagingIdentity == content.identity &&
@@ -134,6 +136,7 @@ internal fun FoldersScreen(
                 sort?.let { MediaSortMenu(it) }
                 if (folder == null) MjTopAppBarIconButton(MjIconGlyph.SETTINGS,
                     stringResource(com.mudlej.mjgallery.design.R.string.design_settings), onOpenSettings)
+                onLock?.let { MjOverflowMenu(listOf(lockItem(R.string.browse_lock_folder, it)), inTopAppBar = true) }
             })
             if (folder != null) Text(folderContext(folder), style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), maxLines = 2,

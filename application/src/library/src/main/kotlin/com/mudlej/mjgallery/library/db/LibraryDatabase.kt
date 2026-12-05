@@ -56,6 +56,7 @@ abstract class LibraryDatabase : RoomDatabase() {
     abstract fun albumDao(): AlbumDao
     abstract fun folderDao(): FolderDao
     abstract fun hiddenDao(): HiddenDao
+    abstract fun lockedDao(): LockedDao
     abstract fun albumLastVisitedDao(): AlbumLastVisitedDao
     abstract fun memoryDao(): MemoryDao
     abstract fun memorySourceDao(): MemorySourceDao

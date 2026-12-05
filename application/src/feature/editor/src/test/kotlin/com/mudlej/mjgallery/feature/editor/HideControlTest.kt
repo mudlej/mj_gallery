@@ -161,7 +161,7 @@ class HideControlTest {
         val model = opened(saved)
         val actions = HideActions(model)
         var done = 0
-        actions.brush(path, 0.5f, HideChoice(HideStyle.BLUR, EditShape.STROKE, HideColor.BLACK, 35)) { done++ }
+        actions.brush(checkNotNull(actions.nextId()), path, 0.5f, HideChoice(HideStyle.BLUR, EditShape.STROKE, HideColor.BLACK, 35)) { done++ }
         idle()
         val area = model.recipe.hides.single()
         assertEquals(1, done)
@@ -177,6 +177,56 @@ class HideControlTest {
         assertEquals(listOf(EditShape.STROKE, HideStyle.REDACT, area.points), listOf(moved.shape, moved.style, moved.points))
         assertEquals(ImageRect(110f, 85f, 170f, 145f), moved.frame)
         assertEquals(model.recipe, opened(saved.copied()).recipe)
+    }
+
+    @Test fun `a brushed stroke lands once, as one undo step`() {
+        val model = opened(SavedStateHandle())
+        val actions = HideActions(model)
+        val choice = HideChoice(HideStyle.BLUR, EditShape.STROKE, HideColor.BLACK, 0)
+        val id = checkNotNull(actions.nextId())
+        actions.brush(id, path, 0.5f, choice)
+        idle()
+        val area = model.recipe.hides.single()
+        assertEquals(id, area.id)
+        assertEquals(setOf(checkNotNull(area.points)), model.recipe.contentReferences)
+        assertEquals(HideAreas.thinned(path, 0.5f).size * 2, checkNotNull(actions.paths[area.points]).size)
+        model.undo()
+        idle()
+        assertTrue(model.recipe.hides.isEmpty())
+    }
+
+    @Test fun `strokes and areas started while an earlier stroke is still being saved all stay`() {
+        val model = opened(SavedStateHandle())
+        val actions = HideActions(model)
+        val choice = HideChoice(HideStyle.BLUR, EditShape.STROKE, HideColor.BLACK, 25)
+        val first = checkNotNull(actions.reserveId())
+        val during = checkNotNull(actions.add(choice.copy(shape = EditShape.ELLIPSE)))
+        actions.brush(first, path, 0.5f, choice)
+        val second = checkNotNull(actions.reserveId())
+        actions.brush(second, listOf(ImagePoint(50f, 50f), ImagePoint(90f, 200f), ImagePoint(300f, 210f)), 0.5f, choice)
+        val box = checkNotNull(actions.add(choice.copy(shape = EditShape.RECTANGLE)))
+        idle()
+        assertEquals(4, setOf(first, during, second, box).size)
+        assertEquals(setOf(first, during, second, box), model.recipe.hides.map { it.id }.toSet())
+        val dropped = checkNotNull(actions.reserveId())
+        actions.release(dropped)
+        assertEquals(dropped, actions.nextId())
+        assertEquals(2, model.recipe.hides.mapNotNull { it.points }.toSet().size)
+    }
+
+    @Test fun `a stroke is brushed at the chosen size and its size can be changed after`() {
+        val model = opened(SavedStateHandle())
+        val actions = HideActions(model)
+        val id = checkNotNull(actions.nextId())
+        actions.brush(id, path, 0.5f, HideChoice(HideStyle.BLUR, EditShape.STROKE, HideColor.BLACK, 25, BrushSize.THICKEST))
+        idle()
+        assertEquals(BrushSize.THICKEST.width, model.recipe.hides.single().width)
+        actions.brush(id, BrushSize.THIN)
+        idle()
+        assertEquals(BrushSize.THIN.width, model.recipe.hides.single().width)
+        model.undo()
+        idle()
+        assertEquals(BrushSize.THICKEST.width, model.recipe.hides.single().width)
     }
 
     @Test fun `a drag that draws an area is one undo step in the chosen style`() {
