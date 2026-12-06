@@ -245,6 +245,16 @@ class TrackReleasesTest(unittest.TestCase):
         new = {"name": "new", "versionCodes": ["40"], "status": "inProgress", "userFraction": 0.2}
         self.assertEqual(["old", "new"], [release["name"] for release in play_api.track_releases(self.track(), new)])
 
+    def test_halt_and_a_full_rollout_keep_another_version_s_draft(self):
+        track = self.track()
+        track["releases"].append({"name": "next", "versionCodes": ["40"], "status": "draft"})
+        halted = {**track["releases"][1], "status": "halted"}
+        self.assertEqual(["old", "next", "rolling"],
+                         [release["name"] for release in play_api.track_releases(track, halted)])
+        completed = {**track["releases"][1], "status": "completed"}
+        self.assertEqual(["next", "rolling"],
+                         [release["name"] for release in play_api.track_releases(track, completed)])
+
     def test_a_draft_keeps_the_rollout_in_progress(self):
         draft = {"name": "new", "versionCodes": ["40"], "status": "draft"}
         names = [release["name"] for release in play_api.track_releases(self.track(), draft)]

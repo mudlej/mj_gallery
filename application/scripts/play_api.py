@@ -237,13 +237,19 @@ def version_release(track: dict, name: str, code: int) -> dict | None:
                  if str(code) in release.get("versionCodes", []) or release.get("name") == name), None)
 
 
+REPLACED_BY = {
+    "draft": ("draft",),
+    "inProgress": ("inProgress", "halted"),
+    "halted": ("inProgress", "halted"),
+    "completed": ("inProgress", "halted", "completed"),
+}
+
+
 def track_releases(track: dict, release: dict) -> list[dict]:
-    if release["status"] == "completed":
-        return [release]
-    kept = ("completed", "inProgress", "halted") if release["status"] == "draft" else ("completed",)
+    replaced = REPLACED_BY[release["status"]]
     codes = set(release.get("versionCodes", []))
     others = [other for other in track.get("releases", [])
-              if not codes & set(other.get("versionCodes", [])) and other.get("status") in kept]
+              if not codes & set(other.get("versionCodes", [])) and other.get("status") not in replaced]
     return others + [release]
 
 

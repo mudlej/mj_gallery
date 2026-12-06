@@ -89,7 +89,9 @@ def record_rollout_start(version: Version, fraction: float, now: datetime | None
     path = rollout_record(version)
     path.parent.mkdir(parents=True, exist_ok=True)
     started = (now or datetime.now(timezone.utc)).isoformat()
-    path.write_text(json.dumps({"started_at": started, "fraction": fraction}, indent=2) + "\n", encoding="utf-8")
+    partial = path.with_name(f".{path.name}.partial")
+    partial.write_text(json.dumps({"started_at": started, "fraction": fraction}, indent=2) + "\n", encoding="utf-8")
+    partial.replace(path)
     return path
 
 
