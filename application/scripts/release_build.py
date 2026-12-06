@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -10,6 +11,13 @@ REPOSITORY_ROOT = APPLICATION_ROOT.parent
 BUILD_FILE = APPLICATION_ROOT / "src/app/build.gradle.kts"
 BUILD_FILE_IN_GIT = BUILD_FILE.relative_to(REPOSITORY_ROOT).as_posix()
 OUTPUTS = APPLICATION_ROOT / "src/app/build/outputs"
+SIGNED = REPOSITORY_ROOT / "signed"
+METADATA = REPOSITORY_ROOT / "fastlane/metadata/android"
+DEFAULT_LOCALE = "en-US"
+PACKAGE_NAME = "com.mudlej.mjgallery"
+GITHUB_REPOSITORY = "mudlej/mj_gallery"
+PLAY_KEY = Path("~/.config/mj-pdf/play-service-account.enc")
+PLAY_TRACKS = ("internal", "alpha", "beta", "production")
 ABIS = ("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
 RELEASE_STEP = 10
 BUILD_TOOLS_VERSION = "36.0.0"
@@ -44,6 +52,37 @@ def parse_version(build_file_text: str) -> Version:
 
 def current_version() -> Version:
     return parse_version(BUILD_FILE.read_text(encoding="utf-8"))
+
+
+def with_version(build_file_text: str, version: Version) -> str:
+    parse_version(build_file_text)
+    text = VERSION_NAME.sub(lambda match: match.group(0).replace(match.group(1), version.name), build_file_text)
+    return VERSION_CODE.sub(lambda match: match.group(0).replace(match.group(1), str(version.code)), text)
+
+
+def version_parts(name: str) -> tuple[int, ...]:
+    if not re.fullmatch(r"\d+\.\d+\.\d+", name):
+        raise ValueError(f"the version {name!r} is not MAJOR.MINOR.PATCH")
+    return tuple(int(part) for part in name.split("."))
+
+
+def git(repository: Path, *arguments: str) -> str:
+    result = subprocess.run(["git", "-C", str(repository), *arguments], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise ValueError(f"git {' '.join(arguments)} failed: {result.stderr.strip()}")
+    return result.stdout
+
+
+def tagged_version(tag: str, repository: Path = REPOSITORY_ROOT) -> Version:
+    try:
+        return parse_version(git(repository, "show", f"{tag}:{BUILD_FILE_IN_GIT}"))
+    except ValueError as error:
+        raise ValueError(f"cannot read the version of {tag}: {error}") from error
+
+
+def released_versions(repository: Path = REPOSITORY_ROOT, besides: str | None = None) -> dict[str, Version]:
+    return {tag: tagged_version(tag, repository)
+            for tag in git(repository, "tag", "--list", "v*").split() if tag != besides}
 
 
 def build_tools_directory() -> Path:
