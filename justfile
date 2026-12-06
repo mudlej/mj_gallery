@@ -122,6 +122,42 @@ publish-release tag keystore *args:
 store-notes *args:
     @just --justfile "{{ application_justfile }}" store-notes "$@"
 
+# Start a release: <version>. Sets versionName, versionCode +10 and an empty en-US store notes file.
+[positional-arguments]
+release-bump version:
+    @just --justfile "{{ application_justfile }}" release-bump "$@"
+
+# After publish-release: <tag> [--track internal|alpha|beta|production] [--fraction 0.2] [--draft]. Uploads the signed bundle to Play.
+[no-cd]
+[positional-arguments]
+release-play tag *args:
+    @just --justfile "{{ application_justfile }}" release-play "$@"
+
+# Update the Play store texts and images from fastlane/metadata: [--apply], a dry run without it.
+[positional-arguments]
+release-listing *args:
+    @just --justfile "{{ application_justfile }}" release-listing "$@"
+
+# Check the Play rollout of <tag> against vitals: [--apply] rolls out to everyone when ready, [--halt] stops it.
+[positional-arguments]
+release-rollout tag *args:
+    @just --justfile "{{ application_justfile }}" release-rollout "$@"
+
+# Show which version GitHub, F-Droid, IzzyOnDroid and Play serve: [--play] asks for the Play key passphrase.
+[positional-arguments]
+release-status *args:
+    @just --justfile "{{ application_justfile }}" release-status "$@"
+
+# Show the Play tracks, bundles, listing languages and vitals, changing nothing.
+play-probe:
+    @just --justfile "{{ application_justfile }}" play-probe
+
+# Encrypt a downloaded Play service account key: <json>. Deletes the plain file.
+[no-cd]
+[positional-arguments]
+play-key-protect key:
+    @just --justfile "{{ application_justfile }}" play-key-protect "$@"
+
 # After changing the release control tests: regenerate the members the release APK keeps for them.
 release-control-rules:
     @just --justfile "{{ application_justfile }}" release-control-rules

@@ -5,10 +5,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from release_build import REPOSITORY_ROOT, Version, current_version
+from release_build import DEFAULT_LOCALE as REQUIRED_LOCALE, METADATA, Version, current_version
 
-METADATA = REPOSITORY_ROOT / "fastlane/metadata/android"
-REQUIRED_LOCALE = "en-US"
 LIMIT = 500
 
 

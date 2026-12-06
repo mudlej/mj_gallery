@@ -11,10 +11,8 @@ import tempfile
 from pathlib import Path
 
 import bundle_content
-from release_build import (ABIS, OUTPUTS, REPOSITORY_ROOT, build_tools_directory, signed_apk_name, signed_bundle_name,
-                           signed_sums_name, unsigned_assets)
-
-SIGNED_DIRECTORY = REPOSITORY_ROOT / "signed"
+from release_build import (ABIS, OUTPUTS, REPOSITORY_ROOT, SIGNED, build_tools_directory, signed_apk_name,
+                           signed_bundle_name, signed_sums_name, unsigned_assets)
 
 
 class PublishError(RuntimeError):
@@ -114,7 +112,7 @@ def compare(tag: str, files: dict[str, Path], assets: list[str]) -> None:
 
 def sign(options: argparse.Namespace, worktree: Path) -> None:
     command = [sys.executable, str(worktree / "application/scripts/sign-release.py"), "--keystore",
-               str(options.keystore), "--out", str(SIGNED_DIRECTORY)]
+               str(options.keystore), "--out", str(SIGNED)]
     if options.alias:
         command += ["--alias", options.alias]
     if options.expect_cert:
@@ -123,8 +121,8 @@ def sign(options: argparse.Namespace, worktree: Path) -> None:
 
 
 def publish(tag: str, version: str, assets: list[str]) -> None:
-    signed = [SIGNED_DIRECTORY / signed_apk_name(version, variant) for variant in ("universal", *ABIS)]
-    sums = SIGNED_DIRECTORY / signed_sums_name(version)
+    signed = [SIGNED / signed_apk_name(version, variant) for variant in ("universal", *ABIS)]
+    sums = SIGNED / signed_sums_name(version)
     if input(f"Publish MJ Gallery {version} on GitHub? [y/N] ").strip().lower() != "y":
         raise PublishError("not published; the draft and the signed APKs are kept")
     run(["gh", "release", "upload", tag, *map(str, signed), str(sums)])
@@ -133,7 +131,7 @@ def publish(tag: str, version: str, assets: list[str]) -> None:
             run(["gh", "release", "delete-asset", tag, name, "--yes"])
     run(["gh", "release", "edit", tag, "--draft=false"])
     print(run(["gh", "release", "view", tag, "--json", "url", "--jq", ".url"]).strip())
-    print(f"The Play bundle is {SIGNED_DIRECTORY / signed_bundle_name(version)}")
+    print(f"The Play bundle is {SIGNED / signed_bundle_name(version)}")
 
 
 def main(argv: list[str] | None = None) -> int:

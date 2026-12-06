@@ -141,8 +141,9 @@ class ReleaseTagTest(unittest.TestCase):
             self.release(repository, "v1.0.1", BUILD_FILE_TEXT.format(code=20, name="1.0.1"))
             self.git(repository, "switch", "-q", "main")
             self.release(repository, "v1.1.0", BUILD_FILE_TEXT.format(code=20, name="1.1.0"))
-            released = tag_check.released_codes("v1.1.0", repository)
-            self.assertEqual({"v1.0.0": 10, "v1.0.1": 20}, released)
+            versions = release_build.released_versions(repository, besides="v1.1.0")
+            self.assertEqual({"v1.0.0": Version("1.0.0", 10), "v1.0.1": Version("1.0.1", 20)}, versions)
+            released = {tag: version.code for tag, version in versions.items()}
             self.assertTrue(tag_check.tag_problems("v1.1.0", Version("1.1.0", 20), released))
 
     def test_an_unreadable_tag_fails(self):
@@ -150,8 +151,8 @@ class ReleaseTagTest(unittest.TestCase):
             repository = Path(directory)
             self.git(repository, "init", "-q", "-b", "main")
             self.release(repository, "v0.9.0", "no version here\n")
-            with self.assertRaises(tag_check.TagError):
-                tag_check.released_codes("v1.0.0", repository)
+            with self.assertRaisesRegex(ValueError, "v0.9.0"):
+                release_build.released_versions(repository, besides="v1.0.0")
 
 
 class StoreNotesTest(unittest.TestCase):

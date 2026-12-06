@@ -54,9 +54,10 @@ size-check *args:
 size-check-test:
     @python3 "{{ root }}/scripts/test-kotlin-size.py"
 
-# Exercise the release scripts: version tag, store notes, staging, bundle order and signing checks.
+# Exercise the release scripts: version tag, store notes, staging, bundle order, signing checks and the Play steps.
 release-scripts-test:
     @python3 "{{ root }}/scripts/test-release-scripts.py"
+    @python3 "{{ root }}/scripts/test-play-release.py"
 
 # Debug instrumentation: <serial> <scope> [exact-class-or-Class#method].
 [positional-arguments]
@@ -180,6 +181,40 @@ publish-release tag keystore *args:
 [positional-arguments]
 store-notes *args:
     @python3 "{{ root }}/scripts/store-notes.py" "$@"
+
+# Start a release: <version>. Sets versionName, versionCode +10 and an empty en-US store notes file.
+release-bump version:
+    @python3 "{{ root }}/scripts/release.py" bump "{{ version }}"
+
+# After publish-release: <tag> [--track internal|alpha|beta|production] [--fraction 0.2] [--draft]. Uploads the signed bundle to Play.
+[no-cd]
+[positional-arguments]
+release-play tag *args:
+    @python3 "{{ root }}/scripts/release.py" play-publish "$@"
+
+# Update the Play store texts and images from fastlane/metadata: [--apply], a dry run without it.
+[positional-arguments]
+release-listing *args:
+    @python3 "{{ root }}/scripts/release.py" listing "$@"
+
+# Check the Play rollout of <tag> against vitals: [--apply] rolls out to everyone when ready, [--halt] stops it.
+[positional-arguments]
+release-rollout tag *args:
+    @python3 "{{ root }}/scripts/release.py" rollout "$@"
+
+# Show which version GitHub, F-Droid, IzzyOnDroid and Play serve: [--play] asks for the Play key passphrase.
+[positional-arguments]
+release-status *args:
+    @python3 "{{ root }}/scripts/release.py" status "$@"
+
+# Show the Play tracks, bundles, listing languages and vitals, changing nothing.
+play-probe:
+    @python3 "{{ root }}/scripts/release.py" play-probe
+
+# Encrypt a downloaded Play service account key: <json>. Deletes the plain file.
+[no-cd]
+play-key-protect key:
+    @python3 "{{ root }}/scripts/release.py" play-key-protect "{{ key }}"
 
 # After changing the release control tests: regenerate the members the release APK keeps for them.
 release-control-rules:
