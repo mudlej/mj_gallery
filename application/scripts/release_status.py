@@ -48,7 +48,8 @@ def github_channel() -> Channel:
 
 
 def track_version(track: dict, version: Version) -> str | None:
-    releases = [release for release in track.get("releases", []) if release.get("versionCodes")]
+    releases = [release for release in track.get("releases", [])
+                if release.get("versionCodes") and release.get("status") != "draft"]
     if any(str(version.code) in release["versionCodes"] for release in releases):
         return version.name
     if not releases:

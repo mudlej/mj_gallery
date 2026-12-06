@@ -48,8 +48,7 @@ def latest_daily_end(session: play.Session, metric_set: str) -> date:
 def weighted_rates(rows: list[dict], metric: str) -> dict[int, Rate]:
     totals: dict[int, list[float]] = {}
     for row in rows:
-        code = next((dimension_code(item) for item in row.get("dimensions", [])
-                     if item.get("dimension") == "versionCode"), None)
+        code = row_code(row)
         values = {item["metric"]: float(item.get("decimalValue", {}).get("value", "nan"))
                   for item in row.get("metrics", [])}
         users = values.get("distinctUsers", 0.0)
@@ -60,6 +59,22 @@ def weighted_rates(rows: list[dict], metric: str) -> dict[int, Rate]:
         total[0] += rate * users
         total[1] += users
     return {code: Rate(weighted / users if users else None, int(users)) for code, (weighted, users) in totals.items()}
+
+
+def row_code(row: dict) -> int | None:
+    return next((dimension_code(item) for item in row.get("dimensions", [])
+                 if item.get("dimension") == "versionCode"), None)
+
+
+def measured_days(rows: list[dict], codes: set[int]) -> int:
+    days = set()
+    for row in rows:
+        users = next((item.get("decimalValue", {}).get("value") for item in row.get("metrics", [])
+                      if item.get("metric") == "distinctUsers"), None)
+        start = row.get("startTime", {})
+        if row_code(row) in codes and float(users or 0) > 0:
+            days.add((start.get("year"), start.get("month"), start.get("day")))
+    return len(days)
 
 
 def dimension_code(item: dict) -> int | None:
@@ -78,7 +93,7 @@ def combined(rates: dict[int, Rate], codes: set[int]) -> Rate:
     return Rate(sum(rate.rate * rate.users for rate in chosen) / users, users)
 
 
-def query(session: play.Session, metric_set: str, metric: str, start: date, end: date) -> dict[int, Rate]:
+def query(session: play.Session, metric_set: str, metric: str, start: date, end: date) -> list[dict]:
     body = {"timelineSpec": {"aggregationPeriod": "DAILY", "startTime": day(start), "endTime": day(end)},
             "dimensions": ["versionCode"], "metrics": [metric, "distinctUsers"], "pageSize": 10000}
     rows = []
@@ -88,7 +103,7 @@ def query(session: play.Session, metric_set: str, metric: str, start: date, end:
         rows += response.get("rows", [])
         token = response.get("nextPageToken")
         if not token:
-            return weighted_rates(rows, metric)
+            return rows
         body["pageToken"] = token
 
 
@@ -105,7 +120,8 @@ def decide(name: str, new: Rate, previous: Rate, limit: float) -> list[str]:
     return reasons
 
 
-def evaluate(version: Version, previous: Version | None, session: play.Session, now: datetime) -> tuple[Decision, list[str]]:
+def evaluate(version: Version, previous: Version | None, session: play.Session,
+             now: datetime) -> tuple[Decision, list[str]]:
     started = rollout_start(version)
     lines = [f"Rollout of {version.name} started {started:%Y-%m-%d %H:%M} UTC"]
     reasons = []
@@ -117,14 +133,16 @@ def evaluate(version: Version, previous: Version | None, session: play.Session, 
             ("crashRateMetricSet", "userPerceivedCrashRate", CRASH_RATE_LIMIT, "user perceived crash rate"),
             ("anrRateMetricSet", "userPerceivedAnrRate", ANR_RATE_LIMIT, "user perceived ANR rate")):
         end = latest_daily_end(session, metric_set)
-        start = vitals_day(started)
-        days = (end - start).days
-        if days < FULL_ROLLOUT_AFTER.days:
-            reasons.append(f"Play vitals {name} data covers {max(days, 0)} of {FULL_ROLLOUT_AFTER.days} days "
-                           f"since the rollout started")
-            if days < 1:
-                continue
-        rates = query(session, metric_set, metric, start, end)
+        start = vitals_day(started) + timedelta(days=1)
+        if (end - start).days < 1:
+            reasons.append(f"Play vitals has no {name} data for a full day since the rollout started")
+            continue
+        rows = query(session, metric_set, metric, start, end)
+        measured = measured_days(rows, new_codes)
+        if measured < FULL_ROLLOUT_AFTER.days:
+            reasons.append(f"Play vitals has {measured} of {FULL_ROLLOUT_AFTER.days} full days of {name} data "
+                           f"from users of the new version")
+        rates = weighted_rates(rows, metric)
         new, previous = combined(rates, new_codes), combined(rates, previous_codes)
         lines.append(f"{name} {start} to {end}: new {shown(new)}, previous {shown(previous)}")
         reasons += decide(name, new, previous, limit)
@@ -133,7 +151,11 @@ def evaluate(version: Version, previous: Version | None, session: play.Session, 
 
 def production_release(edit: play.Edit, version: Version) -> tuple[dict, dict | None]:
     track = edit.track("production")
-    return track, play.version_release(track, play.release_name(version.name, version.code), version.code)
+    release = play.version_release(track, play.release_name(version.name, version.code), version.code)
+    if release is not None and release.get("versionCodes") != [str(version.code)]:
+        raise ValueError(f"Play production has {release.get('name')} with version codes "
+                         f"{release.get('versionCodes')}, not only {version.code}, sort it out in Play Console")
+    return track, release
 
 
 def shown(rate: Rate) -> str:
@@ -151,6 +173,8 @@ def rollout(tag: str, key_path: Path, apply: bool, now: datetime | None = None) 
             return True, [f"Play production already serves {version.name} to everyone"]
         if release.get("status") == "halted":
             return False, [f"the {version.name} rollout is halted, it is resumed only by hand"]
+        if release.get("status") != "inProgress":
+            return False, [f"the {version.name} release is {release.get('status')}, not rolling out"]
         decision, lines = evaluate(version, previous_version(tag), session, now or datetime.now(timezone.utc))
         if not decision.promote:
             return False, lines + [f"holding at {release.get('userFraction', 0):.0%}: {reason}"

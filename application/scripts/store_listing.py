@@ -82,9 +82,12 @@ def listing_problems(metadata: Path = METADATA) -> list[str]:
 
 
 def update_listings(edit, metadata: Path = METADATA, apply: bool = True) -> list[str]:
-    done = []
+    done, unlisted = [], set()
     for listing in store_listings(metadata):
-        current = edit.listing(listing.language) or {}
+        current = edit.listing(listing.language)
+        if current is None and not apply:
+            unlisted.add(listing.language)
+        current = current or {}
         if (current.get("title"), current.get("shortDescription"), current.get("fullDescription")) != \
                 (listing.title, listing.short, listing.full):
             if apply:
@@ -94,7 +97,10 @@ def update_listings(edit, metadata: Path = METADATA, apply: bool = True) -> list
         for kind, paths in ((PHONE_SCREENSHOTS, screenshot_paths(directory)),
                             (FEATURE_GRAPHIC, [path for path in [feature_graphic_path(directory)] if path]),
                             (ICON, [path for path in [icon_path(directory)] if path])):
-            if paths and changed(paths, edit.images(directory.name, kind)):
+            if not paths:
+                continue
+            uploaded = [] if directory.name in unlisted else edit.images(directory.name, kind)
+            if changed(paths, uploaded):
                 if apply:
                     edit.replace_images(directory.name, kind, paths)
                 done.append(f"{'replaced' if apply else 'would replace'} the {directory.name} {kind} "
@@ -112,7 +118,7 @@ def screenshot_paths(directory: Path) -> list[Path]:
 def image_size(data: bytes) -> tuple[str, int, int, bool]:
     if data.startswith(PNG_SIGNATURE) and data[12:16] == b"IHDR":
         width, height, _, color_type = struct.unpack(">IIBB", data[16:26])
-        return "png", width, height, color_type in PNG_ALPHA_COLOR_TYPES
+        return "png", width, height, color_type in PNG_ALPHA_COLOR_TYPES or png_chunk(data, b"tRNS")
     if data[:2] == b"\xff\xd8":
         index = 2
         while index + 9 < len(data):
@@ -126,6 +132,18 @@ def image_size(data: bytes) -> tuple[str, int, int, bool]:
                 return "jpeg", width, height, False
             index += 2 + length
     raise ValueError("not a PNG or JPEG image")
+
+
+def png_chunk(data: bytes, wanted: bytes) -> bool:
+    index = len(PNG_SIGNATURE)
+    while index + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[index:index + 8])
+        if kind == wanted:
+            return True
+        if kind in (b"IDAT", b"IEND"):
+            return False
+        index += 12 + length
+    return False
 
 
 def image_problems(path: Path) -> list[str]:

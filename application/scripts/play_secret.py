@@ -102,7 +102,14 @@ def protect(plain_path: Path, encrypted_path: Path, validate) -> None:
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "wb") as output:
         output.write(blob)
+        output.flush()
+        os.fsync(output.fileno())
     temporary.replace(encrypted_path)
+    directory = os.open(encrypted_path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
     plain_path.unlink()
 
 

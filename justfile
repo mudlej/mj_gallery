@@ -134,16 +134,19 @@ release-play tag *args:
     @just --justfile "{{ application_justfile }}" release-play "$@"
 
 # Update the Play store texts and images from fastlane/metadata: [--apply], a dry run without it.
+[no-cd]
 [positional-arguments]
 release-listing *args:
     @just --justfile "{{ application_justfile }}" release-listing "$@"
 
 # Check the Play rollout of <tag> against vitals: [--apply] rolls out to everyone when ready, [--halt] stops it.
+[no-cd]
 [positional-arguments]
 release-rollout tag *args:
     @just --justfile "{{ application_justfile }}" release-rollout "$@"
 
 # Show which version GitHub, F-Droid, IzzyOnDroid and Play serve: [--play] asks for the Play key passphrase.
+[no-cd]
 [positional-arguments]
 release-status *args:
     @just --justfile "{{ application_justfile }}" release-status "$@"

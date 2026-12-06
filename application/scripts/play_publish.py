@@ -44,7 +44,8 @@ def tagged_notes(tag: str, version: Version, repository: Path = REPOSITORY_ROOT)
 
 
 def tagged_metadata(tag: str, target: Path, repository: Path = REPOSITORY_ROOT) -> Path:
-    for relative in git(repository, "ls-tree", "-r", "--name-only", tag, METADATA_IN_GIT).splitlines():
+    listed = git(repository, "ls-tree", "-r", "-z", "--name-only", tag, METADATA_IN_GIT)
+    for relative in filter(None, listed.split("\0")):
         result = subprocess.run(["git", "-C", str(repository), "show", f"{tag}:{relative}"], capture_output=True)
         if result.returncode != 0:
             raise ValueError(f"git show {tag}:{relative} failed: {result.stderr.decode().strip()}")

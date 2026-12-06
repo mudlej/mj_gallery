@@ -145,6 +145,15 @@ class TaggedNotesTest(unittest.TestCase):
                 metadata = play_publish.tagged_metadata("v1.1.0", Path(target), repository)
                 self.assertEqual("New\n", (metadata / "en-US/changelogs/30.txt").read_text(encoding="utf-8"))
 
+    def test_metadata_paths_that_git_quotes_are_copied(self):
+        name = "fastlane/metadata/android/en-US/images/phoneScreenshots/écran \"1\".png"
+        with tempfile.TemporaryDirectory() as directory:
+            repository = repository_with(directory, [("1.1.0", 30, {name: "pixels"})])
+            with tempfile.TemporaryDirectory() as target:
+                metadata = play_publish.tagged_metadata("v1.1.0", Path(target), repository)
+                copied = metadata / "en-US/images/phoneScreenshots/écran \"1\".png"
+                self.assertEqual("pixels", copied.read_text(encoding="utf-8"))
+
 
 class ReleaseToTrackTest(unittest.TestCase):
     def setUp(self):
@@ -283,6 +292,25 @@ class ListingTest(unittest.TestCase):
             self.assertIn("81 characters", problems)
             self.assertIn("transparency", problems)
 
+    def test_a_dry_run_does_not_read_images_of_a_language_play_lacks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self.metadata(directory)
+            shots = root / "ar" / "images" / "phoneScreenshots"
+            shots.mkdir(parents=True)
+            for index in (1, 2):
+                (shots / f"0{index}.png").write_bytes(png(1080, 1920))
+            edit = FakeEdit(listings={"en-US": {}})
+            edit.images = lambda language, kind: self.fail(f"read {language} {kind}") if language == "ar" else []
+            lines = store_listing.update_listings(edit, root, apply=False)
+            self.assertIn("would replace the ar phoneScreenshots with 2 file(s)", lines)
+
+    def test_a_trns_chunk_is_transparency(self):
+        indexed = png(512, 512, 3)
+        chunk = b"tRNS" + b"\x00"
+        with_trns = indexed + struct.pack(">I", 1) + chunk + struct.pack(">I", zlib.crc32(chunk))
+        self.assertFalse(store_listing.image_size(indexed)[3])
+        self.assertTrue(store_listing.image_size(with_trns)[3])
+
     def test_the_icon_must_be_a_full_square(self):
         with tempfile.TemporaryDirectory() as directory:
             root = self.metadata(directory)
@@ -333,6 +361,20 @@ class RolloutTest(unittest.TestCase):
         self.assertEqual(1, len(play_rollout.decide("crash", play_rollout.Rate(0.006, 900),
                                                     play_rollout.Rate(0.001, 900), 0.0109)))
 
+    def test_measured_days_count_days_with_users_of_the_new_code(self):
+        def row(code, day, users):
+            return {"startTime": {"year": 2026, "month": 12, "day": day},
+                    "dimensions": [{"dimension": "versionCode", "int64Value": str(code)}],
+                    "metrics": [{"metric": "distinctUsers", "decimalValue": {"value": str(users)}}]}
+        rows = [row(30, 7, 50), row(30, 7, 3), row(30, 8, 0), row(20, 9, 80), row(30, 10, 9)]
+        self.assertEqual(2, play_rollout.measured_days(rows, {30}))
+
+    def test_rollout_and_halt_touch_only_a_release_of_exactly_this_code(self):
+        grouped = {"name": "MJ Gallery v1.1.0 (30)", "versionCodes": ["30", "31"], "status": "inProgress"}
+        edit = FakeEdit(tracks={"production": {"track": "production", "releases": [grouped]}})
+        with self.assertRaisesRegex(ValueError, "not only 30"):
+            play_rollout.production_release(edit, Version("1.1.0", 30))
+
     def test_record_and_read_the_rollout_start(self):
         with tempfile.TemporaryDirectory() as directory:
             original = play_publish.SIGNED
@@ -355,6 +397,11 @@ class StatusTest(unittest.TestCase):
         track["releases"].append({"name": "x", "versionCodes": ["40"]})
         self.assertEqual("1.2.0", release_status.track_version(track, version))
         self.assertIsNone(release_status.track_version({"releases": []}, version))
+
+    def test_a_draft_is_not_the_served_version(self):
+        track = {"releases": [{"name": "MJ Gallery v1.1.0 (30)", "versionCodes": ["30"], "status": "completed"},
+                              {"name": "MJ Gallery v1.2.0 (40)", "versionCodes": ["40"], "status": "draft"}]}
+        self.assertEqual("1.1.0", release_status.track_version(track, Version("1.2.0", 40)))
 
     def test_unchecked_channels_do_not_count(self):
         channels = [release_status.Channel("GitHub", "1.1.0", ""), release_status.Channel("Play", None, "", False)]

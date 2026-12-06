@@ -132,8 +132,8 @@ def parser() -> argparse.ArgumentParser:
 
     rollout = commands.add_parser(
         "rollout", help="read Play vitals for the tag's production rollout; exit 0 when 3 days have passed and its "
-                        "crash and ANR rates are under Play's limits and at most twice the previous version's, "
-                        "1 while holding")
+                        "crash and ANR rates are under Play's limits and at most twice the previous version's "
+                        "(rises under 0.1 percentage points pass), 1 while holding")
     rollout.add_argument("tag", help="release tag, such as v1.1.0")
     action = rollout.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true", help="when ready, roll out to everyone")

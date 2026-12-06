@@ -193,16 +193,19 @@ release-play tag *args:
     @python3 "{{ root }}/scripts/release.py" play-publish "$@"
 
 # Update the Play store texts and images from fastlane/metadata: [--apply], a dry run without it.
+[no-cd]
 [positional-arguments]
 release-listing *args:
     @python3 "{{ root }}/scripts/release.py" listing "$@"
 
 # Check the Play rollout of <tag> against vitals: [--apply] rolls out to everyone when ready, [--halt] stops it.
+[no-cd]
 [positional-arguments]
 release-rollout tag *args:
     @python3 "{{ root }}/scripts/release.py" rollout "$@"
 
 # Show which version GitHub, F-Droid, IzzyOnDroid and Play serve: [--play] asks for the Play key passphrase.
+[no-cd]
 [positional-arguments]
 release-status *args:
     @python3 "{{ root }}/scripts/release.py" status "$@"
