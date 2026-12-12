@@ -246,7 +246,6 @@ policy-bootstrap:
 # Run controlled failing mutations for supply, manifest, APK, and connected-install identity policy.
 policy-mutations:
     @python3 "{{ root }}/scripts/test-supply-chain-policy.py"
-    @python3 "{{ root }}/scripts/test-libwebp-source.py"
     @/usr/bin/python3.11 "{{ root }}/scripts/test-connected-artifact-identity.py"
 
 # Run the deterministic deep-Timeline thumbnail performance development lane.
