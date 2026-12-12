@@ -1,0 +1,2 @@
+MJ Gallery 1.1.1:
+• No changes in the app. This release only changes how F-Droid builds it from source.

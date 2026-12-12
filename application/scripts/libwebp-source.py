@@ -17,6 +17,7 @@ import urllib.request
 URL = "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz"
 SHA256 = "e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564"
 ROOT = "libwebp-1.6.0"
+SCANNER_REMOVED = frozenset({"gradle-wrapper.jar", "gradlew", "gradlew.bat", "gradle-daemon-jvm.properties"})
 
 
 def digest(path: Path) -> str:
@@ -102,8 +103,12 @@ def verify(archive_path: Path, source_tree: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="mj-libwebp-verify-") as temporary:
         pristine = Path(temporary) / ROOT
         extract(archive_path, pristine)
-        expected = tree_entries(pristine)
         actual = tree_entries(source_tree)
+        expected = {
+            key: entry
+            for key, entry in tree_entries(pristine).items()
+            if key in actual or entry[0] != "file" or Path(key).name not in SCANNER_REMOVED
+        }
         if expected != actual:
             missing = sorted(expected.keys() - actual.keys())
             added = sorted(actual.keys() - expected.keys())
