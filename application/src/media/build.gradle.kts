@@ -17,6 +17,8 @@ val verifyLibwebpSource by tasks.registering(Exec::class) {
     val stamp = libwebpVerified
     inputs.files(archive).withPropertyName("archive")
     inputs.files(fileTree(tree)).withPropertyName("tree")
+    inputs.files(rootDir.resolve("scripts/libwebp-source.py"), rootDir.resolve("supply-chain/libwebp/patches/series"))
+        .withPropertyName("verifier")
     outputs.file(stamp)
     commandLine("python3", rootDir.resolve("scripts/libwebp-source.py").path, "verify", archive.path, tree.path)
     doFirst {

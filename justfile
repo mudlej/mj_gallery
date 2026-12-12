@@ -50,6 +50,7 @@ size-check-test:
 # Exercise the release scripts and the build, check, lint and test commands.
 scripts-test:
     @just --justfile "{{ application_justfile }}" release-scripts-test
+    @python3 "{{ root }}/application/scripts/test-libwebp-source.py"
     @python3 "{{ root }}/harness/scripts/test-gradle-commands.py"
 
 # Debug instrumentation: <serial> <scope> [exact-class-or-Class#method].
