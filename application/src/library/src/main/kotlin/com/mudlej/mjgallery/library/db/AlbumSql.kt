@@ -142,6 +142,8 @@ internal object AlbumSql {
     """ + OLDEST_ORDER + " LIMIT :limit"
     const val CONTENT_EXACT = SELECT_MEDIA + ALBUM_ROWS +
         " AND m.kind = :kind AND m.mediaStoreId = :mediaStoreId LIMIT 1"
+    const val CONTENT_EXACT_IDS = SELECT_MEDIA + ALBUM_ROWS +
+        " AND m.kind = :kind AND m.mediaStoreId IN (:mediaStoreIds)"
     const val CONTENT_AT_OFFSET = SELECT_MEDIA + ALBUM_ROWS + NEWEST_ORDER + " LIMIT 1 OFFSET :offset"
     private const val DAY_SELECT = "SELECT m.timelineInstant, m.timelineSortInstant, m.dateAddedSortValue, m.kind, m.mediaStoreIdSortValue "
     const val DAY_START = DAY_SELECT + ALBUM_ROWS + OLDEST_ORDER + " LIMIT :limit"

@@ -27,6 +27,9 @@
     <string name="mj_outside_play">Play</string>
     <string name="mj_outside_pause">Pause</string>
     <string name="mj_outside_failed">This video can\'t be played.</string>
+    <string name="mj_outside_image_failed">This image can\'t be shown.</string>
+    <string name="mj_outside_show_controls">Show controls</string>
+    <string name="mj_outside_hide_controls">Hide controls</string>
     <string name="mj_outside_share">Share</string>
     <string name="mj_outside_edit">Edit</string>
     <string name="mj_outside_close">Close</string>

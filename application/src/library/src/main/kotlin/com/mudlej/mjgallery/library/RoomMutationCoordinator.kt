@@ -1,8 +1,6 @@
 package com.mudlej.mjgallery.library
 
-import android.database.sqlite.SQLiteDiskIOException
-import android.database.sqlite.SQLiteFullException
-import android.database.sqlite.SQLiteCantOpenDatabaseException
+import android.database.sqlite.SQLiteException
 import androidx.room.withTransaction
 import arrow.core.Either
 import com.mudlej.mjgallery.diagnostics.DiagnosticComponent
@@ -210,10 +208,10 @@ class RoomMutationCoordinator @Inject internal constructor(
             val items = journal.items(id.value).filter { it.batchId == batchId }
             journal.updateOperation(operation.copy(phase = MutationPhase.VERIFYING.name))
             val knownTime = System.currentTimeMillis().takeIf { action == MutationAction.TRASH && approved }
-            val results = items.map { item ->
-                val verified = authority.verify(action, item, knownTime)
-                if (!approved && verified.status == MutationItemStatus.UNCHANGED.name && verified.reason == MutationReason.PROVIDER_DISAGREED.name) {
-                    verified.copy(reason = MutationReason.CANCELLED.name).also { journal.updateItem(it) }
+            val results = authority.verify(action, items, knownTime) { verified ->
+                if (!approved && verified.status == MutationItemStatus.UNCHANGED.name &&
+                    verified.reason == MutationReason.PROVIDER_DISAGREED.name) {
+                    verified.copy(reason = MutationReason.CANCELLED.name)
                 } else verified
             }
             database.withTransaction {
@@ -231,9 +229,11 @@ class RoomMutationCoordinator @Inject internal constructor(
             val operation = journal.operation(id.value) ?: return@withLock
             val batch = journal.batches(id.value).firstOrNull { it.batchId == batchId && it.phase == "LAUNCHED" && it.launchToken == launchToken }
                 ?: return@withLock
-            journal.items(id.value).filter { it.batchId == batchId }.forEach {
-                val verified = authority.verify(MutationAction.valueOf(operation.action), it, null)
-                if (verified.status == MutationItemStatus.UNCHANGED.name) journal.updateItem(verified.copy(reason = MutationReason.LAUNCH_FAILED.name))
+            val items = journal.items(id.value).filter { it.batchId == batchId }
+            authority.verify(MutationAction.valueOf(operation.action), items, null) { verified ->
+                if (verified.status == MutationItemStatus.UNCHANGED.name) {
+                    verified.copy(reason = MutationReason.LAUNCH_FAILED.name)
+                } else verified
             }
             database.withTransaction {
                 journal.updateBatch(batch.copy(phase = "VERIFIED"))
@@ -292,9 +292,10 @@ class RoomMutationCoordinator @Inject internal constructor(
     }
 
     private suspend fun verifyUnresolved(operation: MutationOperationEntity) {
-        journal.items(operation.id).filter { it.status == MutationItemStatus.UNRESOLVED.name }.forEach {
-            authority.verify(MutationAction.valueOf(operation.action), it, null)
-        }
+        val action = MutationAction.valueOf(operation.action)
+        val knownTime = operation.createdAtMillis.takeIf { action == MutationAction.TRASH }
+        val unresolved = journal.items(operation.id).filter { it.status == MutationItemStatus.UNRESOLVED.name }
+        authority.verify(action, unresolved, knownTime)
         stop(operation, MutationReason.NOT_ATTEMPTED)
     }
 
@@ -335,9 +336,10 @@ class RoomMutationCoordinator @Inject internal constructor(
             } } }
             throw cancelled
         }
-        catch (_: SQLiteDiskIOException) { recordBlocked(id) }
-        catch (_: SQLiteFullException) { recordBlocked(id) }
-        catch (_: SQLiteCantOpenDatabaseException) { recordBlocked(id) }
+        catch (failure: SQLiteException) {
+            if (!failure.isKnownStorageFailure()) throw failure
+            recordBlocked(id)
+        }
     }
 
     private fun recordBlocked(id: OperationId?) {
@@ -352,9 +354,10 @@ class RoomMutationCoordinator @Inject internal constructor(
     private suspend fun <T> storageCall(block: suspend () -> Either<MutationFailure, T>): Either<MutationFailure, T> =
         withContext(io) {
             try { block() }
-            catch (_: SQLiteDiskIOException) { storageFailure() }
-            catch (_: SQLiteFullException) { storageFailure() }
-            catch (_: SQLiteCantOpenDatabaseException) { storageFailure() }
+            catch (failure: SQLiteException) {
+                if (!failure.isKnownStorageFailure()) throw failure
+                storageFailure()
+            }
         }
     private fun storageFailure(): Either.Left<MutationFailure> {
         diagnostics.record(DiagnosticEvent.ExternalFailure(DiagnosticComponent.DATABASE,

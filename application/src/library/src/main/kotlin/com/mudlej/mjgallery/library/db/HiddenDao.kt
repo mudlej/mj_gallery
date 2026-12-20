@@ -87,6 +87,14 @@ internal const val HIDDEN_EXACT = HIDDEN_COLUMNS + """
             AND h.mediaStoreId = m.mediaStoreId AND h.dateAdded = m.dateAdded) OR $IN_HIDDEN_ALBUM)
 """
 
+internal const val HIDDEN_EXACT_IDS = HIDDEN_COLUMNS + """
+        FROM media_item AS m
+""" + VISIBLE_JOINS + """
+        AND m.volumeName = :volume AND m.kind = :kind AND m.mediaStoreId IN (:ids)
+        AND (EXISTS (SELECT 1 FROM hidden_item AS h WHERE h.volumeName = m.volumeName AND h.kind = m.kind
+            AND h.mediaStoreId = m.mediaStoreId AND h.dateAdded = m.dateAdded) OR $IN_HIDDEN_ALBUM)
+"""
+
 internal const val HIDDEN_ALBUM_ROWS = HIDDEN_COLUMNS + HIDDEN_ALBUM_FROM + """
         ORDER BY m.timelineSortInstant, m.dateAddedSortValue, m.kind, m.mediaStoreIdSortValue LIMIT :limit
 """
@@ -131,6 +139,14 @@ abstract class HiddenDao {
     @Query("SELECT mediaStoreId FROM hidden_item WHERE volumeName = :volume AND kind = :kind AND mediaStoreId IN (:ids)")
     abstract suspend fun hiddenIds(volume: String, kind: MediaKind, ids: List<Long>): List<Long>
 
+    @Query("""
+        SELECT h.mediaStoreId FROM hidden_item AS h
+        JOIN media_item AS m ON m.volumeName = h.volumeName AND m.kind = h.kind
+          AND m.mediaStoreId = h.mediaStoreId AND m.dateAdded = h.dateAdded
+        WHERE h.volumeName = :volume AND h.kind = :kind AND h.mediaStoreId IN (:ids)
+    """)
+    abstract suspend fun hiddenMatchingDateIds(volume: String, kind: MediaKind, ids: List<Long>): List<Long>
+
     @Query("DELETE FROM hidden_item WHERE volumeName = :volume AND kind = :kind AND mediaStoreId IN (:ids)")
     abstract suspend fun delete(volume: String, kind: MediaKind, ids: List<Long>): Int
 
@@ -174,6 +190,9 @@ abstract class HiddenDao {
 
     @Query(HIDDEN_EXACT)
     abstract suspend fun hiddenExact(volume: String, kind: MediaKind, id: Long): HiddenMediaRow?
+
+    @Query(HIDDEN_EXACT_IDS)
+    abstract suspend fun hiddenExactIds(volume: String, kind: MediaKind, ids: List<Long>): List<HiddenMediaRow>
 
     @Query("SELECT m.mediaStoreId FROM media_item AS m WHERE m.volumeName = :volume AND m.kind = :kind AND m.mediaStoreId IN (:ids) AND $IN_HIDDEN_ALBUM")
     abstract suspend fun inHiddenAlbum(volume: String, kind: MediaKind, ids: List<Long>): List<Long>

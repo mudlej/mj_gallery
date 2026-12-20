@@ -10,11 +10,13 @@ import com.mudlej.mjgallery.library.MediaDetailsGateway
 import com.mudlej.mjgallery.media.details.MediaMetadataProbe
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 
 internal sealed interface MediaDetailsState {
     data object Idle : MediaDetailsState
@@ -43,13 +45,23 @@ class MediaDetailsViewModel @Inject constructor(
         val loading = MediaDetailsState.Loading(tile, shown)
         mutableState.value = loading
         work = viewModelScope.launch {
-            val probed = async { probe.probe(tile.key) }
-            val store = gateway.details(tile.key)
-            val metadata = probed.await()
-            if (state.value !== loading) return@launch
-            val details = tile.details(store.getOrNull(), metadata)
-            mutableState.value = if (store.isLeft()) MediaDetailsState.Failed(tile, details)
-                else MediaDetailsState.Ready(tile, details)
+            try {
+                supervisorScope {
+                    val probed = async { probe.probe(tile.key) }
+                    val store = gateway.details(tile.key)
+                    val metadata = probed.await()
+                    if (state.value !== loading) return@supervisorScope
+                    val details = tile.details(store.getOrNull(), metadata)
+                    mutableState.value = if (store.isLeft()) MediaDetailsState.Failed(tile, details)
+                        else MediaDetailsState.Ready(tile, details)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (state.value === loading) mutableState.value = MediaDetailsState.Failed(tile, shown)
+            } catch (_: OutOfMemoryError) {
+                if (state.value === loading) mutableState.value = MediaDetailsState.Failed(tile, shown)
+            }
         }
     }
 

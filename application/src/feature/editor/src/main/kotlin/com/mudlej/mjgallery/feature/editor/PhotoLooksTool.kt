@@ -75,10 +75,11 @@ private fun LooksPanel(recipe: EditRecipe, recent: List<LookChoice>, choose: (Lo
     val chosen = remember(recipe.tone, recipe.finish.vignette, recipe.finish.grain, recent) { Looks.match(recipe, recent) }
     val side = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() / 2 }.coerceIn(1, LOOK_THUMBNAIL_PX)
     val strip by model.lookThumbnails.strip.collectAsStateWithLifecycle()
+    val currentKey = model.lookThumbnails.key(recipe, side)
     var held by remember { mutableStateOf<EditRecipe?>(null) }
     LaunchedEffect(Looks.base(recipe), side) { model.lookThumbnails.request(recipe, side) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        LookChoices(chosen?.look, strip?.thumbnails, columns, { look ->
+        LookChoices(chosen?.look, strip?.takeIf { it.key == currentKey }?.thumbnails, columns, { look ->
             choose(LookChoice(look, Looks.FULL))
             model.change { Looks.apply(it, look, Looks.FULL, ::newGrainSeed) }
             model.finishChange()

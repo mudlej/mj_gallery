@@ -5,6 +5,8 @@ import android.os.Build
 import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -25,13 +27,23 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -59,7 +71,25 @@ fun withoutBidiControls(text: String): String = text.filterNot {
     it.code == 0x061C || it.code in 0x200E..0x200F || it.code in 0x202A..0x202E || it.code in 0x2066..0x2069
 }
 
+internal fun detailDisplayText(value: String, ltr: Boolean): String {
+    if (ltr) return ltrSegmentsIsolated(withoutBidiControls(value))
+    val closing = when (value.firstOrNull()?.code) {
+        0x202A, 0x202B -> 0x202C
+        0x2066, 0x2067, 0x2068 -> 0x2069
+        else -> null
+    }
+    if (closing != null && value.length >= 2 && value.last().code == closing) {
+        val inner = withoutBidiControls(value.substring(1, value.length - 1))
+        return "${value.first()}$inner${value.last()}"
+    }
+    return withoutBidiControls(value)
+}
+
+internal fun detailCopyText(value: String): String = withoutBidiControls(value)
+
 data class MjDetail(val label: String, val value: String?, val ltr: Boolean = false)
+
+private val DetailsCopyKeys = setOf(Key.Enter, Key.NumPadEnter, Key.DirectionCenter)
 
 private val DetailsMargin = 16.dp
 private val DetailsOuter = 28.dp
@@ -158,25 +188,35 @@ private fun DetailsCell(label: String, value: String, ltr: Boolean, shape: Shape
     val scope = rememberCoroutineScope()
     val copyLabel = stringResource(R.string.design_copy)
     val copiedLabel = stringResource(R.string.design_copied)
+    var focused by remember { mutableStateOf(false) }
+    val focusRing = if (focused) Modifier.border(MjSizes.focusStroke, MaterialTheme.colorScheme.primary, shape) else Modifier
     val copy = {
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         scope.launch {
-            clipboard.setClipEntry(ClipEntry(sensitiveClip(label, withoutBidiControls(value))))
+            clipboard.setClipEntry(ClipEntry(sensitiveClip(label, detailCopyText(value))))
             if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, copiedLabel, Toast.LENGTH_SHORT).show()
         }
         Unit
     }
     Column(modifier.heightIn(min = 56.dp)
+        .onFocusChanged { focused = it.isFocused }
         .clip(shape)
         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+        .then(focusRing)
         .pointerInput(value) { detectTapGestures(onLongPress = { copy() }) }
+        .onKeyEvent { event ->
+            if (event.type != KeyEventType.KeyUp || event.key !in DetailsCopyKeys) return@onKeyEvent false
+            copy()
+            true
+        }
+        .focusable()
         .semantics(mergeDescendants = true) {
             customActions = listOf(CustomAccessibilityAction(copyLabel) { copy(); true })
         }
         .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(if (ltr) ltrSegmentsIsolated(value) else value, style = MaterialTheme.typography.bodyLarge,
+        Text(detailDisplayText(value, ltr), style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurface)
     }
 }

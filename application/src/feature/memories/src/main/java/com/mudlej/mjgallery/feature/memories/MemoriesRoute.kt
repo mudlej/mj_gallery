@@ -69,6 +69,7 @@ fun MemoriesRoute(
             onToggle = sources::setIncluded,
             onReset = sources::resetToDefault,
             onDismiss = { choosingAlbums = false },
+            writeFailed = sources.writeFailed,
         )
     }
 }

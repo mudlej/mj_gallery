@@ -16,9 +16,18 @@ internal fun interface FavoriteStore {
 internal fun mediaStoreFavorites(resolver: ContentResolver) = FavoriteStore { keys, favorite -> storedFavorites(resolver, keys, favorite) }
 
 internal suspend fun LibraryDatabase.applyFavorites(store: FavoriteStore, keys: Collection<MediaKey>, favorite: Boolean) {
-    val stored = withContext(Dispatchers.IO) { store.stored(keys, favorite) }
+    val stored = try {
+        withContext(Dispatchers.IO) { store.stored(keys, favorite) }
+    } catch (_: SecurityException) {
+        return
+    } catch (_: IllegalArgumentException) {
+        return
+    }
+    if (stored.isEmpty()) return
     withTransaction {
-        keys.forEachIdChunk { volume, kind, ids -> favoritesDao().setFavorite(volume, kind, ids, favorite) }
+        stored.groupBy({ it.volumeName to it.kind }, { it.mediaStoreId }).forEach { (group, ids) ->
+            ids.chunked(ID_CHUNK).forEach { favoritesDao().setFavorite(group.first, group.second, it, favorite) }
+        }
         stored.forEach { favoritesDao().storeFavorite(it.volumeName, it.kind, it.mediaStoreId, favorite, it.generation, it.size) }
     }
 }
@@ -29,14 +38,10 @@ private fun storedFavorites(resolver: ContentResolver, keys: Collection<MediaKey
     val rows = ArrayList<StoredFavorite>()
     keys.forEachIdChunk { volume, kind, ids ->
         val uri = if (kind == MediaKind.IMAGE) MediaStore.Images.Media.getContentUri(volume) else MediaStore.Video.Media.getContentUri(volume)
-        try {
-            resolver.query(uri, STORED_COLUMNS, "${MediaStore.MediaColumns._ID} IN (${ids.joinToString(",")})", null, null)?.use {
-                while (it.moveToNext()) {
-                    if ((it.getInt(3) != 0) == favorite) rows += StoredFavorite(volume, kind, it.getLong(0), it.getLong(1), it.getLong(2))
-                }
+        resolver.query(uri, STORED_COLUMNS, "${MediaStore.MediaColumns._ID} IN (${ids.joinToString(",")})", null, null)?.use {
+            while (it.moveToNext()) {
+                if ((it.getInt(3) != 0) == favorite) rows += StoredFavorite(volume, kind, it.getLong(0), it.getLong(1), it.getLong(2))
             }
-        } catch (_: SecurityException) {
-        } catch (_: IllegalArgumentException) {
         }
     }
     return rows

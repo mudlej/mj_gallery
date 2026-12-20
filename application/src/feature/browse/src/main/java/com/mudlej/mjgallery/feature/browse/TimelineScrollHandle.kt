@@ -102,6 +102,7 @@ internal fun TimelineScrollHandle(
     val wheelHitTargets = remember { TimelineDateWheelHitTargets() }
     val thumbTarget = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val locale = LocalConfiguration.current.locales[0]
+    val dateFormatter = remember(locale) { TimelineDateFormatter(locale) }
     val inputModeManager = LocalInputModeManager.current
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
@@ -311,7 +312,7 @@ internal fun TimelineScrollHandle(
             TimelineDateWheel(
                 date = displayedDate,
                 navigation = navigation,
-                locale = locale,
+                dateFormatter = dateFormatter,
                 interactionMode = draggedMode ?: TimelineScrollInteractionMode.entries
                     .getOrElse(pinnedModeOrdinal) { TimelineScrollInteractionMode.HANDLE },
                 wheelHeight = wheelHeight,
@@ -392,7 +393,7 @@ internal fun TimelineScrollHandle(
                     .testTag("timeline-scroll-handle")
                     .semantics {
                     contentDescription = handleDescription
-                    stateDescription = if (navigation.grouped) formatTimelineDate(displayedDate, locale, "MMM d yyyy")
+                    stateDescription = if (navigation.grouped) dateFormatter.format(displayedDate, "MMM d yyyy")
                         else java.text.NumberFormat.getPercentInstance(locale).format(displayedFraction.toDouble())
                     progressBarRangeInfo = ProgressBarRangeInfo(displayedFraction, 0f..1f)
                     setProgress { progress ->

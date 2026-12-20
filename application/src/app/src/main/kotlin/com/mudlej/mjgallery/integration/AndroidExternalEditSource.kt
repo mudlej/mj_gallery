@@ -9,6 +9,7 @@ import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.ShareLock
 import com.mudlej.mjgallery.feature.editor.EditorEligibility
 import com.mudlej.mjgallery.library.HiddenMedia
 import com.mudlej.mjgallery.library.MediaManagementGateway
@@ -16,6 +17,8 @@ import com.mudlej.mjgallery.library.MediaPermissionGateway
 import com.mudlej.mjgallery.library.MediaStoreFailure
 import com.mudlej.mjgallery.library.MediaStoreGateway
 import com.mudlej.mjgallery.library.MountedVolumeGateway
+import com.mudlej.mjgallery.library.ShareLockStore
+import com.mudlej.mjgallery.library.TimelineReaderFailure
 import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditInbox
 import com.mudlej.mjgallery.media.edit.ImportOutcome
@@ -25,7 +28,6 @@ import com.mudlej.mjgallery.media.edit.VideoEditEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 class ExternalEditSources @Inject constructor(
@@ -37,11 +39,12 @@ class ExternalEditSources @Inject constructor(
     private val eligibility: EditorEligibility,
     private val videos: VideoEditEngine,
     private val hidden: HiddenMedia,
+    private val locks: ShareLockStore,
     val inbox: EditInbox,
 ) {
     suspend fun resolve(uri: Uri?): ExternalEditOutcome = resolver(uri).resolve(uri?.editUri())
 
-    suspend fun view(uri: Uri?): ViewTarget {
+    suspend fun view(uri: Uri?, secure: Boolean = false): ViewTarget {
         val outcome = ExternalEditResolver(ownEditAuthorities(context.packageName), Source(uri), { true }, { null })
             .resolve(uri?.editUri())
         val tile = ((outcome as? ExternalEditOutcome.Open)?.item as? EditSubject.Library)?.tile
@@ -50,11 +53,9 @@ class ExternalEditSources @Inject constructor(
             return if (unsupported) ViewTarget.Refused else ViewTarget.Outside
         }
         val relative = (media.queryExact(tile.key) as? Either.Right)?.value?.relativePath
-        val album = relative?.let { AlbumId(tile.key.volumeName, it) }
-        val hiddenNow = hidden.observe().first().getOrNull()
-        val isHidden = hiddenNow == null || hiddenNow.items.any { it.media.key == tile.key } ||
-            (album != null && hiddenNow.albums.any { it.album == album })
-        return if (isHidden) ViewTarget.Outside else ViewTarget.Library(tile, album)
+        val hiddenNow = hidden.isHidden(tile.key, relative?.let { AlbumId(tile.key.volumeName, it) })
+        val lock = if (secure) locks.current() else null
+        return libraryViewTarget(tile, relative, hiddenNow, lock, secure)
     }
 
     suspend fun import(uri: Uri, slot: String, progress: ImportProgress): ExternalEditOutcome =
@@ -150,6 +151,27 @@ sealed interface ViewTarget {
     data class Library(val tile: MediaTile, val album: AlbumId?) : ViewTarget
     data object Outside : ViewTarget
     data object Refused : ViewTarget
+}
+
+internal fun libraryViewTarget(
+    tile: MediaTile,
+    relativePath: String?,
+    hidden: Either<TimelineReaderFailure, Boolean>,
+    lock: ShareLock?,
+    secure: Boolean,
+): ViewTarget {
+    val album = relativePath?.let { AlbumId(tile.key.volumeName, it) }
+    val isHidden = hidden.fold({ true }, { it })
+    if (isHidden) return if (secure) ViewTarget.Refused else ViewTarget.Outside
+    if (!secure) return ViewTarget.Library(tile, album)
+    val locked = when (lock) {
+        is ShareLock.Items -> tile.key in lock.keys
+        is ShareLock.Album -> album == lock.album
+        is ShareLock.Folder -> tile.key.volumeName == lock.folder.volumeName &&
+            relativePath?.startsWith(lock.folder.relativePath) == true
+        null -> false
+    }
+    return if (locked) ViewTarget.Refused else ViewTarget.Outside
 }
 
 internal fun ImportRefusal.refusal() = when (this) {

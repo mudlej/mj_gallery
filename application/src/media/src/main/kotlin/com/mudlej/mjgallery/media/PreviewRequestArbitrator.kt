@@ -41,7 +41,8 @@ internal class CoilPreviewWorkEngine @Inject constructor(
         cache[MemoryCache.Key(source.identity.canonicalKey + suffix)]?.let {
             return PreviewMemoryMatch(source.identity, PreviewLoadOutcome.Success(it.image, permit))
         }
-        val candidates = cache.renditions(source.identity.canonicalKey.substringBeforeLast('|') + "|", suffix)
+        val lookup = previewRenditionLookup(source.identity.canonicalKey) ?: return null
+        val candidates = cache.renditions(lookup.prefix, lookup.tail + suffix)
         val sufficient = candidates.filter { it.first >= source.identity.decodeSizeBucketPx }.minByOrNull { it.first }
         val candidate = sufficient ?: candidates.maxByOrNull { it.first } ?: return null
         return PreviewMemoryMatch(if (sufficient != null) source.identity else source.identity.copy(decodeSizeBucketPx = candidate.first),

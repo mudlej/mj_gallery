@@ -180,7 +180,8 @@ class FavoritesSyncTest {
     @Test fun anOptimisticFavoriteAgreesWithTheNextSync() = runTest {
         store.rows = listOf(photo(1), photo(2))
         coordinator.refreshForTest()
-        val favorites = RoomFavorites(fixture.database, context)
+        val provider = confirmingFavoriteStore()
+        val favorites = RoomFavorites(fixture.database, context, IGNORED_DIAGNOSTICS, provider)
         favorites.applied(listOf(key("external_primary", MediaKind.IMAGE, 1)), true)
         assertEquals(setOf(1L), favorites())
         countMediaWrites()
@@ -189,6 +190,46 @@ class FavoritesSyncTest {
         coordinator.refreshForTest(RefreshTrigger.RESUME)
         assertEquals(setOf(1L), favorites())
         assertEquals(listOf("UPDATE"), writes())
+    }
+
+    @Test fun anIgnoredFavoriteRequestKeepsTheOldRow() = runTest {
+        store.rows = listOf(photo(1), photo(2))
+        coordinator.refreshForTest()
+        val provider = FavoriteStore { _, _ -> emptyList() }
+        val favorites = RoomFavorites(fixture.database, context, IGNORED_DIAGNOSTICS, provider)
+        favorites.applied(listOf(key("external_primary", MediaKind.IMAGE, 1), key("external_primary", MediaKind.IMAGE, 2)), true)
+        assertEquals(emptySet<Long>(), favorites())
+        assertEquals(1L to 1L, generations(1))
+        assertEquals(1L to 1L, generations(2))
+    }
+
+    @Test fun onlyKeysTheRequeryConfirmsGetTheStar() = runTest {
+        store.rows = listOf(photo(1), photo(2))
+        coordinator.refreshForTest()
+        val provider = FavoriteStore { keys, favorite ->
+            keys.filter { it.mediaStoreId == 2L }.map { StoredFavorite(it.volumeName, it.kind, it.mediaStoreId, 2, photo(2).size) }
+                .takeIf { favorite }.orEmpty()
+        }
+        val favorites = RoomFavorites(fixture.database, context, IGNORED_DIAGNOSTICS, provider)
+        favorites.applied(listOf(key("external_primary", MediaKind.IMAGE, 1), key("external_primary", MediaKind.IMAGE, 2)), true)
+        assertEquals(setOf(2L), favorites())
+        assertEquals(1L to 1L, generations(1))
+        assertEquals(2L to 1L, generations(2))
+    }
+
+    @Test fun aFailedFavoriteRequeryWritesNothingForTheBatch() = runTest {
+        store.rows = listOf(photo(1).copy(isFavorite = true), photo(2))
+        coordinator.refreshForTest()
+        val provider = FavoriteStore { _, _ -> throw SecurityException("unavailable") }
+        val favorites = RoomFavorites(fixture.database, context, IGNORED_DIAGNOSTICS, provider)
+        favorites.applied(listOf(key("external_primary", MediaKind.IMAGE, 1), key("external_primary", MediaKind.IMAGE, 2)), false)
+        assertEquals(setOf(1L), favorites())
+        assertEquals(1L to 1L, generations(1))
+        assertEquals(1L to 1L, generations(2))
+    }
+
+    private fun confirmingFavoriteStore() = FavoriteStore { keys, _ ->
+        keys.map { StoredFavorite(it.volumeName, it.kind, it.mediaStoreId, 0, 0) }
     }
 
     private fun forgetFavorites() {

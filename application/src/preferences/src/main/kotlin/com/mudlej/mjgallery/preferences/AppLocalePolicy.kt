@@ -22,7 +22,6 @@ interface AppLocaleAdapter {
 sealed interface LocaleStartupResult {
     data class Ready(val preferences: AppPreferences) : LocaleStartupResult
     data object RecreationRequested : LocaleStartupResult
-    data class Failed(val failure: PreferenceUpdateFailure) : LocaleStartupResult
 }
 
 fun createAppLocaleAdapter(apiLevel: Int = Build.VERSION.SDK_INT): AppLocaleAdapter =
@@ -35,11 +34,8 @@ suspend fun reconcileLocaleAtStartup(
 ): LocaleStartupResult {
     val current = adapter.currentLocale()
     if (adapter.platformIsAuthoritative) {
-        if (current == stored.locale) return LocaleStartupResult.Ready(stored)
-        return when (val updated = store.updateLocale(current)) {
-            is Either.Right -> LocaleStartupResult.Ready(stored.copy(locale = current))
-            is Either.Left -> LocaleStartupResult.Failed(updated.value)
-        }
+        if (current != stored.locale) store.updateLocale(current)
+        return LocaleStartupResult.Ready(stored.copy(locale = current))
     }
     if (current == stored.locale) return LocaleStartupResult.Ready(stored)
     adapter.applyLocale(stored.locale)

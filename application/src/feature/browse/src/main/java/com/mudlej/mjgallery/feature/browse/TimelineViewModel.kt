@@ -585,10 +585,11 @@ internal class TimelineViewModel private constructor(
 
     private fun confirmAnchor(anchor: TimelineViewportAnchor) {
         val placement = (presentation.value.state as? TimelineScreenState.Content)?.settledPlacement?.position
-        this.anchor = anchor.copy(globalOrdinal = anchor.globalOrdinal ?: placement?.takeIf { it.position == anchor.position }?.globalOrdinal)
-        target = anchor.toReaderTarget()
-        targetPixelOffset = anchor.pixelOffset
-        savedStateHandle.writeTimelineAnchor(anchor)
+        val confirmed = anchor.copy(globalOrdinal = anchor.globalOrdinal ?: placement?.takeIf { it.position == anchor.position }?.globalOrdinal)
+        this.anchor = confirmed
+        target = confirmed.toReaderTarget()
+        targetPixelOffset = confirmed.pixelOffset
+        savedStateHandle.writeTimelineAnchor(confirmed)
     }
 
     private fun updateContent(transform: (TimelineScreenState.Content) -> TimelineScreenState.Content) {

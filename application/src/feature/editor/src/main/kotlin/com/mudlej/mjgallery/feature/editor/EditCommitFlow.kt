@@ -50,6 +50,7 @@ internal class EditCommitFlow(
     private val discard: suspend (StagedEdit) -> Unit,
     private val afterExport: () -> Unit = {},
     private val jpegOffer: (EditFailure) -> Boolean = { false },
+    private val awaitReady: suspend () -> Unit = {},
 ) {
     private var latest: Job? = null
     private var cancellable: Job? = null
@@ -68,12 +69,14 @@ internal class EditCommitFlow(
         if (trash.restore()) return
         val offered = EditFailure.entries.firstOrNull { it.name == saved.get<String>(JPEG_OFFER) }
         val offeredMode = EditCommitMode.entries.firstOrNull { it.name == saved.get<String>(JPEG_OFFER_MODE) }
-        if (offered != null && offeredMode != null) {
-            stage(EditorCommitStage.Failed(offeredMode, EditorFailure.Export(offered, jpeg = true)))
-            return
-        }
         val mode = EditCommitMode.entries.firstOrNull { it.name == saved.get<String>(COMMIT_MODE) }
         val metadata = EditMetadataPolicy.entries.firstOrNull { it.name == saved.get<String>(METADATA) } ?: EditMetadataPolicy.KEEP
+        if (offered != null && offeredMode != null) {
+            val offeredMetadata = EditMetadataPolicy.entries.firstOrNull { it.name == saved.get<String>(JPEG_OFFER_METADATA) }
+                ?: EditMetadataPolicy.KEEP
+            update { it.copy(stage = EditorCommitStage.Failed(offeredMode, EditorFailure.Export(offered, jpeg = true)), metadata = offeredMetadata) }
+            return
+        }
         if (saved.get<Boolean>(CONSENT) == true) {
             update { it.copy(stage = EditorCommitStage.ConsentPending, metadata = metadata) }
             return
@@ -84,11 +87,11 @@ internal class EditCommitFlow(
         scope.launch { observe(mode, id, restored = true) }
     }
 
-    fun choose() {
+    fun choose(metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP) {
         if (stage != EditorCommitStage.None) return
         val item = item() ?: return
         val output = outputMimeType() ?: return
-        update { it.copy(stage = EditorCommitStage.Choosing, location = ReplaceLocation.NONE, metadata = EditMetadataPolicy.KEEP,
+        update { it.copy(stage = EditorCommitStage.Choosing, location = ReplaceLocation.NONE, metadata = metadata,
             replace = ReplaceOffer.Checking) }
         offering?.cancel()
         val tile = when (item) {
@@ -176,7 +179,6 @@ internal class EditCommitFlow(
     }
 
     private fun begin(mode: EditCommitMode, metadata: EditMetadataPolicy) {
-        val item = item() ?: return
         val previous = latest
         update { it.copy(stage = EditorCommitStage.Exporting(mode), location = ReplaceLocation.NONE, metadata = metadata) }
         val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -185,7 +187,12 @@ internal class EditCommitFlow(
             var handedOff = false
             try {
                 withContext(NonCancellable) { previous?.join() }
+                awaitReady()
                 currentCoroutineContext().ensureActive()
+                val item = item() ?: run {
+                    fail(mode, EditorFailure.Export(EditFailure.UNREADABLE))
+                    return@launch
+                }
                 val outcome = try {
                     export(metadata) { percent -> scope.launch { progress(mode, percent) } }
                 } catch (cancelled: CancellationException) {
@@ -270,6 +277,7 @@ internal class EditCommitFlow(
         if (failure is EditorFailure.Export && failure.jpeg) {
             saved[JPEG_OFFER] = failure.failure.name
             saved[JPEG_OFFER_MODE] = mode.name
+            saved[JPEG_OFFER_METADATA] = read().metadata.name
         }
         stage(EditorCommitStage.Failed(mode, failure, originalKept))
     }
@@ -285,6 +293,7 @@ internal class EditCommitFlow(
     private fun clearJpegOffer() {
         saved.remove<String>(JPEG_OFFER)
         saved.remove<String>(JPEG_OFFER_MODE)
+        saved.remove<String>(JPEG_OFFER_METADATA)
     }
 
     fun failBeforeChoice(failure: EditorFailure) {
@@ -344,5 +353,6 @@ internal class EditCommitFlow(
         const val METADATA = "editor.commit.metadata"
         const val JPEG_OFFER = "editor.commit.jpegOffer"
         const val JPEG_OFFER_MODE = "editor.commit.jpegOfferMode"
+        const val JPEG_OFFER_METADATA = "editor.commit.jpegOfferMetadata"
     }
 }

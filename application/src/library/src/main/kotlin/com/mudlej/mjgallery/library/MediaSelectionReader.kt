@@ -42,7 +42,7 @@ class RoomMediaSelectionReader @Inject constructor(private val database: Library
             if (scope == MediaSelectionScope.Hidden) return readHiddenSelection(database, keys)
             if (scope is MediaSelectionScope.Search) return RoomSearchReader(database).selected(scope.query, keys)
             if (scope == MediaSelectionScope.Favorites) return readFavorites(database, TimelineReaderFailure.NOT_READY) { rows ->
-                keys.mapNotNull { checkNotNull(rows).exact(it)?.media }
+                keyOrdered(keys) { volume, kind, ids -> checkNotNull(rows).exactIds(volume, kind, ids).map { it.media } }
             }
             val timeline = database.timelineDao()
             val snapshot = timeline.presentationSnapshot()
@@ -51,18 +51,19 @@ class RoomMediaSelectionReader @Inject constructor(private val database: Library
                 TimelineReaderFailure.NOT_READY.left()
             } else {
                 val revision = snapshot.presentationRevision
-                val rows = keys.mapNotNull { key ->
-                    when (scope) {
-                        is MediaSelectionScope.Trash, MediaSelectionScope.Hidden, is MediaSelectionScope.Search,
-                        MediaSelectionScope.Favorites -> error("Trash, Hidden, Search and Favorites use their own readers")
-                        MediaSelectionScope.Timeline -> timeline.activeRow(revision, key.volumeName, key.kind, key.mediaStoreId)
-                        is MediaSelectionScope.Album -> scope.id.takeIf { it.volumeName == key.volumeName }?.let {
-                            database.albumDao().contentExact(revision, it.volumeName, it.relativePath, key.kind, key.mediaStoreId)
-                        }
-                        is MediaSelectionScope.Folder -> if (scope.id != null && scope.id.volumeName != key.volumeName) null
-                            else database.folderDao().directExact(revision, key.volumeName, scope.id?.relativePath.orEmpty(),
-                                key.kind, key.mediaStoreId)
-                    }?.media()
+                val rows = when (scope) {
+                    is MediaSelectionScope.Trash, MediaSelectionScope.Hidden, is MediaSelectionScope.Search,
+                    MediaSelectionScope.Favorites -> error("Trash, Hidden, Search and Favorites use their own readers")
+                    MediaSelectionScope.Timeline -> keyOrdered(keys) { volume, kind, ids ->
+                        timeline.activeRows(revision, volume, kind, ids).map { it.media() }
+                    }
+                    is MediaSelectionScope.Album -> keyOrdered(keys.filter { it.volumeName == scope.id.volumeName }) { volume, kind, ids ->
+                        database.albumDao().contentExactIds(revision, volume, scope.id.relativePath, kind, ids).map { it.media() }
+                    }
+                    is MediaSelectionScope.Folder -> keyOrdered(keys.filter { scope.id == null || it.volumeName == scope.id.volumeName }) {
+                            volume, kind, ids ->
+                        database.folderDao().directExactIds(revision, volume, scope.id?.relativePath.orEmpty(), kind, ids).map { it.media() }
+                    }
                 }
                 if (timeline.presentationSnapshot() != snapshot) TimelineReaderFailure.STALE_GENERATION.left()
                 else rows.right()

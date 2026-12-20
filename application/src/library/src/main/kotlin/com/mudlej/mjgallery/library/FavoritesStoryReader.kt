@@ -53,11 +53,9 @@ class RoomFavoritesStoryReader @Inject constructor(private val database: Library
         val present = keys.filterTo(HashSet(), favorites.toHashSet()::contains)
         val rows = FavoriteRows(database.favoritesDao(), revision)
         suspend fun tiles(list: List<MediaKey>) = list.mapNotNull { rows.exact(it)?.media }
-        val at = if (anchor == null) keys.indexOfFirst(present::contains) else keys.indexOf(anchor.key)
-        if (at < 0) {
-            val after = tiles(keys.asSequence().filter(present::contains).take(FAVORITE_STORY_SIDE).toList())
-            return MemoryStoryWindow(emptyList(), null, after, 0, present.size, revision, members)
-        }
+        val at = if (anchor == null) keys.indexOfFirst(present::contains)
+            else keys.indexOf(anchor.key).takeIf { it >= 0 } ?: keys.indexOfFirst(present::contains)
+        if (at < 0) return MemoryStoryWindow(emptyList(), null, emptyList(), 0, present.size, revision, members)
         val earlier = keys.subList(0, at).filter(present::contains)
         val before = tiles(earlier.takeLast(FAVORITE_STORY_SIDE))
         val current = keys[at].takeIf(present::contains)?.let { tiles(listOf(it)).firstOrNull() }

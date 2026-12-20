@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.media.edit.gif
 
+import arrow.core.getOrElse
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
@@ -9,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import pl.droidsonroids.gif.GifDecoder
@@ -52,11 +54,15 @@ class GifCompositorPlatformTest {
 
     @Test
     fun aTrimmedGifLooksTheSameOnTheDevice() {
-        for ((name, bytes) in fixtures()) {
+        val cases = fixtures()
+        var compared = 0
+        for ((name, bytes) in cases) {
             val source = GifBytes.of(bytes)
             val facts = GifTrim.read(source).getOrNull()!!
             val kept = 1..facts.frames.lastIndex
-            val plan = GifTrim.plan(source, facts, kept).getOrNull() ?: continue
+            val plan = GifTrim.plan(source, facts, kept).getOrElse {
+                if (it.problem == GifProblem.NOT_ANIMATED) null else throw AssertionError("$name plan refused: $it")
+            } ?: continue
             val out = ByteArrayOutputStream()
             GifTrim.write(source, facts, plan, out).getOrNull()!!
             val expected = ours(bytes).drop(1)
@@ -68,7 +74,9 @@ class GifCompositorPlatformTest {
             val inMovie = expected.indices.count { differs(expected[it], movie[it], null) != null }
             Log.i(TAG, "$name trimmed: rebuilt ${plan.rebuilt}, ${differences.size} frames differ in gif-drawable, $inMovie in Movie")
             assertEquals(differences.joinToString("\n"), 0, differences.size)
+            compared++
         }
+        assertTrue("no fixture was compared", compared > 0)
     }
 
     @Test

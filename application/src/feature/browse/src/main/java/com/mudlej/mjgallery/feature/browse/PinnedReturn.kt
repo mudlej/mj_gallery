@@ -135,6 +135,7 @@ internal fun PinnedReturnEffect(
             if (body == null || tile == null) null else body to tile
         }.filterNotNull().first()
         withFrameNanos { }
+        if (!body.isAttached || !tile.isAttached) return@LaunchedEffect
         val below = body.localBoundingBoxOf(tile, clipBounds = false).bottom + marginPx - currentBottom
         if (below > 0f && headerScroll != null) {
             headerScroll.onPreScroll(Offset(0f, -minOf(below, headerScroll.heightPx - 1f)), NestedScrollSource.UserInput)

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -35,10 +36,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -215,11 +214,19 @@ internal fun FoldersScreen(
 private fun List<FolderSlot>.isDirectory(index: Int): Boolean =
     getOrNull(index)?.let { !it.dayHeader && it.value.item.entry is FolderEntry.Directory } == true
 
-private data class FolderSlot(val value: FolderPagingItem, val pageIndex: Int, val dayHeader: Boolean = false) {
+private data class FolderSlot(val value: FolderPagingItem, val pageIndex: Int, val dayHeader: Boolean = false, val lead: Int = 0) {
     val key get() = if (dayHeader) {
         val media = value.item.entry as FolderEntry.Media
         folderDayKey(media.item.media.key.volumeName, media.item.epochDay)
     } else value.item.entry.stableKey
+}
+
+@Composable
+private fun FolderLeadCell(pad: Int, content: @Composable () -> Unit) {
+    if (pad == 0) return content()
+    BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopEnd) {
+        Box(Modifier.width((maxWidth - TIMELINE_GRID_ITEM_GAP_DP.dp * pad) / (pad + 1))) { content() }
+    }
 }
 
 private fun folderDayKey(volume: String, epochDay: Long) = "day:${volume.length}:$volume:$epochDay"
@@ -254,8 +261,9 @@ private fun FolderGrid(
         buildList {
             values.forEachIndexed { index, value ->
                 if (value.identity != content.identity) return@forEachIndexed
-                if ((value.item.entry as? FolderEntry.Media)?.item?.startsEpochDay == true) add(FolderSlot(value, index, true))
-                add(FolderSlot(value, index))
+                val media = value.item.entry as? FolderEntry.Media
+                if (media?.item?.startsEpochDay == true) add(FolderSlot(value, index, true))
+                add(FolderSlot(value, index, lead = media?.takeIf { index == 0 && !it.item.startsEpochDay }?.dayPosition ?: 0))
             }
         }
     }
@@ -319,7 +327,7 @@ private fun FolderGrid(
     }
     LaunchedEffect(grid, content.identity, placed, slots) {
         snapshotFlow {
-            if (!placed) return@snapshotFlow null
+            if (!placed || grid.isScrollInProgress) return@snapshotFlow null
             val visible = grid.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@snapshotFlow null
             val slot = slots.firstOrNull { it.key == visible.key } ?: return@snapshotFlow null
             FolderViewport(slot.value.item.target(), visible.offset.y, slot.dayHeader)
@@ -366,6 +374,7 @@ private fun FolderGrid(
             }, slot.dayHeader || entry !is FolderEntry.Media)
         }, content.identity.sequence, "folder:${content.identity.query.folder}", mediaColumns,
             placed && !content.outdated && !densityLayout.interacting, prefetch)
+        VisiblePagingHints(items, grid, !usingSeed && !content.outdated && !pageRefreshFailed) { slots.getOrNull(it)?.pageIndex }
         LazyVerticalGrid(columns = GridCells.Fixed(mediaColumns), state = grid,
             modifier = Modifier.fillMaxSize().mjUnderHeader(headerScroll).then(densityLayout.inputModifier)
                 .testTag("folders-list"),
@@ -375,6 +384,7 @@ private fun FolderGrid(
             items(slots.size, key = { slots[it].key }, span = {
                 val slot = slots[it]
                 GridItemSpan(when {
+                    slot.lead % mediaColumns > 0 -> slot.lead % mediaColumns + 1
                     slot.dayHeader || slot.value.item.entry is FolderEntry.Volume -> maxLineSpan
                     slot.value.item.entry is FolderEntry.Directory -> maxLineSpan
                     else -> 1
@@ -382,7 +392,7 @@ private fun FolderGrid(
             }) { index ->
                 val slot = slots[index]
                 val value = if (usingSeed || content.outdated || pageRefreshFailed) slot.value
-                    else items.liveOr(slot.pageIndex, slot.value) { it.item.entry.stableKey == slot.value.item.entry.stableKey } ?: slot.value
+                    else items.peekOr(slot.pageIndex, slot.value) { it.item.entry.stableKey == slot.value.item.entry.stableKey } ?: slot.value
                 if (value.identity == content.identity) when (val entry = value.item.entry) {
                     is FolderEntry.Volume -> Text(volumeLabel(entry.volumeName), style = MaterialTheme.typography.titleSmallEmphasized,
                         color = MaterialTheme.colorScheme.primary,
@@ -395,8 +405,10 @@ private fun FolderGrid(
                             entry.itemCount, tile, label, failure, size, modifier)
                     }, onOpenFolder, folderMenu)
                     is FolderEntry.Media -> if (slot.dayHeader) TimelineDayHeader(entry.item.epochDay, locale)
-                        else TimelineTile(entry.item, entry.directItemCount, preview, edge, false,
-                            glowing = entry.item.media.key == returnedKey, lastViewed = entry.item.media.key == lastViewed)
+                        else FolderLeadCell(slot.lead % mediaColumns) {
+                            TimelineTile(entry.item, entry.directItemCount, preview, edge, false,
+                                glowing = entry.item.media.key == returnedKey, lastViewed = entry.item.media.key == lastViewed)
+                        }
                 }
             }
             if (pageRefreshFailed) {
@@ -430,13 +442,9 @@ private fun FolderRow(
     val count = pluralStringResource(R.plurals.browse_album_item_count, entry.itemCount,
         NumberFormat.getIntegerInstance(locale).format(entry.itemCount))
     val description = stringResource(R.string.browse_folder_description, name, count, folderContext(entry.id))
-    val haptics = LocalHapticFeedback.current
     val optionsLabel = stringResource(R.string.browse_folder_options)
     var options by remember { mutableStateOf(false) }
-    val showOptions = {
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        options = true
-    }
+    val showOptions = { options = true }
     val menuItems = if (options && menu != null) menu(entry.id) else emptyList()
     MjAnchoredMenu(options && menuItems.isNotEmpty(), { options = false }, menuItems) {
         CollectionRow(name, count, description, entry.cover, preview, onOpen = { onOpen(entry.id) }, folderBadge = true,

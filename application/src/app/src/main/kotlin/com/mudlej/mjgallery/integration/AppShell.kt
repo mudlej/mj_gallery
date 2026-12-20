@@ -85,8 +85,8 @@ import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import com.mudlej.mjgallery.preferences.LastViewedMediaStore
 import com.mudlej.mjgallery.preferences.LastViewedMediaState
-import com.mudlej.mjgallery.preferences.PreferenceUpdateFailure
 import com.mudlej.mjgallery.navigation.AppNavKey
+import com.mudlej.mjgallery.navigation.HiddenKey
 import com.mudlej.mjgallery.navigation.RootKey
 import com.mudlej.mjgallery.openLocked
 import kotlinx.coroutines.delay
@@ -142,41 +142,30 @@ internal fun AppShell(
     }
     val backStack = rememberNavBackStack(*initialNavigationKeys)
     var navigationReconciled by remember(backStack, initialNavigationKeys) {
-        mutableStateOf(backStack.toList() == initialNavigationKeys.asList())
-    }
-    var navigationReconcileFailure by remember(backStack, initialNavigationKeys) {
-        mutableStateOf<PreferenceUpdateFailure?>(null)
-    }
-    LaunchedEffect(backStack, initialPreferences) {
-        backStack.dropLockedHidden(hiddenAccess)
-        val restored = reconcileRestoredNavigation(backStack, initialPreferences)
-        if (restored != null) {
-            when (
-                val result = preferenceStore.updateNavigation(restored.selectedRoot, restored.savedRoutes)
-            ) {
-                is Either.Left -> navigationReconcileFailure = result.value
-                is Either.Right -> Unit
-            }
-        }
-        navigationReconciled = true
-    }
-    if (!navigationReconciled) return
-    val reconcileFailure = navigationReconcileFailure
-    if (reconcileFailure != null) {
-        MjGalleryTheme(
-            themeMode = preferences.theme.toMjThemeMode(),
-            palette = preferences.palette.toMjPalette(),
-        ) {
-            MjErrorState(
-                message = activity.getString(R.string.mj_preference_update_failed),
-                onRetry = activity::recreate,
-            )
-        }
-        return
+        mutableStateOf(
+            sameSavedNavigation(backStack, initialNavigationKeys.asList()) &&
+                (HiddenKey !in backStack || hiddenAccess.unlocked.value),
+        )
     }
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val correctionsSnackbar = remember { SnackbarHostState() }
+    LaunchedEffect(backStack, initialPreferences) {
+        backStack.dropLockedHidden(hiddenAccess)
+        val restored = reconcileRestoredNavigation(backStack, initialPreferences)
+        var reconcileFailed = false
+        if (restored != null) {
+            when (preferenceStore.updateNavigation(restored.selectedRoot, restored.savedRoutes)) {
+                is Either.Left -> reconcileFailed = true
+                is Either.Right -> Unit
+            }
+        }
+        navigationReconciled = true
+        if (reconcileFailed) {
+            snackbar.show(activity.getString(R.string.mj_preference_update_failed), MessageLength.MEDIUM)
+        }
+    }
+    if (!navigationReconciled) return
     val lastViewedState = (lastViewed?.state ?: NoLastViewed).collectAsStateWithLifecycle(LastViewedMediaState.Loading)
     val lastViewedKey = remember(lastViewedState, preferences.isOn(AppToggle.LAST_VIEWED_LABEL)) {
         derivedStateOf { preferences.lastViewedLabelKey(lastViewedState.value) }

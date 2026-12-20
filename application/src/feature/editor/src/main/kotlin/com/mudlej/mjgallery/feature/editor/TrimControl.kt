@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import com.mudlej.mjgallery.media.edit.FrameTimeline
 import com.mudlej.mjgallery.media.edit.TrimPreview
 import com.mudlej.mjgallery.media.edit.stripTimesUs
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,7 +49,16 @@ internal class TrimControl(
         val current = preview() ?: return
         if (thumbnailLoad != null || count <= 0 || heightPx <= 0) return
         thumbnailLoad = scope.launch {
-            mutableThumbnails.value = current.thumbnails(stripTimesUs(current.durationMs, count), heightPx)
+            try {
+                mutableThumbnails.value = current.thumbnails(stripTimesUs(current.durationMs, count), heightPx)
+            } catch (cancelled: CancellationException) {
+                thumbnailLoad = null
+                throw cancelled
+            } catch (_: RuntimeException) {
+                mutableThumbnails.value = emptyList()
+            } catch (_: OutOfMemoryError) {
+                mutableThumbnails.value = emptyList()
+            }
         }
     }
 

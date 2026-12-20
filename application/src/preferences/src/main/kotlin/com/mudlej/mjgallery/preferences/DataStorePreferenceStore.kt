@@ -23,7 +23,6 @@ import com.mudlej.mjgallery.domain.media.TrashSortField
 import com.mudlej.mjgallery.domain.media.TimelineDirection
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
-import com.mudlej.mjgallery.domain.navigation.isValidSecondaryRouteStack
 import com.mudlej.mjgallery.domain.navigation.isValidForRoot
 import com.mudlej.mjgallery.domain.navigation.HiddenRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.SearchRouteDescriptor
@@ -42,10 +41,6 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonNull
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 internal const val PREFERENCE_STORE_FILE_NAME = "mj_gallery_preferences"
 
@@ -61,7 +56,7 @@ fun createPreferenceStores(
     nextDiagnosticId: () -> DiagnosticId,
 ): PreferenceStores {
     val dataStore = createPreferenceDataStore(
-        scope = processScope,
+        scope = CoroutineScope(processScope.coroutineContext + ioDispatcher),
         produceFile = { context.preferencesDataStoreFile(PREFERENCE_STORE_FILE_NAME) },
     )
     return PreferenceStores(
@@ -82,8 +77,6 @@ internal fun createPreferenceDataStore(
 
 internal val PREFERENCE_MIGRATIONS: List<DataMigration<Preferences>> = listOf(
     AppearancePreferenceMigration,
-    SettingsNavigationMigration,
-    MediaSurfacePreferenceMigration,
 )
 
 internal object AppearancePreferenceMigration : DataMigration<Preferences> {
@@ -114,148 +107,6 @@ internal object AppearancePreferenceMigration : DataMigration<Preferences> {
 
     override suspend fun cleanUp() = Unit
 }
-
-internal object SettingsNavigationMigration : DataMigration<Preferences> {
-    private val secondaryRoutes = stringPreferencesKey("secondary_routes")
-
-    override suspend fun shouldMigrate(currentData: Preferences): Boolean =
-        currentData[secondaryRoutes]?.let(::migrateSettingsRoutes) != null
-
-    override suspend fun migrate(currentData: Preferences): Preferences {
-        val encoded = currentData[secondaryRoutes] ?: return currentData
-        val migratedRoutes = migrateSettingsRoutes(encoded) ?: return currentData
-        return currentData.toMutablePreferences().apply {
-            this[secondaryRoutes] = migratedRoutes
-        }.toPreferences()
-    }
-
-    override suspend fun cleanUp() = Unit
-}
-
-internal object MediaSurfacePreferenceMigration : DataMigration<Preferences> {
-    private val secondaryRoutes = stringPreferencesKey("secondary_routes")
-    private val albumContentDensity = stringPreferencesKey("album_content_grid_columns")
-    private val compactAlbums = stringPreferencesKey("albums_grid_compact_columns")
-    private val expandedAlbums = stringPreferencesKey("albums_grid_expanded_columns")
-    private val compactAlbumContent = stringPreferencesKey("album_content_grid_compact_columns")
-    private val expandedAlbumContent = stringPreferencesKey("album_content_grid_expanded_columns")
-    private val obsoleteKeys = listOf(
-        compactAlbums,
-        expandedAlbums,
-        compactAlbumContent,
-        expandedAlbumContent,
-    )
-
-    override suspend fun shouldMigrate(currentData: Preferences): Boolean =
-        obsoleteKeys.any { it in currentData } ||
-            currentData[secondaryRoutes]?.let(::migrateMediaSurfaceSettingsTarget) != null
-
-    override suspend fun migrate(currentData: Preferences): Preferences =
-        currentData.toMutablePreferences().apply {
-            if (currentData[albumContentDensity] == null) {
-                val compact = currentData[compactAlbumContent]
-                val expanded = currentData[expandedAlbumContent]
-                this[albumContentDensity] = when {
-                    compact != null -> compact.takeIf {
-                        decodeTimelineGridColumnChoice(it, TimelineGridProfile.COMPACT) != null
-                    } ?: MediaGridDensity.AUTOMATIC.name
-                    expanded != null -> expanded.takeIf {
-                        decodeTimelineGridColumnChoice(it, TimelineGridProfile.EXPANDED) != null
-                    } ?: MediaGridDensity.AUTOMATIC.name
-                    else -> MediaGridDensity.AUTOMATIC.name
-                }
-            }
-            obsoleteKeys.forEach(::remove)
-            currentData[secondaryRoutes]
-                ?.let(::migrateMediaSurfaceSettingsTarget)
-                ?.let { this[secondaryRoutes] = it }
-        }.toPreferences()
-
-    override suspend fun cleanUp() = Unit
-}
-
-internal fun migrateMediaSurfaceSettingsTarget(encoded: String): String? {
-    val routes = try {
-        Json.parseToJsonElement(encoded) as? JsonArray
-    } catch (_: SerializationException) {
-        null
-    } ?: return null
-    var changed = false
-    val migrated = routes.map { element ->
-        val route = element as? JsonObject ?: return@map element
-        if ((route["type"] as? JsonPrimitive)?.content != "appearance") return@map element
-        val target = (route["target"] as? JsonPrimitive)?.content ?: return@map element
-        when (target) {
-            "COMPACT_ALBUMS_GRID", "EXPANDED_ALBUMS_GRID" -> {
-                changed = true
-                JsonObject(route.filterKeys { it != "target" })
-            }
-            "COMPACT_ALBUM_CONTENT_GRID", "EXPANDED_ALBUM_CONTENT_GRID" -> {
-                changed = true
-                JsonObject(route + ("target" to JsonPrimitive("ALBUM_CONTENT_GRID")))
-            }
-            else -> element
-        }
-    }
-    return JsonArray(migrated).toString().takeIf { changed }
-}
-
-internal fun migrateSettingsRoutes(encoded: String): String? {
-    val routes = try {
-        Json.parseToJsonElement(encoded) as? JsonArray
-    } catch (_: SerializationException) {
-        null
-    } ?: return null
-    val settings = routes.firstOrNull() as? JsonObject ?: return null
-    if ((settings["type"] as? JsonPrimitive)?.content != "settings") return null
-    val hub = JsonObject(mapOf("type" to JsonPrimitive("settings")))
-    val legacySection = settings["section"]
-    val migrated = if (legacySection != null) {
-        val recognized = legacySection is JsonNull ||
-            (legacySection is JsonPrimitive && legacySection.content in LEGACY_SETTINGS_SECTIONS)
-        if (!recognized) return null
-        val tail = routes.drop(1)
-        when {
-            tail.isNotEmpty() -> listOf(hub) + tail
-            legacySection is JsonNull -> listOf(hub)
-            legacySection.content == "DIAGNOSTICS" -> listOf(
-                hub,
-                JsonObject(mapOf("type" to JsonPrimitive("diagnostics"))),
-            )
-            else -> listOf(
-                hub,
-                JsonObject(mapOf("type" to JsonPrimitive("appearance"))),
-            )
-        }
-    } else {
-        val categoryRoute = routes.getOrNull(1) as? JsonObject ?: return null
-        if ((categoryRoute["type"] as? JsonPrimitive)?.content != "settings_category") {
-            return null
-        }
-        val category = (categoryRoute["category"] as? JsonPrimitive)?.content ?: return null
-        if (category !in LEGACY_SETTINGS_CATEGORIES) return null
-        val target = categoryRoute["target"]
-        if (target != null && target !is JsonNull && target !is JsonPrimitive) return null
-        val appearance = JsonObject(
-            buildMap {
-                put("type", JsonPrimitive("appearance"))
-                if (target != null) put("target", target)
-            },
-        )
-        listOf(hub, appearance) + routes.drop(2)
-    }
-    val legacyCandidate = JsonArray(migrated).toString()
-    val candidate = migrateMediaSurfaceSettingsTarget(legacyCandidate) ?: legacyCandidate
-    val decoded = try {
-        Json.decodeFromString<List<SecondaryRouteDescriptor>>(candidate)
-    } catch (_: SerializationException) {
-        return null
-    }
-    return candidate.takeIf { decoded.isValidSecondaryRouteStack() }
-}
-
-private val LEGACY_SETTINGS_SECTIONS = setOf("LANGUAGE", "APPEARANCE", "DIAGNOSTICS")
-private val LEGACY_SETTINGS_CATEGORIES = setOf("LANGUAGE", "TIMELINE_GRID", "APPEARANCE")
 
 internal class DataStorePreferenceStore(
     private val dataStore: DataStore<Preferences>,

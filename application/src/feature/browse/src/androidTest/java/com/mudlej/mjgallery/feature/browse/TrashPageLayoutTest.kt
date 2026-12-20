@@ -6,19 +6,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.paging.PagingData
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.compose.runtime.CompositionLocalProvider
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaReadContext
@@ -65,6 +71,24 @@ class TrashPageLayoutTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("trash-search").fetchSemanticsNodes().isEmpty() }
     }
 
+    @Test fun searchingWithNoMatchesShowsNoMatchesBodyAndDeleteMatchesLabel() {
+        val query = mutableStateOf("zzz")
+        show(emptyList(), query = query)
+        compose.onNodeWithText("No matching items in Trash").assertIsDisplayed()
+        compose.onNodeWithText("No items in Trash match this search.").assertIsDisplayed()
+        compose.onNodeWithText("Items moved to Trash appear here until Android removes them.").assertDoesNotExist()
+        compose.onNodeWithTag("trash-overflow").performClick()
+        compose.onNodeWithText("Delete matches").assertExists()
+        compose.onNodeWithText("Delete all matches forever").assertDoesNotExist()
+    }
+
+    @Test fun lastViewedTrashTileShowsLabelAndSpokenState() {
+        val row = item(1, today, null)
+        show(listOf(row), lastViewed = row.media.key)
+        compose.onNodeWithTag("timeline-last-viewed", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("last viewed", substring = true).assertExists()
+    }
+
     @Test fun aDayToggleSelectsItsWholeDayAndShowsWhenItIsSelected() {
         val rows = listOf(item(1, today, null), item(2, today, null), item(3, null, null))
         val day = trashDay(TrashSortField.DATE_DELETED, LocalDate.now(zone), zone)
@@ -83,21 +107,27 @@ class TrashPageLayoutTest {
         onSearch: (String) -> Unit = {},
         query: androidx.compose.runtime.MutableState<String> = mutableStateOf(""),
         toggles: () -> TrashDayToggles? = { null },
+        lastViewed: MediaKey? = null,
     ) {
         val state = mutableStateOf(TrashPresentation(generation = 1, snapshot = TrashSnapshot(true, rows.size, false,
             rows.sumOf { it.media.size }, rows.mapNotNull { it.expiresAtSeconds }.minOrNull())))
         compose.setContent {
-            MaterialTheme {
-                val pages = remember { flowOf(PagingData.from(rows)) }.collectAsLazyPagingItems()
-                TrashScreen(
-                    presentation = state.value.copy(query = query.value), items = pages, selection = MediaSelectionState(),
-                    preview = TimelinePreview { _, _, _, _, modifier -> Box(modifier) },
-                    onSearch = onSearch, onSort = { _, _ -> }, onRetry = {},
-                    onPlaced = { state.value = state.value.copy(positioned = true) }, onTerminalPlaced = {},
-                    onAnchor = { _, _ -> }, onClearSelection = {}, onRetrySelection = {}, onMutation = { _, _ -> },
-                    onOpenSettings = {}, onRequestAccess = {}, permissionRequired = false,
-                    layoutRegions = emptyList(), modifier = Modifier.size(400.dp, 800.dp), toggles = toggles(),
-                )
+            CompositionLocalProvider(LocalLastViewedMedia provides remember { mutableStateOf(lastViewed) }) {
+                MaterialTheme {
+                    val pages = remember { flowOf(PagingData.from(rows)) }.collectAsLazyPagingItems()
+                    TrashScreen(
+                        presentation = state.value.copy(query = query.value), items = pages, selection = MediaSelectionState(),
+                        preview = TimelinePreview { _, label, _, _, modifier ->
+                            Box(modifier.semantics { contentDescription = label })
+                        },
+                        onSearch = onSearch, onSort = { _, _ -> }, onRetry = {},
+                        onPlaced = { state.value = state.value.copy(positioned = true) },
+                        onTerminalPlaced = { state.value = state.value.copy(positioned = true) },
+                        onAnchor = { _, _ -> }, onClearSelection = {}, onRetrySelection = {}, onMutation = { _, _ -> },
+                        onOpenSettings = {}, onRequestAccess = {}, permissionRequired = false,
+                        layoutRegions = emptyList(), modifier = Modifier.size(400.dp, 800.dp), toggles = toggles(),
+                    )
+                }
             }
         }
         compose.waitUntil(5_000) { state.value.positioned }

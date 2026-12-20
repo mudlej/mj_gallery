@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mudlej.mjgallery.design.ltrIsolated
 import com.mudlej.mjgallery.media.edit.EditCrop
 import com.mudlej.mjgallery.media.edit.PixelSize
@@ -95,8 +97,9 @@ private fun SpeedChip(speed: VideoSpeed, selected: Boolean, enabled: Boolean, lo
         .background(if (selected) scheme.primary else scheme.surfaceContainerHigh)
         .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
         .semantics { contentDescription = spoken }.testTag("editor-speed-${speed.hundredths}"), contentAlignment = Alignment.Center) {
-        Text(ltrIsolated(stringResource(R.string.editor_speed_value, number)), maxLines = 1,
-            style = numberStyle(), color = when {
+        Text(ltrIsolated(stringResource(R.string.editor_speed_value, number)), maxLines = 1, softWrap = false,
+            style = numberStyle(), autoSize = TextAutoSize.StepBased(minFontSize = 9.sp,
+                maxFontSize = MaterialTheme.typography.labelLarge.fontSize), color = when {
                 !enabled -> scheme.onSurface.copy(alpha = 0.38f)
                 selected -> scheme.onPrimary
                 else -> scheme.onSurface

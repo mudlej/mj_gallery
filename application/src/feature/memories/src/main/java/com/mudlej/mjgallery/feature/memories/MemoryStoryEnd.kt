@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -85,7 +87,7 @@ internal fun MemoryStoryEnd(
         contentAlignment = Alignment.Center,
     ) {
         Column(
-            Modifier.widthIn(max = EndWidth).fillMaxWidth(),
+            Modifier.widthIn(max = EndWidth).fillMaxWidth().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -171,9 +173,9 @@ private fun DayButton(
             Modifier.weight(1f).padding(horizontal = 4.dp),
             horizontalAlignment = if (leading) Alignment.Start else Alignment.End,
         ) {
-            Text(label, style = MaterialTheme.typography.labelLargeEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, style = MaterialTheme.typography.labelLargeEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(formats.shortTargetDate(day), style = MaterialTheme.typography.bodySmall, color = content.copy(alpha = 0.8f),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (!leading) Icon(icon, null, Modifier.size(24.dp))
     }

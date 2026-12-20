@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -183,8 +184,11 @@ internal fun EditorShell(exit: EditorExit?, message: EditorMessage?, history: Hi
 internal fun EditorMessageScreen(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(4.dp)) { CloseButton(onClose) }
-        Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally, content = content)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally, content = content)
+        }
     }
 }
 
@@ -250,9 +254,8 @@ internal fun EditorTopBar(controls: HistoryControls, saveEnabled: Boolean, onClo
         if (large) {
             val reset = MjOverflowItem(stringResource(R.string.editor_reset), controls.canReset, controls.reset)
             val original = showOriginal?.let { shown ->
-                MjOverflowItem(stringResource(if (shown) R.string.editor_hide_original else R.string.editor_show_original)) {
-                    onShowOriginal(!shown)
-                }
+                MjOverflowItem(stringResource(R.string.editor_show_original),
+                    icon = if (shown) Icons.Outlined.Check else null) { onShowOriginal(!shown) }
             }
             MjOverflowMenu(listOfNotNull(reset, original), Modifier.testTag("editor-more"))
         } else {

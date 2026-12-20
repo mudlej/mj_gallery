@@ -135,6 +135,28 @@ class MemoryStoryEndTest {
     }
 
     @Test
+    fun `a failed day lookup is not cached and is asked again on the next reconcile`() {
+        reader.items.value = photos
+        reader.neighbours += TimelineReaderFailure.STALE_GENERATION.left()
+        reader.neighbours += TimelineReaderFailure.STALE_GENERATION.left()
+        reader.neighbours += TimelineReaderFailure.STALE_GENERATION.left()
+        val model = open(handle())
+        playToTheEnd(model, photos)
+        scheduler.advanceTimeBy(500)
+        scheduler.runCurrent()
+        assertTrue(model.state.value.ended)
+        assertEquals(3, reader.neighbourRequests.size)
+        assertEquals(null to null, model.state.value.earlierDay to model.state.value.laterDay)
+        reader.neighbours += MemoryNeighbourDays(earlier, later).right()
+        model.settings(photoSeconds = 5, videosMuted = true)
+        scheduler.runCurrent()
+        assertEquals(4, reader.neighbourRequests.size)
+        assertEquals(earlier to later, model.state.value.earlierDay to model.state.value.laterDay)
+        model.nextDay()
+        assertEquals(COHORT.onDay(later.toEpochDay()), model.dayLaunch.value?.cohort)
+    }
+
+    @Test
     fun `a library that cannot answer still ends with only close`() {
         reader.items.value = photos.take(1)
         reader.neighbours += TimelineReaderFailure.DATABASE_UNAVAILABLE.left()

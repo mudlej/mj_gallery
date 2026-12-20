@@ -56,6 +56,7 @@ class MemoryStoryActivity : AppCompatActivity() {
     @Inject lateinit var images: PreviewLoader
     @Inject lateinit var zoom: StoryZoomRenderer
     @Inject lateinit var preferences: PreferenceStore
+    @Inject lateinit var appearance: AppAppearance
     @Inject lateinit var shareLock: com.mudlej.mjgallery.library.ShareLockStore
     private val model: MemoryStoryViewModel by viewModels()
     private val sharing: MediaShareViewModel by viewModels()
@@ -97,7 +98,7 @@ class MemoryStoryActivity : AppCompatActivity() {
         setContent {
             val palette by remember {
                 preferences.state.mapNotNull { (it as? PreferenceLoadState.Ready)?.preferences?.palette?.toMjPalette() }
-            }.collectAsStateWithLifecycle(MjPalette.DYNAMIC)
+            }.collectAsStateWithLifecycle(appearance.latest?.palette?.toMjPalette() ?: MjPalette.DYNAMIC)
             MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = palette) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
                     MemoryStoryRoute(
@@ -126,7 +127,7 @@ class MemoryStoryActivity : AppCompatActivity() {
     }
 
     private fun openInViewer(item: MediaTile) {
-        startActivity(ViewerActivity.intent(this, MediaViewingRequest(MediaCollection(MediaCollectionMembership.Timeline), item)))
+        startActivity(ViewerActivity.intent(this, MediaViewingRequest(MediaCollection(memoryStoryMembership(model.state.value.favorites)), item)))
     }
 
     private fun exit() {
@@ -164,3 +165,6 @@ class MemoryStoryActivity : AppCompatActivity() {
             Intent(context, MemoryStoryActivity::class.java).putExtras(launch.toExtras())
     }
 }
+
+internal fun memoryStoryMembership(favorites: Boolean): MediaCollectionMembership =
+    if (favorites) MediaCollectionMembership.Favorites else MediaCollectionMembership.Timeline

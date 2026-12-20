@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -85,12 +86,16 @@ import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.media.ViewerFrame
 import com.mudlej.mjgallery.media.PreviewLoader
 import com.mudlej.mjgallery.media.StillZoomRenderer
+import com.mudlej.mjgallery.media.LocalViewerZoomControl
 import com.mudlej.mjgallery.media.ViewerGifState
 import com.mudlej.mjgallery.media.ViewerVideoState
 import com.mudlej.mjgallery.media.ViewerPreviewSession
+import com.mudlej.mjgallery.media.ViewerZoomCommand
+import com.mudlej.mjgallery.media.ViewerZoomControl
 import com.mudlej.mjgallery.media.isGif
 import com.mudlej.mjgallery.media.mayAnimate
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -142,6 +147,9 @@ fun ViewerScreen(
         chrome = false
     }
     var retry by remember { mutableIntStateOf(0) }
+    val currentFailed = state.failed || stillState.failed ||
+        state.pages.any { it.media.key == request.item.key && it.availability == ViewerPageAvailability.UNAVAILABLE }
+    LaunchedEffect(request.item.key, currentFailed) { if (currentFailed) chrome = true }
     val pager = rememberPagerState(
         initialPage = shown.pages.indexOfFirst { it.media.key == request.item.key }.coerceAtLeast(0),
         pageCount = { shown.pages.size },
@@ -192,7 +200,7 @@ fun ViewerScreen(
     ViewerUnhideConfirmation(model)
     BackHandler { close() }
     val swipe = remember { ViewerSwipeState() }
-    var fitted by remember { mutableStateOf(false) }
+    val zoomControl = remember { ViewerZoomControl() }
     val move: (Int) -> Unit = { delta ->
         if (!swipe.active) scope.launch { pager.animateScrollToPage((pager.currentPage + delta).coerceIn(0, shown.pages.lastIndex)) }
     }
@@ -208,7 +216,13 @@ fun ViewerScreen(
                     true
                 }
                 Key.Escape -> { close(); true }
-                else -> false
+                else -> {
+                    val command = viewerZoomCommand(it.key)
+                    if (command != null && request.item.key.kind == MediaKind.IMAGE) {
+                        zoomControl.dispatch(command)
+                        true
+                    } else false
+                }
             }
         }) {
         val density = LocalDensity.current
@@ -227,10 +241,11 @@ fun ViewerScreen(
                 val initial = remember(images) { initialFrame?.takeIf { it.matches(page.media) } ?: images.cached(page.media, width, height) }
                 val preview = remember(images, scope) { ViewerPreviewSession(images, scope) }
                 val previewState by preview.state.collectAsStateWithLifecycle()
-                DisposableEffect(preview, width, height, retry, page.available, exiting, lifecycle, retainedStill) {
+                DisposableEffect(preview, width, height, retry, page.availability, exiting, lifecycle, retainedStill) {
                     fun start() {
-                        if (page.available && !exiting && !retainedStill) preview.load(page.media, width, height,
-                            preview.state.value.frame ?: initial)
+                        if (page.availability != ViewerPageAvailability.UNAVAILABLE &&
+                            page.availability != ViewerPageAvailability.REMOVED && !exiting && !retainedStill)
+                            preview.load(page.media, width, height, preview.state.value.frame ?: initial)
                     }
                     val observer = LifecycleEventObserver { _, event ->
                         when (event) {
@@ -243,12 +258,18 @@ fun ViewerScreen(
                     if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) start()
                     onDispose { lifecycle.removeObserver(observer); preview.cancel() }
                 }
+                val ready = if (retainedStill) stillState.frame?.takeIf { (state.confirmed || stillState.ready) && it.matches(page.media) }
+                    else previewState.frame ?: initial
+                var fitted by remember(page.media.key) { mutableStateOf(false) }
+                LaunchedEffect(selected) { if (!selected) fitted = false }
+                val swipeReady = rememberUpdatedState(ready != null)
                 val swipeable = if (!selected) Modifier else Modifier
-                    .swipeToClose(swipe, scope, enabled = { fitted && !exiting && !pager.isScrollInProgress }, onClose = close)
+                    .swipeToClose(swipe, scope,
+                        enabled = { swipeCloseEligible(page.media.key.kind, swipeReady.value, fitted || zoomControl.fitted) &&
+                            !exiting && !pager.isScrollInProgress },
+                        onClose = close)
                     .graphicsLayer { translationY = swipe.offset; scaleX = swipe.scale; scaleY = swipe.scale }
                 Box(Modifier.fillMaxSize().clipToBounds().then(swipeable).testTag("viewer-page:${page.media.key.mediaStoreId}")) {
-                    val ready = if (retainedStill) stillState.frame?.takeIf { (state.confirmed || stillState.ready) && it.matches(page.media) }
-                        else previewState.frame ?: initial
                     LaunchedEffect(pager.isScrollInProgress, pager.settledPage, ready) {
                         if (!selected && shown.request?.item?.key == request.item.key &&
                             !pager.isScrollInProgress && pager.settledPage == index) {
@@ -257,11 +278,21 @@ fun ViewerScreen(
                     }
                     when {
                         selected && state.resolvingRemoval -> ViewerLoading()
-                        !page.available -> ViewerFailure { retry++; model.retry() }
-                        retainedStill && stillState.failed -> ViewerFailure { retry++; model.retry() }
-                        page.media.key.kind == MediaKind.IMAGE && ready == null && (retainedStill || !previewState.failed) ->
+                        page.availability == ViewerPageAvailability.UNAVAILABLE ->
+                            ViewerFailure(R.string.viewer_unavailable, { chrome = !chrome }, toggleLabel, null)
+                        page.availability == ViewerPageAvailability.REMOVED -> ViewerLoading()
+                        selected && state.failed ->
+                            ViewerFailure(R.string.viewer_load_failed, { chrome = !chrome }, toggleLabel,
+                                { retry++; model.retry() })
+                        page.availability != ViewerPageAvailability.WAITING && retainedStill && stillState.failed ->
+                            ViewerFailure(R.string.viewer_load_failed, { chrome = !chrome }, toggleLabel,
+                                { retry++; model.retry() })
+                        page.media.key.kind == MediaKind.IMAGE && ready == null &&
+                            (page.availability == ViewerPageAvailability.WAITING || retainedStill || !previewState.failed) ->
                             ViewerLoading()
-                        page.media.key.kind == MediaKind.IMAGE && ready == null -> ViewerFailure { retry++; model.retry() }
+                        page.media.key.kind == MediaKind.IMAGE && ready == null ->
+                            ViewerFailure(R.string.viewer_load_failed, { chrome = !chrome }, toggleLabel,
+                                { retry++; model.retry() })
                         page.media.mayAnimate() -> {
                             val gif = model.gif
                             val playback = gif?.state?.collectAsStateWithLifecycle()?.value ?: ViewerGifState()
@@ -277,15 +308,19 @@ fun ViewerScreen(
                                     else -> R.string.viewer_paused
                                 }))
                             if (selected && playback.animated == false) {
-                                stills.Still(checkNotNull(ready), Modifier.fillMaxSize(), toggleLabel, description,
-                                    settings.doubleTapZoom, settings.doubleTapSteps, onFitted = { fitted = it }) { chrome = !chrome }
+                                CompositionLocalProvider(LocalViewerZoomControl provides zoomControl) {
+                                    stills.Still(checkNotNull(ready), Modifier.fillMaxSize(), toggleLabel, description,
+                                        settings.doubleTapZoom, settings.doubleTapSteps, onFitted = { fitted = it }) { chrome = !chrome }
+                                }
                             } else {
                                 val animating = selected && state.confirmed && gif != null && playback.key == page.media.key &&
                                     playback.frameReady && playback.failure == null
                                 if (!animating) images.Fit(checkNotNull(ready), Modifier.fillMaxSize())
                                 if (selected && state.confirmed && gif != null) {
-                                    gif.Frame(page.media, width, height, toggleLabel, description,
-                                        Modifier.fillMaxSize()) { chrome = !chrome }
+                                    CompositionLocalProvider(LocalViewerZoomControl provides zoomControl) {
+                                        gif.Frame(page.media, width, height, toggleLabel, description,
+                                            Modifier.fillMaxSize()) { chrome = !chrome }
+                                    }
                                     if (playback.failure != null) MjOverlayPill(stringResource(R.string.viewer_animation_unavailable),
                                         Modifier.align(Alignment.Center))
                                     if (playback.animated == true && playback.failure == null && !pager.isScrollInProgress) {
@@ -299,9 +334,10 @@ fun ViewerScreen(
                             val description = stringResource(R.string.viewer_image_description,
                                 BidiFormatter.getInstance().unicodeWrap(page.media.displayName),
                                 shown.firstOrdinal + index + 1, shown.count)
-                            if (selected) stills.Still(checkNotNull(ready), Modifier.fillMaxSize(), toggleLabel, description,
-                                settings.doubleTapZoom, settings.doubleTapSteps, onFitted = { fitted = it }) { chrome = !chrome }
-                            else images.Fit(checkNotNull(ready), Modifier.fillMaxSize())
+                            if (selected) CompositionLocalProvider(LocalViewerZoomControl provides zoomControl) {
+                                stills.Still(checkNotNull(ready), Modifier.fillMaxSize(), toggleLabel, description,
+                                    settings.doubleTapZoom, settings.doubleTapSteps, onFitted = { fitted = it }) { chrome = !chrome }
+                            } else images.Fit(checkNotNull(ready), Modifier.fillMaxSize())
                         }
                         else -> {
                             val video = model.video
@@ -315,18 +351,20 @@ fun ViewerScreen(
                                 video.Surface(Modifier.fillMaxSize(), poster)
                                 if (!playback.playbackRequested) poster()
                             } else poster()
-                            val duration = if (playback.durationMs > 0) DateUtils.formatElapsedTime(playback.durationMs / 1000)
-                                else stringResource(R.string.viewer_duration_unknown)
-                            val description = stringResource(R.string.viewer_video_description,
-                                BidiFormatter.getInstance().unicodeWrap(page.media.displayName), shown.firstOrdinal + index + 1,
-                                shown.count, duration, stringResource(when {
-                                    playback.ended -> R.string.viewer_finished
-                                    playback.playing -> R.string.viewer_playing
-                                    else -> R.string.viewer_paused
-                                }))
-                            Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null,
-                                onClickLabel = toggleLabel) { chrome = !chrome }
-                                .semantics { contentDescription = description })
+                            if (selected) {
+                                val duration = if (playback.durationMs > 0) DateUtils.formatElapsedTime(playback.durationMs / 1000)
+                                    else stringResource(R.string.viewer_duration_unknown)
+                                val description = stringResource(R.string.viewer_video_description,
+                                    BidiFormatter.getInstance().unicodeWrap(page.media.displayName), shown.firstOrdinal + index + 1,
+                                    shown.count, duration, stringResource(when {
+                                        playback.ended -> R.string.viewer_finished
+                                        playback.playing -> R.string.viewer_playing
+                                        else -> R.string.viewer_paused
+                                    }))
+                                Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null,
+                                    onClickLabel = toggleLabel) { chrome = !chrome }
+                                    .semantics { contentDescription = description })
+                            }
                             if (selected && state.confirmed && video != null && !pager.isScrollInProgress) {
                                 ViewerVideoControls(video, chrome, chromeInsets, onShowControls = { chrome = true },
                                     modifier = Modifier.fillMaxSize(), seekStepSeconds = settings.seekStepSeconds,
@@ -345,7 +383,7 @@ fun ViewerScreen(
             }
         }
         val actionable = state.confirmed && !pager.isScrollInProgress && onSelectedPage &&
-            state.pages.any { it.media.key == request.item.key && it.available }
+            state.pages.any { it.media.key == request.item.key && it.availability == ViewerPageAvailability.AVAILABLE }
         val video = model.video
         val gif = model.gif
         val playing by remember(video, gif, request.item.key) {
@@ -358,7 +396,15 @@ fun ViewerScreen(
         }.collectAsStateWithLifecycle(video.plays(request.item.key) || gif.controls(request.item.key))
         val subject = request.item
         val trimmable by produceState(false, subject.key, subject.generationModified, subject.size, onEdit != null) {
-            value = onEdit != null && subject.mayAnimate() && animatedEditable(subject)
+            value = try {
+                onEdit != null && subject.mayAnimate() && animatedEditable(subject)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: RuntimeException) {
+                false
+            } catch (_: OutOfMemoryError) {
+                false
+            }
         }
         if (chrome) {
             val position = stringResource(R.string.viewer_position,
@@ -397,8 +443,18 @@ fun ViewerScreen(
     }
 }
 
-private fun ViewerGifState.controls(key: com.mudlej.mjgallery.domain.media.MediaKey) =
-    this.key == key && animated == true && failure == null
+internal fun ViewerGifState.controls(key: com.mudlej.mjgallery.domain.media.MediaKey) =
+    this.key == key && animated == true && failure == null && !awaitingPlay
+
+internal fun swipeCloseEligible(kind: MediaKind, ready: Boolean, fitted: Boolean): Boolean =
+    kind == MediaKind.VIDEO || ready && fitted
+
+internal fun viewerZoomCommand(key: Key): ViewerZoomCommand? = when (key) {
+    Key.Plus, Key.Equals -> ViewerZoomCommand.ZOOM_IN
+    Key.Minus -> ViewerZoomCommand.ZOOM_OUT
+    Key.Zero -> ViewerZoomCommand.RESET
+    else -> null
+}
 
 private fun com.mudlej.mjgallery.media.AnimatedMediaEngine?.controls(key: com.mudlej.mjgallery.domain.media.MediaKey) =
     this?.state?.value?.controls(key) == true
@@ -426,8 +482,15 @@ private fun BoxScope.ViewerLoading() {
 }
 
 @Composable
-private fun ViewerFailure(onRetry: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+private fun ViewerFailure(
+    message: Int,
+    onToggleChrome: () -> Unit,
+    toggleLabel: String,
+    onRetry: (() -> Unit)?,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()
+        .clickable(interactionSource = null, indication = null, onClickLabel = toggleLabel, onClick = onToggleChrome)
+        .safeDrawingPadding()) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(MjSpacing.xl),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(MjSpacing.md, Alignment.CenterVertically)) {
@@ -437,9 +500,9 @@ private fun ViewerFailure(onRetry: () -> Unit) {
             Text(stringResource(R.string.viewer_load_failed_title), color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.headlineSmallEmphasized, textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { heading() })
-            Text(stringResource(R.string.viewer_load_failed), color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(stringResource(message), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-            Button(onClick = onRetry, shapes = ButtonDefaults.shapes(),
+            if (onRetry != null) Button(onClick = onRetry, shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.heightIn(min = MjSizes.preferredTouchTarget),
                 contentPadding = ButtonDefaults.contentPaddingFor(MjSizes.preferredTouchTarget)) {
                 Text(stringResource(R.string.viewer_retry), style = MaterialTheme.typography.titleMedium)

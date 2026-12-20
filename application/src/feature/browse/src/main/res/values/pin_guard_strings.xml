@@ -18,10 +18,15 @@
     <string name="browse_pin_guard_title_album_shortcut">Album with a shortcut</string>
     <string name="browse_pin_guard_album">This album is pinned. Keep the pin, or remove it?</string>
     <string name="browse_pin_guard_album_folder">This album\'s folder is pinned in Folders. Keep the pin, or remove it?</string>
+    <string name="browse_pin_guard_album_and_folder">This album is pinned, and its folder is pinned in Folders. Keep both, or remove both?</string>
     <string name="browse_pin_guard_album_and_shortcut">This album is pinned, and its folder has a shortcut in Folders. Keep both, or remove both?</string>
+    <string name="browse_pin_guard_folder_and_shortcut">This album\'s folder is pinned in Folders and has a shortcut. Keep both, or remove both?</string>
+    <string name="browse_pin_guard_album_folder_and_shortcut">This album is pinned, and its folder is pinned in Folders and has a shortcut. Keep all three, or remove all three?</string>
     <string name="browse_pin_guard_album_shortcut">This album\'s folder has a shortcut in Folders. Keep the shortcut, or remove it?</string>
     <string name="browse_pin_guard_keep_both">Keep both</string>
     <string name="browse_pin_guard_remove_both">Remove both</string>
+    <string name="browse_pin_guard_keep_all_three">Keep all three</string>
+    <string name="browse_pin_guard_remove_all_three">Remove all three</string>
     <string name="browse_pin_guard_keep_shortcut">Keep shortcut</string>
     <string name="browse_pin_guard_remove_shortcut">Remove shortcut</string>
     <string name="browse_pin_guard_remove_failed">Couldn\'t remove the pin</string>

@@ -163,9 +163,14 @@ internal class EditExportService : Service() {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.media_edit_export_channel),
                 NotificationManager.IMPORTANCE_LOW))
         }
+        val launch = packageManager.getLaunchIntentForPackage(packageName)
+            ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(packageName)
+        val openApp = PendingIntent.getActivity(this, 1, launch,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.media_edit_export)
             .setContentTitle(getString(title))
+            .setContentIntent(openApp)
             .apply { if (export && progress != null) setContentText(getString(R.string.media_edit_export_progress, progress)) }
             .setProgress(100, progress ?: 0, !export || progress == null)
             .setOngoing(true)

@@ -68,6 +68,21 @@ class LastViewedMediaStoreTest {
     }
 
     @Test
+    fun `successful write does not resubscribe to the data flow`() = runBlocking {
+        val data = MemoryStore(original)
+        val store = store(data)
+        val states = Channel<LastViewedMediaState>(Channel.UNLIMITED)
+        val observer = launch(start = CoroutineStart.UNDISPATCHED) { store.state.collect { states.send(it) } }
+        try {
+            assertEquals(LastViewedMediaState.Loading, states.next())
+            assertEquals(LastViewedMediaState.Ready(original), states.next())
+            assertTrue(store.record(replacement) is Either.Right)
+            assertEquals(LastViewedMediaState.Ready(replacement), states.next())
+            assertEquals(1, data.collections)
+        } finally { observer.cancelAndJoin() }
+    }
+
+    @Test
     fun `successful write restarts an observation after a read failure`() = runBlocking {
         val data = MemoryStore(original).apply { failRead = true }
         val store = store(data)
@@ -154,7 +169,9 @@ class LastViewedMediaStoreTest {
         var failRead = false
         var failWrite = false
         var failure: RuntimeException? = null
+        var collections = 0
         override val data: Flow<Preferences> = flow {
+            collections++
             if (failRead) throw IOException("read failure")
             emitAll(stored)
         }

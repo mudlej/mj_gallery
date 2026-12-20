@@ -157,8 +157,24 @@ class TrashProjectionTest {
         assertEquals(setOf("أحمد.jpg"), found("احمد"))
         assertEquals(setOf("مدرسة.png"), found("مدرسه"))
         assertEquals(names.toSet(), found("  "))
-        assertEquals(names.toSet(), found("ـ"))
+        assertEquals(emptySet<String>(), found("ـ"))
+        assertEquals(emptySet<String>(), found("\u064B"))
+        assertEquals(emptySet<String>(), found(" \u0640 "))
         assertEquals(1, reader.observe(" Istanbul ").first().getOrNull()!!.count)
+    }
+
+    @Test fun aQueryThatFoldsToNothingShowsNothingSoEmptyTrashDeletesNothing() = runBlocking {
+        fixture.publish((1L..3L).map { row(it, 100L + it) })
+        val keys = (1L..3L).map { requireNotNull(MediaKey.create(volume, MediaKind.IMAGE, it).getOrNull()) }.toSet()
+        for (query in listOf("\u0640", "\u064B", "\u0301", " \u0640\u064B ")) {
+            assertTrue("$query tiles", reader.tiles(query, TrashSortField.DATE_DELETED, TimelineDirection.NEWEST_FIRST).getOrNull()!!.isEmpty())
+            assertEquals("$query count", 0, reader.observe(query).first().getOrNull()!!.count)
+            assertEquals("$query day", 0, reader.count(query, TrashDay(TrashSortField.DATE_DELETED, 0L, Long.MAX_VALUE)).getOrNull())
+            assertTrue("$query selection", RoomMediaSelectionReader(fixture.database)
+                .observe(MediaSelectionScope.Trash(query), keys).first().getOrNull()!!.isEmpty())
+        }
+        assertEquals(3, reader.tiles("  ", TrashSortField.DATE_DELETED, TimelineDirection.NEWEST_FIRST).getOrNull()!!.size)
+        assertEquals(3, reader.observe(" ").first().getOrNull()!!.count)
     }
 
     @Test fun viewerWindowAndPagingRemainBoundedAndFencedAfterAccessLoss() = runBlocking {
@@ -192,6 +208,69 @@ class TrashProjectionTest {
                 while (cursor.moveToNext()) assertFalse(cursor.getString(3), cursor.getString(3).contains("TEMP B-TREE"))
             }
         }
+    }
+
+    @Test fun narrowScopeReplacementKeepsUnscannedTrashDate() = runBlocking {
+        val videoKey = requireNotNull(MediaKey.create(volume, MediaKind.VIDEO, 2).getOrNull())
+        val video = fixture.staged(volume, MediaKind.VIDEO, 2, 2, 2).copy(isTrashed = true, trashedAtMillis = 456)
+        fixture.publish(listOf(row(1), video))
+        assertEquals(456L, reader.exact(videoKey).getOrNull()!!.trashedAtMillis)
+
+        val imagesOnly = MediaAccessScope(MediaGrant.FULL, MediaGrant.DENIED)
+        val narrowEpoch = dao.beginScopeReplacement(imagesOnly)
+        val narrowRun = "images-$narrowEpoch"
+        dao.insertStaging(listOf(fixture.staged(volume, MediaKind.IMAGE, 1, 1, 1)
+            .copy(runId = narrowRun, candidateAccessEpoch = narrowEpoch)))
+        assertTrue(dao.commitEvaluatingVolume(narrowRun, imagesOnly, fixture.volume(volume, narrowEpoch)))
+        assertTrue(dao.finishEvaluatingSnapshot(narrowEpoch, listOf(fixture.volume(volume, narrowEpoch))))
+        assertEquals(456L, dao.trashItem(volume, MediaKind.VIDEO, 2)?.trashedAtMillis)
+
+        val fullEpoch = dao.beginScopeReplacement(scope)
+        val fullRun = "full-$fullEpoch"
+        dao.insertStaging(listOf(
+            fixture.staged(volume, MediaKind.IMAGE, 1, 1, 1)
+                .copy(runId = fullRun, candidateAccessEpoch = fullEpoch),
+            fixture.staged(volume, MediaKind.VIDEO, 2, 2, 2)
+                .copy(runId = fullRun, candidateAccessEpoch = fullEpoch, isTrashed = true),
+        ))
+        assertTrue(dao.commitEvaluatingVolume(fullRun, scope, fixture.volume(volume, fullEpoch)))
+        assertTrue(dao.finishEvaluatingSnapshot(fullEpoch, listOf(fixture.volume(volume, fullEpoch))))
+        assertEquals(456L, reader.exact(videoKey).getOrNull()?.trashedAtMillis)
+    }
+
+    @Test fun canonicalDeltaHiddenOnlyKeepsRevisionAndVisibleChangeAdvancesOnce() = runBlocking {
+        val epoch = fixture.publish(listOf(
+            fixture.staged(volume, MediaKind.IMAGE, 1, 1, 1).copy(relativePath = "Pictures/Camera/"),
+            fixture.staged(volume, MediaKind.IMAGE, 9, 9, 9).copy(relativePath = "Pictures/Private/"),
+        ))
+        fixture.database.openHelper.writableDatabase.execSQL(
+            "INSERT INTO hidden_album VALUES ('$volume', 'Pictures/Private/', 1)")
+        val hiddenRevision = dao.accessState()!!.presentationRevision
+        dao.insertStaging(listOf(
+            fixture.staged(volume, MediaKind.IMAGE, 2, 2, 2)
+                .copy(runId = "hidden", candidateAccessEpoch = epoch, relativePath = "Pictures/Private/"),
+        ))
+        assertTrue(dao.commitCanonicalDelta("hidden", epoch, scope, volumeFence = fixture.volume(volume, epoch),
+            activeIds = mapOf(MediaKind.IMAGE to setOf(1L, 2L, 9L), MediaKind.VIDEO to emptySet())))
+        assertEquals(setOf(1L, 2L, 9L), dao.mediaRowsForTest().map { it.mediaStoreId }.toSet())
+        assertEquals(hiddenRevision, dao.accessState()!!.presentationRevision)
+
+        dao.insertStaging(listOf(
+            fixture.staged(volume, MediaKind.IMAGE, 3, 3, 3)
+                .copy(runId = "visible", candidateAccessEpoch = epoch, relativePath = "Pictures/Camera/"),
+        ))
+        assertTrue(dao.commitCanonicalDelta("visible", epoch, scope, volumeFence = fixture.volume(volume, epoch),
+            activeIds = mapOf(MediaKind.IMAGE to setOf(1L, 2L, 3L, 9L), MediaKind.VIDEO to emptySet())))
+        assertEquals(hiddenRevision + 1, dao.accessState()!!.presentationRevision)
+    }
+
+    @Test fun canonicalTrashSweepAdvancesRevisionOnceForSeveralDeletedRows() = runBlocking {
+        val epoch = fixture.publish(listOf(row(1), row(2, 200), row(3, 300), row(4, 400)))
+        val revision = requireNotNull(fixture.database.trashDao().revision())
+        dao.insertStaging(listOf(row(1).copy(runId = "sweep", candidateAccessEpoch = epoch)))
+        assertTrue(dao.commitCanonicalDelta("sweep", epoch, scope, volumeFence = fixture.volume(volume, epoch),
+            activeIds = mapOf(MediaKind.IMAGE to setOf(1L), MediaKind.VIDEO to emptySet())))
+        assertEquals(revision + 1, requireNotNull(fixture.database.trashDao().revision()))
     }
 
     private suspend fun page(direction: TimelineDirection): List<TrashItem> {

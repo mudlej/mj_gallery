@@ -25,6 +25,12 @@ class VideoFrameNamingTest {
         assertEquals("رحلة_0m02s000.jpg", VideoFrameNaming.name("رحلة.mp4", 2_000))
     }
 
+    @Test fun `bidi and control characters are stripped from the video's name`() {
+        assertEquals("clip_0m01s000.jpg", VideoFrameNaming.name("\u202Eclip\u0007.mp4", 1_000))
+        assertEquals("ab_0m01s000.jpg", VideoFrameNaming.name("a\u0000b\u200F.mp4", 1_000))
+        assertEquals("صورة_0m02s000.jpg", VideoFrameNaming.name("\u2066صورة\u2069.mp4", 2_000))
+    }
+
     @Test fun `a long name is shortened to fit 255 bytes without splitting a character`() {
         val name = VideoFrameNaming.name("ج".repeat(200) + ".mp4", 1_000)
         assertTrue(name.toByteArray().size <= 255, "${name.toByteArray().size}")

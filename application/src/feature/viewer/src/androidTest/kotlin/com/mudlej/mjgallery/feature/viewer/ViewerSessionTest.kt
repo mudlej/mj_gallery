@@ -98,11 +98,13 @@ class ViewerSessionTest {
                 runBlocking {
                     callbacks.first().emit(ViewerWindow(listOf(older), null, emptyList(), 2, 2, 2).right())
                 }
-                assertTrue(model.state.value.pages.single { it.media.key == known.key }.available)
+                assertEquals(ViewerPageAvailability.AVAILABLE,
+                    model.state.value.pages.single { it.media.key == known.key }.availability)
                 runBlocking {
                     callbacks.last().emit(ViewerWindow(listOf(newer), null, listOf(older), 1, 2, 2).right())
                 }
-                assertEquals(listOf(ViewerPage(newer), ViewerPage(known, false), ViewerPage(older)), model.state.value.pages)
+                assertEquals(listOf(ViewerPage(newer), ViewerPage(known, ViewerPageAvailability.UNAVAILABLE),
+                    ViewerPage(older)), model.state.value.pages)
                 assertEquals(known.trashPosition, model.state.value.request!!.item.trashPosition)
             } finally { owner.clear() }
         }
@@ -205,10 +207,12 @@ class ViewerSessionTest {
             assertEquals(first.key, model.state.value.request!!.item.key)
             windows.value = windows.value + (first.key to ViewerWindow(listOf(inserted), null, listOf(next), 1, 2, 3))
             instrumentation.waitForIdleSync()
-            assertFalse(model.state.value.pages.single { it.media.key == first.key }.available)
+            assertEquals(ViewerPageAvailability.UNAVAILABLE,
+                model.state.value.pages.single { it.media.key == first.key }.availability)
             windows.value = windows.value + (first.key to ViewerWindow(listOf(inserted), first, listOf(next), 1, 3, 4))
             instrumentation.waitForIdleSync()
-            assertFalse("An unavailable page stays pinned until paging away", model.state.value.pages.single { it.media.key == first.key }.available)
+            assertEquals("An unavailable page stays pinned until paging away", ViewerPageAvailability.UNAVAILABLE,
+                model.state.value.pages.single { it.media.key == first.key }.availability)
             instrumentation.runOnMainSync { model.select(next) }
             instrumentation.waitForIdleSync()
             assertEquals(next.key, model.state.value.request!!.item.key)
@@ -271,10 +275,14 @@ class ViewerSessionTest {
                         model.mutationCompleted(outcome(com.mudlej.mjgallery.library.MutationItemStatus.CHANGED))
                         assertEquals(2, callbacks.size)
                         assertTrue(model.state.value.resolvingRemoval)
-                        runBlocking { callbacks.last().emit(TimelineReaderFailure.NOT_READY.left()) }
-                        assertFalse("A failed read cannot prove an empty collection", model.state.value.exitRequested)
-                        assertTrue(model.state.value.failed)
-                        model.retry()
+                        for (failure in listOf(TimelineReaderFailure.NOT_READY, TimelineReaderFailure.STALE_GENERATION)) {
+                            runBlocking { callbacks.last().emit(failure.left()) }
+                            assertFalse("A failed read cannot prove an empty collection", model.state.value.exitRequested)
+                            assertFalse(model.state.value.failed)
+                            assertTrue(model.state.value.resolvingRemoval)
+                            assertEquals(ViewerPageAvailability.REMOVED,
+                                model.state.value.pages.first { it.media.key == selected.key }.availability)
+                        }
                         val before = neighbours.filter { it.key.mediaStoreId > 2 }
                         val after = neighbours.filter { it.key.mediaStoreId < 2 }
                         runBlocking { callbacks.last().emit(ViewerWindow(before, null, after, before.size, neighbours.size, 2).right()) }
@@ -355,7 +363,7 @@ class ViewerSessionTest {
             model.open(request.copy(item = item(1)))
             assertEquals(request, model.state.value.request)
             assertFalse(model.state.value.confirmed)
-            assertFalse(model.state.value.pages.single().available)
+            assertEquals(ViewerPageAvailability.UNAVAILABLE, model.state.value.pages.single().availability)
             model.close()
         }
     }
@@ -444,7 +452,7 @@ class ViewerSessionTest {
                 assertEquals(next, model.state.value.request?.item)
                 assertEquals(next, saved.get<android.os.Bundle>("viewer.request")!!.viewerRequest()!!.item)
                 assertFalse(model.state.value.confirmed)
-                assertEquals(listOf(ViewerPage(first), ViewerPage(next, false)), model.state.value.pages)
+                assertEquals(listOf(ViewerPage(first), ViewerPage(next, ViewerPageAvailability.WAITING)), model.state.value.pages)
                 assertEquals(false, saved.get<Boolean>("viewer.unavailable"))
                 runBlocking {
                     callbacks.last().emit(ViewerWindow(listOf(first), next, emptyList(), 1, 2, 2).right())
@@ -504,7 +512,7 @@ class ViewerSessionTest {
                 runBlocking { callbacks.last().emit(window) }
                 assertFalse(model.state.value.failed)
                 assertTrue(model.state.value.confirmed)
-                assertTrue(model.state.value.pages.single().available)
+                assertEquals(ViewerPageAvailability.AVAILABLE, model.state.value.pages.single().availability)
                 assertEquals(terminalDecodeFailure, model.stillState.value.failed)
                 assertEquals(!terminalDecodeFailure, model.stillState.value.ready)
                 assertEquals("Reconfirmation does not retry terminal decodes or replace retained pixels", 1, decodes)

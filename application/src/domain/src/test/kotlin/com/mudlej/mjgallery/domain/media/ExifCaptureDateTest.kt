@@ -93,6 +93,27 @@ class ExifCaptureDateTest {
         assertEquals(LocalDateTime.of(2002, 12, 8, 12, 0, 0), recorded.dateTime)
         assertEquals(ZoneOffset.ofHours(3), recorded.offset)
         assertNull(parseExifDateTime(null, "+03:00"))
+        assertNull(parseExifDateTime("0000:00:00 00:00:00", null))
+        assertNull(parseExifDateTime("0000:01:01 00:00:00", "+03:00"))
+    }
+
+    @Test
+    fun `epoch zero and leap days keep their literal values`() {
+        assertEquals(
+            TakenTime.Recorded(LocalDateTime.of(1970, 1, 1, 0, 0, 0), null),
+            parseExifDateTime("1970:01:01 00:00:00", null),
+        )
+        assertNull(embeddedCaptureDate(ExifDateTags(original = "1970:01:01 00:00:00"), now))
+        assertEquals(
+            TakenTime.Recorded(LocalDateTime.of(2024, 2, 29, 0, 0, 0), null),
+            parseExifDateTime("2024:02:29 00:00:00", null),
+        )
+        assertEquals(
+            EmbeddedCaptureDate(1_709_164_800_000L, weak = false),
+            embeddedCaptureDate(ExifDateTags(original = "2024:02:29 00:00:00"), now),
+        )
+        assertNull(parseExifDateTime("2023:02:29 00:00:00", null))
+        assertNull(embeddedCaptureDate(ExifDateTags(original = "2023:02:29 00:00:00"), now))
     }
 
     private fun millis(text: String, offset: ZoneOffset): Long =

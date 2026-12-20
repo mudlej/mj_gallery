@@ -125,9 +125,13 @@ class LibraryMediaReadAuthority internal constructor(
             val exact = provider.queryExact(source.key)
             val row = exact.getOrNull() ?: return exact.leftOrNull().readFailure().left()
             if (row.isPending || row.isTrashed != (source.context == MediaReadContext.TRASH)) return MediaReadFailure.UNAVAILABLE.left()
-            if (row.size != source.size ||
-                row.generationModified != source.generationModified && row.generationModified != storeGeneration(source)) {
-                return MediaReadFailure.CHANGED.left()
+            if (row.size != source.size) return MediaReadFailure.CHANGED.left()
+            if (row.generationModified != source.generationModified) {
+                val stored = try { storeGeneration(source) } catch (failure: android.database.sqlite.SQLiteException) {
+                    if (!failure.isKnownStorageFailure()) throw failure
+                    return MediaReadFailure.UNAVAILABLE.left()
+                }
+                if (row.generationModified != stored) return MediaReadFailure.CHANGED.left()
             }
             val afterRead = provider.currentFence(setOf(source.key.volumeName))
             val fence = afterRead.getOrNull()?.volumes?.get(source.key.volumeName)

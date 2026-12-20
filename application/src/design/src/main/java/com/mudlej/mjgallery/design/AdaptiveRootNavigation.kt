@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -161,6 +162,22 @@ internal fun resolveRootIndicatorTarget(
     itemBounds: Map<MjRootDestination, RootIndicatorBounds>,
 ): RootIndicatorBounds? = itemBounds[selected]
 
+internal data class StripKeyboardFocus(
+    val focusedDestination: MjRootDestination?,
+    val restoreSelected: Boolean,
+)
+
+internal fun nextStripKeyboardFocus(
+    current: StripKeyboardFocus,
+    destination: MjRootDestination,
+    isFocused: Boolean,
+    keyboard: Boolean,
+): StripKeyboardFocus = when {
+    isFocused -> StripKeyboardFocus(destination, keyboard)
+    current.focusedDestination == destination -> StripKeyboardFocus(null, false)
+    else -> current
+}
+
 private fun LayoutCoordinates.rootIndicatorBoundsOf(child: LayoutCoordinates): RootIndicatorBounds? {
     if (!isAttached || !child.isAttached) return null
     val host = boundsInWindow()
@@ -187,14 +204,20 @@ fun AdaptiveRootNavigation(
     val inputModeManager = LocalInputModeManager.current
     val inputMode = inputModeManager.inputMode
     val restoreSelectedKeyboardFocus = rememberSaveable { mutableStateOf(false) }
+    val focusedNavigationItem = remember { mutableStateOf<MjRootDestination?>(null) }
     val focusRequesters = remember {
         MjRootDestination.entries.associateWith { FocusRequester() }
     }
     val markKeyboardFocus = remember(inputModeManager, restoreSelectedKeyboardFocus) {
-        {
-            if (inputModeManager.inputMode == InputMode.Keyboard) {
-                restoreSelectedKeyboardFocus.value = true
-            }
+        { destination: MjRootDestination, isFocused: Boolean ->
+            val next = nextStripKeyboardFocus(
+                current = StripKeyboardFocus(focusedNavigationItem.value, restoreSelectedKeyboardFocus.value),
+                destination = destination,
+                isFocused = isFocused,
+                keyboard = inputModeManager.inputMode == InputMode.Keyboard,
+            )
+            focusedNavigationItem.value = next.focusedDestination
+            restoreSelectedKeyboardFocus.value = next.restoreSelected
         }
     }
     LaunchedEffect(selected, inputMode, restoreSelectedKeyboardFocus.value) {
@@ -353,7 +376,7 @@ private fun NavigationRow(
     onSelect: (MjRootDestination) -> Unit,
     minimumHeightDp: Float,
     focusRequesters: Map<MjRootDestination, FocusRequester>,
-    onKeyboardFocus: () -> Unit,
+    onKeyboardFocus: (MjRootDestination, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     weightItemsByLabel: Boolean = false,
     onPositioned: (MjRootDestination, LayoutCoordinates) -> Unit,
@@ -395,7 +418,7 @@ private fun NavigationRow(
                 onSelect = onSelect,
                 minimumHeightDp = minimumHeightDp,
                 focusRequester = focusRequesters.getValue(destination),
-                onKeyboardFocus = onKeyboardFocus,
+                onKeyboardFocus = { isFocused -> onKeyboardFocus(destination, isFocused) },
                 modifier = Modifier.weight(itemWeight),
                 onPositioned = onPositioned,
                 overlay = overlay,
@@ -415,7 +438,7 @@ private fun RootNavigationItem(
     onSelect: (MjRootDestination) -> Unit,
     minimumHeightDp: Float,
     focusRequester: FocusRequester,
-    onKeyboardFocus: () -> Unit,
+    onKeyboardFocus: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onPositioned: (MjRootDestination, LayoutCoordinates) -> Unit,
     overlay: Boolean = false,
@@ -447,9 +470,7 @@ private fun RootNavigationItem(
             .onGloballyPositioned { onPositioned(destination, it) }
             .then(focusModifier)
             .focusRequester(focusRequester)
-            .onFocusChanged { state ->
-                if (state.isFocused) onKeyboardFocus()
-            }
+            .onFocusChanged { state -> onKeyboardFocus(state.isFocused) }
             .selectable(
                 selected = isSelected,
                 onClick = { onSelect(destination) },
@@ -494,11 +515,12 @@ private fun RootNavigationItem(
 }
 
 @Composable
-private fun navigationLabelStyle() = MaterialTheme.typography.labelMedium.copy(
+private fun navigationLabelStyle() = navigationLabelStyle(MaterialTheme.typography)
+
+internal fun navigationLabelStyle(typography: Typography) = typography.labelMedium.copy(
     fontFamily = MjDisplayFont,
     fontSize = 11.sp,
     lineHeight = 13.sp,
-    letterSpacing = 0.1.sp,
     fontWeight = FontWeight.Medium,
 )
 

@@ -42,7 +42,7 @@ sealed interface MediaCollectionMembership {
         override val surface = MediaCollectionSurface.LOCKED
     }
 
-    data class Pinned(val scope: PinScope) : MediaCollectionMembership {
+    data class Pinned(val scope: PinScope, val origin: PinOrigin = PinOrigin.ALBUM) : MediaCollectionMembership {
         override val surface = MediaCollectionSurface.PINNED
     }
 

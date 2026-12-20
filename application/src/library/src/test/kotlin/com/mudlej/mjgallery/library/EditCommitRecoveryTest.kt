@@ -59,6 +59,34 @@ class EditCommitRecoveryTest {
         }
     }
 
+    @Test fun `a failed published read keeps a copy resumable, deletes nothing and succeeds on retry`() = runTest {
+        with(EditCommitHarness(File(root, "publish-read").apply { mkdirs() })) {
+            storage.faults["publishCopy"] = Fault.DIE_AFTER
+            val dying = process()
+            val id = commit(dying, EditCommitMode.SAVE_COPY)
+            assertTrue(storage.dead)
+            val before = journal.rows.value.getValue(id.value)
+            assertEquals(EditStep.PUBLISHING.name, before.phase)
+            assertTrue(before.outputUri != null && before.outputId != null)
+            storage.faults["publishedCopy"] = Fault.FAIL
+            val failedRead = process()
+            advanceUntilIdle()
+            val kept = journal.rows.value.getValue(id.value)
+            assertEquals(EditStep.PUBLISHING.name, kept.phase)
+            assertEquals(before.outputUri, kept.outputUri)
+            assertEquals(before.outputId, kept.outputId)
+            assertEquals(1, storage.copies.size)
+            assertFalse("discardCopy" in storage.calls)
+            val retry = process()
+            advanceUntilIdle()
+            val done = state(retry, id)
+            assertEquals(EditCommitPhase.DONE, done.phase)
+            assertEquals(storage.copies.single().id, done.result!!.mediaStoreId)
+            assertArrayEquals(edited, storage.copies.single().bytes)
+            assertClean()
+        }
+    }
+
     @Test fun `conversion recovery at every boundary removes the new item and never touches the original`() = runTest {
         val cases = listOf("digest" to Fault.DIE_BEFORE, "createCopy" to Fault.DIE_BEFORE, "createCopy" to Fault.DIE_AFTER,
             "writeCopy" to Fault.PARTIAL_DIE, "writeCopy" to Fault.DIE_AFTER, "publishCopy" to Fault.DIE_BEFORE)
@@ -135,6 +163,55 @@ class EditCommitRecoveryTest {
             assertOriginalIntact()
             assertClean()
             assertEquals(Either.Left(EditCommitFailure.BUSY), coordinator.restore(id))
+        }
+    }
+
+    @Test fun `restore after a parked full write brings the original back`() = runTest {
+        with(EditCommitHarness(File(root, "parked-full").apply { mkdirs() })) {
+            storage.faults["write"] = Fault.CLOSE_FAIL
+            storage.faults["providerState"] = Fault.FAIL
+            val coordinator = process()
+            val id = commit(coordinator, EditCommitMode.REPLACE)
+            assertEquals(EditCommitPhase.NEEDS_RESTORE, state(coordinator, id).phase)
+            assertArrayEquals(edited, storage.bytes)
+            assertEquals(Either.Right(Unit), coordinator.restore(id))
+            val restored = state(coordinator, id)
+            assertEquals(EditCommitPhase.FAILED, restored.phase)
+            assertTrue(restored.originalKept)
+            assertOriginalIntact()
+            assertClean()
+        }
+    }
+
+    @Test fun `a denied restore of a parked full write keeps the backup`() = runTest {
+        with(EditCommitHarness(File(root, "parked-full-denied").apply { mkdirs() })) {
+            storage.faults["write"] = Fault.CLOSE_FAIL
+            storage.faults["providerState"] = Fault.FAIL
+            val coordinator = process()
+            val id = commit(coordinator, EditCommitMode.REPLACE)
+            storage.writeDenied = true
+            assertEquals(Either.Left(EditCommitFailure.WRITE_DENIED), coordinator.restore(id))
+            assertEquals(EditCommitPhase.NEEDS_RESTORE, state(coordinator, id).phase)
+            assertEquals(listOf(id.value), storage.operationDirectories())
+            assertArrayEquals(edited, storage.bytes)
+            storage.writeDenied = false
+            assertEquals(Either.Right(Unit), coordinator.restore(id))
+            assertTrue(state(coordinator, id).originalKept)
+            assertOriginalIntact()
+            assertClean()
+        }
+    }
+
+    @Test fun `restoring an unsettled landed write never commits the edit`() = runTest {
+        diesAt("restore-settle-unreadable", EditCommitMode.REPLACE, "write" to Fault.DIE_AFTER) { coordinator, id ->
+            assertEquals(EditCommitPhase.WRITING, state(coordinator, id).phase)
+            storage.unreadable = null
+            assertEquals(Either.Right(Unit), coordinator.restore(id))
+            val restored = state(coordinator, id)
+            assertEquals(EditCommitPhase.FAILED, restored.phase)
+            assertTrue(restored.originalKept)
+            assertOriginalIntact()
+            assertClean()
         }
     }
 

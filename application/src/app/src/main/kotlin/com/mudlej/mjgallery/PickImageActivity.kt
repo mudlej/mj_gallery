@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.os.Bundle
 import android.util.Base64
+import android.view.KeyEvent
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -104,6 +105,9 @@ class PickImageActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         outState.putStringArrayList(CHOSEN, ArrayList(chosen.map { Base64.encodeToString(MediaKeyCodec().encode(it), Base64.NO_WRAP) }))
     }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        dispatchEscapeAsBack(event) || super.dispatchKeyEvent(event)
 
     override fun onStart() {
         super.onStart()

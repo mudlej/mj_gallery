@@ -41,7 +41,12 @@ class PreferenceCompositionTest {
                 val loaded = preferenceStore.state.first { it !is PreferenceLoadState.Loading }
                 assertTrue(loaded is PreferenceLoadState.Ready)
                 loaded as PreferenceLoadState.Ready
-                assertTrue(preferenceStore.updateTheme(loaded.preferences.theme) is Either.Right)
+                val updatedTheme = if (loaded.preferences.theme == AppTheme.DARK) AppTheme.LIGHT else AppTheme.DARK
+                assertTrue(preferenceStore.updateTheme(updatedTheme) is Either.Right)
+                val updated = preferenceStore.state.first { it !is PreferenceLoadState.Loading }
+                assertTrue(updated is PreferenceLoadState.Ready)
+                updated as PreferenceLoadState.Ready
+                assertEquals(updatedTheme, updated.preferences.theme)
             }
             runBlocking(Dispatchers.Default) {
                 val current = appLocaleAdapter.currentLocale()

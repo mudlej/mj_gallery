@@ -71,7 +71,7 @@ internal fun DoubleTapZoomSection(
         Text(
             text = stringResource(R.string.settings_double_tap_value,
                 stringResource(if (steps) R.string.settings_double_tap_steps else R.string.settings_double_tap_single),
-                stringResource(choiceLabel(zoom))),
+                choiceLabelText(zoom)),
             style = MaterialTheme.typography.bodyMediumEmphasized,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -118,7 +118,9 @@ private fun DoubleTapZoomDialog(
                     Text(stringResource(if (steps) R.string.settings_double_tap_level_steps else R.string.settings_double_tap_level_single),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     MjConnectedChoice(
-                        labels = levels.map { stringResource(if (it == DoubleTapZoom.FILL) R.string.settings_zoom_fill_short else choiceLabel(it)) },
+                        labels = levels.map {
+                            if (it == DoubleTapZoom.FILL) stringResource(R.string.settings_zoom_fill_short) else choiceLabelText(it)
+                        },
                         selected = levels.indexOf(zoom),
                         onSelect = { zoom = levels[it] },
                         enabled = enabled,

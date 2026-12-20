@@ -12,6 +12,7 @@ import com.mudlej.mjgallery.library.db.OrderedMediaDao
 import com.mudlej.mjgallery.library.db.OrderedMediaRow
 import com.mudlej.mjgallery.library.db.OrderedMediaSql
 import com.mudlej.mjgallery.library.db.TimelinePageRow
+import com.mudlej.mjgallery.library.db.descendingTimelineComponent
 
 internal data class SortedRow(val media: MediaTile, val position: TimelinePosition)
 
@@ -50,6 +51,8 @@ internal class OrderedMediaRows(
     suspend fun atOrdinal(ordinal: Int): SortedRow? = dao.row(sql.atOffset(ordinal))?.sorted(field)
     suspend fun exact(key: MediaKey): SortedRow? = dao.row(sql.exact(key.volumeName, key.kind, key.mediaStoreId))?.sorted(field)
     suspend fun ordinal(position: TimelinePosition): Int = dao.count(sql.countBefore(position))
+    suspend fun sameDayBefore(position: TimelinePosition, zone: java.time.ZoneId): Int =
+        dao.count(sql.countBeforeWithin(position, field.daySortRange(position, zone)))
 
     suspend fun sectionStart(limit: Int) = dao.sectionRows(sql.sectionStart(limit)).map(::sectionPosition)
     suspend fun sectionAfter(position: TimelinePosition, limit: Int) =
@@ -85,3 +88,21 @@ internal suspend fun appendSectionDays(content: OrderedMediaRows, field: MediaSo
     } while (batch.size == ALBUM_DAY_BATCH_SIZE)
     if (count > 0) builder.append(day, count)
 }
+
+internal fun MediaSortField.daySortRange(position: TimelinePosition, zone: java.time.ZoneId): LongRange {
+    val day = sectionDay(position, zone)
+    val values = when (this) {
+        MediaSortField.DATE_TAKEN -> (day * DAY_LENGTH_MILLIS).let {
+            it..if (it > Long.MAX_VALUE - DAY_LENGTH_MILLIS) Long.MAX_VALUE else it + DAY_LENGTH_MILLIS - 1
+        }
+        MediaSortField.DATE_ADDED -> {
+            val first = java.time.LocalDate.ofEpochDay(day).atStartOfDay(zone).toEpochSecond().coerceAtLeast(0L)
+            val last = java.time.LocalDate.ofEpochDay(day + 1).atStartOfDay(zone).toEpochSecond() - 1
+            first..if (position.dateAdded > last) Long.MAX_VALUE else last
+        }
+        MediaSortField.NAME, MediaSortField.SIZE -> error("$this has no days")
+    }
+    return descendingTimelineComponent(values.last)..descendingTimelineComponent(values.first)
+}
+
+private const val DAY_LENGTH_MILLIS = 86_400_000L

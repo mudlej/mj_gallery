@@ -5,6 +5,7 @@ import com.mudlej.mjgallery.media.edit.ContentHash
 import com.mudlej.mjgallery.media.edit.EditStateFormat
 import com.mudlej.mjgallery.media.edit.session.EditSessionRead
 import com.mudlej.mjgallery.media.edit.session.EditSessionStore
+import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 
 internal class EditSession<E : Any>(
@@ -47,7 +48,11 @@ internal class EditSession<E : Any>(
         return store.put(id ?: begin() ?: return null, bytes)
     }
 
-    suspend fun content(hash: ContentHash): ByteArray? = store?.content(id ?: return null, hash)
+    suspend fun content(hash: ContentHash): ByteArray? = try {
+        store?.content(id ?: return null, hash)
+    } catch (_: IOException) {
+        null
+    }
 
     fun close(discard: Boolean) {
         val known = id

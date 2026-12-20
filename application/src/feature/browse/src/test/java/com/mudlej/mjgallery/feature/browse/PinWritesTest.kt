@@ -2,8 +2,10 @@ package com.mudlej.mjgallery.feature.browse
 
 import android.database.sqlite.SQLiteException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
@@ -29,5 +31,19 @@ class PinWritesTest {
         writes.launch { throw CancellationException("left") }
         assertNull(withTimeoutOrNull(50) { writes.failed.first() })
         assertTrue(scope.isActive)
+    }
+
+    @Test fun `a write that started before its scope was cancelled still completes`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val writes = PinWrites(scope)
+        var completed = false
+        writes.launch {
+            gate.await()
+            completed = true
+        }
+        scope.cancel()
+        gate.complete(Unit)
+        assertTrue(completed)
     }
 }

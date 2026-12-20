@@ -1,7 +1,13 @@
 package com.mudlej.mjgallery.media.edit
 
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.media.edit.gif.GifBytes
+import com.mudlej.mjgallery.media.edit.gif.GifLimits
+import com.mudlej.mjgallery.media.edit.gif.GifTrim
+import com.mudlej.mjgallery.media.edit.gif.toAnimatedFailure
+import com.mudlej.mjgallery.media.privacy.ImageContainer
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -123,6 +129,7 @@ internal class InboxCopy(
         active: () -> Boolean): CopyResult {
         val buffer = ByteArray(BUFFER)
         var kind: MediaKind? = null
+        var gif = false
         var checked = 0L
         while (true) {
             if (!active()) throw Stop(CopyResult.Refused(ImportRefusal.FAILED))
@@ -132,19 +139,54 @@ internal class InboxCopy(
             if (read < 0) break
             output.write(buffer, 0, read)
             val total = copied.addAndGet(read.toLong())
-            if (kind == null && total >= limits.headBytes) kind = sniffed(output, target)
-            if (kind != null && total > limits.cap(kind)) throw Stop(CopyResult.Refused(ImportRefusal.TOO_LARGE, limits.cap(kind)))
+            if (kind == null && total >= limits.headBytes) {
+                kind = sniffed(output, target)
+                gif = isGif(target)
+            }
+            if (kind != null) {
+                val cap = if (gif) GifLimits().maxBytes else limits.cap(kind)
+                if (total > cap) throw Stop(CopyResult.Refused(ImportRefusal.TOO_LARGE, cap))
+            }
             if (total - checked >= SPACE_STEP) {
                 checked = total
-                if (freeBytes() < limits.reserveBytes + total) throw Stop(CopyResult.Refused(ImportRefusal.NO_SPACE))
+                if (freeBytes() < limits.reserveBytes) throw Stop(CopyResult.Refused(ImportRefusal.NO_SPACE))
             }
         }
         val total = copied.get()
         val found = kind ?: sniffed(output, target)
-        if (total > limits.cap(found)) throw Stop(CopyResult.Refused(ImportRefusal.TOO_LARGE, limits.cap(found)))
+        val gifFound = found == MediaKind.IMAGE && (gif || isGif(target))
+        val cap = if (gifFound) GifLimits().maxBytes else limits.cap(found)
+        if (total > cap) throw Stop(CopyResult.Refused(ImportRefusal.TOO_LARGE, cap))
+        if (gifFound) gifRefusal(target)?.let { throw Stop(it) }
+        if (freeBytes() < limits.reserveBytes) throw Stop(CopyResult.Refused(ImportRefusal.NO_SPACE))
         output.flush()
         output.fd.sync()
         return CopyResult.Copied(total, found)
+    }
+
+    private fun isGif(file: File): Boolean = try {
+        FileInputStream(file).use { ImageContainer.sniff(it.channel) == ImageContainer.GIF }
+    } catch (_: IOException) {
+        false
+    }
+
+    private fun gifRefusal(file: File): CopyResult.Refused? = try {
+        val failure: AnimatedFailure? = FileInputStream(file).use { input ->
+            GifTrim.read(GifBytes.of(input.channel), GifLimits()).fold(
+                { error -> error.toAnimatedFailure() },
+                { facts ->
+                    val frames = facts.timeline
+                    if (frames == null || frames.steps < 2) AnimatedFailure.NOT_ANIMATED else null
+                },
+            )
+        }
+        when (failure) {
+            null -> null
+            AnimatedFailure.TOO_LARGE -> CopyResult.Refused(ImportRefusal.TOO_LARGE, GifLimits().maxBytes)
+            else -> CopyResult.Refused(ImportRefusal.FORMAT)
+        }
+    } catch (_: IOException) {
+        CopyResult.Refused(ImportRefusal.FORMAT)
     }
 
     private fun sniffed(output: FileOutputStream, target: File): MediaKind {

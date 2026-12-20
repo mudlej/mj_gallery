@@ -91,6 +91,7 @@ internal class DiagnosticQueue(
         val discarded = entries.fold(SeverityCounts()) { counts, record -> counts.increment(record.severity) }
         entries.clear()
         unreportedDrops = SeverityCounts()
+        totalDrops = SeverityCounts()
         onLinearized()
         QueueClear(discarded = discarded, lifetimeDrops = totalDrops)
     }

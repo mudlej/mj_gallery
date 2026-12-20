@@ -27,9 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -38,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjAnchoredMenu
 import com.mudlej.mjgallery.design.MjOverflowItem
 import com.mudlej.mjgallery.domain.media.FolderId
+import com.mudlej.mjgallery.library.CoverCollection
 import com.mudlej.mjgallery.library.FolderEntry
+import com.mudlej.mjgallery.library.LibraryVisibility
 import java.text.NumberFormat
 
 @Composable
@@ -63,8 +63,12 @@ internal fun ShortcutsSection(
     preview: TimelinePreview,
     onOpen: (FolderId) -> Unit,
     menu: @Composable (FolderId) -> List<MjOverflowItem>,
+    coverPreview: CollectionCoverPreview? = null,
+    revision: Long = 0L,
+    authority: LibraryVisibility? = null,
 ) {
-    FolderSection(shortcuts, preview, onOpen, menu, stringResource(R.string.browse_shortcuts), shortcut = true)
+    FolderSection(shortcuts, preview, onOpen, menu, stringResource(R.string.browse_shortcuts), shortcut = true,
+        coverPreview = coverPreview, revision = revision, authority = authority)
 }
 
 @Composable
@@ -74,8 +78,12 @@ internal fun PinnedFoldersSection(
     onOpen: (FolderId) -> Unit,
     menu: @Composable (FolderId) -> List<MjOverflowItem>,
     title: String? = null,
+    coverPreview: CollectionCoverPreview? = null,
+    revision: Long = 0L,
+    authority: LibraryVisibility? = null,
 ) {
-    FolderSection(folders, preview, onOpen, menu, title, shortcut = false)
+    FolderSection(folders, preview, onOpen, menu, title, shortcut = false,
+        coverPreview = coverPreview, revision = revision, authority = authority)
 }
 
 @Composable
@@ -86,6 +94,9 @@ private fun FolderSection(
     menu: @Composable (FolderId) -> List<MjOverflowItem>,
     title: String?,
     shortcut: Boolean,
+    coverPreview: CollectionCoverPreview?,
+    revision: Long,
+    authority: LibraryVisibility?,
 ) {
     var showAll by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
@@ -94,7 +105,8 @@ private fun FolderSection(
         }
         val shown = if (showAll) folders else folders.take(FOLDER_SECTION_LIMIT)
         shown.forEachIndexed { index, entry ->
-            FolderPinRow(entry, groupPosition(index, shown.size), preview, onOpen, menu, shortcut)
+            FolderPinRow(entry, groupPosition(index, shown.size), preview, onOpen, menu, shortcut,
+                coverPreview, revision, authority)
         }
         if (folders.size > FOLDER_SECTION_LIMIT) {
             TextButton(onClick = { showAll = !showAll }, modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -132,21 +144,28 @@ private fun FolderPinRow(
     onOpen: (FolderId) -> Unit,
     menu: @Composable (FolderId) -> List<MjOverflowItem>,
     shortcut: Boolean,
+    coverPreview: CollectionCoverPreview?,
+    revision: Long,
+    authority: LibraryVisibility?,
 ) {
+    val rowPreview = TimelinePreview { tile, label, failure, edge, modifier ->
+        if (coverPreview == null) preview(tile, label, failure, edge, modifier)
+        else coverPreview(CoverCollection.Folder(entry.id), revision, authority, entry.itemCount,
+            tile, label, failure, edge, modifier)
+    }
     val locale = LocalConfiguration.current.locales[0]
     val name = BidiFormatter.getInstance(locale).unicodeWrap(entry.id.name)
     val count = pluralStringResource(R.plurals.browse_album_item_count, entry.itemCount,
         NumberFormat.getIntegerInstance(locale).format(entry.itemCount))
     val context = folderContext(entry.id)
     val description = stringResource(R.string.browse_folder_description, name, count, context)
-    val haptics = LocalHapticFeedback.current
     val optionsLabel = stringResource(R.string.browse_folder_options)
     var options by remember(entry.id) { mutableStateOf(false) }
     val items = if (options) menu(entry.id) else emptyList()
     MjAnchoredMenu(options && items.isNotEmpty(), { options = false }, items) {
-        CollectionRow(name, count, description, entry.cover, preview, onOpen = { onOpen(entry.id) },
+        CollectionRow(name, count, description, entry.cover, rowPreview, onOpen = { onOpen(entry.id) },
             path = context.takeIf { shortcut }, folderBadge = true, position = position, inset = 16.dp,
-            onLongClick = { haptics.performHapticFeedback(HapticFeedbackType.LongPress); options = true },
+            onLongClick = { options = true },
             onLongClickLabel = optionsLabel, marked = !shortcut)
     }
 }

@@ -50,6 +50,55 @@ class DiagnosticShardStoreTest {
     }
 
     @Test
+    fun `previous utc day exit as the only record keeps period on oldest record`() {
+        val root = directory.resolve("previous-day-exit").toFile().apply { mkdirs() }
+        val now = 2 * DAY_MILLIS + 10_000L
+        val exitMillis = DAY_MILLIS + 5_000L
+        val metadata = metadata().copy(wallHighWaterMillis = now)
+        val exit = processExitRecord(
+            ByteArray(DiagnosticMetadata.EXIT_FINGERPRINT_BYTES) { 7 },
+            ProcessExitCategory.CRASH,
+            exitMillis,
+        )
+        val store = DiagnosticShardStore(root)
+
+        assertEquals(1, store.append(metadata, listOf(exit)).persistedRecordCount)
+
+        val snapshot = store.snapshot(metadata)
+        assertEquals(exitMillis, snapshot.oldestWallTimeMillis)
+        assertEquals(exitMillis, snapshot.newestWallTimeMillis)
+        val period = DiagnosticRetentionPeriod(snapshot.oldestWallTimeMillis, snapshot.newestWallTimeMillis)
+        assertEquals(exitMillis, period.oldestEpochMillis)
+        assertEquals(exitMillis, period.newestEpochMillis)
+    }
+
+    @Test
+    fun `clock rollback keeps period boundaries on oldest and newest records`() {
+        val root = directory.resolve("clock-rollback").toFile().apply { mkdirs() }
+        val newerMillis = 3 * DAY_MILLIS + 5_000L
+        val olderMillis = 2 * DAY_MILLIS + 5_000L
+        val metadata = metadata().copy(wallHighWaterMillis = 3 * DAY_MILLIS + 10_000L)
+        val store = DiagnosticShardStore(root)
+        val records = listOf(
+            record(newerMillis),
+            processExitRecord(
+                ByteArray(DiagnosticMetadata.EXIT_FINGERPRINT_BYTES) { 8 },
+                ProcessExitCategory.ANR,
+                olderMillis,
+            ),
+        )
+
+        assertEquals(2, store.append(metadata, records).persistedRecordCount)
+
+        val snapshot = store.snapshot(metadata)
+        assertEquals(olderMillis, snapshot.oldestWallTimeMillis)
+        assertEquals(newerMillis, snapshot.newestWallTimeMillis)
+        val period = DiagnosticRetentionPeriod(snapshot.oldestWallTimeMillis, snapshot.newestWallTimeMillis)
+        assertEquals(olderMillis, period.oldestEpochMillis)
+        assertEquals(newerMillis, period.newestEpochMillis)
+    }
+
+    @Test
     fun `durable append crash point never exceeds persistent quota`() {
         val root = directory.resolve("diagnostics").toFile().apply { mkdirs() }
         val metadata = metadata()
@@ -67,7 +116,11 @@ class DiagnosticShardStoreTest {
         assertThrows(SimulatedCrash::class.java) { store.append(metadata, listOf(record)) }
 
         val durableBytes = root.listFiles()!!.sumOf { it.length() }
+        assertTrue(durableBytes >= existingBytes - baseLength + record.byteCount)
         assertTrue(durableBytes <= DiagnosticShardStore.MAX_PERSISTENT_BYTES)
+        val recovered = DiagnosticShardStore(root).snapshot(metadata)
+        assertEquals(1, recovered.validRecords)
+        assertEquals(listOf(record.ndjson), recovered.validLines)
     }
 
     @Test
@@ -345,6 +398,10 @@ class DiagnosticShardStoreTest {
                 DiagnosticStorageBudget.METADATA_WRITE_RESERVE_BYTES,
         )
         assertFalse(root.listFiles()!!.any { it.length() > DiagnosticShardStore.MAX_SHARD_BYTES })
+    }
+
+    private companion object {
+        const val DAY_MILLIS = 86_400_000L
     }
 
     private fun metadata() = DiagnosticMetadata(

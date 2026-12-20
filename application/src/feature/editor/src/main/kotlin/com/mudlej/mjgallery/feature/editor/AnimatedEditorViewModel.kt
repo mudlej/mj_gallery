@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -75,6 +76,7 @@ class AnimatedEditorViewModel @Inject constructor(
             }
         },
         discard = engine::discard,
+        awaitReady = { state.first { it.load != AnimatedLoad.Loading } },
     )
 
     init {
@@ -107,6 +109,7 @@ class AnimatedEditorViewModel @Inject constructor(
                 }
                 val restored = checkNotNull(edits.history)
                 val span = AnimatedEntryFormat.span(restored.committed)
+                planned = frames.keptFrames(span.startMs, span.endMs).let { it.first.toInt()..it.last.toInt() }
                 mutableState.update { it.copy(load = AnimatedLoad.Ready, source = source, frames = frames, trim = span,
                     canUndo = restored.canUndo, canRedo = restored.canRedo,
                     message = if (kept) it.message else EditorMessage.EDITS_NOT_RESTORED) }

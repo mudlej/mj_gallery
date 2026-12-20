@@ -77,6 +77,30 @@ class AppLocalePolicyTest {
     }
 
     @Test
+    fun `api 33 startup stays ready with the platform locale when its copy cannot be saved`() = runBlocking {
+        val events = mutableListOf<String>()
+        val store = RecordingPreferenceStore(events, failLocaleWrite = true)
+        val adapter = RecordingLocaleAdapter(true, AppLocale.ARABIC, events)
+
+        val result = reconcileLocaleAtStartup(AppPreferences(locale = AppLocale.ENGLISH), store, adapter)
+
+        assertEquals(LocaleStartupResult.Ready(AppPreferences(locale = AppLocale.ARABIC)), result)
+        assertEquals(listOf("persist:ARABIC"), events)
+    }
+
+    @Test
+    fun `api 30 to 32 stored locale already in effect is ready without another apply`() = runBlocking {
+        val events = mutableListOf<String>()
+        val store = RecordingPreferenceStore(events)
+        val adapter = RecordingLocaleAdapter(false, AppLocale.ARABIC, events)
+
+        val result = reconcileLocaleAtStartup(AppPreferences(locale = AppLocale.ARABIC), store, adapter)
+
+        assertEquals(LocaleStartupResult.Ready(AppPreferences(locale = AppLocale.ARABIC)), result)
+        assertEquals(emptyList<String>(), events)
+    }
+
+    @Test
     fun `user locale write completes before platform side effect`() = runBlocking {
         val events = mutableListOf<String>()
         val store = RecordingPreferenceStore(events)

@@ -11,6 +11,7 @@ data class FrameDate(val absoluteMillis: Long, val localMillis: Long, val offset
 internal object VideoFrameNaming {
     private const val MAX_NAME_BYTES = 255
     private const val DEFAULT_BASE = "MJ_frame"
+    private const val EXTENSION = "jpg"
     private const val QUARTER_HOUR = 15 * 60_000L
     private val OFFSETS = -12 * 3_600_000L..14 * 3_600_000L
     private val exifFormat = DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
@@ -27,8 +28,11 @@ internal object VideoFrameNaming {
 
     fun name(videoName: String, positionMs: Long): String {
         val dot = videoName.lastIndexOf('.')
-        val base = (if (dot > 0) videoName.substring(0, dot) else videoName).trim().trimStart('.').ifEmpty { DEFAULT_BASE }
-        val suffix = "_${time(positionMs)}.jpg"
+        val raw = (if (dot > 0) videoName.substring(0, dot) else videoName).trim().trimStart('.')
+        // The appended extension keeps any dots in the video's base name in the stem.
+        val base = if (raw.isEmpty()) DEFAULT_BASE
+            else sanitizeImportName("$raw.$EXTENSION", EXTENSION).removeSuffix(".$EXTENSION")
+        val suffix = "_${time(positionMs)}.$EXTENSION"
         val budget = MAX_NAME_BYTES - suffix.toByteArray().size
         val kept = StringBuilder()
         var bytes = 0

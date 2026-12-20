@@ -9,6 +9,7 @@ import com.mudlej.mjgallery.domain.memories.MemoryMilestone
 import com.mudlej.mjgallery.domain.memories.MemoryMilestoneUnit
 import com.mudlej.mjgallery.library.MemoryCard
 import com.mudlej.mjgallery.library.MemoryResume
+import kotlin.math.pow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -79,6 +80,12 @@ class MemoryPresentationTest {
     }
 
     @Test
+    fun `unfilled progress tracks reach three to one against their scrims on bright media`() {
+        assertTrue(progressContrast(MEMORY_CARD_SCRIM_ALPHA, MEMORY_CARD_PROGRESS_TRACK_ALPHA) >= 3.0)
+        assertTrue(progressContrast(MEMORY_STORY_TOP_SCRIM_ALPHA, MEMORY_STORY_PROGRESS_TRACK_ALPHA) >= 3.0)
+    }
+
+    @Test
     fun `a half year milestone has its own plural in both languages`() {
         assertEquals(MemoryMilestoneUnit.entries.size, MemoryMilestoneUnit.entries.map { it.agoPlural() }.toSet().size)
         assertEquals(R.plurals.memories_half_years_ago, MemoryMilestoneUnit.HALF_YEARS.agoPlural())
@@ -107,6 +114,17 @@ class MemoryPresentationTest {
         val items = plural.getElementsByTagName("item")
         return (0 until items.length).map { items.item(it) as org.w3c.dom.Element }.associate { it.getAttribute("quantity") to it.textContent }
     }
+
+    private fun progressContrast(scrimAlpha: Float, trackAlpha: Float): Double {
+        val backdrop = 1.0 - scrimAlpha.toDouble()
+        val track = trackAlpha.toDouble() + (1.0 - trackAlpha.toDouble()) * backdrop
+        val dark = relativeLuminance(backdrop)
+        val light = relativeLuminance(track)
+        return (maxOf(dark, light) + 0.05) / (minOf(dark, light) + 0.05)
+    }
+
+    private fun relativeLuminance(channel: Double): Double =
+        if (channel <= 0.04045) channel / 12.92 else ((channel + 0.055) / 1.055).pow(2.4)
 
     private fun card(seen: Boolean = false, resumeOrdinal: Int? = null) = MemoryCard(
         cohort = MemoryCohort(MemoryMilestone(MemoryMilestoneUnit.YEARS, 1), 20_000, "UTC"),

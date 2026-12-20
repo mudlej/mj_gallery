@@ -9,6 +9,7 @@ import com.mudlej.mjgallery.diagnostics.DiagnosticExportFailureCode
 import com.mudlej.mjgallery.diagnostics.DiagnosticExportHandle
 import com.mudlej.mjgallery.diagnostics.DiagnosticExportRequest
 import com.mudlej.mjgallery.diagnostics.DiagnosticExportReview
+import com.mudlej.mjgallery.diagnostics.DiagnosticShareRequest
 import com.mudlej.mjgallery.diagnostics.DiagnosticShareValidationFailure
 import com.mudlej.mjgallery.diagnostics.DiagnosticShareValidationFailureCode
 import com.mudlej.mjgallery.diagnostics.DiagnosticShareValidator
@@ -174,6 +175,32 @@ class DiagnosticExportViewModelTest {
         }
 
     @Test
+    fun `ambiguous handoff without completion is never discarded`() =
+        runTest(main.dispatcher.scheduler) {
+            val store = FakeDiagnosticStore()
+            val model = DiagnosticExportViewModel(store, FakeShareValidator(failure = null))
+            model.createExport()
+            runCurrent()
+            model.share()
+            val pending = assertInstanceOf(
+                DiagnosticExportWorkflowState.LaunchRequested::class.java,
+                model.state.value,
+            )
+            assertTrue(model.claimShareRequest(pending.id) != null)
+            assertInstanceOf(DiagnosticExportWorkflowState.HandoffAmbiguous::class.java, model.state.value)
+            assertTrue(store.discarded.isEmpty())
+
+            model.requestExit()
+            runCurrent()
+            val navigation = assertInstanceOf(
+                DiagnosticExportWorkflowState.AwaitingNavigation::class.java,
+                model.state.value,
+            )
+            assertEquals(ExportCleanupDisposition.HANDED_OFF, navigation.cleanupDisposition)
+            assertTrue(store.discarded.isEmpty())
+        }
+
+    @Test
     fun `exit before creation needs no cleanup and validation cannot publish after exit`() =
         runTest(main.dispatcher.scheduler) {
             val store = FakeDiagnosticStore()
@@ -323,7 +350,7 @@ class DiagnosticExportViewModelTest {
     }
 
     private inner class FakeShareValidator(
-        var failure: DiagnosticShareValidationFailure = DiagnosticShareValidationFailure(
+        var failure: DiagnosticShareValidationFailure? = DiagnosticShareValidationFailure(
             DiagnosticShareValidationFailureCode.EXPORT_UNAVAILABLE,
             diagnosticId("default-validation"),
         ),
@@ -332,13 +359,20 @@ class DiagnosticExportViewModelTest {
 
         override suspend fun validate(
             export: DiagnosticExport,
-        ): Either<DiagnosticShareValidationFailure, com.mudlej.mjgallery.diagnostics.DiagnosticShareRequest> {
+        ): Either<DiagnosticShareValidationFailure, DiagnosticShareRequest> {
             calls += 1
-            return failure.left()
+            return failure?.left() ?: placeholder(DiagnosticShareRequest::class.java).right()
         }
     }
 
     private class FakeExportRequest(val handle: DiagnosticExportHandle) : DiagnosticExportRequest
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> placeholder(type: Class<T>): T {
+        val unsafe = sun.misc.Unsafe::class.java.getDeclaredField("theUnsafe")
+            .let { it.isAccessible = true; it.get(null) as sun.misc.Unsafe }
+        return unsafe.allocateInstance(type) as T
+    }
 
     private fun diagnosticExport(handle: DiagnosticExportHandle) = DiagnosticExport(
         handle = handle,

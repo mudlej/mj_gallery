@@ -33,6 +33,7 @@ import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.TimelineQuery
+import com.mudlej.mjgallery.library.DEEP_TIMELINE_PAGING_CONFIG
 import com.mudlej.mjgallery.library.LibraryState
 import com.mudlej.mjgallery.library.TimelineGeneration
 import com.mudlej.mjgallery.library.TimelineReader
@@ -183,7 +184,7 @@ class TimelineWideViewportDemandTest {
                 prefetchDistance = TIMELINE_OPEN_WINDOW_ITEMS,
                 enablePlaceholders = false,
                 initialLoadSize = TIMELINE_OPEN_WINDOW_ITEMS,
-                maxSize = 300,
+                maxSize = DEEP_TIMELINE_PAGING_CONFIG.maxSize,
             )
             val pages = Pager(config, initialKey = start) {
                 object : PagingSource<Int, TimelinePageItem>() {

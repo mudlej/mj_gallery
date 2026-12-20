@@ -241,9 +241,10 @@ class VideoEditorScreenTest {
         compose.onNodeWithTag("editor-volume-hint", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(limited, text("editor-volume-hint"))
         assertEquals("${withoutBidiControls(percent.format(1.5))}. $spoken", state("editor-volume-slider"))
-        assertEquals("the panel keeps its height", panel.height, bounds("editor-panel").height, 0.5f)
         assertEquals("the slider keeps its width", width, bounds("editor-volume-slider").width, 0.5f)
-        assertTrue("the hint stays inside the volume row", bounds("editor-volume-hint").bottom <= bounds("editor-volume-slider").bottom + 2)
+        val hint = bounds("editor-volume-hint")
+        assertTrue("the hint sits below the slider", hint.top >= bounds("editor-volume-slider").bottom - 1)
+        assertTrue("the hint stays inside the panel", hint.left >= panel.left - 1 && hint.right <= panel.right + 1)
         volumeTo(250f)
         compose.runOnIdle { assertEquals(200, trim().volume) }
         volumeTo(80f)
@@ -261,15 +262,13 @@ class VideoEditorScreenTest {
         compose.onAllNodes(hasTestTag("editor-volume-hint")).assertCountEquals(0)
     }
 
-    @Test fun theArabicVolumeHintAndReadoutSitBesideTheMirroredSlider() {
+    @Test fun theArabicVolumeHintAndReadoutStayOutOfTheSlider() {
         show(arabic = true)
         checkBoost("الصوت", "الأجزاء العالية محدودة", "تُخفَّض الأجزاء العالية لتجنّب التشويه.", Locale.forLanguageTag("ar"))
         volumeTo(200f)
         val slider = bounds("editor-volume-slider")
-        assertTrue("readout left of the slider", bounds("editor-volume-value").right <= slider.left + 1)
-        val hint = bounds("editor-volume-hint")
-        assertEquals("hint aligned with the readout", bounds("editor-volume-value").left, hint.left, 1f)
-        assertTrue("hint $hint on the readout's side of the slider $slider", hint.center.x < slider.center.x)
+        assertTrue("readout above the slider", bounds("editor-volume-value").bottom <= slider.top + 1)
+        assertTrue("hint below the slider", bounds("editor-volume-hint").top >= slider.bottom - 1)
     }
 
     @Test fun aVideoWithoutSoundShowsOneSentence() {

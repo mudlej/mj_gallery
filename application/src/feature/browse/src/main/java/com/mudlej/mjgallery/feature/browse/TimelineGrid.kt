@@ -135,19 +135,27 @@ internal fun TimelineGrid(
         val headerStyle = timelineDayHeaderStyle()
         val today = stringResource(R.string.browse_timeline_today)
         val yesterday = stringResource(R.string.browse_timeline_yesterday)
+        val width = ((gutter?.startWidthPx ?: (constraints.maxWidth - 2 * padding)) - with(density) { (TIMELINE_DAY_HEADER_INSET * 2).roundToPx() })
+            .coerceAtLeast(1)
+        val headerHeightCache = remember(width, density.density, density.fontScale, headerStyle, locale, layoutDirection, textMeasurer) {
+            TimelineDayHeaderHeightCache { label, widthPx ->
+                textMeasurer.measure(
+                    AnnotatedString(label),
+                    style = headerStyle, constraints = Constraints(maxWidth = widthPx),
+                ).size.height
+            }
+        }
         var prepared by remember { mutableStateOf<TimelineNavigation?>(null) }
-        LaunchedEffect(index, direction, columns, edge, constraints.maxHeight, density, bottom, top, locale, headerStyle, grouped, gutter) {
+        LaunchedEffect(index, direction, columns, edge, constraints.maxHeight, density, bottom, top, locale, headerStyle, grouped, gutter, width, headerHeightCache) {
             if (index == null || index.size == 0) return@LaunchedEffect
-            val width = ((gutter?.startWidthPx ?: (constraints.maxWidth - 2 * padding)) - with(density) { (TIMELINE_DAY_HEADER_INSET * 2).roundToPx() })
-                .coerceAtLeast(1)
             prepared = withContext(Dispatchers.Default) {
                 val heights = if (!grouped) null else IntArray(index.size) { displayDay ->
                     ensureActive()
                     val day = if (direction == TimelineDirection.NEWEST_FIRST) index.size - 1 - displayDay else displayDay
-                    maxOf(header, textMeasurer.measure(
-                        AnnotatedString(dayLabel(index.epochDay(day), locale, today, yesterday)),
-                        style = headerStyle, constraints = Constraints(maxWidth = width),
-                    ).size.height)
+                    headerHeightCache.height(
+                        dayLabel(index.epochDay(day), locale, today, yesterday),
+                        width, density.density, density.fontScale, header,
+                    )
                 }
                 TimelineNavigation(index, direction, columns, edge.toFloat(), constraints.maxHeight.toFloat(),
                     top.toFloat(), bottom.toFloat(), header.toFloat(), gap.toFloat(), headerHeightsPx = heights, grouped = grouped)
@@ -532,4 +540,28 @@ private fun carriedViewport(
 private fun TimelineNavigation.carriedLine(ordinal: Int, header: Boolean, pixelOffset: Int): Pair<Int, Int> {
     val bounded = ordinal.coerceIn(firstOrdinal, ordinal(days.size) - 1)
     return lineAt(bounded, header && bounded == ordinal(dayAtOrdinal(bounded))) to -pixelOffset
+}
+
+internal class TimelineDayHeaderHeightCache(
+    private val measure: (label: String, widthPx: Int) -> Int,
+) {
+    private data class Configuration(
+        val widthPx: Int,
+        val density: Float,
+        val fontScale: Float,
+        val minimumHeightPx: Int,
+    )
+
+    private var configuration: Configuration? = null
+    private val heights = HashMap<String, Int>()
+
+    @Synchronized
+    fun height(label: String, widthPx: Int, density: Float, fontScale: Float, minimumHeightPx: Int): Int {
+        val next = Configuration(widthPx, density, fontScale, minimumHeightPx)
+        if (next != configuration) {
+            heights.clear()
+            configuration = next
+        }
+        return heights.getOrPut(label) { maxOf(minimumHeightPx, measure(label, widthPx)) }
+    }
 }

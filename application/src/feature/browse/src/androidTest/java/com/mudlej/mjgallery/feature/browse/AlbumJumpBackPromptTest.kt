@@ -56,11 +56,11 @@ class AlbumJumpBackPromptTest {
         val store = Store(values[79].position)
         show(store)
         compose.waitUntil(5_000) { exists(ENGLISH_MESSAGE) }
-        compose.onNodeWithContentDescription("80, item 80 of 90").assertDoesNotExist()
+        compose.onNodeWithContentDescription("80, item 80 of 90", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Yes").performClick()
         compose.waitUntil(5_000) { !exists(ENGLISH_MESSAGE) && state.value.settledPlacement == null }
         assertEquals(values[79].position, jumped)
-        compose.onNodeWithContentDescription("80, item 80 of 90").assertIsDisplayed()
+        compose.onNodeWithContentDescription("80, item 80 of 90", substring = true).assertIsDisplayed()
     }
 
     @Test fun theCloseButtonDismissesWithoutJumping() {
@@ -69,7 +69,7 @@ class AlbumJumpBackPromptTest {
         compose.onNodeWithContentDescription("Dismiss").performClick()
         compose.waitUntil(5_000) { !exists(ENGLISH_MESSAGE) }
         assertNull(jumped)
-        compose.onNodeWithContentDescription("1, item 1 of 90").assertIsDisplayed()
+        compose.onNodeWithContentDescription("1, item 1 of 90", substring = true).assertIsDisplayed()
     }
 
     @Test fun itLeavesByItselfAfterFiveSeconds() {
@@ -113,7 +113,7 @@ class AlbumJumpBackPromptTest {
         compose.waitUntil(5_000) { !exists(message) && state.value.settledPlacement == null }
         assertEquals(values[79].position, jumped)
         compose.onNodeWithContentDescription(resources.getString(R.string.browse_timeline_item_position, "80", 80, 90),
-            useUnmergedTree = true).assertIsDisplayed()
+            substring = true, useUnmergedTree = true).assertIsDisplayed()
     }
 
     private fun show(store: Store, locale: Locale = Locale.US, direction: LayoutDirection = LayoutDirection.Ltr): StateRestorationTester {

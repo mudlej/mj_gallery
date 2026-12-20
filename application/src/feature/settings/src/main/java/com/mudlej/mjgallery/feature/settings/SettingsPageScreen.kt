@@ -77,7 +77,7 @@ fun SettingsPageScreen(
         if (target == null || !deepLinkFocusPending) return@LaunchedEffect
         val targetIndex = items.indexOfFirst { it.target == target }
         if (targetIndex < 0) return@LaunchedEffect
-        listState.scrollToItem(targetIndex)
+        listState.scrollToItem(targetIndex + if (state.failureMessage != null) 1 else 0)
         snapshotFlow {
             Triple(
                 placementEpochs[target] ?: 0,
@@ -100,6 +100,7 @@ fun SettingsPageScreen(
             MjLoadingState(
                 status = stringResource(R.string.settings_loading_preferences),
                 modifier = Modifier.fillMaxSize(),
+                title = null,
             )
             return@Column
         }
@@ -109,6 +110,34 @@ fun SettingsPageScreen(
                 contentPadding = SettingsPagePadding,
                 modifier = Modifier.fillMaxSize(),
             ) {
+                state.failureMessage?.let { message ->
+                    item(key = "update-failure") {
+                        SettingsPanel(
+                            modifier = Modifier.padding(bottom = MjSpacing.md),
+                            container = MaterialTheme.colorScheme.errorContainer,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
+                            ) {
+                                Text(
+                                    text = message,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = callbacks.onRetry,
+                                    shapes = ButtonDefaults.shapes(),
+                                    colors = ButtonDefaults.textButtonColors(
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    ),
+                                ) {
+                                    Text(stringResource(R.string.settings_try_again))
+                                }
+                            }
+                        }
+                    }
+                }
                 itemsIndexed(
                     items = items,
                     key = { _, item -> item.target.name },
@@ -152,34 +181,6 @@ fun SettingsPageScreen(
                         .padding(horizontal = MjSpacing.md)
                         .align(Alignment.TopCenter),
                 )
-            }
-            state.failureMessage?.let { message ->
-                SettingsPanel(
-                    modifier = Modifier
-                        .padding(MjSpacing.md)
-                        .align(Alignment.TopCenter),
-                    container = MaterialTheme.colorScheme.errorContainer,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm),
-                    ) {
-                        Text(
-                            text = message,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = callbacks.onRetry,
-                            shapes = ButtonDefaults.shapes(),
-                            colors = ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            ),
-                        ) {
-                            Text(stringResource(R.string.settings_try_again))
-                        }
-                    }
-                }
             }
         }
     }
@@ -319,7 +320,7 @@ private fun SettingItem(
                 selected = state.choices[choice] ?: choice.default,
                 enabled = enabled,
                 itemKey = { it.name },
-                label = { stringResource(choiceLabel(it)) },
+                label = { choiceLabelText(it) },
                 onSelect = { callbacks.onSelectChoice(choice, it) },
                 position = position,
                 modifier = targetModifier,

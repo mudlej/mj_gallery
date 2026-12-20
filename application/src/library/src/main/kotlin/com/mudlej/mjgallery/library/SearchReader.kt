@@ -2,7 +2,6 @@ package com.mudlej.mjgallery.library
 
 import android.database.sqlite.SQLiteException
 import androidx.paging.Pager
-import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.room.InvalidationTracker
 import arrow.core.Either
@@ -62,8 +61,7 @@ class RoomSearchReader @Inject constructor(private val database: LibraryDatabase
         }
         withContext(Dispatchers.IO) { database.invalidationTracker.addObserver(observer) }
         try {
-            emitAll(Pager(PagingConfig(pageSize = SEARCH_PAGE_SIZE, initialLoadSize = SEARCH_PAGE_SIZE, enablePlaceholders = false,
-                maxSize = 300), initialKey = anchor) { SearchPagingSource(database, query).also(current::set) }.flow)
+            emitAll(Pager(DEEP_TIMELINE_PAGING_CONFIG, initialKey = anchor) { SearchPagingSource(database, query).also(current::set) }.flow)
         } finally {
             withContext(NonCancellable + Dispatchers.IO) {
                 database.invalidationTracker.removeObserver(observer)
@@ -162,6 +160,5 @@ private fun SearchFolderRow.folder() = SearchFolder(FolderId(volumeName, relativ
 ))
 
 internal val SEARCH_MEDIA_TABLES = arrayOf("media_item", "hidden_item", "hidden_album", "access_state", "volume_checkpoint")
-internal const val SEARCH_PAGE_SIZE = 60
 private const val SEARCH_SELECTION_CHUNK = 900
 private const val VIEWER_SIDE = 12

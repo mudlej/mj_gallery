@@ -16,7 +16,7 @@ import kotlinx.coroutines.flow.map
 
 internal class ProcessDeath : Error("process died")
 
-internal enum class Fault { FAIL, DIE_BEFORE, DIE_AFTER, PARTIAL_FAIL, PARTIAL_DIE }
+internal enum class Fault { FAIL, DIE_BEFORE, DIE_AFTER, PARTIAL_FAIL, PARTIAL_DIE, CLOSE_FAIL }
 
 internal class FakeEditJournal : EditJournal {
     val rows = MutableStateFlow<Map<String, EditCommitEntity>>(emptyMap())
@@ -181,7 +181,7 @@ internal class FakeEditStorage(private val root: File, original: ByteArray) : Ed
         bytes = if (partial) written.copyOf(written.size / 2) else written
         generation++
         if (action == Fault.DIE_AFTER || action == Fault.PARTIAL_DIE) { dead = true; throw ProcessDeath() }
-        if (action == Fault.PARTIAL_FAIL) return Either.Left(EditWriteFailure(EditCommitFailure.PROVIDER_FAILED, true))
+        if (action == Fault.PARTIAL_FAIL || action == Fault.CLOSE_FAIL) return Either.Left(EditWriteFailure(EditCommitFailure.PROVIDER_FAILED, true))
         return Either.Right(digestOf(written))
     }
     override suspend fun generation(row: EditCommitEntity, after: Long?) = step("generation") {

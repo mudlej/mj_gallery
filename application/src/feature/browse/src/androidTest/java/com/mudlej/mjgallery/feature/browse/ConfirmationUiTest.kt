@@ -16,6 +16,7 @@ import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.design.MjIconGlyph
 import java.util.Locale
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +47,27 @@ class ConfirmationUiTest {
         val titles = listOf(0, 1, 2, 3, 11, 100).map { arabic.resources.getQuantityString(R.plurals.browse_confirm_unhide_title, it, it.toString()) }
         assertEquals("هل تريد إظهار عنصرين؟", titles[2])
         assertEquals(6, titles.toSet().size)
+    }
+
+    @Test
+    fun permanentDeleteUsesSingularFormsAndArabicPluralResources() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertEquals("Selected item: 1",
+            context.resources.getQuantityString(R.plurals.browse_mutation_review_count, 1, "1"))
+        assertEquals("Selected items: 2",
+            context.resources.getQuantityString(R.plurals.browse_mutation_review_count, 2, "2"))
+        assertEquals("Permanently delete this item? This cannot be undone.",
+            context.resources.getQuantityString(R.plurals.browse_mutation_delete_notice, 1))
+        assertEquals("Permanently delete these items? This cannot be undone.",
+            context.resources.getQuantityString(R.plurals.browse_mutation_delete_notice, 2))
+        val arabic = context.createConfigurationContext(Configuration(context.resources.configuration).apply { setLocale(Locale("ar")) })
+        val counts = listOf(0, 1, 2, 3, 11, 100)
+        val selected = counts.map { arabic.resources.getQuantityString(R.plurals.browse_mutation_review_count, it, it.toString()) }
+        assertEquals(6, selected.toSet().size)
+        val deleted = counts.map { arabic.resources.getQuantityString(R.plurals.browse_mutation_delete_notice, it) }
+        assertTrue(deleted.all { it.isNotBlank() })
+        assertEquals("هل تريد حذف هذا العنصر نهائيًا؟ لا يمكن التراجع عن هذا الإجراء.", deleted[1])
+        assertEquals("هل تريد حذف هذين العنصرين نهائيًا؟ لا يمكن التراجع عن هذا الإجراء.", deleted[2])
     }
 
     @Test

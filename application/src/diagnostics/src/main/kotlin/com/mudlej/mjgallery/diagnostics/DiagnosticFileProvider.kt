@@ -140,7 +140,7 @@ object DiagnosticShareRequestFactory {
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = MIME_TYPE
             putExtra(Intent.EXTRA_STREAM, uri)
-            clipData = ClipData.newRawUri("MJ Gallery diagnostic export", uri)
+            clipData = ClipData.newRawUri(context.getString(R.string.diagnostics_export_clip_label), uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         return DiagnosticShareRequest(

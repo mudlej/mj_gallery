@@ -244,7 +244,7 @@ internal class AndroidGifEditEngine @Inject constructor(
         EditError(EditFailure.UNREADABLE).left()
     }
 
-    private companion object {
+    internal companion object {
         const val STAGING = "animated-edit-staging"
         const val EXTENSION = "gif"
         const val SPACE_MARGIN = 8L shl 20

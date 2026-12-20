@@ -115,7 +115,7 @@ internal fun TrashSummaryStrip(snapshot: TrashSnapshot, searching: Boolean, nowS
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         val label = stringResource(if (searching) R.string.browse_trash_delete_matches else R.string.browse_trash_empty_action)
-        val description = stringResource(if (searching) R.string.browse_trash_delete_matches_description
+        val description = stringResource(if (searching) R.string.browse_trash_delete_matches
             else R.string.browse_trash_empty_trash)
         FilledTonalButton(onEmpty, shapes = ButtonDefaults.shapes(), modifier = Modifier.heightIn(min = 48.dp).testTag("trash-empty")
             .semantics { contentDescription = description },

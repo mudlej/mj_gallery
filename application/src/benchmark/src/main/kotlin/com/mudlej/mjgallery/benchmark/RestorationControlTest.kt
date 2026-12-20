@@ -31,8 +31,13 @@ class RestorationControlTest {
     fun readTargetPackage() {
         targetPackage = InstrumentationRegistry.getArguments()
             .getString(TARGET_PACKAGE_ARGUMENT)
-            ?.takeIf(TARGET_PACKAGE_PATTERN::matches)
-            ?: throw AssertionError("Host did not provide a valid restoration target package")
+            ?.takeIf { packageName ->
+                TARGET_PACKAGE_PATTERN.matches(packageName) &&
+                    SAFE_TARGET_SUFFIXES.any { suffix -> packageName.endsWith(suffix) }
+            }
+            ?: throw AssertionError(
+                "Host did not provide a valid restoration target package ending in .debug or .benchmark",
+            )
     }
 
     @Test
@@ -182,6 +187,7 @@ class RestorationControlTest {
     }
 
     private fun startTarget() {
+        MediaManagementAccess.allow(targetPackage)
         val launchIntent = instrumentation.context.packageManager
             .getLaunchIntentForPackage(targetPackage)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
@@ -276,17 +282,12 @@ class RestorationControlTest {
         return null
     }
 
-    private class LocalizedText(val english: String, val arabic: String) {
-        private val pattern = Pattern.compile("^(?:${Pattern.quote(english)}|${Pattern.quote(arabic)})$")
-        val selector = By.text(pattern)
-        val descriptionSelector = By.desc(pattern)
-    }
-
     private companion object {
         const val TARGET_PACKAGE_ARGUMENT = "mjTargetPackage"
         const val EXPECTED_MIN_VERSION_ARGUMENT = "mjExpectedMinVersionCode"
         const val TIMEOUT_MILLIS = 10_000L
         val TARGET_PACKAGE_PATTERN = Regex("[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+")
+        val SAFE_TARGET_SUFFIXES = listOf(".debug", ".benchmark")
         val ROOT_NAVIGATION_SELECTOR = By.desc(
             Pattern.compile("^(?:Main destinations|الوجهات الرئيسية)$"),
         )

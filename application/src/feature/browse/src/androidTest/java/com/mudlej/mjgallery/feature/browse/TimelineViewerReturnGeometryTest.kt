@@ -43,7 +43,7 @@ class TimelineViewerReturnGeometryTest {
             observableState = state, modifier = Modifier.width(360.dp).height(500.dp), density = Density(1f),
             layoutDirection = direction)
         compose.waitUntil(5000) { state.value.settledPlacement == null }
-        val tile = compose.onNodeWithContentDescription("136, item 136 of 600")
+        val tile = compose.onNodeWithContentDescription("136, item 136 of 600", substring = true)
         tile.assertIsDisplayed()
         val before = tile.fetchSemanticsNode().boundsInRoot.top
         compose.runOnIdle {

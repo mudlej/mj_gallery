@@ -50,6 +50,7 @@ fun MjLoadingState(
     modifier: Modifier = Modifier,
     progress: Float? = null,
     onCancel: (() -> Unit)? = null,
+    title: String? = stringResource(R.string.design_loading_title),
 ) {
     var revealed by remember { mutableStateOf(progress != null || onCancel != null) }
     LaunchedEffect(Unit) {
@@ -61,7 +62,7 @@ fun MjLoadingState(
         return
     }
     MjStateSurface(
-        title = stringResource(R.string.design_loading_title),
+        title = title,
         message = status,
         modifier = modifier,
         symbol = null,
@@ -140,7 +141,7 @@ private enum class MjStateSymbol { EMPTY, PERMISSION, ERROR }
 
 @Composable
 private fun MjStateSurface(
-    title: String,
+    title: String?,
     message: String,
     modifier: Modifier,
     symbol: MjStateSymbol?,
@@ -160,13 +161,15 @@ private fun MjStateSurface(
             verticalArrangement = Arrangement.spacedBy(MjSpacing.md, Alignment.CenterVertically),
         ) {
             symbol?.let { StateArt(it) }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmallEmphasized,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() },
-            )
+            title?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.headlineSmallEmphasized,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyLarge,

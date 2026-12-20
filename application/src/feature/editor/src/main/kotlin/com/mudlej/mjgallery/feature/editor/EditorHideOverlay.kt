@@ -77,8 +77,8 @@ internal fun HideOverlay(state: EditorState, display: PixelSize, crop: EditCrop,
     val source = state.source ?: return
     val recipe = state.recipe ?: return
     val upright = PixelSize(source.width, source.height)
-    val layer = rememberHideLayer(preview, upright, stage.choice)
     var live by remember { mutableStateOf<LiveStroke?>(null) }
+    val layer = rememberHideLayer(preview, upright, stage.choice)
     LaunchedEffect(live?.landed, preview?.generation, recipe.hides) {
         val stroke = live?.takeIf { it.landed } ?: return@LaunchedEffect
         if (recipe.hides.none { it.id == stroke.id } || preview?.recipe?.hides.orEmpty().any { it.id == stroke.id }) live = null

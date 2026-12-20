@@ -2,6 +2,7 @@ package com.mudlej.mjgallery.feature.editor
 
 import androidx.lifecycle.SavedStateHandle
 import arrow.core.left
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.library.EditCommit
 import com.mudlej.mjgallery.library.EditCommitFailure
 import com.mudlej.mjgallery.library.EditCommitMode
@@ -9,6 +10,7 @@ import com.mudlej.mjgallery.library.EditCommitPhase
 import com.mudlej.mjgallery.media.edit.EditError
 import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditOrientation
+import com.mudlej.mjgallery.media.edit.EditWarning
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -342,6 +344,45 @@ class EditorCommitTest {
         third.consentResult(true)
         idle()
         assertEquals(1, coordinator.requests.size)
+    }
+
+    @Test fun `a restored consent approved before the photo session opens waits and then replaces`() {
+        val saved = SavedStateHandle()
+        val first = edited(saved)
+        first.requestSave(); first.chooseReplace(); idle()
+        assertSame(SENDER, first.takeConsent())
+        val restored = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) })
+        val second = models.editor(engine, coordinator, restored)
+        assertEquals(EditorCommitStage.ConsentPending, second.state.value.commit)
+        second.consentResult(true)
+        assertEquals(EditorCommitStage.Exporting(EditCommitMode.REPLACE), second.state.value.commit)
+        idle()
+        assertTrue(coordinator.requests.isEmpty())
+        second.open(item)
+        second.setViewport(800, 600)
+        idle()
+        assertEquals(EditCommitMode.REPLACE, coordinator.requests.single().mode)
+        assertEquals(EditOrientation(1), engine.exports.single().orientation)
+    }
+
+    @Test fun `Remove metadata hides the location warning and Replace still asks for location access`() {
+        val warnings = setOf(EditWarning.LOCATION_NOT_READABLE, EditWarning.FORMAT_CONVERSION)
+        val keeping = SaveFacts(warnings, ReplaceOffer.Available(EditCommitMode.REPLACE), video = true)
+        assertEquals(warnings, keeping.visibleWarnings)
+        val removing = SaveFacts(warnings, ReplaceOffer.Available(EditCommitMode.REPLACE), video = true,
+            metadata = EditMetadataPolicy.REMOVE)
+        assertEquals(setOf(EditWarning.FORMAT_CONVERSION), removing.visibleWarnings)
+        val copy = SaveFacts(warnings, ReplaceOffer.CopyOnly, video = false, metadata = EditMetadataPolicy.REMOVE)
+        assertEquals(setOf(EditWarning.FORMAT_CONVERSION), copy.visibleWarnings)
+        val model = edited()
+        model.requestSave()
+        model.setMetadata(EditMetadataPolicy.REMOVE)
+        model.chooseReplace(locationGranted = false)
+        assertEquals(ReplaceLocation.REQUESTED, model.state.value.replaceLocation)
+        assertTrue(model.takeLocationRequest())
+        model.locationResult(true)
+        idle()
+        assertEquals(listOf(item.key), coordinator.consents)
     }
 
     @Test fun `Replace without location access asks for it first and continues once it is granted`() {

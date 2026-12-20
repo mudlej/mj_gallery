@@ -33,7 +33,8 @@ class FavoritesTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val fixture = TimelineReaderRoomFixture()
     private val database = fixture.database
-    private val favorites = RoomFavorites(database, context)
+    private val favorites = RoomFavorites(database, context, IGNORED_DIAGNOSTICS,
+        FavoriteStore { keys, _ -> keys.map { StoredFavorite(it.volumeName, it.kind, it.mediaStoreId, 0, 0) } })
     private val rows = (1L..150L).map(::row)
     private val inactive = listOf(row(151).copy(isTrashed = true), row(152).copy(isPending = true))
     private var hiddenIds = emptySet<Long>()

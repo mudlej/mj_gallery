@@ -36,6 +36,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -61,12 +62,15 @@ class ViewerReplacedTest {
         model.replaced(heic.key, converted.key)
         assertEquals(converted.key, model.state.value.request?.item?.key)
         assertEquals(listOf(converted.key, next.key), model.state.value.pages.map { it.media.key })
-        assertEquals(listOf(false, true), model.state.value.pages.map { it.available })
+        assertEquals(listOf(ViewerPageAvailability.WAITING, ViewerPageAvailability.AVAILABLE),
+            model.state.value.pages.map { it.availability })
+        assertFalse(model.canExpose())
 
         window(converted).value = ViewerWindow(emptyList(), converted, listOf(next), 0, 2, 2)
         assertEquals(converted, model.state.value.request?.item)
         assertEquals(listOf(converted, next), model.state.value.pages.map { it.media })
-        assertEquals(listOf(true, true), model.state.value.pages.map { it.available })
+        assertEquals(listOf(ViewerPageAvailability.AVAILABLE, ViewerPageAvailability.AVAILABLE),
+            model.state.value.pages.map { it.availability })
         model.close()
     }
 

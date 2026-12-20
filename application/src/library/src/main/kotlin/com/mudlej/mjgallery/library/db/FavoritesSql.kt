@@ -52,6 +52,10 @@ internal class FavoritesSql(private val revision: Long) {
         query("$SELECT_KEYED AND m.volumeName = ? AND m.kind = ? AND m.mediaStoreId = ? LIMIT 1",
             listOf(key.volumeName, key.kind.name, key.mediaStoreId))
 
+    fun exactIds(volumeName: String, kind: MediaKind, ids: List<Long>): SupportSQLiteQuery =
+        query("$SELECT_KEYED AND m.volumeName = ? AND m.kind = ? AND m.mediaStoreId IN (${ids.joinToString(",") { "?" }})",
+            listOf(volumeName, kind.name) + ids)
+
     private fun ranged(comparison: String, position: TimelinePosition, limit: Int): SupportSQLiteQuery {
         val order = if (comparison == "<") TimelineSql.OLDEST_ORDER else TimelineSql.NEWEST_ORDER
         return query("$SELECT_RANGE AND $TUPLE $comparison (?, ?, ?, ?, ?) $order LIMIT ?", cursor(position) + limit)

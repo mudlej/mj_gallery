@@ -20,8 +20,10 @@ private val exifDateTime = DateTimeFormatter.ofPattern("uuuu:MM:dd HH:mm:ss").wi
 private val wallClockDefault = LocalDateTime.of(2002, 12, 8, 12, 0, 0)
 
 fun parseExifDateTime(dateTime: String?, offset: String?): TakenTime.Recorded? {
+    val text = dateTime?.trim()?.take(19) ?: return null
+    if (text.startsWith("0000")) return null
     val local = try {
-        LocalDateTime.parse(dateTime?.trim()?.take(19) ?: return null, exifDateTime)
+        LocalDateTime.parse(text, exifDateTime)
     } catch (_: DateTimeParseException) {
         return null
     }
@@ -31,12 +33,17 @@ fun parseExifDateTime(dateTime: String?, offset: String?): TakenTime.Recorded? {
     return TakenTime.Recorded(local, zone)
 }
 
-fun embeddedCaptureDate(tags: ExifDateTags, nowMillis: Long): EmbeddedCaptureDate? {
+internal fun acceptedCaptureDate(recorded: TakenTime.Recorded?, nowMillis: Long): TakenTime.Recorded? {
+    if (recorded == null || recorded.dateTime == wallClockDefault) return null
     val latest = if (nowMillis > Long.MAX_VALUE - FUTURE_SLACK_MILLIS) Long.MAX_VALUE else nowMillis + FUTURE_SLACK_MILLIS
+    val millis = recorded.dateTime.toInstant(ZoneOffset.UTC).toEpochMilli()
+    return recorded.takeIf { millis in 1L..latest }
+}
+
+fun embeddedCaptureDate(tags: ExifDateTags, nowMillis: Long): EmbeddedCaptureDate? {
     fun local(dateTime: String?, offset: String?, weak: Boolean): EmbeddedCaptureDate? {
-        val recorded = parseExifDateTime(dateTime, offset) ?: return null
-        if (recorded.dateTime == wallClockDefault) return null
-        val millis = recorded.dateTime.toInstant(ZoneOffset.UTC).toEpochMilli().takeIf { it in 1L..latest } ?: return null
+        val recorded = acceptedCaptureDate(parseExifDateTime(dateTime, offset), nowMillis) ?: return null
+        val millis = recorded.dateTime.toInstant(ZoneOffset.UTC).toEpochMilli()
         return EmbeddedCaptureDate(millis, weak, recorded.offset?.totalSeconds)
     }
     return local(tags.original, tags.originalOffset, weak = false)

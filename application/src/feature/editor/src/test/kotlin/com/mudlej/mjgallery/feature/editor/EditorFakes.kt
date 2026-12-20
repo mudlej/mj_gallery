@@ -69,11 +69,13 @@ internal class FakeSession(override val source: StillSource) : StillEditSession 
     var area: StillAreaView? = null
     var left = 0
     var gate: CompletableDeferred<Unit>? = null
+    var renderFailure: Throwable? = null
     var closed = false
 
     override suspend fun render(recipe: EditRecipe, finish: Boolean): Bitmap {
         recipes += recipe to finish
         gate?.await()
+        renderFailure?.let { throw it }
         return rendered
     }
 
@@ -94,10 +96,13 @@ internal class FakeSession(override val source: StillSource) : StillEditSession 
     }
 
     val looks = mutableListOf<Pair<EditRecipe, List<EditRecipe>>>()
+    var looksFailure: Throwable? = null
+    var lookCount: Int? = null
 
     override suspend fun renderLooks(recipe: EditRecipe, looks: List<EditRecipe>, side: Int): List<Bitmap> {
         this.looks += recipe to looks
-        return looks.map { rendered }
+        looksFailure?.let { throw it }
+        return looks.map { rendered }.let { drawn -> lookCount?.let { drawn.take(it) } ?: drawn }
     }
 
     override fun close() { closed = true }
@@ -108,6 +113,7 @@ internal class FakeEngine : StillEditEngine {
     var openFailure: EditError? = null
     val sessions = mutableListOf<FakeSession>()
     val opened = mutableListOf<Pair<Int, Int>>()
+    var renderFailure: Throwable? = null
     var exportResult: Either<EditError, StagedEdit> = staged().right()
     val outputs = mutableListOf<StillOutputChoice>()
     var exportGate: CompletableDeferred<Unit>? = null
@@ -126,7 +132,7 @@ internal class FakeEngine : StillEditEngine {
         subjects += item
         opened += maxPreviewWidth to maxPreviewHeight
         openFailure?.let { return it.left() }
-        return FakeSession(source).also { sessions += it }.right()
+        return FakeSession(source).also { it.renderFailure = renderFailure; sessions += it }.right()
     }
 
     override suspend fun export(item: EditSubject, recipe: EditRecipe, metadata: EditMetadataPolicy, output: StillOutputChoice,

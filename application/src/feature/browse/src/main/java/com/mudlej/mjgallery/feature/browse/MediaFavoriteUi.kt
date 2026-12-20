@@ -72,7 +72,7 @@ internal fun SelectionFavoriteLookup.adds(): Boolean? = when (this) {
     SelectionFavoriteLookup.Pending, SelectionFavoriteLookup.Failed -> null
 }
 
-internal class SelectionFavorite(val lookup: SelectionFavoriteLookup, val toggle: () -> Unit)
+internal class SelectionFavorite(val lookup: SelectionFavoriteLookup, val toggle: () -> Unit, val remove: () -> Unit)
 
 @HiltViewModel
 internal class SelectionFavoriteViewModel @Inject constructor(private val favorites: Favorites) : ViewModel() {
@@ -107,5 +107,9 @@ internal fun rememberSelectionFavorite(
         if (keys.isEmpty()) flowOf(SelectionFavoriteLookup.Pending) else model.lookup(keys.toSet())
     }.collectAsStateWithLifecycle(SelectionFavoriteLookup.Pending)
     if (keys.isEmpty()) return null
-    return SelectionFavorite(lookup) { lookup.adds()?.let { add -> onFavorite(keys.toList(), add, onClear) } }
+    return SelectionFavorite(
+        lookup,
+        toggle = { lookup.adds()?.let { add -> onFavorite(keys.toList(), add, onClear) } },
+        remove = { onFavorite(keys.toList(), false, onClear) },
+    )
 }

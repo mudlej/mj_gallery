@@ -91,21 +91,16 @@ fun resolveMjNavigationLayout(
     val horizontalMargin = MjSizes.navigationHorizontalMargin.value
     val maximumNavigationWidth = MjSizes.navigationMaximumWidth.value
     val availableNavigationWidth = (pane.widthDp - horizontalMargin * 2f).coerceAtLeast(0f)
+    val cappedNavigationWidth = minOf(availableNavigationWidth, maximumNavigationWidth)
     val destinationCount = MjRootDestination.entries.size
     val oneRowWidth = MjSizes.navigationLabelMinimumWidth.value * fontScale * destinationCount +
         MjSizes.navigationVerticalPadding.value * 2f + MjSizes.navigationItemGap.value * (destinationCount - 1)
-    val layout = if (fontScale >= 1.8f || pane.widthDp < 360f || oneRowWidth > availableNavigationWidth) {
+    val layout = if (fontScale >= 1.8f || pane.widthDp < 360f || oneRowWidth > cappedNavigationWidth) {
         MjNavigationLayout.BOTTOM_REFLOW
     } else {
         MjNavigationLayout.BOTTOM_ROW
     }
-    val navigationWidth = when (layout) {
-        MjNavigationLayout.BOTTOM_ROW -> minOf(
-            availableNavigationWidth,
-            maxOf(minOf(availableNavigationWidth, maximumNavigationWidth), oneRowWidth),
-        )
-        MjNavigationLayout.BOTTOM_REFLOW -> minOf(availableNavigationWidth, maximumNavigationWidth)
-    }
+    val navigationWidth = cappedNavigationWidth
     val navigationLeft = pane.leftDp + (pane.widthDp - navigationWidth) / 2f
     val rowCount = if (layout == MjNavigationLayout.BOTTOM_REFLOW) 2 else 1
     val navigationHeight =

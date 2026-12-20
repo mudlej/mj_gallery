@@ -242,6 +242,7 @@ class MediaSelectionAndShareTest {
         }
         override fun available(copies: List<com.mudlej.mjgallery.media.privacy.PrivateShareCopy>) = live
         override suspend fun cleanup() = Unit
+        override suspend fun discard(copies: List<com.mudlej.mjgallery.media.privacy.PrivateShareCopy>) = Unit
     }
 
     private class Reader(items: List<MediaTile>) : MediaSelectionReader {

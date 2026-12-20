@@ -27,6 +27,9 @@
     <string name="mj_outside_play">تشغيل</string>
     <string name="mj_outside_pause">إيقاف مؤقت</string>
     <string name="mj_outside_failed">لا يمكن تشغيل هذا الفيديو.</string>
+    <string name="mj_outside_image_failed">لا يمكن عرض هذه الصورة.</string>
+    <string name="mj_outside_show_controls">إظهار عناصر التحكم</string>
+    <string name="mj_outside_hide_controls">إخفاء عناصر التحكم</string>
     <string name="mj_outside_share">مشاركة</string>
     <string name="mj_outside_edit">تعديل</string>
     <string name="mj_outside_close">إغلاق</string>

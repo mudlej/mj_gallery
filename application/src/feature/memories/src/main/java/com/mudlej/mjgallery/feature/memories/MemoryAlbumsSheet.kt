@@ -1,7 +1,9 @@
 package com.mudlej.mjgallery.feature.memories
 
+import android.provider.MediaStore
 import android.text.BidiFormatter
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -18,9 +20,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,21 +38,24 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mudlej.mjgallery.design.MessageLength
 import com.mudlej.mjgallery.design.MjModalSheet
 import com.mudlej.mjgallery.design.MjCorners
 import com.mudlej.mjgallery.design.MjGroupPosition
 import com.mudlej.mjgallery.design.MjGroupRowGap
+import com.mudlej.mjgallery.design.MjSnackbarHost
 import com.mudlej.mjgallery.design.ltrSegmentsIsolated
 import com.mudlej.mjgallery.design.mjGroupPosition
 import com.mudlej.mjgallery.design.shape
+import com.mudlej.mjgallery.design.show
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.library.MemoryAlbumChoice
 import com.mudlej.mjgallery.media.PreviewRenderer
+import kotlinx.coroutines.flow.Flow
 
 const val MEMORIES_ALBUMS_SHEET_TEST_TAG = "memories-albums-sheet"
 private val CoverSize = 52.dp
 private val CoverShape = RoundedCornerShape(MjCorners.thumbnail)
-private const val PRIMARY_VOLUME = "external_primary"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,9 +65,18 @@ internal fun MemoryAlbumsSheet(
     onToggle: (AlbumId, Boolean) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
+    writeFailed: Flow<Unit>,
 ) {
+    val snackbar = remember { SnackbarHostState() }
+    val failed = stringResource(R.string.memories_albums_write_failed)
+    LaunchedEffect(writeFailed, snackbar, failed) {
+        writeFailed.collect { snackbar.show(failed, MessageLength.MEDIUM) }
+    }
     MjModalSheet(onDismiss) {
-        MemoryAlbumsContent(state, renderer, onToggle, onReset)
+        Box(Modifier.fillMaxWidth()) {
+            MemoryAlbumsContent(state, renderer, onToggle, onReset)
+            MjSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
+        }
     }
 }
 
@@ -72,6 +88,8 @@ fun MemoryAlbumsContent(
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val locale = LocalConfiguration.current.locales[0]
+    val formats = remember(locale) { MemoryFormats(locale) }
     LazyColumn(modifier.fillMaxWidth().testTag(MEMORIES_ALBUMS_SHEET_TEST_TAG), contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "title", contentType = "header") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
@@ -100,8 +118,10 @@ fun MemoryAlbumsContent(
                 ) { index, choice ->
                     MemoryAlbumRow(
                         choice = choice,
+                        volumeLabel = state.volumeLabels[choice.album.volumeName],
                         position = mjGroupPosition(index, state.choices.size),
                         renderer = renderer,
+                        formats = formats,
                         onToggle = { onToggle(choice.album, it) },
                     )
                 }
@@ -130,13 +150,17 @@ private fun SheetNote(text: String) {
 @Composable
 private fun MemoryAlbumRow(
     choice: MemoryAlbumChoice,
+    volumeLabel: String?,
     position: MjGroupPosition,
     renderer: PreviewRenderer,
+    formats: MemoryFormats,
     onToggle: (Boolean) -> Unit,
 ) {
-    val locale = LocalConfiguration.current.locales[0]
-    val formats = remember(locale) { MemoryFormats(locale) }
-    val name = memoryAlbumName(choice.album)
+    val label = volumeLabel?.takeIf { it.isNotBlank() } ?: stringResource(
+        if (choice.album.volumeName == MediaStore.VOLUME_EXTERNAL_PRIMARY) R.string.memories_albums_volume_internal
+        else R.string.memories_albums_volume_external,
+    )
+    val name = memoryAlbumName(choice.album, label)
     val path = remember(choice.album) { memoryAlbumPath(choice.album) }
     val count = pluralStringResource(
         R.plurals.memories_item_count, choice.itemCount, formats.number(choice.itemCount),
@@ -160,13 +184,20 @@ private fun MemoryAlbumRow(
     ) {
         MemoryCover(choice.cover, CoverSize, renderer, Modifier.size(CoverSize).clip(CoverShape))
         Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleMediumEmphasized, color = title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(name, style = MaterialTheme.typography.titleMediumEmphasized, color = title, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (path != null) {
+                if (choice.album.volumeName != MediaStore.VOLUME_EXTERNAL_PRIMARY) Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = supporting,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     text = path,
                     style = MaterialTheme.typography.bodySmall,
                     color = supporting,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -177,12 +208,11 @@ private fun MemoryAlbumRow(
 }
 
 @Composable
-private fun memoryAlbumName(album: AlbumId): String {
+private fun memoryAlbumName(album: AlbumId, volumeLabel: String): String {
     val segment = album.relativePath.split('/').lastOrNull(String::isNotEmpty)
-    val internal = stringResource(R.string.memories_album_internal_storage)
     val locale = LocalConfiguration.current.locales[0]
-    return remember(album, internal, locale) {
-        BidiFormatter.getInstance(locale).unicodeWrap(segment ?: if (album.volumeName == PRIMARY_VOLUME) internal else album.volumeName)
+    return remember(album, volumeLabel, locale) {
+        BidiFormatter.getInstance(locale).unicodeWrap(segment ?: volumeLabel)
     }
 }
 

@@ -36,6 +36,14 @@ class MediaTransferViewModel @Inject constructor(
     private var beginning = false
     private var dispatch: CompletableDeferred<Boolean>? = null
 
+    init {
+        viewModelScope.launch {
+            transfer.collect { op ->
+                if (op?.running == true && mutableError.value == TransferFailure.BUSY) mutableError.value = null
+            }
+        }
+    }
+
     fun begin(kind: TransferKind, items: List<MediaTile>, ready: (String) -> Unit = {}) {
         if (beginning) return
         beginning = true
@@ -94,7 +102,11 @@ class MediaTransferViewModel @Inject constructor(
         if (observationFailure.value != null) { coordinator.retryObservation(); return }
         val op = transfer.value ?: return
         coordinator.retryObservation()
-        viewModelScope.launch { coordinator.retry(op.id, availableOnly).onLeft { mutableError.value = it } }
+        viewModelScope.launch {
+            coordinator.retry(op.id, availableOnly).onLeft { failure ->
+                if (failure != TransferFailure.BUSY || transfer.value?.running != true) mutableError.value = failure
+            }
+        }
     }
     fun cancel() {
         saved.remove<String>("transfer.submit.volume")

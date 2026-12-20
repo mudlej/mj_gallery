@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.feature.browse
 
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
@@ -24,8 +25,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -33,7 +37,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.platform.LocalConfiguration
 import java.text.NumberFormat
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -81,7 +87,7 @@ internal fun rememberMediaSelection(
 }
 
 @Composable
-internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, onRetry: () -> Unit, onShare: (List<MediaTile>) -> Unit, onTrash: (List<MediaTile>) -> Unit = {}, onTransfer: MediaTransferAction? = null, onHide: MediaHideAction? = null, onDetails: ((MediaTile) -> Unit)? = null, onLock: MediaLockAction? = null, pin: SelectionPin? = null, favorite: SelectionFavorite? = null) {
+internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, onRetry: () -> Unit, onShare: (List<MediaTile>) -> Unit, onTrash: (List<MediaTile>) -> Unit = {}, onTransfer: MediaTransferAction? = null, onHide: MediaHideAction? = null, onDetails: ((MediaTile) -> Unit)? = null, onLock: MediaLockAction? = null, pin: SelectionPin? = null, favorite: SelectionFavorite? = null, unfavoriteFirst: Boolean = false) {
     val count = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(state.items.size)
     val title = pluralStringResource(R.plurals.browse_selection_count, state.items.size, count)
     MjTopAppBar(
@@ -91,14 +97,20 @@ internal fun MediaSelectionBar(state: MediaSelectionState, onClear: () -> Unit, 
         modifier = Modifier.testTag("media-selection-bar").semantics { liveRegion = LiveRegionMode.Polite },
         navigation = { MjTopAppBarIconButton(MjIconGlyph.CLEAR, stringResource(R.string.browse_selection_clear), onClear) },
         actions = {
-            MjTopAppBarIconButton(MjIconGlyph.TRASH, stringResource(R.string.browse_trash),
+            val unfavorite = favorite?.takeIf { unfavoriteFirst }
+            if (unfavorite != null) MjTopAppBarIconButton(MjIconGlyph.FAVORITE, stringResource(R.string.browse_favorite_remove),
+                unfavorite.remove, Modifier.testTag("selection-unfavorite"), enabled = state.active && state.verified, selected = true)
+            else MjTopAppBarIconButton(MjIconGlyph.TRASH, stringResource(R.string.browse_trash),
                 { onTrash(state.items.values.toList()) }, enabled = state.active && state.verified)
             if (state.failed) MjTopAppBarIconButton(MjIconGlyph.REFRESH, stringResource(R.string.browse_timeline_retry), onRetry)
             MjTopAppBarIconButton(MjIconGlyph.SHARE, stringResource(R.string.browse_share),
                 { onShare(state.items.values.toList()) }, enabled = state.active && state.verified)
             val enabled = state.active && state.verified
             val overflow = buildList {
-                when (favorite?.lookup?.adds()) {
+                if (unfavorite != null) add(MjOverflowItem(stringResource(R.string.browse_trash), enabled, Icons.Rounded.DeleteOutline) {
+                    onTrash(state.items.values.toList())
+                })
+                else when (favorite?.lookup?.adds()) {
                     true -> add(MjOverflowItem(stringResource(R.string.browse_favorite_add), enabled, Icons.Rounded.FavoriteBorder) {
                         favorite.toggle()
                     })
@@ -175,6 +187,13 @@ internal fun rememberSelectableMediaPreview(
                 settledTileEdgePx: Int,
                 modifier: Modifier,
             ) {
+                var failed by remember(tile.key) { mutableStateOf(false) }
+                var retryToken by remember(tile.key) { mutableLongStateOf(0L) }
+                val retryLabel = stringResource(com.mudlej.mjgallery.media.R.string.media_retry_preview)
+                val retryAction = if (failed) CustomAccessibilityAction(retryLabel) {
+                    retryToken++
+                    true
+                } else null
                 val selected = tile.key in selection.items
                 val active = selection.active
                 val selectLabel = stringResource(R.string.browse_select_item)
@@ -187,6 +206,7 @@ internal fun rememberSelectableMediaPreview(
                     onClick = { if (model.state.value.active) model.toggle(tile, scope) else open?.invoke(tile) },
                 ).semantics {
                     this.contentDescription = contentDescription
+                    if (retryAction != null) customActions = listOf(retryAction)
                     if (active) {
                         this.selected = selected
                         toggleableState = if (selected) ToggleableState.On else ToggleableState.Off
@@ -195,7 +215,8 @@ internal fun rememberSelectableMediaPreview(
                     val inset = if (active) animateFloatAsState(if (selected) 1f else 0f,
                         MaterialTheme.motionScheme.fastSpatialSpec(), label = "selected").value else 0f
                     if (active) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primaryContainer))
-                    renderer(PreviewRequest(tile.toPreviewSource(settledTileEdgePx), contentDescription, failureDescription),
+                    renderer(PreviewRequest(tile.toPreviewSource(settledTileEdgePx), contentDescription, failureDescription,
+                        retryToken = retryToken, onFailureChange = { failed = it }),
                         Modifier.fillMaxSize().then(if (!active) Modifier else Modifier.graphicsLayer {
                             val scale = 1f - SELECTED_INSET * inset
                             scaleX = scale

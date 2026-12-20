@@ -1,9 +1,9 @@
 package com.mudlej.mjgallery.feature.settings
 
 import androidx.annotation.StringRes
+import com.mudlej.mjgallery.domain.media.searchFold
 import com.mudlej.mjgallery.domain.navigation.SettingTarget
 import com.mudlej.mjgallery.domain.navigation.SettingsPage
-import java.util.Locale
 
 internal data class SettingsCatalogSection(
     val destination: SettingsHubDestination,
@@ -309,18 +309,19 @@ internal fun filterSettingsCatalog(
     query: String,
     items: List<ResolvedSettingsSearchItem>,
 ): List<ResolvedSettingsSearchItem> {
-    val terms = query.trim()
-        .lowercase(Locale.ROOT)
+    val terms = searchFold(query.trim())
         .split(Regex("\\s+"))
         .filter(String::isNotEmpty)
     if (terms.isEmpty()) return emptyList()
     return items.filter { item ->
-        val searchable = listOf(
-            item.title,
-            item.summary,
-            item.categoryTitle,
-            item.keywords,
-        ).joinToString(separator = " ").lowercase(Locale.ROOT)
+        val searchable = searchFold(
+            listOf(
+                item.title,
+                item.summary,
+                item.categoryTitle,
+                item.keywords,
+            ).joinToString(separator = " "),
+        )
         terms.all(searchable::contains)
     }
 }

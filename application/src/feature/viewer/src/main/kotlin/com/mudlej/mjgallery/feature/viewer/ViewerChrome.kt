@@ -56,6 +56,7 @@ import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.design.MjToolbarAction
 import com.mudlej.mjgallery.design.MjTooltip
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
+import com.mudlej.mjgallery.domain.media.PinOrigin
 import com.mudlej.mjgallery.domain.media.PinScope
 import com.mudlej.mjgallery.domain.media.offersFavorite
 
@@ -107,7 +108,11 @@ internal fun viewerCommands(
 private fun MediaCollectionMembership.pinPlace(): ViewerPinPlace = when (this) {
     MediaCollectionMembership.Timeline -> ViewerPinPlace.TIMELINE
     is MediaCollectionMembership.Folder -> ViewerPinPlace.FOLDER
-    is MediaCollectionMembership.Pinned -> if (scope == PinScope.Timeline) ViewerPinPlace.TIMELINE else ViewerPinPlace.ALBUM
+    is MediaCollectionMembership.Pinned -> when {
+        scope == PinScope.Timeline -> ViewerPinPlace.TIMELINE
+        origin == PinOrigin.FOLDER -> ViewerPinPlace.FOLDER
+        else -> ViewerPinPlace.ALBUM
+    }
     else -> ViewerPinPlace.ALBUM
 }
 

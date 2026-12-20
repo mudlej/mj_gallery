@@ -4,7 +4,7 @@
     <string name="editor_animated_failed_unreadable">تعذّرت قراءة صورة GIF هذه. قد تكون غير متاحة.</string>
     <string name="editor_animated_failed_malformed">صورة GIF هذه تالفة، لذلك لا يمكن قصّ مدتها.</string>
     <string name="editor_animated_failed_unsupported">تستخدم صورة GIF هذه ميزة لا يستطيع معرض مدلج قصّها.</string>
-    <string name="editor_animated_failed_too_large">صورة GIF هذه أكبر من أن تُقصّ. يقصّ معرض مدلج صور GIF حتى 32 ميغابايت ونحو 2 ميغابكسل لكل إطار.</string>
+    <string name="editor_animated_failed_too_large">صورة GIF هذه أكبر من أن تُقصّ. يقصّ معرض مدلج صور GIF حتى %1$s ميغابايت ونحو %2$s ميغابكسل لكل إطار.</string>
     <string name="editor_animated_failed_not_animated">في صورة GIF هذه أقل من إطارين يُعرضان، لذلك لا يوجد ما يُقصّ.</string>
     <string name="editor_animated_failed_memory">لا تتوفر ذاكرة كافية لفتح صورة GIF هذه.</string>
     <string name="editor_animated_preview_description">معاينة الصورة المتحركة</string>
@@ -14,7 +14,7 @@
     <string name="editor_animated_webp_failed_unreadable">تعذّرت قراءة صورة WebP هذه. قد تكون غير متاحة.</string>
     <string name="editor_animated_webp_failed_malformed">صورة WebP هذه تالفة، لذلك لا يمكن قصّ مدتها.</string>
     <string name="editor_animated_webp_failed_unsupported">تستخدم صورة WebP هذه ميزة لا يستطيع معرض مدلج قصّها.</string>
-    <string name="editor_animated_webp_failed_too_large">صورة WebP هذه أكبر من أن تُقصّ. يقصّ معرض مدلج صور WebP المتحركة حتى 32 ميغابايت و10٬000 إطار ونحو 2 ميغابكسل لكل إطار.</string>
+    <string name="editor_animated_webp_failed_too_large">صورة WebP هذه أكبر من أن تُقصّ. يقصّ معرض مدلج صور WebP المتحركة حتى %1$s ميغابايت و%2$s إطار ونحو %3$s ميغابكسل لكل إطار.</string>
     <string name="editor_animated_webp_failed_not_animated">في صورة WebP هذه أقل من إطارين يُعرضان، لذلك لا يوجد ما يُقصّ.</string>
     <string name="editor_animated_webp_failed_memory">لا تتوفر ذاكرة كافية لفتح صورة WebP هذه.</string>
 </resources>

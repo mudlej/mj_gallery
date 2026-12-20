@@ -43,14 +43,19 @@ internal class DataStoreLastViewedMediaStore(
     private val nextDiagnosticId: () -> DiagnosticId,
 ) : LastViewedMediaStore {
     private val readAttempt = MutableStateFlow(0L)
+    private val readFailed = MutableStateFlow(false)
 
     override val state: Flow<LastViewedMediaState> = readAttempt.flatMapLatest {
         store.data.map<Preferences, LastViewedMediaState> { stored ->
+            readFailed.value = false
             val encoded = stored[LAST_VIEWED_MEDIA_KEY]
             LastViewedMediaState.Ready(encoded?.let(::decodeLastViewedMedia))
         }.catch { failure ->
             when (failure) {
-                is IOException, is SecurityException -> emit(readFailure(PreferenceFailureCode.STORAGE_UNAVAILABLE))
+                is IOException, is SecurityException -> {
+                    readFailed.value = true
+                    emit(readFailure(PreferenceFailureCode.STORAGE_UNAVAILABLE))
+                }
                 else -> throw failure
             }
         }
@@ -58,12 +63,15 @@ internal class DataStoreLastViewedMediaStore(
         .distinctUntilChanged()
         .flowOn(ioDispatcher)
 
-    override fun retryRead() { readAttempt.update { it + 1 } }
+    override fun retryRead() {
+        readFailed.value = false
+        readAttempt.update { it + 1 }
+    }
 
     override suspend fun record(key: MediaKey): Either<PreferenceUpdateFailure, Unit> = withContext(ioDispatcher) {
         try {
             store.edit { it[LAST_VIEWED_MEDIA_KEY] = encodeLastViewedMedia(key) }
-            retryRead()
+            if (readFailed.value) retryRead()
             Unit.right()
         } catch (_: IOException) {
             writeFailure().left()

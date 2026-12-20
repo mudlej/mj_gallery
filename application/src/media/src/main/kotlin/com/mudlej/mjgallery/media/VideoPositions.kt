@@ -9,7 +9,7 @@ import java.nio.file.StandardCopyOption
 import java.util.Base64
 import java.util.concurrent.Executor
 
-enum class VideoResumePolicy { UNTIL_EXIT, RESTART, REMEMBER }
+enum class VideoResumePolicy { UNTIL_EXIT, RESTART, REMEMBER, DISABLED }
 
 internal class VideoPositions(private val durable: DurableVideoPositions) {
     private val session = HashMap<MediaKey, Long>()
@@ -17,12 +17,16 @@ internal class VideoPositions(private val durable: DurableVideoPositions) {
     val durableReady: Boolean get() = durable.ready
 
     fun choose(policy: VideoResumePolicy) {
-        if (policy == VideoResumePolicy.REMEMBER) durable.load() else durable.clear()
+        when (policy) {
+            VideoResumePolicy.REMEMBER -> durable.load()
+            VideoResumePolicy.UNTIL_EXIT, VideoResumePolicy.RESTART -> durable.clear()
+            VideoResumePolicy.DISABLED -> Unit
+        }
     }
 
     fun start(policy: VideoResumePolicy, key: MediaKey, durationMs: Long): Long = when (policy) {
         VideoResumePolicy.UNTIL_EXIT -> session[key] ?: 0
-        VideoResumePolicy.RESTART -> 0
+        VideoResumePolicy.RESTART, VideoResumePolicy.DISABLED -> 0
         VideoResumePolicy.REMEMBER -> (durable[key] ?: session[key] ?: 0).takeIf { durationMs <= 0 || it < durationMs } ?: 0
     }
 
@@ -34,6 +38,7 @@ internal class VideoPositions(private val durable: DurableVideoPositions) {
                 session[key] = positionMs
                 durable.put(key, positionMs)
             }
+            VideoResumePolicy.DISABLED -> Unit
         }
     }
 

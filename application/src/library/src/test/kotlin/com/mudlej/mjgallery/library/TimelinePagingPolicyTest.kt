@@ -11,7 +11,7 @@ class TimelinePagingPolicyTest {
         assertEquals(60, DEEP_TIMELINE_PAGING_CONFIG.pageSize)
         assertEquals(60, DEEP_TIMELINE_PAGING_CONFIG.initialLoadSize)
         assertEquals(60, DEEP_TIMELINE_PAGING_CONFIG.prefetchDistance)
-        assertEquals(300, DEEP_TIMELINE_PAGING_CONFIG.maxSize)
+        assertEquals(600, DEEP_TIMELINE_PAGING_CONFIG.maxSize)
         assertFalse(DEEP_TIMELINE_PAGING_CONFIG.enablePlaceholders)
         assertEquals(PagingSource.LoadResult.Page.COUNT_UNDEFINED, DEEP_TIMELINE_PAGING_CONFIG.jumpThreshold)
     }

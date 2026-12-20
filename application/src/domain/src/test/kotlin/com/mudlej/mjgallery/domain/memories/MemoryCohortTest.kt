@@ -131,6 +131,14 @@ class MemoryCohortTest {
     }
 
     @Test
+    fun `an epoch day whose range overflows is rejected`() {
+        assertEquals(MemoryCohort(years(1), 106_751_991_166L, zone), MemoryCohort.parse("Y1:106751991166", zone))
+        assertNull(MemoryCohort.parse("Y1:106751991167", zone))
+        assertEquals(MemoryCohort(years(1), -106_751_991_167L, zone), MemoryCohort.parse("Y1:-106751991167", zone))
+        assertNull(MemoryCohort.parse("Y1:-106751991168", zone))
+    }
+
+    @Test
     fun `the range is the local capture day whatever the device zone`() {
         fun range(date: LocalDate, zone: String = this.zone) = MemoryCohort(years(1), date.toEpochDay(), zone).instantRange()
         val utc = java.time.ZoneOffset.UTC

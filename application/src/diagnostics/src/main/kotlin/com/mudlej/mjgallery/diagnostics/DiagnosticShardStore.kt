@@ -191,7 +191,6 @@ internal class DiagnosticShardStore(
         var lastProcessExit: ProcessExitCategory? = null
         currentEpochShards(metadata.epochTag).forEach { shard ->
             bytes += shard.length()
-            val shardStart = parseShardName(shard.name)?.day?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli() ?: 0L
             readBoundedLines(shard) { line ->
                 if (isValidEncodedLine(line)) {
                     severities = when {
@@ -211,8 +210,7 @@ internal class DiagnosticShardStore(
                     }
                     val wall = WALL_FIELD.find(line)?.groupValues?.get(1)?.toLongOrNull()
                     if (wall != null) {
-                        val retained = maxOf(wall, shardStart)
-                        oldest = oldest?.let { minOf(it, retained) } ?: retained
+                        oldest = oldest?.let { minOf(it, wall) } ?: wall
                         newest = newest?.let { maxOf(it, wall) } ?: wall
                         exitCategory(line)?.let { category ->
                             exitFingerprint?.let { fingerprint ->

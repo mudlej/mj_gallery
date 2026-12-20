@@ -33,6 +33,7 @@ import com.mudlej.mjgallery.library.ViewerWindow
 import com.mudlej.mjgallery.media.AnimatedMediaEngineFactory
 import com.mudlej.mjgallery.media.PreviewLoader
 import com.mudlej.mjgallery.media.StillZoomRenderer
+import com.mudlej.mjgallery.media.VideoResumePolicy
 import com.mudlej.mjgallery.media.VideoSessionEngine
 import com.mudlej.mjgallery.media.VideoSessionEngineFactory
 import com.mudlej.mjgallery.media.ViewerFrame
@@ -200,6 +201,7 @@ class ViewerChromeTest {
 
     private class FakeVideo : VideoSessionEngine {
         override val state = MutableStateFlow(ViewerVideoState())
+        override fun setResumePolicy(policy: VideoResumePolicy) = Unit
         override fun select(source: MediaTile?) = Unit
         override fun setForeground(active: Boolean) = Unit
         override fun togglePlayback() = Unit

@@ -20,6 +20,7 @@ import com.mudlej.mjgallery.library.TimelineReaderFailure
 import com.mudlej.mjgallery.media.AnimatedMediaEngine
 import com.mudlej.mjgallery.media.AnimatedMediaEngineFactory
 import com.mudlej.mjgallery.media.PreviewLoader
+import com.mudlej.mjgallery.media.VideoResumePolicy
 import com.mudlej.mjgallery.media.VideoSessionEngine
 import com.mudlej.mjgallery.media.VideoSessionEngineFactory
 import com.mudlej.mjgallery.media.ViewerFrame
@@ -100,7 +101,7 @@ class MemoryStoryViewModel internal constructor(
         MemoryStoryState(cohort, closed = source == null, plainDay = plain, favorites = favoritesStory),
     )
     val state = mutableState.asStateFlow()
-    private val days = MemoryStoryDays(viewModelScope, reader) { reconcile() }
+    private val days = MemoryStoryDays(viewModelScope, reader, { reconcile() }, { publish(machine.state) })
     private val mutableDayLaunch = MutableStateFlow<MemoryStoryLaunch?>(null)
 
     val dayLaunch = mutableDayLaunch.asStateFlow()
@@ -125,13 +126,16 @@ class MemoryStoryViewModel internal constructor(
     private var handoff = saved.get<String>(STORY_HANDOFF)
     private var timer: Job? = null
     private var videoVisit = -1L
+    private var videoDetachedVisit = -1L
+    private var videoDetachedMillis = 0L
+    private var videoPlayingVisit = -1L
     private var gifVisit = -1L
     private var gifLoopBase = 0L
     private var gifViewport: Any? = null
     private var closed = source == null
     private var entered = false
     private var surfaceKey: MediaKey? = null
-    private var seenKey: MediaKey? = null
+    private val seenKeys = mutableSetOf<MediaKey>()
     private var reconciling = false
     private var dirty = false
     private val writes = Mutex()
@@ -259,7 +263,14 @@ class MemoryStoryViewModel internal constructor(
                     saved.setStoryStart(SAVED, effect.item, effect.positionMillis)
                     if (story != null) persist { progressStore.saveResume(story, today, effect.item.key, effect.positionMillis) }
                 }
-                StoryEffect.MarkCompleted -> if (story != null) persist { progressStore.markCompleted(story, today) }
+                StoryEffect.MarkCompleted -> if (story != null) {
+                    val unseen = members?.keys.orEmpty().filterNot { it in seenKeys }
+                    seenKeys += unseen
+                    persist {
+                        if (unseen.isNotEmpty()) progressStore.markSeen(story, today, unseen)
+                        progressStore.markCompleted(story, today)
+                    }
+                }
                 is StoryEffect.Ended -> {
                     saved.setStoryStart(SAVED, effect.item, 0L)
                     saved[ENDED] = true
@@ -302,8 +313,8 @@ class MemoryStoryViewModel internal constructor(
     private fun recordSeen(snapshot: StorySnapshot) {
         val story = cohort?.takeUnless { plain } ?: return
         val key = snapshot.item?.key ?: return
-        if (key == seenKey || (snapshot.available && !snapshot.displayed)) return
-        seenKey = key
+        if (key in seenKeys || (snapshot.available && !snapshot.displayed)) return
+        seenKeys += key
         persist { progressStore.markSeen(story, today, listOf(key)) }
     }
 
@@ -398,7 +409,12 @@ class MemoryStoryViewModel internal constructor(
         val videoSource = videoItem?.takeIf { it.key == surfaceKey }
         val gifSource = active?.takeIf { snapshot.kind == StoryMediaKind.GIF }
         if (videoItem != null && video == null) {
-            mutableEngines.update { it.copy(video = videoFactory.create().also(::follow)) }
+            mutableEngines.update {
+                it.copy(video = videoFactory.create().also { engine ->
+                    engine.setResumePolicy(VideoResumePolicy.DISABLED)
+                    follow(engine)
+                })
+            }
         }
         if (gifSource != null && gif == null) {
             mutableEngines.update { it.copy(gif = gifFactory.create().also(::follow)) }
@@ -406,14 +422,29 @@ class MemoryStoryViewModel internal constructor(
         video?.let { engine ->
             engine.setForeground(snapshot.hostActive)
             if (engine.state.value.muted != snapshot.muted) engine.toggleMute()
-            engine.select(videoSource)
             if (videoSource == null) {
+                val item = snapshot.item
+                if (item != null && videoVisit == snapshot.visit && snapshot.kind == StoryMediaKind.VIDEO) {
+                    engine.sample()
+                    val playback = engine.state.value
+                    if (playback.key == item.key) {
+                        machine.mediaPosition(item.key, playback.positionMs)
+                        videoDetachedVisit = snapshot.visit
+                        videoDetachedMillis = playback.positionMs.coerceAtLeast(0L)
+                    }
+                }
+                videoPlayingVisit = -1L
                 videoVisit = -1L
+                engine.select(null)
                 return@let
             }
+            engine.select(videoSource)
             if (videoVisit != snapshot.visit) {
                 videoVisit = snapshot.visit
-                engine.seek(snapshot.startMillis)
+                videoPlayingVisit = -1L
+                val position = if (videoDetachedVisit == snapshot.visit) videoDetachedMillis else snapshot.startMillis
+                videoDetachedVisit = -1L
+                engine.seek(position)
             }
             engine.sample()
             val playback = engine.state.value
@@ -454,6 +485,15 @@ class MemoryStoryViewModel internal constructor(
                 when {
                     playback.failed -> { machine.failed(key); reconcile() }
                     playback.ended -> apply(machine.mediaEnded(key))
+                    else -> {
+                        val requested = playback.playing || playback.playWhenReady
+                        if (requested) videoPlayingVisit = snapshot.visit
+                        else if (videoPlayingVisit == snapshot.visit && snapshot.advancing) {
+                            videoPlayingVisit = -1L
+                            machine.pause()
+                            reconcile()
+                        }
+                    }
                 }
             }
         }
@@ -505,7 +545,7 @@ class MemoryStoryViewModel internal constructor(
             visit = snapshot.visit,
             closed = closed,
             plainDay = plain,
-            ended = snapshot.ended && (favoritesStory || days.days != null),
+            ended = snapshot.ended && (favoritesStory || days.lookedUp),
             earlierDay = days.days?.earlier,
             laterDay = days.days?.later,
             favorites = favoritesStory,
@@ -513,6 +553,8 @@ class MemoryStoryViewModel internal constructor(
     }
 
     override fun onCleared() {
+        handoff?.let { images.discardOpening(it) }
+        handoff = null
         video?.close()
         gif?.close()
     }

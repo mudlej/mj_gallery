@@ -28,7 +28,7 @@ internal fun resolveAppWindowLayout(
     transferBarHeightDp: Float = 0f,
     minimumItemHeightDp: Float = 0f,
 ): MjNavigationDecision = resolveMjNavigationLayout(
-    widthDp = widthDp,
+    widthDp = widthDp.coerceAtLeast(1f),
     heightDp = (heightDp - (transferBarHeightDp - safeInsets.bottomDp).coerceAtLeast(0f)).coerceAtLeast(1f),
     fontScale = fontScale,
     layoutDirection = layoutDirection,

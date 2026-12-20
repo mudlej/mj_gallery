@@ -89,6 +89,12 @@ internal object TimelineSql {
         LIMIT 1
     """
 
+    const val EXACT_KEYS = SELECT_ACTIVE + """
+        AND m.volumeName = :volumeName
+        AND m.kind = :kind
+        AND m.mediaStoreId IN (:mediaStoreIds)
+    """
+
     private const val REVISION = " AND a.presentationRevision = :expectedRevision "
     private const val BEFORE_DATES = " AND (m.timelineSortInstant, m.dateAddedSortValue) < (:timelineSortInstant, :dateAddedSortValue) "
     private const val AT_DATES = """ AND m.timelineSortInstant = :timelineSortInstant AND m.dateAddedSortValue = :dateAddedSortValue

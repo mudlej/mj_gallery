@@ -231,11 +231,20 @@ class SearchScreenTest {
         compose.onNodeWithText("No matching names").assertExists()
     }
 
-    @Test fun tilesAnnounceTheirTypeAndNameWithoutAPosition() {
+    @Test fun tilesAnnounceKindDateTimeFavoriteStateAndNameWithoutAPosition() {
         show(mutableStateOf(results()))
-        compose.onNodeWithTag(tileTag(2)).assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription,
-            listOf("beach two.jpg")))
+        compose.onNodeWithTag(tileTag(2)).assert(SemanticsMatcher("tile description") {
+            val description = it.config.getOrNull(SemanticsProperties.ContentDescription)?.singleOrNull().orEmpty()
+            description.startsWith("beach two.jpg, photo, ") &&
+                " of " !in description
+        })
         compose.onNodeWithContentDescription("of 3", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun lastViewedTileShowsLabelAndSpokenState() {
+        show(mutableStateOf(results()), lastViewed = tiles[0].key)
+        compose.onNodeWithTag("timeline-last-viewed", useUnmergedTree = true).assertExists()
+        compose.onNodeWithContentDescription("last viewed", substring = true).assertExists()
     }
 
     @Test fun foldersOnSeveralVolumesNameTheirVolume() {
@@ -335,6 +344,7 @@ class SearchScreenTest {
         opened: MutableList<MediaViewingRequest> = mutableListOf(),
         callbacks: SearchCallbacks = SearchCallbacks(),
         arabic: Boolean = false,
+        lastViewed: MediaKey? = null,
     ) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val configuration = Configuration(context.resources.configuration).apply {
@@ -348,7 +358,8 @@ class SearchScreenTest {
         }
         compose.setContent {
             CompositionLocalProvider(LocalContext provides localized, LocalConfiguration provides configuration,
-                LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+                LocalLayoutDirection provides if (arabic) LayoutDirection.Rtl else LayoutDirection.Ltr,
+                LocalLastViewedMedia provides remember { mutableStateOf(lastViewed) }) {
                 MaterialTheme {
                     val presentation = state.value
                     val pages = remember { flowOf(PagingData.from(tiles)) }.collectAsLazyPagingItems()

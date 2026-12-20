@@ -10,6 +10,11 @@
     <string name="browse_transfer_move_counts">%1$s, %2$s</string>
     <string name="browse_transfer_new_folder">New folder</string>
     <string name="browse_transfer_folder_name">Folder name</string>
+    <string name="browse_transfer_folder_name_empty">Enter a folder name</string>
+    <string name="browse_transfer_folder_name_spaces">Remove spaces at the start or end</string>
+    <string name="browse_transfer_folder_name_dots">Don’t start or end with a dot</string>
+    <string name="browse_transfer_folder_name_too_long">Use a shorter folder name</string>
+    <string name="browse_transfer_folder_name_characters">Use a name without / \\ : * ? &quot; &lt; &gt; | or control characters</string>
     <string name="browse_transfer_create">Create</string>
     <string name="browse_transfer_progress">Completed %1$s of %2$s</string>
     <string name="browse_transfer_paused">Transfer paused. Continue when you’re ready.</string>

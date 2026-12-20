@@ -41,9 +41,10 @@ data class MemoryCohort(val milestone: MemoryMilestone, val targetEpochDay: Long
             val amount = match.groupValues[2].toIntOrNull() ?: return null
             val day = match.groupValues[3].toLongOrNull() ?: return null
             return try {
-                LocalDate.ofEpochDay(day)
-                MemoryCohort(MemoryMilestone(unit, amount), day, timeZoneId)
+                MemoryCohort(MemoryMilestone(unit, amount), day, timeZoneId).also { it.instantRange() }
             } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: ArithmeticException) {
                 null
             } catch (_: java.time.DateTimeException) {
                 null

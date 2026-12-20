@@ -46,9 +46,8 @@ class SearchNavigationTest {
     @Test fun `recreation and process death keep the search stack from Navigation saved state`() {
         val coldStart = AppPreferences(selectedRoot = RootDestination.FOLDERS)
         val saved = listOf(RootKey(RootDestination.FOLDERS), SearchKey, trips)
-        val restored = requireNotNull(reconcileRestoredNavigation(saved, coldStart))
-        assertEquals(saved, restored.stack)
-        assertEquals(emptyList<Any>(), restored.savedRoutes)
+        assertNull(reconcileRestoredNavigation(saved, coldStart))
+        assertTrue(sameSavedNavigation(saved, coldStart.launchNavigationKeys(freshLaunch = false)))
         assertNull(reconcileRestoredNavigation(listOf(RootKey(RootDestination.FOLDERS)), coldStart))
     }
 

@@ -173,13 +173,16 @@ class MediaHideFeedbackTest {
     }
 
     @Test
-    fun `an album hide that changed nothing does not run the follow up`() {
+    fun `an album hide that changed nothing runs no follow up and shows no message`() {
         val album = AlbumId("external_primary", "Pictures/Trips/")
         for (changes in listOf(true, false)) {
             val model = MediaHideViewModel(Hidden(albumChanges = changes), TipStore())
+            val albums = collect(model.albumHidden)
             var followed = false
             model.hideAlbum(album) { followed = true }
             assertEquals(changes, followed)
+            assertEquals(if (changes) 1 else 0, albums.values.size)
+            albums.stop()
             model.viewModelScope.cancel()
         }
     }

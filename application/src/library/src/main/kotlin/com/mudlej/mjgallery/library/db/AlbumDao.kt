@@ -119,6 +119,15 @@ interface AlbumDao {
         mediaStoreId: Long,
     ): TimelinePageRow?
 
+    @Query(AlbumSql.CONTENT_EXACT_IDS)
+    suspend fun contentExactIds(
+        expectedRevision: Long,
+        volumeName: String,
+        relativePath: String,
+        kind: MediaKind,
+        mediaStoreIds: List<Long>,
+    ): List<TimelinePageRow>
+
     @Query(AlbumSql.CONTENT_AT_OFFSET)
     suspend fun contentAtOffset(expectedRevision: Long, volumeName: String, relativePath: String, offset: Int): TimelinePageRow?
 

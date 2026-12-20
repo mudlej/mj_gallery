@@ -6,10 +6,15 @@ import androidx.paging.LoadState
 import androidx.paging.PagingData
 import arrow.core.Either
 import arrow.core.left
+import com.mudlej.mjgallery.domain.media.MediaCollection
+import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelinePosition
+import com.mudlej.mjgallery.domain.media.ViewerReturnOutcome
+import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
+import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import com.mudlej.mjgallery.library.Favorites
 import com.mudlej.mjgallery.library.FavoritesPagingFailure
 import com.mudlej.mjgallery.library.MutationFailure
@@ -21,6 +26,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -80,6 +86,88 @@ class FavoritesPageTest {
         assertFalse(favoritesRefreshFailed(0, storage))
         assertFalse(favoritesRefreshFailed(null, LoadState.Loading))
         assertFalse(favoritesRefreshFailed(3, LoadState.NotLoading(false)))
+    }
+
+    @Test
+    fun `a viewer return reopens at the returned position and places once`() {
+        val favorites = FakeFavorites()
+        val model = FavoritesViewModel(favorites, SavedStateHandle())
+        val generation = model.presentation.value.generation
+        val position = TimelinePosition(30, 30, key(30))
+        val request = ViewerReturnRequest("return", MediaCollection(MediaCollectionMembership.Favorites), position)
+
+        model.returnFromViewer(request)
+
+        val restarted = model.presentation.value
+        assertEquals(generation + 1, restarted.generation)
+        assertEquals(position, restarted.anchor)
+        assertEquals(position.key, restarted.returnKey)
+        assertEquals(listOf(null, position), favorites.pagedFrom)
+        assertNull(model.returnState.value)
+        model.placed(restarted.generation, returnedShown = true)
+        assertTrue(model.presentation.value.positioned)
+        assertNull(model.presentation.value.returnKey)
+        assertEquals(ViewerReturnReceipt("return", ViewerReturnOutcome.PLACED), model.returnState.value?.receipt)
+    }
+
+    @Test
+    fun `a duplicate viewer return id is ignored before and after placement`() {
+        val favorites = FakeFavorites()
+        val model = FavoritesViewModel(favorites, SavedStateHandle())
+        val position = TimelinePosition(30, 30, key(30))
+        val request = ViewerReturnRequest("once", MediaCollection(MediaCollectionMembership.Favorites), position)
+        model.returnFromViewer(request)
+        val restarted = model.presentation.value
+        val reads = favorites.pagedFrom.size
+
+        model.returnFromViewer(request)
+        assertEquals(restarted, model.presentation.value)
+        assertEquals(reads, favorites.pagedFrom.size)
+
+        model.placed(restarted.generation, returnedShown = true)
+        val placed = model.presentation.value
+        model.returnFromViewer(request)
+        assertEquals(placed, model.presentation.value)
+        assertEquals(reads, favorites.pagedFrom.size)
+        assertEquals(ViewerReturnReceipt("once", ViewerReturnOutcome.PLACED), model.returnState.value?.receipt)
+    }
+
+    @Test
+    fun `a return from another collection falls back without restarting the page`() {
+        val favorites = FakeFavorites()
+        val model = FavoritesViewModel(favorites, SavedStateHandle())
+        val before = model.presentation.value
+        val request = ViewerReturnRequest("elsewhere", MediaCollection(MediaCollectionMembership.Timeline),
+            TimelinePosition(30, 30, key(30)))
+
+        model.returnFromViewer(request)
+
+        assertEquals(before, model.presentation.value)
+        assertEquals(listOf(null), favorites.pagedFrom)
+        assertEquals(ViewerReturnReceipt("elsewhere", ViewerReturnOutcome.TERMINAL_FALLBACK), model.returnState.value?.receipt)
+    }
+
+    @Test
+    fun `a withdrawn viewer return is cancelled and the scroll anchor keeps being saved`() {
+        val saved = SavedStateHandle()
+        val favorites = FakeFavorites()
+        val model = FavoritesViewModel(favorites, saved)
+        val position = TimelinePosition(30, 30, key(30))
+        val request = ViewerReturnRequest("withdrawn", MediaCollection(MediaCollectionMembership.Favorites), position)
+        model.returnFromViewer(request)
+        val generation = model.presentation.value.generation
+
+        model.cancelReturn()
+        assertNull(model.returnState.value)
+        assertNull(model.presentation.value.returnKey)
+
+        model.placed(generation, returnedShown = false)
+        assertNull(model.returnState.value)
+        val anchor = TimelinePosition(20, 20, key(20))
+        model.updateAnchor(anchor, -16)
+        val restored = FavoritesViewModel(favorites, saved)
+        assertEquals(anchor, restored.presentation.value.anchor)
+        assertEquals(-16, restored.presentation.value.pixelOffset)
     }
 
     private fun key(id: Long) = requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull())

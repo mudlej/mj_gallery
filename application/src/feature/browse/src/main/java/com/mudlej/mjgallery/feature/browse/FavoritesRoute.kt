@@ -84,7 +84,9 @@ fun FavoritesRoute(
             model.opened(tile)
             open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Favorites), tile))
         } })
-    LaunchedEffect(viewerReturn) { viewerReturn?.let(model::returnFromViewer) }
+    LaunchedEffect(viewerReturn) {
+        if (viewerReturn == null) model.cancelReturn() else model.returnFromViewer(viewerReturn)
+    }
     LaunchedEffect(returnState?.receipt) { returnState?.receipt?.let(onViewerReturnPlaced) }
     val glowKey = viewerReturnGlowKey(returnState)
     val favorite = rememberSelectionFavorite(hiltViewModelFactory, selected, onFavorite, selection::clear)
@@ -103,7 +105,7 @@ fun FavoritesRoute(
         modifier = modifier.semantics { testTagsAsResourceId = true }.testTag("favorites-page"),
         header = {
             if (selected.active) MediaSelectionBar(selected, selection::clear, selection::retry, onShare, onTrash, onTransfer,
-                onHide, onDetails, onLock, favorite = favorite)
+                onHide, onDetails, onLock, favorite = favorite, unfavoriteFirst = true)
             else MjTopAppBar(title, collapsed = headerScroll::collapsed, navigation = {
                 MjTopAppBarIconButton(MjIconGlyph.BACK, stringResource(R.string.browse_hidden_back), onBack,
                     Modifier.testTag("favorites-back"))
@@ -118,7 +120,7 @@ fun FavoritesRoute(
                     count == 0 -> MjEmptyState(stringResource(R.string.browse_favorites_empty_title),
                         stringResource(R.string.browse_favorites_empty_message), below.testTag("favorites-empty"))
                     failed -> MjErrorState(stringResource(R.string.browse_favorites_unavailable), model::retry, below)
-                    count == null -> MjLoadingState(stringResource(com.mudlej.mjgallery.design.R.string.design_loading_title), below)
+                    count == null -> MjLoadingState(stringResource(com.mudlej.mjgallery.design.R.string.design_loading_title), below, title = null)
                     else -> FavoritesGrid(presentation, items, preview, { profile ->
                         preferences.mediaGridDensity(MediaGridSurface.ALBUM_CONTENT, profile) }, glowKey,
                         if (selected.active) 4f else clearance, headerScroll, model::placed, model::updateAnchor, bodyModifier)

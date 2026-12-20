@@ -153,4 +153,24 @@ class VideoPositionsTest {
         next.choose(VideoResumePolicy.REMEMBER)
         assertEquals(0, next.start(VideoResumePolicy.REMEMBER, key(1), 60_000))
     }
+
+    @Test fun `a story playback does not change what the viewer resumes`() {
+        val shared = positions()
+        shared.choose(VideoResumePolicy.UNTIL_EXIT)
+        shared.record(VideoResumePolicy.UNTIL_EXIT, key(1), 12_000)
+        shared.choose(VideoResumePolicy.DISABLED)
+        assertEquals(0, shared.start(VideoResumePolicy.DISABLED, key(1), 60_000))
+        shared.record(VideoResumePolicy.DISABLED, key(1), 30_000)
+        assertEquals(12_000, shared.start(VideoResumePolicy.UNTIL_EXIT, key(1), 60_000))
+
+        val remembered = positions()
+        remembered.choose(VideoResumePolicy.REMEMBER)
+        remembered.record(VideoResumePolicy.REMEMBER, key(2), 15_000)
+        val story = positions()
+        story.choose(VideoResumePolicy.DISABLED)
+        story.record(VideoResumePolicy.DISABLED, key(2), 30_000)
+        val viewer = positions()
+        viewer.choose(VideoResumePolicy.REMEMBER)
+        assertEquals(15_000, viewer.start(VideoResumePolicy.REMEMBER, key(2), 60_000))
+    }
 }

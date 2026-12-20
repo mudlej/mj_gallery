@@ -42,6 +42,7 @@ import com.mudlej.mjgallery.design.MjDetail
 import com.mudlej.mjgallery.design.MjDetailsSection
 import com.mudlej.mjgallery.design.MjDetailsSheet
 import com.mudlej.mjgallery.design.ltrIsolated
+import com.mudlej.mjgallery.design.withoutBidiControls
 import com.mudlej.mjgallery.domain.media.HdrFormat
 import com.mudlej.mjgallery.domain.media.ImageOrientation
 import com.mudlej.mjgallery.domain.media.LocationDetails
@@ -86,10 +87,10 @@ private fun MediaDetailsSections(details: MediaDetails, primaryVolume: Boolean, 
     val bidi = BidiFormatter.getInstance(locale)
     val file = details.file
     MjDetailsSection(stringResource(R.string.browse_details_section_file), icon = Icons.AutoMirrored.Rounded.InsertDriveFile, rows = listOf(
-        MjDetail(stringResource(R.string.browse_details_name), bidi.unicodeWrap(file.name)),
+        MjDetail(stringResource(R.string.browse_details_name), bidi.unicodeWrap(withoutBidiControls(file.name))),
         MjDetail(stringResource(R.string.browse_details_folder), file.relativePath?.let(::folderText), ltr = true),
         MjDetail(stringResource(R.string.browse_details_storage), if (primaryVolume) stringResource(R.string.browse_details_storage_internal)
-            else file.volume?.let(bidi::unicodeWrap)),
+            else file.volume?.let { bidi.unicodeWrap(withoutBidiControls(it)) }),
         MjDetail(stringResource(R.string.browse_details_type), file.mimeType, ltr = true),
         MjDetail(stringResource(R.string.browse_details_size), file.size?.let {
             stringResource(R.string.browse_details_size_value, Formatter.formatFileSize(context, it),
@@ -121,7 +122,8 @@ private fun MediaDetailsSections(details: MediaDetails, primaryVolume: Boolean, 
             MjDetail(stringResource(R.string.browse_details_hdr), video.hdr?.let(::hdrName), ltr = true),
             MjDetail(stringResource(R.string.browse_details_color), video.colorStandard, ltr = true),
             MjDetail(stringResource(R.string.browse_details_audio), video.audioCodecs?.let {
-                if (it.isEmpty()) stringResource(R.string.browse_details_audio_none) else bidi.unicodeWrap(it.joinToString(", "))
+                if (it.isEmpty()) stringResource(R.string.browse_details_audio_none)
+                else bidi.unicodeWrap(withoutBidiControls(it.joinToString(", ")))
             }),
             MjDetail(stringResource(R.string.browse_details_audio_tracks), video.audioTracks?.takeIf { it > 1 }?.let(integers::format)),
         ))
@@ -137,8 +139,9 @@ private fun MediaDetailsSections(details: MediaDetails, primaryVolume: Boolean, 
     ))
     details.camera?.let { camera ->
         MjDetailsSection(stringResource(R.string.browse_details_section_camera), icon = Icons.Rounded.PhotoCamera, rows = listOf(
-            MjDetail(stringResource(R.string.browse_details_device), cameraName(camera.make, camera.model)?.let(bidi::unicodeWrap)),
-            MjDetail(stringResource(R.string.browse_details_lens), camera.lens?.let(bidi::unicodeWrap)),
+            MjDetail(stringResource(R.string.browse_details_device),
+                cameraName(camera.make, camera.model)?.let { bidi.unicodeWrap(withoutBidiControls(it)) }),
+            MjDetail(stringResource(R.string.browse_details_lens), camera.lens?.let { bidi.unicodeWrap(withoutBidiControls(it)) }),
             MjDetail(stringResource(R.string.browse_details_aperture), camera.fNumber?.let {
                 stringResource(R.string.browse_details_aperture_value, apertureText(it, locale)) }),
             MjDetail(stringResource(R.string.browse_details_exposure), camera.exposureSeconds?.let {

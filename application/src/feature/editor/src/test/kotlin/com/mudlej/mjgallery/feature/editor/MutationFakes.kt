@@ -28,6 +28,8 @@ internal class FakeMutations : MutationCoordinator {
     var acceptFailure: MutationFailure? = null
     var claim: Either<MutationFailure, Boolean> = true.right()
     var trashes = true
+    var deliveredStatus: MutationItemStatus? = null
+    var deliveredReason: MutationReason? = null
     val prepared = mutableListOf<List<MediaKey>>()
     val delivered = mutableListOf<Boolean>()
     val launchFailures = mutableListOf<OperationId>()
@@ -63,7 +65,8 @@ internal class FakeMutations : MutationCoordinator {
 
     override fun deliverConsentResult(id: OperationId, batchId: Int, launchToken: String, approved: Boolean) {
         delivered += approved
-        finish(if (approved && trashes) MutationItemStatus.CHANGED else MutationItemStatus.UNCHANGED)
+        val status = deliveredStatus ?: if (approved && trashes) MutationItemStatus.CHANGED else MutationItemStatus.UNCHANGED
+        finish(status, deliveredReason ?: if (status == MutationItemStatus.CHANGED) MutationReason.NONE else MutationReason.CANCELLED)
     }
 
     override fun deliverLaunchFailure(id: OperationId, batchId: Int, launchToken: String) {
@@ -83,11 +86,11 @@ internal class FakeMutations : MutationCoordinator {
     override suspend fun acknowledge(id: OperationId) { acknowledged += id }
     override suspend fun recover() { recovered++ }
 
-    fun finish(status: MutationItemStatus) {
+    fun finish(status: MutationItemStatus, reason: MutationReason = if (status == MutationItemStatus.CHANGED) MutationReason.NONE else MutationReason.CANCELLED) {
         val key = operation.value?.items?.single()?.key ?: return
-        operation.value = state(if (status == MutationItemStatus.UNRESOLVED) MutationPhase.UNRESOLVED else MutationPhase.COMPLETE, status, key)
+        operation.value = state(if (status == MutationItemStatus.UNRESOLVED) MutationPhase.UNRESOLVED else MutationPhase.COMPLETE, status, key, reason)
     }
 
-    private fun state(phase: MutationPhase, status: MutationItemStatus, key: MediaKey) = MutationOperation(trashId, MutationAction.TRASH, phase,
-        listOf(MutationItemResult(key, "IMG.jpg", status, if (status == MutationItemStatus.CHANGED) MutationReason.NONE else MutationReason.CANCELLED)))
+    private fun state(phase: MutationPhase, status: MutationItemStatus, key: MediaKey, reason: MutationReason = MutationReason.CANCELLED) =
+        MutationOperation(trashId, MutationAction.TRASH, phase, listOf(MutationItemResult(key, "IMG.jpg", status, reason)))
 }

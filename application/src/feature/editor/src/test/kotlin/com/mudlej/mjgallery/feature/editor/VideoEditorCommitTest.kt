@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.editor
 
+import androidx.lifecycle.SavedStateHandle
 import arrow.core.left
 import com.mudlej.mjgallery.library.EditCommit
 import com.mudlej.mjgallery.library.EditCommitFailure
@@ -43,7 +44,7 @@ class VideoEditorCommitTest {
 
     private fun idle() = dispatcher.scheduler.advanceUntilIdle()
 
-    private fun edited() = models.video(engine, coordinator).apply {
+    private fun edited(saved: SavedStateHandle = SavedStateHandle()) = models.video(engine, coordinator, saved).apply {
         open(item)
         idle()
         setStart(2_000)
@@ -81,8 +82,7 @@ class VideoEditorCommitTest {
         assertEquals(VideoEdit(0, 10_000, muted = true), engine.warningRequests.single().video)
         assertEquals(EditorCommitStage.Choosing, converted.state.value.commit)
         assertFalse(converted.state.value.preparingSave)
-        assertEquals(setOf(EditWarning.FORMAT_CONVERSION, EditWarning.HDR_NOT_KEPT, EditWarning.LOCATION_NOT_READABLE),
-            converted.state.value.warnings)
+        assertEquals(setOf(EditWarning.FORMAT_CONVERSION, EditWarning.HDR_NOT_KEPT), converted.state.value.warnings)
         assertTrue(engine.exports.isEmpty() && coordinator.consents.isEmpty())
     }
 
@@ -239,6 +239,7 @@ class VideoEditorCommitTest {
     }
 
     @Test fun `after allowing location access the open sheet asks for the warnings again`() {
+        engine.source = videoSource(warnings = setOf(EditWarning.LOCATION_NOT_READABLE))
         engine.warningsResult = arrow.core.Either.Right(setOf(EditWarning.LOCATION_NOT_READABLE))
         val model = edited()
         model.choosing()
@@ -249,6 +250,26 @@ class VideoEditorCommitTest {
         assertTrue(model.state.value.warnings.isEmpty())
         assertEquals(EditorCommitStage.Choosing, model.state.value.commit)
         assertEquals(2, engine.warningRequests.size)
+    }
+
+    @Test fun `a restored consent approved before the video session opens waits and then replaces`() {
+        val saved = SavedStateHandle()
+        val first = edited(saved)
+        first.choosing()
+        first.chooseReplace()
+        idle()
+        assertSame(SENDER, first.takeConsent())
+        val restored = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) })
+        val second = models.video(engine, coordinator, restored)
+        assertEquals(EditorCommitStage.ConsentPending, second.state.value.commit)
+        second.consentResult(true)
+        assertEquals(EditorCommitStage.Exporting(EditCommitMode.REPLACE), second.state.value.commit)
+        idle()
+        assertTrue(coordinator.requests.isEmpty())
+        second.open(item)
+        idle()
+        assertEquals(EditCommitMode.REPLACE, coordinator.requests.single().mode)
+        assertEquals(VideoEdit(2_000, 10_000), engine.exports.single().video)
     }
 
     @Test fun `close asks before discarding a changed video`() {

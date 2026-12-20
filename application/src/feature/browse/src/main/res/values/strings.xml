@@ -55,6 +55,8 @@
     <string name="browse_timeline_preview_unavailable">Preview unavailable</string>
     <string name="browse_timeline_video_description">%1$s, video</string>
     <string name="browse_timeline_gif_description">%1$s, GIF</string>
+    <string name="browse_media_photo">photo</string>
+    <string name="browse_media_detail">%1$s, %2$s</string>
     <string name="browse_timeline_item_position">%1$s, item %2$d of %3$d</string>
     <string name="browse_returned_item_description">Returned from viewer, %1$s</string>
     <string name="browse_last_viewed">Last viewed</string>
@@ -81,7 +83,7 @@
     <string name="browse_albums_empty_message">No accessible photos or videos are inside a physical album.</string>
     <string name="browse_albums_unavailable">The current albums could not be verified. No stale collection is shown.</string>
     <string name="browse_albums_page_unavailable">Albums could not be loaded. No unverified collection is shown.</string>
-    <string name="browse_album_description">%1$s, %2$s, %3$s</string>
+    <string name="browse_album_description">Album %1$s, %2$s, %3$s</string>
     <string name="browse_album_title_description">%1$s, %2$s</string>
     <string name="browse_folders_supporting">Browse by where files are stored</string>
     <plurals name="browse_albums_count">

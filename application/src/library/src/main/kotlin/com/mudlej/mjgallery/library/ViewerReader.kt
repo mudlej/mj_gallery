@@ -48,16 +48,16 @@ class RoomViewerReader internal constructor(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observeTrash(collection: MediaCollection, anchor: com.mudlej.mjgallery.domain.media.TrashPosition) =
         database.invalidationTracker.createFlow("trash_item", "trash_state", "access_state", "volume_checkpoint")
-            .mapLatest {
+            .mapLatest { mapped {
                 val membership = collection.membership as MediaCollectionMembership.Trash
                 RoomTrashReader(database).window(membership.query, membership.order, collection.direction, anchor)
-            }
+            } }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observe(collection: MediaCollection, anchor: TimelinePosition) =
         if (collection.membership is MediaCollectionMembership.Pinned) observePinned(collection, anchor, emptyList())
         else database.invalidationTracker.createFlow("media_item", "hidden_item", "hidden_album", "access_state", "volume_checkpoint")
-            .mapLatest {
+            .mapLatest { mapped {
                 when (val membership = collection.membership) {
                     is MediaCollectionMembership.Hidden -> hidden(anchor, membership)
                     MediaCollectionMembership.Locked -> readLocked(database, lock()).map { listWindow(it, anchor, revision()) }
@@ -67,12 +67,12 @@ class RoomViewerReader internal constructor(
                     }
                     else -> read(collection, anchor)
                 }
-            }
+            } }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observePinned(collection: MediaCollection, anchor: TimelinePosition, fallbacks: List<TimelinePosition>) =
         database.invalidationTracker.createFlow("media_item", "hidden_item", "hidden_album", "media_pin", "access_state", "volume_checkpoint")
-            .mapLatest {
+            .mapLatest { mapped {
                 val membership = collection.membership as MediaCollectionMembership.Pinned
                 val timeline = database.timelineDao()
                 val read = hiddenRead {
@@ -86,7 +86,10 @@ class RoomViewerReader internal constructor(
                     is Either.Left -> read.value.left()
                     is Either.Right -> read.value ?: TimelineReaderFailure.NOT_READY.left()
                 }
-            }
+            } }
+
+    private inline fun mapped(read: () -> Either<TimelineReaderFailure, ViewerWindow>): Either<TimelineReaderFailure, ViewerWindow> =
+        try { read() } catch (failure: SQLiteException) { (failure.toTimelineReaderFailure() ?: throw failure).left() }
 
     private suspend fun revision() = database.timelineDao().presentationSnapshot()?.presentationRevision ?: 0L
 

@@ -25,10 +25,10 @@ import com.mudlej.mjgallery.media.ViewerFrame
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.channels.Channel
@@ -38,7 +38,8 @@ import kotlinx.coroutines.withContext
 
 enum class ViewerMessage { HIDE_FAILED, UNHIDE_FAILED, HIDE_TIP, HIDE_TIP_WITH_OPT_OUT }
 
-data class ViewerPage(val media: MediaTile, val available: Boolean = true)
+enum class ViewerPageAvailability { AVAILABLE, WAITING, REMOVED, UNAVAILABLE }
+data class ViewerPage(val media: MediaTile, val availability: ViewerPageAvailability = ViewerPageAvailability.AVAILABLE)
 data class ViewerState(
     val request: MediaViewingRequest? = null,
     val pages: List<ViewerPage> = emptyList(),
@@ -82,13 +83,22 @@ class ViewerViewModel internal constructor(
         private set
     private val mutableSettings = MutableStateFlow(ViewerSettings())
     val settings = mutableSettings.asStateFlow()
+    private var preferencesReady = false
+    private val settingsKnown = CompletableDeferred<Unit>()
+    private val playback = ViewerPlaybackSession(videoFactory, gifFactory, { preferencesReady }) { mutableSettings.value }
     private val settingsLoaded = preferences?.let { store ->
         viewModelScope.launch {
-            val loaded = withTimeoutOrNull(SETTINGS_WAIT_MS) { store.state.firstOrNull { it !is PreferenceLoadState.Loading } }
-            if (loaded is PreferenceLoadState.Ready) mutableSettings.value = loaded.preferences.viewerSettings()
+            store.state.collect { loaded ->
+                if (loaded is PreferenceLoadState.Ready) {
+                    mutableSettings.value = loaded.preferences.viewerSettings()
+                    preferencesReady = true
+                    playback.settingsChanged()
+                }
+                if (loaded !is PreferenceLoadState.Loading) settingsKnown.complete(Unit)
+            }
         }
+        viewModelScope.launch { withTimeoutOrNull(SETTINGS_WAIT_MS) { settingsKnown.await() } }
     }
-    private val playback = ViewerPlaybackSession(videoFactory, gifFactory) { mutableSettings.value }
     private val still = ViewerStillAdmission(images, viewModelScope)
     val stillState = still.state
     private var viewport: Pair<Int, Int>? = null
@@ -125,7 +135,8 @@ class ViewerViewModel internal constructor(
         val state = state.value
         val item = state.request?.item ?: return false
         return item.key.kind == MediaKind.VIDEO || state.failed || still.state.value.failed ||
-            state.pages.any { it.media.key == item.key && !it.available } ||
+            state.pages.any { it.media.key == item.key && it.availability == ViewerPageAvailability.UNAVAILABLE } ||
+            state.pages.any { it.media.key == item.key && it.availability == ViewerPageAvailability.REMOVED } ||
             state.confirmed && still.state.value.ready && still.state.value.frame?.matches(item) == true
     }
 
@@ -139,7 +150,8 @@ class ViewerViewModel internal constructor(
         if (closed || state.value.request != null) return
         val restored = saved.get<Bundle>("viewer.request")?.viewerRequest()
         val request = restored ?: initial
-        mutableState.value = ViewerState(request, listOf(ViewerPage(request.item, available = !unavailable)))
+        mutableState.value = ViewerState(request, listOf(ViewerPage(request.item,
+            if (unavailable) ViewerPageAvailability.UNAVAILABLE else ViewerPageAvailability.AVAILABLE)))
         observe(request)
     }
 
@@ -156,9 +168,9 @@ class ViewerViewModel internal constructor(
         saved["viewer.unavailable"] = false
         val request = checkNotNull(state.request).copy(item = source)
         playback.select(null)
-        beginStill(source, presented, alreadyPresented = page?.available == true)
+        beginStill(source, presented, alreadyPresented = page?.availability == ViewerPageAvailability.AVAILABLE)
         val pages = if (page == null) {
-            val candidates = state.pages + ViewerPage(source, false)
+            val candidates = state.pages + ViewerPage(source, ViewerPageAvailability.WAITING)
             if (request.collection.membership is com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash) {
                 val order = com.mudlej.mjgallery.domain.media.trashPositionComparator(
                     (request.collection.membership as com.mudlej.mjgallery.domain.media.MediaCollectionMembership.Trash).order,
@@ -189,7 +201,10 @@ class ViewerViewModel internal constructor(
         retention.forget(request.item.key)
         still.invalidateAuthority()
         playback.select(null)
-        mutableState.value = state.value.copy(resolvingRemoval = true, confirmed = false, failed = false)
+        mutableState.value = state.value.copy(resolvingRemoval = true, confirmed = false, failed = false,
+            pages = state.value.pages.map {
+                if (it.media.key == request.item.key) ViewerPage(it.media, ViewerPageAvailability.REMOVED) else it
+            })
         observe(request)
     }
 
@@ -206,7 +221,7 @@ class ViewerViewModel internal constructor(
         saved["viewer.unavailable"] = false
         still.invalidateAuthority()
         playback.select(null)
-        val pages = current.pages.map { if (it.media.key == original) ViewerPage(item, false) else it }
+        val pages = current.pages.map { if (it.media.key == original) ViewerPage(item, ViewerPageAvailability.WAITING) else it }
         mutableState.value = current.copy(request = request.copy(item = item), pages = pages, failed = false, confirmed = false,
             resolvingRemoval = false)
         beginStill(item)
@@ -326,6 +341,18 @@ class ViewerViewModel internal constructor(
                     selected.generationModified != request.item.generationModified || selected.size != request.item.size) return@collect
                 when (result) {
                     is Either.Left -> {
+                        if (advanceAfterRemoval) {
+                            mutableState.value = state.value.copy(failed = false, confirmed = false, resolvingRemoval = true,
+                                pages = state.value.pages.map {
+                                    if (it.media.key == request.item.key) ViewerPage(it.media, ViewerPageAvailability.REMOVED) else it
+                                })
+                            return@collect
+                        }
+                        if (unavailable) {
+                            mutableState.value = state.value.copy(failed = false,
+                                pages = listOf(ViewerPage(request.item, ViewerPageAvailability.UNAVAILABLE)))
+                            return@collect
+                        }
                         if (!state.value.failed) {
                             anchors = state.value.pages
                             anchorsFirst = state.value.firstOrdinal
@@ -333,7 +360,7 @@ class ViewerViewModel internal constructor(
                         still.invalidateAuthority()
                         playback.select(null)
                         mutableState.value = state.value.copy(failed = true,
-                            pages = listOf(ViewerPage(request.item, false)), confirmed = false, resolvingRemoval = false)
+                            pages = listOf(ViewerPage(request.item)), confirmed = false, resolvingRemoval = false)
                     }
                     is Either.Right -> {
                         val failed = state.value.failed
@@ -365,7 +392,8 @@ class ViewerViewModel internal constructor(
                         val current = if (unavailable) request.item else checkNotNull(window.current)
                         val updated = request.copy(item = current)
                         val pages = window.before.map { ViewerPage(it) } +
-                            ViewerPage(current, !unavailable) + window.after.map { ViewerPage(it) }
+                            ViewerPage(current, if (unavailable) ViewerPageAvailability.UNAVAILABLE else ViewerPageAvailability.AVAILABLE) +
+                            window.after.map { ViewerPage(it) }
                         playback.select(current.takeUnless { unavailable })
                         mutableState.value = ViewerState(updated, pages,
                             window.ordinal - window.before.size, window.count + if (window.current == null) 1 else 0,

@@ -47,7 +47,8 @@ class FavoritesScaleTest {
             assertEquals(BACKFILLED + TOGGLED - touched.count { it in backfilled } * 2,
                 count(database, "SELECT COUNT(*) FROM media_item WHERE isFavorite = 1"))
 
-            val reader = RoomFavorites(database, context)
+            val reader = RoomFavorites(database, context, IGNORED_DIAGNOSTICS,
+                FavoriteStore { keys, _ -> keys.map { StoredFavorite(it.volumeName, it.kind, it.mediaStoreId, 0, 0) } })
             val shown = count(database, "SELECT COUNT(*) FROM media_item WHERE isFavorite = 1")
             val countMillis = median { assertEquals(shown, reader.observeCount().first()) }
             val newestMillis = median { assertEquals(4, reader.observeNewest(4).first().size) }

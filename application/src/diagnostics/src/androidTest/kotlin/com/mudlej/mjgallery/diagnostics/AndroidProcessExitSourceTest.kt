@@ -49,7 +49,7 @@ class AndroidProcessExitSourceTest {
         val info = exitInfo(reason = ApplicationExitInfo.REASON_ANR)
         val withFrames = singleExit(info) {
             ByteArrayInputStream(
-                "at com.mudlej.mjgallery.viewer.Viewer.open(Viewer.kt:42)\n".toByteArray(),
+                "\"main\" prio=5 tid=1 Runnable\n  at com.mudlej.mjgallery.viewer.Viewer.open(Viewer.kt:42)\n".toByteArray(),
             )
         }
         val absent = singleExit(info) { null }
@@ -64,7 +64,7 @@ class AndroidProcessExitSourceTest {
         val replay = exits(
             source(info) {
                 ByteArrayInputStream(
-                    "at com.mudlej.mjgallery.viewer.Viewer.open(Viewer.kt:42)\n".toByteArray(),
+                    "\"main\" prio=5 tid=1 Runnable\n  at com.mudlej.mjgallery.viewer.Viewer.open(Viewer.kt:42)\n".toByteArray(),
                 )
             },
             seen = setOf(absent.fingerprint),
@@ -83,31 +83,6 @@ class AndroidProcessExitSourceTest {
 
         assertTrue(acquisitionFailed.recognizedFrames.isEmpty())
         assertEquals(absent.fingerprint, acquisitionFailed.fingerprint)
-    }
-
-    @SdkSuppress(minSdkVersion = 36)
-    @Test
-    fun nativeFingerprintDoesNotDependOnTombstonePresenceOrReadSuccess() = runBlocking {
-        val info = exitInfo(reason = ApplicationExitInfo.REASON_CRASH_NATIVE)
-        val present = singleExit(info) { ByteArrayInputStream(byteArrayOf(0x08, 0x01)) }
-        val absent = singleExit(info) { null }
-        val readFailed = singleExit(info) { ThrowingInputStream() }
-
-        assertEquals(present.fingerprint, absent.fingerprint)
-        assertEquals(present.fingerprint, readFailed.fingerprint)
-    }
-
-    @SdkSuppress(minSdkVersion = 36)
-    @Test
-    fun malformedNativeTombstoneIsBoundedAndDoesNotAffectFingerprint() = runBlocking {
-        val info = exitInfo(reason = ApplicationExitInfo.REASON_CRASH_NATIVE)
-        val malformed = EndlessMalformedInputStream()
-        val withMalformedEvidence = singleExit(info) { malformed }
-        val absent = singleExit(info) { null }
-
-        assertEquals(64 * 1024, malformed.bytesRead)
-        assertTrue(malformed.closed)
-        assertEquals(absent.fingerprint, withMalformedEvidence.fingerprint)
     }
 
     @SdkSuppress(minSdkVersion = 36)
@@ -233,28 +208,6 @@ class AndroidProcessExitSourceTest {
 
     private class ThrowingInputStream : InputStream() {
         override fun read(): Int = throw IOException("evidence read failed")
-    }
-
-    private class EndlessMalformedInputStream : InputStream() {
-        var bytesRead: Int = 0
-            private set
-        var closed: Boolean = false
-            private set
-
-        override fun read(): Int {
-            bytesRead++
-            return 0xff
-        }
-
-        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-            buffer.fill(0xff.toByte(), offset, offset + length)
-            bytesRead += length
-            return length
-        }
-
-        override fun close() {
-            closed = true
-        }
     }
 
     private object FixedIdGenerator : DiagnosticIdGenerator {

@@ -38,6 +38,11 @@
     </plurals>
     <string name="browse_transfer_move_counts">%1$s، %2$s</string>
     <string name="browse_transfer_folder_name">اسم المجلد</string>
+    <string name="browse_transfer_folder_name_empty">أدخل اسمًا للمجلد</string>
+    <string name="browse_transfer_folder_name_spaces">أزل المسافات من البداية أو النهاية</string>
+    <string name="browse_transfer_folder_name_dots">لا تبدأ الاسم أو تنتهِ بنقطة</string>
+    <string name="browse_transfer_folder_name_too_long">استخدم اسم مجلد أقصر</string>
+    <string name="browse_transfer_folder_name_characters">استخدم اسمًا بلا / \\ : * ? &quot; &lt; &gt; | أو أحرف تحكم</string>
     <string name="browse_transfer_create">إنشاء</string>
     <string name="browse_transfer_progress">اكتمل %1$s من %2$s</string>
     <string name="browse_transfer_paused">توقّف النقل مؤقتًا. تابع عندما تكون مستعدًا.</string>

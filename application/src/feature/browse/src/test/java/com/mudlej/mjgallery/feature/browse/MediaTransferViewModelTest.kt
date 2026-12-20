@@ -11,6 +11,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
@@ -60,9 +62,35 @@ class MediaTransferViewModelTest {
         assertEquals(listOf("operation" to "token"), coordinator.abandoned)
     }
 
+    @Test fun `a retry that finds the transfer running busy leaves no error`() = runBlocking {
+        val coordinator = Coordinator().apply {
+            operation.value = operation.value!!.copy(phase = TransferPhase.RUNNING)
+            retryResult = TransferFailure.BUSY
+        }
+        val model = MediaTransferViewModel(coordinator, SavedStateHandle())
+        model.transfer.first { it != null }
+        model.retry()
+        assertNull(model.error.value)
+    }
+
+    @Test fun `a busy error left before progress resumes clears when the transfer runs`() = runBlocking {
+        val coordinator = Coordinator().apply {
+            operation.value = operation.value!!.copy(phase = TransferPhase.PAUSED)
+            retryResult = TransferFailure.BUSY
+        }
+        val model = MediaTransferViewModel(coordinator, SavedStateHandle())
+        model.transfer.first { it != null }
+        model.retry()
+        assertEquals(TransferFailure.BUSY, model.error.value)
+        coordinator.operation.value = coordinator.operation.value!!.copy(phase = TransferPhase.RUNNING)
+        model.transfer.first { it?.running == true }
+        assertNull(model.error.value)
+    }
+
     private class Coordinator : MediaTransferCoordinator {
         val operation = MutableStateFlow<MediaTransfer?>(MediaTransfer("operation", TransferKind.MOVE,
             TransferPhase.CONSENT, FolderId("card", "Pictures/"), null, emptyList(), false))
+        var retryResult: TransferFailure? = null
         val abandoned = mutableListOf<Pair<String, String>>()
         val results = mutableListOf<Triple<String, String, Boolean>>()
         var cleanupActive = false
@@ -78,7 +106,8 @@ class MediaTransferViewModelTest {
         override suspend fun submit(id: String, destination: FolderId): Nothing = error("Unexpected submit")
         override suspend fun cancel(id: String) = Unit
         override suspend fun dismiss(id: String) = Unit
-        override suspend fun retry(id: String, availableOnly: Boolean): Nothing = error("Unexpected retry")
+        override suspend fun retry(id: String, availableOnly: Boolean): Either<TransferFailure, Unit> =
+            retryResult?.let { Either.Left(it) } ?: error("Unexpected retry")
         override suspend fun claimConsent(id: String): Either<TransferFailure, TransferConsent?> {
             val unsafe = sun.misc.Unsafe::class.java.getDeclaredField("theUnsafe").let { it.isAccessible = true; it.get(null) as sun.misc.Unsafe }
             val sender = unsafe.allocateInstance(IntentSender::class.java) as IntentSender

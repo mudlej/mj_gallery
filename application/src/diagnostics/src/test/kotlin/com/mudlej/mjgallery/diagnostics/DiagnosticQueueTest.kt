@@ -76,6 +76,27 @@ class DiagnosticQueueTest {
         }
     }
 
+    @Test
+    fun `clear resets unreported and lifetime drop totals`() {
+        val queue = DiagnosticQueue(capacity = 1)
+        queue.offer(record(EncodedSeverity.INFO, 1))
+        queue.offer(record(EncodedSeverity.INFO, 2))
+        assertEquals(SeverityCounts(info = 1), queue.snapshot().lifetimeDrops)
+        assertEquals(SeverityCounts(info = 1), queue.snapshot().unreportedDrops)
+
+        val clear = queue.clearUnderStoreMutex()
+
+        assertEquals(SeverityCounts(info = 1), clear.discarded)
+        assertEquals(SeverityCounts(), clear.lifetimeDrops)
+        assertEquals(0, queue.snapshot().size)
+        assertEquals(SeverityCounts(), queue.snapshot().lifetimeDrops)
+        assertEquals(SeverityCounts(), queue.snapshot().unreportedDrops)
+
+        queue.offer(record(EncodedSeverity.WARNING, 3))
+        queue.offer(record(EncodedSeverity.WARNING, 4))
+        assertEquals(SeverityCounts(warning = 1), queue.snapshot().lifetimeDrops)
+    }
+
     private fun record(severity: EncodedSeverity, wall: Long) = EncodedDiagnosticRecord.event(
         severity = severity,
         code = EncodedEventCode.OWNER_LIFECYCLE,

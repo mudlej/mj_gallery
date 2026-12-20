@@ -1,9 +1,6 @@
 package com.mudlej.mjgallery.library
 
 import android.database.sqlite.SQLiteException
-import android.database.sqlite.SQLiteDiskIOException
-import android.database.sqlite.SQLiteFullException
-import android.database.sqlite.SQLiteCantOpenDatabaseException
 import com.mudlej.mjgallery.diagnostics.*
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -270,7 +267,7 @@ internal class RoomMediaTransferCoordinator @Inject constructor(
                 throw cancelled
             } catch (failure: SQLiteException) {
                 completedRead = false
-                if (!knownStorageFailure(failure)) throw failure
+                if (!failure.isKnownStorageFailure()) throw failure
                 recordStorageFailure()
                 withContext(NonCancellable) { pause(id) }
             } finally {
@@ -411,14 +408,14 @@ internal class RoomMediaTransferCoordinator @Inject constructor(
 
     private suspend inline fun <T> request(crossinline action: suspend () -> Either<TransferFailure, T>): Either<TransferFailure, T> = withContext(io) {
         try { action() } catch (failure: SQLiteException) {
-            if (!knownStorageFailure(failure)) throw failure
+            if (!failure.isKnownStorageFailure()) throw failure
             recordStorageFailure()
             Either.Left(TransferFailure.UNAVAILABLE)
         }
     }
     private suspend inline fun effect(crossinline action: suspend () -> Unit): Unit = withContext(io) {
         try { action() } catch (failure: SQLiteException) {
-            if (!knownStorageFailure(failure)) throw failure
+            if (!failure.isKnownStorageFailure()) throw failure
             recordStorageFailure()
         }
     }
@@ -432,8 +429,6 @@ internal class RoomMediaTransferCoordinator @Inject constructor(
         diagnostics.record(DiagnosticEvent.OperationTransition(com.mudlej.mjgallery.domain.diagnostics.OperationId.create(id).getOrNull()!!,
             phase, transition))
     }
-    private fun knownStorageFailure(failure: SQLiteException) = failure is SQLiteDiskIOException ||
-        failure is SQLiteFullException || failure is SQLiteCantOpenDatabaseException
 }
 
 private fun MutationSource.transferItem(id: String, ordinal: Int) = TransferItemEntity(

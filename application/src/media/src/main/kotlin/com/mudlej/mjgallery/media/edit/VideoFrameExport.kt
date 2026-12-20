@@ -176,7 +176,7 @@ internal class VideoFrameExport(private val context: Context, private val zone: 
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private companion object {
+    internal companion object {
         const val STAGING = "video-frame-staging"
         const val JPEG = "image/jpeg"
         const val EXTENSION = "jpg"

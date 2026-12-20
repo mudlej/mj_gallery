@@ -1,19 +1,19 @@
 package com.mudlej.mjgallery.preferences
 
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferencesSerializer
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import arrow.core.Either
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
-import com.mudlej.mjgallery.domain.navigation.SettingsPageRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.AlbumRouteDescriptor
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.TimelineDirection
-import com.mudlej.mjgallery.domain.navigation.SettingTarget
 import com.mudlej.mjgallery.domain.navigation.DiagnosticsRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.FolderRouteDescriptor
 import com.mudlej.mjgallery.domain.navigation.RootDestination
@@ -28,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
@@ -57,15 +58,8 @@ class DataStorePreferenceStoreTest {
     }
 
     @Test
-    fun `production factory runs appearance then navigation migrations before decode`() = runBlocking {
-        assertEquals(
-            listOf(
-                AppearancePreferenceMigration,
-                SettingsNavigationMigration,
-                MediaSurfacePreferenceMigration,
-            ),
-            PREFERENCE_MIGRATIONS,
-        )
+    fun `production factory runs appearance migration before decode`() = runBlocking {
+        assertEquals(listOf(AppearancePreferenceMigration), PREFERENCE_MIGRATIONS)
         val file = preferencesFile("migrations")
         seed(
             file,
@@ -73,43 +67,38 @@ class DataStorePreferenceStoreTest {
                 stringPreferencesKey("palette") to "PINNED",
                 longPreferencesKey("pinned_palette_seed") to 0xff006874L,
                 stringPreferencesKey("effect") to "LEGACY",
-                stringPreferencesKey("secondary_routes") to
-                    """[{"type":"settings"},{"type":"settings_category","category":"APPEARANCE","target":"EXPANDED_GRID"}]""",
             ),
         )
 
         val preferences = ready(createStore(file))
 
         assertEquals(AppPalette.OCEAN, preferences.palette)
-        assertEquals(
-            listOf(
-                SettingsRouteDescriptor,
-                SettingsPageRouteDescriptor(SettingTarget.EXPANDED_GRID),
-            ),
-            preferences.secondaryRoutes,
-        )
     }
 
     @Test
     fun `malformed active density and layout values fall back to their defaults`() = runBlocking {
-        listOf(
-            "timeline_grid_compact_columns" to "SIX",
-            "timeline_grid_expanded_columns" to "UNKNOWN",
-            "album_content_grid_columns" to "UNKNOWN",
-            "album_content_grid_wide_columns" to "UNKNOWN",
-            "albums_grid_wide_columns" to "UNKNOWN",
-            "folder_media_grid_columns" to "UNKNOWN",
-            "folder_media_grid_wide_columns" to "UNKNOWN",
-            "albums_layout" to "UNKNOWN",
-            "folders_layout" to "UNKNOWN",
-            "timeline_sort_direction" to "UNKNOWN",
-            "album_content_sort_direction" to "UNKNOWN",
-        ).forEachIndexed { index, (key, value) ->
+        listOf<Triple<String, String, (AppPreferences) -> Any?>>(
+            Triple("timeline_grid_compact_columns", "SIX") { it.compactTimelineGridColumns },
+            Triple("timeline_grid_expanded_columns", "UNKNOWN") { it.expandedTimelineGridColumns },
+            Triple("album_content_grid_columns", "UNKNOWN") { it.albumContentGridDensity },
+            Triple("album_content_grid_wide_columns", "UNKNOWN") { it.expandedAlbumContentGridDensity },
+            Triple("albums_grid_columns", "UNKNOWN") { it.albumsGridDensity },
+            Triple("albums_grid_wide_columns", "UNKNOWN") { it.expandedAlbumsGridDensity },
+            Triple("folder_media_grid_columns", "UNKNOWN") { it.folderMediaGridDensity },
+            Triple("folder_media_grid_wide_columns", "UNKNOWN") { it.expandedFolderMediaGridDensity },
+            Triple("albums_layout", "UNKNOWN") { it.albumsLayout },
+            Triple("folders_layout", "UNKNOWN") { it.foldersLayout },
+            Triple("share_choice", "UNKNOWN") { it.shareChoice },
+            Triple("timeline_sort_direction", "UNKNOWN") { it.timelineSortDirection },
+            Triple("album_content_sort_direction", "UNKNOWN") { it.albumContentSortDirection },
+        ).forEachIndexed { index, (key, value, read) ->
             val file = preferencesFile("malformed-$index")
             seed(file, mutablePreferencesOf(stringPreferencesKey(key) to value))
             val loaded = createStore(file).state.first { it !is PreferenceLoadState.Loading }
 
             assertTrue(loaded is PreferenceLoadState.Ready)
+            loaded as PreferenceLoadState.Ready
+            assertEquals(read(AppPreferences()), read(loaded.preferences))
             restartScope()
         }
     }
@@ -276,106 +265,6 @@ class DataStorePreferenceStoreTest {
     }
 
     @Test
-    fun `album content migration prefers explicit compact then expanded and removes obsolete profile keys`() = runBlocking {
-        val combinations = listOf(
-            Triple("FOUR", "NINE", MediaGridDensity.FOUR),
-            Triple(null, "NINE", MediaGridDensity.NINE),
-            Triple(null, null, MediaGridDensity.AUTOMATIC),
-        )
-        combinations.forEachIndexed { index, (compact, expanded, expected) ->
-            val file = preferencesFile("album-density-migration-$index")
-            val source = mutablePreferencesOf(
-                stringPreferencesKey("albums_grid_compact_columns") to "THREE",
-                stringPreferencesKey("albums_grid_expanded_columns") to "SEVEN",
-            ).apply {
-                compact?.let { this[stringPreferencesKey("album_content_grid_compact_columns")] = it }
-                expanded?.let { this[stringPreferencesKey("album_content_grid_expanded_columns")] = it }
-            }
-            seed(file, source)
-
-            val preferences = ready(createStore(file))
-
-            assertEquals(expected, preferences.albumContentGridDensity)
-            val names = read(file).asMap().keys.mapTo(mutableSetOf()) { it.name }
-            assertTrue("album_content_grid_columns" in names)
-            assertTrue("albums_grid_compact_columns" !in names)
-            assertTrue("albums_grid_expanded_columns" !in names)
-            assertTrue("album_content_grid_compact_columns" !in names)
-            assertTrue("album_content_grid_expanded_columns" !in names)
-            restartScope()
-        }
-    }
-
-    @Test
-    fun `corrupt preferred legacy album density migrates to automatic`() = runBlocking {
-        val cases = listOf(
-            "UNKNOWN" to "NINE",
-            "SIX" to null,
-            null to "UNKNOWN",
-        )
-        cases.forEachIndexed { index, (compact, expanded) ->
-            val file = preferencesFile("corrupt-album-density-$index")
-            val source = mutablePreferencesOf().apply {
-                compact?.let { this[stringPreferencesKey("album_content_grid_compact_columns")] = it }
-                expanded?.let { this[stringPreferencesKey("album_content_grid_expanded_columns")] = it }
-            }
-            seed(file, source)
-
-            val loaded = createStore(file).state.first { it !is PreferenceLoadState.Loading }
-
-            assertTrue(loaded is PreferenceLoadState.Ready)
-            assertEquals(MediaGridDensity.AUTOMATIC, (loaded as PreferenceLoadState.Ready).preferences.albumContentGridDensity)
-            restartScope()
-        }
-    }
-
-    @Test
-    fun `obsolete album settings targets migrate to the nearest valid appearance destination`() = runBlocking {
-        val cases = listOf(
-            "COMPACT_ALBUMS_GRID" to SettingsPageRouteDescriptor(),
-            "EXPANDED_ALBUMS_GRID" to SettingsPageRouteDescriptor(),
-            "COMPACT_ALBUM_CONTENT_GRID" to SettingsPageRouteDescriptor(SettingTarget.ALBUM_CONTENT_GRID),
-            "EXPANDED_ALBUM_CONTENT_GRID" to SettingsPageRouteDescriptor(SettingTarget.ALBUM_CONTENT_GRID),
-        )
-        cases.forEachIndexed { index, (legacyTarget, expected) ->
-            val file = preferencesFile("obsolete-appearance-target-$index")
-            seed(
-                file,
-                mutablePreferencesOf(
-                    stringPreferencesKey("secondary_routes") to
-                        """[{"type":"settings"},{"type":"appearance","target":"$legacyTarget"}]""",
-                ),
-            )
-
-            val preferences = ready(createStore(file))
-
-            assertEquals(listOf(SettingsRouteDescriptor, expected), preferences.secondaryRoutes)
-            assertTrue(legacyTarget !in requireNotNull(read(file)[stringPreferencesKey("secondary_routes")]))
-            restartScope()
-        }
-    }
-
-    @Test
-    fun `obsolete album targets migrate while upgrading the older settings category route`() = runBlocking {
-        val cases = listOf(
-            "COMPACT_ALBUMS_GRID" to SettingsPageRouteDescriptor(),
-            "EXPANDED_ALBUM_CONTENT_GRID" to SettingsPageRouteDescriptor(SettingTarget.ALBUM_CONTENT_GRID),
-        )
-        cases.forEachIndexed { index, (legacyTarget, expected) ->
-            val file = preferencesFile("obsolete-settings-category-target-$index")
-            seed(file, mutablePreferencesOf(
-                stringPreferencesKey("secondary_routes") to
-                    """[{"type":"settings"},{"type":"settings_category","category":"APPEARANCE","target":"$legacyTarget"}]""",
-            ))
-
-            val preferences = ready(createStore(file))
-
-            assertEquals(listOf(SettingsRouteDescriptor, expected), preferences.secondaryRoutes)
-            restartScope()
-        }
-    }
-
-    @Test
     fun `exact album route persists only beneath Albums`() = runBlocking {
         val file = preferencesFile("album-route")
         val store = createStore(file)
@@ -495,6 +384,87 @@ class DataStorePreferenceStoreTest {
     }
 
     @Test
+    fun `valid grid write updates every field in one atomic edit`() = runBlocking {
+        val data = CountingDataStore(createPreferenceDataStore(storeScope) { preferencesFile("grid-atomic") })
+        val store = DataStorePreferenceStore(data, Dispatchers.IO, nextDiagnosticId)
+
+        val result = store.updateGrid(
+            GridSetting(
+                surface = MediaGridSurface.ALBUMS,
+                compact = 3,
+                expanded = 7,
+                layout = CollectionLayout.LIST,
+            ),
+        )
+
+        assertTrue(result is Either.Right)
+        assertEquals(1, data.updates)
+        val preferences = ready(store)
+        assertEquals(MediaGridDensity.THREE, preferences.mediaGridDensity(MediaGridSurface.ALBUMS, TimelineGridProfile.COMPACT))
+        assertEquals(MediaGridDensity.SEVEN, preferences.mediaGridDensity(MediaGridSurface.ALBUMS, TimelineGridProfile.EXPANDED))
+        assertEquals(CollectionLayout.LIST, preferences.albumsLayout)
+    }
+
+    @Test
+    fun `invalid grid write is rejected without writing`() = runBlocking {
+        val data = CountingDataStore(createPreferenceDataStore(storeScope) { preferencesFile("grid-invalid") })
+        val store = DataStorePreferenceStore(data, Dispatchers.IO, nextDiagnosticId)
+
+        val rejected = store.updateGrid(
+            GridSetting(surface = null, compact = 6, expanded = 8, layout = CollectionLayout.LIST),
+        )
+
+        assertTrue(rejected is Either.Left)
+        assertEquals(PreferenceFailureCode.WRITE_REJECTED, (rejected as Either.Left).value.code)
+        assertEquals(0, data.updates)
+        assertEquals(TimelineGridColumnChoice.AUTOMATIC, ready(store).expandedTimelineGridColumns)
+        assertEquals(CollectionLayout.GRID, ready(store).albumsLayout)
+    }
+
+    @Test
+    fun `toggle writes its key through the real store`() = runBlocking {
+        val file = preferencesFile("toggle")
+        val store = createStore(file)
+
+        assertTrue(store.updateToggle(AppToggle.MEDIA_BADGES, false) is Either.Right)
+        assertEquals(false, ready(store).isOn(AppToggle.MEDIA_BADGES))
+        assertEquals(false, read(file)[booleanPreferencesKey(AppToggle.MEDIA_BADGES.key)])
+    }
+
+    @Test
+    fun `choice writes the selected option through the real store`() = runBlocking {
+        val file = preferencesFile("choice")
+        val store = createStore(file)
+
+        assertTrue(store.updateChoice(AppChoice.SEEK_STEP, SeekStep.S15) is Either.Right)
+        assertEquals(SeekStep.S15, ready(store).seekStep)
+        assertEquals("S15", read(file)[stringPreferencesKey(AppChoice.SEEK_STEP.key)])
+    }
+
+    @Test
+    fun `navigation animations write through the real store`() = runBlocking {
+        val file = preferencesFile("navigation-animations")
+        val store = createStore(file)
+
+        assertTrue(store.updateNavigationAnimations(false) is Either.Right)
+        assertEquals(false, ready(store).navigationAnimations)
+        assertEquals(false, read(file)[booleanPreferencesKey("navigation_animations")])
+    }
+
+    @Test
+    fun `double tap zoom writes both steps and zoom through the real store`() = runBlocking {
+        val file = preferencesFile("double-tap-zoom")
+        val store = createStore(file)
+
+        assertTrue(store.updateDoubleTapZoom(steps = false, zoom = DoubleTapZoom.X4) is Either.Right)
+        val preferences = ready(store)
+        assertEquals(false, preferences.isOn(AppToggle.DOUBLE_TAP_STEPS))
+        assertEquals(DoubleTapZoom.X4, preferences.doubleTapZoom)
+        assertEquals(false, read(file)[booleanPreferencesKey(AppToggle.DOUBLE_TAP_STEPS.key)])
+        assertEquals("X4", read(file)[stringPreferencesKey(AppChoice.DOUBLE_TAP_ZOOM.key)])
+    }
+
+    @Test
     fun `storage io failures remain typed for reads and writes`() = runBlocking {
         val store = DataStorePreferenceStore(
             dataStore = FailingDataStore(IOException("unavailable")),
@@ -595,5 +565,19 @@ class DataStorePreferenceStoreTest {
         override suspend fun updateData(
             transform: suspend (t: Preferences) -> Preferences,
         ): Preferences = throw failure
+    }
+
+    private class CountingDataStore(
+        private val delegate: DataStore<Preferences>,
+    ) : DataStore<Preferences> {
+        var updates = 0
+        override val data: Flow<Preferences> get() = delegate.data
+
+        override suspend fun updateData(
+            transform: suspend (t: Preferences) -> Preferences,
+        ): Preferences {
+            updates++
+            return delegate.updateData(transform)
+        }
     }
 }

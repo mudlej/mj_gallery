@@ -90,7 +90,7 @@
     <string name="settings_include_events">سجلات الأخطاء والتحذيرات بعد إزالة التفاصيل الشخصية</string>
     <string name="settings_include_exit">سبب إغلاق التطبيق إذا تعطّل</string>
     <string name="settings_include_operations">خطوات الإجراءات غير المكتملة، مثل نقل انقطع</string>
-    <string name="settings_include_device">طراز الجهاز وإصدار أندرويد وإصدار التطبيق</string>
+    <string name="settings_include_device">الشركة المصنّعة للجهاز وطرازه، وإصدار أندرويد، وإصدار التطبيق ونوع البناء، وأنواع المعالجات (ABIs)</string>
     <string name="settings_include_review">هذه القائمة بما يتضمنه التقرير وما لا يتضمنه</string>
     <string name="settings_exclude_media_bytes">صورك وفيديوهاتك</string>
     <string name="settings_exclude_previews">الصور المصغرة والمعاينات</string>
@@ -149,7 +149,7 @@
     <string name="settings_keywords_language">لغة محلية إقليمية العربية الإنجليزية النظام</string>
     <string name="settings_keywords_theme">سمة فاتح داكن النظام المظهر</string>
     <string name="settings_keywords_palette">لون ألوان لوحة المظهر ديناميكية بنفسجي أزرق</string>
-    <string name="settings_keywords_grid">شبكة أعمدة تكبير قرص صور مصغرة مطوي مفتوح هاتف جهاز لوحي مخطط زمني ألبومات وسائط</string>
+    <string name="settings_keywords_grid">شبكة أعمدة تكبير قرص صور مصغرة مطوي مفتوح هاتف جهاز لوحي مخطط زمني زمنيا ألبومات وسائط</string>
     <string name="settings_keywords_diagnostics">حل المشكلات مشكلة خطأ تعطل تقرير سجل تشخيصات تصدير مساعدة دعم</string>
     <string name="settings_keywords_about">حول إصدار تراخيص ترخيص مصادر مفتوحة بنية خصوصية شفرة مصدرية موقع بريد تواصل خطأ بلاغ</string>
     <plurals name="settings_columns">
@@ -183,7 +183,7 @@
     <string name="settings_about_section_developer">المطوّر</string>
     <string name="settings_about_privacy">الخصوصية</string>
     <string name="settings_about_privacy_summary">كل شيء يبقى على هذا الجهاز</string>
-    <string name="settings_about_privacy_text">يعمل معرض مدلج على هذا الجهاز فقط. ليس لديه إذن الإنترنت، فلا يستطيع إرسال صورك أو فيديوهاتك أو أي شيء آخر إلى أي مكان. لا إعلانات ولا حسابات ولا تتبّع.\n\nالأذونات\n• الصور والفيديوهات: لعرض مكتبتك وتنظيمها.\n• إدارة الوسائط: لنقل العناصر ووضعها في المهملات وحذفها دون أن يسألك أندرويد في كل مرة.\n• موقع الوسائط: لعرض مكان التقاط الصورة ولإزالة الموقع عند المشاركة دون بيانات وصفية.\n• المقاييس الحيوية: لفتح الوسائط المخفية ببصمة الإصبع أو الوجه.\n\nإذا حدث خطأ، يحتفظ التطبيق بسجل أخطاء صغير على هذا الجهاز. لا يحتوي السجل على صور أو أسماء ملفات أو مواقع، ولا يغادر الجهاز إلا إذا شاركته بنفسك من «حل المشكلات».</string>
+    <string name="settings_about_privacy_text">يعمل معرض مدلج على هذا الجهاز فقط. ليس لديه إذن الإنترنت، فلا يستطيع إرسال صورك أو فيديوهاتك أو أي شيء آخر إلى أي مكان. لا إعلانات ولا حسابات ولا تتبّع.\n\nالأذونات\n• الصور والفيديوهات: لعرض مكتبتك وتنظيمها.\n• إدارة الوسائط: لنقل العناصر ووضعها في المهملات وحذفها دون أن يسألك أندرويد في كل مرة.\n• موقع الوسائط: لعرض مكان التقاط الصورة ولإزالة الموقع من الصور التي تُشارك دون بيانات وصفية. أما الفيديوهات فلا يُزال منها الموقع إلا عند تفعيل «إزالة البيانات الوصفية من الفيديوهات».\n• المقاييس الحيوية: للتأكد من أنك أنت ببصمة الإصبع أو الوجه.\n\nإذا حدث خطأ، يحتفظ التطبيق بسجل أخطاء صغير على هذا الجهاز. لا يحتوي السجل على صور أو أسماء ملفات أو مواقع، ولا يغادر الجهاز إلا إذا شاركته بنفسك من «حل المشكلات».</string>
     <string name="settings_about_license">الترخيص</string>
     <string name="settings_about_license_name">رخصة جنو العمومية، الإصدار 3.0</string>
     <string name="settings_about_source_code">الشفرة المصدرية</string>
@@ -239,11 +239,11 @@
     <string name="settings_video_resume_remember">التذكّر دائمًا</string>
     <string name="settings_seek_step">زرّا التخطي</string>
     <string name="settings_seek_step_summary">المدة التي يقفزها زرّا الرجوع والتقديم.</string>
-    <string name="settings_seconds_3">٣ ثوانٍ</string>
-    <string name="settings_seconds_5">٥ ثوانٍ</string>
-    <string name="settings_seconds_8">٨ ثوانٍ</string>
-    <string name="settings_seconds_10">١٠ ثوانٍ</string>
-    <string name="settings_seconds_15">١٥ ثانية</string>
+    <string name="settings_seconds_3">%1$d ثوانٍ</string>
+    <string name="settings_seconds_5">%1$d ثوانٍ</string>
+    <string name="settings_seconds_8">%1$d ثوانٍ</string>
+    <string name="settings_seconds_10">%1$d ثوانٍ</string>
+    <string name="settings_seconds_15">%1$d ثانية</string>
     <string name="settings_video_keep_screen_on">إبقاء الشاشة مضاءة</string>
     <string name="settings_video_keep_screen_on_summary">أثناء تشغيل الفيديو.</string>
     <string name="settings_double_tap_zoom">التكبير بالضغط المزدوج</string>
@@ -259,9 +259,9 @@
     <string name="settings_double_tap_reset">إعادة الضبط</string>
     <string name="settings_zoom_fill">ملء الشاشة</string>
     <string name="settings_zoom_fill_short">ملء</string>
-    <string name="settings_zoom_2">٢×</string>
-    <string name="settings_zoom_3">٣×</string>
-    <string name="settings_zoom_4">٤×</string>
+    <string name="settings_zoom_2">%1$d×</string>
+    <string name="settings_zoom_3">%1$d×</string>
+    <string name="settings_zoom_4">%1$d×</string>
     <string name="settings_animated_autoplay">تشغيل الصور المتحركة</string>
     <string name="settings_animated_autoplay_summary">تبدأ صور GIF و WebP المتحركة تلقائيًا. عند الإيقاف تنتظر الضغط.</string>
     <string name="settings_viewer_system_bars">إبقاء أشرطة النظام ظاهرة</string>
@@ -270,7 +270,7 @@
     <string name="settings_memory_photo_time_summary">المدة التي تعرض فيها الذكرى كل صورة.</string>
     <string name="settings_memory_videos_muted">بدء الفيديوهات بلا صوت</string>
     <string name="settings_memory_videos_muted_summary">تبدأ فيديوهات الذكرى بلا صوت.</string>
-    <string name="settings_keywords_browsing_extras">صفحة البدء الرئيسية فتح سحب تبويبات صفحات شارات فيديو تسمية آخر ما شوهد عودة ألبومات</string>
+    <string name="settings_keywords_browsing_extras">صفحة البدء الرئيسية فتح سحب تبويبات صفحات زمنيا شارات فيديو تسمية آخر ما شوهد عودة ألبومات</string>
     <string name="settings_keywords_video">فيديو تشغيل تلقائي صوت كتم متابعة موضع بداية تخطي تقديم ثوان شاشة</string>
     <string name="settings_keywords_viewer">العارض صورة تكبير ضغط مزدوج متحركة تشغيل تلقائي شريط الحالة أشرطة النظام ملء الشاشة</string>
     <string name="settings_keywords_memories">ذكريات ذكرى قصة عرض مدة ثوان صورة صوت كتم فيديو</string>
@@ -313,4 +313,5 @@
     <string name="settings_whats_new_menus_body">صار النسخ والنقل في صف واحد، ويذكر التثبيت أين تُثبَّت الصورة، وتنتهي قائمة العارض بالنقل إلى المهملات.</string>
     <string name="settings_whats_new_fixes_title">إصلاحات</string>
     <string name="settings_whats_new_fixes_body">يعرض المخطط الزمني مؤشر تحميل عند تحميل مكتبتك أول مرة، ولم تعد المجلدات تبقى على التحميل بعد تشغيل الشاشة من جديد.</string>
+    <string name="settings_diagnostic_store_unavailable">سجل الأخطاء غير متاح على هذا الجهاز.</string>
 </resources>

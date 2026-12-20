@@ -31,6 +31,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -48,9 +50,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjPlayPauseButton
 import com.mudlej.mjgallery.design.MjSeekBar
+import com.mudlej.mjgallery.design.MjSeekScrimTrackInactiveAlpha
 import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.design.MjTooltip
 
@@ -63,6 +67,9 @@ internal data class ViewerPlaybackControlsState(
     val failed: Boolean = false,
     val initialPlay: Boolean = false,
 )
+
+internal fun ViewerPlaybackControlsState.showsCenteredTarget(visible: Boolean): Boolean =
+    initialPlay || failed && !visible
 
 @Composable
 internal fun ViewerPlaybackControls(
@@ -79,51 +86,53 @@ internal fun ViewerPlaybackControls(
     val seekable = state.durationMs > 0 && !state.failed
     Box(modifier) {
         when {
-            visible && !state.initialPlay -> Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(CONTROLS_SCRIM)
-                    .windowInsetsPadding(insets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                    .padding(start = 16.dp, end = 16.dp, top = SCRIM_FADE, bottom = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val seekLabel = stringResource(R.string.viewer_seek)
-                val elapsed = DateUtils.formatElapsedTime((scrub ?: state.positionMs) / 1000)
-                val duration = DateUtils.formatElapsedTime(state.durationMs / 1000)
-                val time = stringResource(R.string.viewer_playback_time, elapsed, duration)
-                val timeStyle = MaterialTheme.typography.labelLarge.copy(
-                    fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text(elapsed, color = Color.White, style = timeStyle)
-                    MjSeekBar(
-                        positionMs = scrub ?: state.positionMs,
-                        durationMs = state.durationMs,
-                        onScrub = { scrub = it },
-                        onScrubFinished = { scrub?.let(onSeek); scrub = null },
-                        modifier = Modifier.weight(1f).semantics { contentDescription = seekLabel; stateDescription = time },
-                        playing = state.playing && !state.ended,
-                        enabled = seekable,
-                        inactive = Color.White.copy(alpha = 0.3f),
-                    )
-                    Text(duration, color = Color.White, style = timeStyle)
-                }
-                if (state.failed) PlaybackFailure()
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.weight(1f))
-                    ViewerControlButton(seekIcon(seekStepSeconds, forward = false),
-                        pluralStringResource(R.plurals.viewer_rewind, seekStepSeconds, seekStepSeconds),
-                        enabled = seekable) { onSeek(seekTarget(state.positionMs, seekStepSeconds, forward = false)) }
-                    PlaybackToggle(state, PLAY_SIZE, onTogglePlayback)
-                    ViewerControlButton(seekIcon(seekStepSeconds, forward = true),
-                        pluralStringResource(R.plurals.viewer_forward, seekStepSeconds, seekStepSeconds),
-                        enabled = seekable) { onSeek(seekTarget(state.positionMs, seekStepSeconds, forward = true)) }
-                    Box(Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
-                        contentAlignment = Alignment.CenterEnd) {
-                        trailingControl()
+            visible && !state.initialPlay -> CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Column(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(CONTROLS_SCRIM)
+                        .windowInsetsPadding(insets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                        .padding(start = 16.dp, end = 16.dp, top = SCRIM_FADE, bottom = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val seekLabel = stringResource(R.string.viewer_seek)
+                    val elapsed = DateUtils.formatElapsedTime((scrub ?: state.positionMs) / 1000)
+                    val duration = DateUtils.formatElapsedTime(state.durationMs / 1000)
+                    val time = stringResource(R.string.viewer_playback_time, elapsed, duration)
+                    val timeStyle = MaterialTheme.typography.labelLarge.copy(
+                        fontFeatureSettings = "tnum", textDirection = TextDirection.Ltr)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(elapsed, color = Color.White, style = timeStyle)
+                        MjSeekBar(
+                            positionMs = scrub ?: state.positionMs,
+                            durationMs = state.durationMs,
+                            onScrub = { scrub = it },
+                            onScrubFinished = { scrub?.let(onSeek); scrub = null },
+                            modifier = Modifier.weight(1f).semantics { contentDescription = seekLabel; stateDescription = time },
+                            playing = state.playing && !state.ended,
+                            enabled = seekable,
+                            inactive = Color.White.copy(alpha = MjSeekScrimTrackInactiveAlpha),
+                        )
+                        Text(duration, color = Color.White, style = timeStyle)
+                    }
+                    if (state.failed) PlaybackFailure()
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.weight(1f))
+                        ViewerControlButton(seekIcon(seekStepSeconds, forward = false),
+                            pluralStringResource(R.plurals.viewer_rewind, seekStepSeconds, seekStepSeconds),
+                            enabled = seekable) { onSeek(seekTarget(state.positionMs, seekStepSeconds, forward = false)) }
+                        PlaybackToggle(state, PLAY_SIZE, onTogglePlayback)
+                        ViewerControlButton(seekIcon(seekStepSeconds, forward = true),
+                            pluralStringResource(R.plurals.viewer_forward, seekStepSeconds, seekStepSeconds),
+                            enabled = seekable) { onSeek(seekTarget(state.positionMs, seekStepSeconds, forward = true)) }
+                        Box(Modifier.weight(1f).heightIn(min = MjSizes.minimumTouchTarget),
+                            contentAlignment = Alignment.CenterEnd) {
+                            trailingControl()
+                        }
                     }
                 }
             }
-            state.initialPlay -> Column(
+            state.showsCenteredTarget(visible) -> Column(
                 Modifier.align(Alignment.Center).windowInsetsPadding(insets).padding(horizontal = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

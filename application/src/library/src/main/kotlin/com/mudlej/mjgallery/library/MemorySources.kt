@@ -30,8 +30,8 @@ data class MemoryAlbumChoice(
 
 interface MemorySources {
     fun observeChoices(): Flow<Either<TimelineReaderFailure, List<MemoryAlbumChoice>>>
-    suspend fun setIncluded(album: AlbumId, included: Boolean)
-    suspend fun resetToDefault()
+    suspend fun setIncluded(album: AlbumId, included: Boolean): Either<TimelineReaderFailure, Unit>
+    suspend fun resetToDefault(): Either<TimelineReaderFailure, Unit>
 }
 
 @Singleton
@@ -82,12 +82,11 @@ class RoomMemorySources @Inject constructor(private val database: LibraryDatabas
         dao.clearCustomized()
     }
 
-    private suspend fun write(block: suspend () -> Unit) {
-        try {
-            database.withTransaction { block() }
-        } catch (failure: SQLiteException) {
-            failure.toTimelineReaderFailure() ?: throw failure
-        }
+    private suspend fun write(block: suspend () -> Unit): Either<TimelineReaderFailure, Unit> = try {
+        database.withTransaction { block() }
+        Unit.right()
+    } catch (failure: SQLiteException) {
+        (failure.toTimelineReaderFailure() ?: throw failure).left()
     }
 }
 

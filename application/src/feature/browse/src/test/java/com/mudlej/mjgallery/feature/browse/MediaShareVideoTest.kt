@@ -322,6 +322,7 @@ class MediaShareVideoTest {
         }
         override fun available(copies: List<PrivateShareCopy>) = true
         override suspend fun cleanup() = Unit
+        override suspend fun discard(copies: List<PrivateShareCopy>) = Unit
     }
 
     private class Validator : MediaShareValidator {

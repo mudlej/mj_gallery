@@ -1,4 +1,8 @@
 package com.mudlej.mjgallery.diagnostics
+import com.mudlej.mjgallery.domain.diagnostics.OperationId
+import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaKeyCodec
+import com.mudlej.mjgallery.domain.media.MediaKind
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -18,23 +22,48 @@ class DiagnosticExportWriterTest {
     fun `zip is deterministic bounded and declares exact privacy review`() {
         val exports = directory.resolve("diagnostic-exports").toFile()
         val writer = DiagnosticExportWriter(exports)
-        val line = EncodedDiagnosticRecord.event(
-            severity = EncodedSeverity.WARNING,
-            code = EncodedEventCode.RECOVERY_TRANSITION,
-            component = EncodedComponent.DIAGNOSTICS,
-            phase = EncodedPhase.UNRESOLVED,
-            buildId = SafeIdentifier.checked("build"),
-            sessionId = SafeIdentifier.checked("session"),
-            wallTimeMillis = 12,
-            monotonicTimeMillis = 9,
+        val metadata = DiagnosticMetadata(
+            epochBytes = ByteArray(DiagnosticMetadata.EPOCH_BYTES) { 1 },
+            hmacKey = ByteArray(DiagnosticMetadata.HMAC_KEY_BYTES) { 2 },
+            wallHighWaterMillis = 1,
+            exitFingerprints = emptyList(),
+        )
+        val event = DiagnosticEvent.OperationTransition(
+            operationId = OperationId.create("op_1").fold({ error("invalid fixture ID") }, { it }),
+            phase = DiagnosticOperationPhase.UNRESOLVED,
+            transition = DiagnosticOperationTransition.UNRESOLVED,
+            mediaKey = MediaKey.create("secret.jpg", MediaKind.IMAGE, 42)
+                .fold({ error("invalid fixture media key") }, { it }),
+        )
+        val line = StoredDiagnosticEncoder.encode(
+            StoredDiagnosticRecord(
+                buildId = DiagnosticBuildId.create("build").fold({ error("invalid fixture build") }, { it }),
+                wallTimeMillis = 12,
+                elapsedRealtimeMillis = 9,
+                event = event.sanitize(DiagnosticMediaTokenizer(metadata, MediaKeyCodec())),
+            ),
+            SafeIdentifier.checked("session"),
         ).ndjson
+        val processExitLine = "{\"schema\":1,\"code\":\"process_exit\",\"severity\":\"error\"," +
+            "\"component\":\"application\",\"phase\":\"stopped\",\"build\":\"build\",\"session\":\"session\"," +
+            "\"wall_ms\":11,\"exit_category\":\"crash\"," +
+            "\"exit_fingerprint\":\"BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU\"," +
+            "\"status\":1,\"importance\":\"foreground\"}"
+        assertEquals(
+            "{\"schema\":1,\"code\":\"operation_transition\",\"severity\":\"warning\"," +
+                "\"category\":\"operation\",\"build\":\"build\",\"session\":\"session\"," +
+                "\"wall_ms\":12,\"mono_ms\":9,\"operation_id\":\"op_1\"," +
+                "\"media_token_epoch\":72340172838076673,\"media_token\":\"xj8bN8JLoLKCCUWUEfQ1ng\"," +
+                "\"phase\":\"unresolved\",\"transition\":\"unresolved\"}",
+            line,
+        )
         val snapshot = DiagnosticStorageSnapshot(
-            bytes = line.length.toLong() + 1,
-            validRecords = 1,
-            severities = SeverityCounts(warning = 1),
-            oldestWallTimeMillis = 12,
+            bytes = 123,
+            validRecords = 2,
+            severities = SeverityCounts(warning = 1, error = 1),
+            oldestWallTimeMillis = 11,
             newestWallTimeMillis = 12,
-            validLines = listOf(line),
+            validLines = listOf(line, processExitLine),
         )
         val facts = DiagnosticExportFacts(
             SafeIdentifier.checked("version"),
@@ -52,25 +81,66 @@ class DiagnosticExportWriterTest {
         assertArrayEquals(firstBytes, second.file.readBytes())
         assertTrue(first.file.length() <= DiagnosticExportWriter.MAX_EXPORT_BYTES)
         ZipFile(first.file).use { zip ->
-            val actualEntries = zip.entries().asSequence().map { it.name }.toSet()
-            assertEquals(
-                DiagnosticExportReview.includedCategories.mapTo(mutableSetOf()) { it.zipEntryName },
-                actualEntries,
-            )
-
-            val review = zip.getInputStream(zip.getEntry("review.txt")).bufferedReader().readText()
-            val expectedReview = buildString {
-                appendLine("Included ZIP categories:")
-                DiagnosticExportReview.includedCategories.forEach { category ->
-                    appendLine("- ${category.name}: ${category.zipEntryName} — ${category.declaration}")
-                }
-                appendLine("Excluded sensitive categories:")
-                DiagnosticExportReview.excludedCategories.forEach { category ->
-                    appendLine("- ${category.name}: ${category.declaration}")
-                }
+            val entries = zip.entries().asSequence().associate { entry ->
+                entry.name to zip.getInputStream(entry).bufferedReader().use { it.readText() }
             }
-            assertEquals(expectedReview, review)
-            assertFalse("secret.jpg" in review)
+            assertEquals(
+                setOf(
+                    "manifest.txt",
+                    "events.ndjson",
+                    "process-exits.ndjson",
+                    "unresolved.ndjson",
+                    "facts.json",
+                    "review.txt",
+                ),
+                entries.keys,
+            )
+            assertEquals(
+                "MJ Gallery local diagnostic export\n" +
+                    "schema: 1\n" +
+                    "authority: non-authoritative observability only\n" +
+                    "records: 2\n" +
+                    "retained-bytes: 123\n" +
+                    "oldest-wall-ms: 11\n" +
+                    "newest-wall-ms: 12\n" +
+                    "See review.txt before sharing.\n",
+                entries["manifest.txt"],
+            )
+            assertEquals("$line\n$processExitLine\n", entries["events.ndjson"])
+            assertEquals("$processExitLine\n", entries["process-exits.ndjson"])
+            assertEquals("$line\n", entries["unresolved.ndjson"])
+            assertEquals(
+                "{\"schema\":1,\"app_version\":\"version\",\"build_type\":\"release\",\"android_sdk\":36," +
+                    "\"manufacturer\":\"google\",\"model\":\"pixel\",\"abis\":[\"arm64-v8a\"]}",
+                entries["facts.json"],
+            )
+            val expectedReview = listOf(
+                "Included ZIP categories:",
+                "- MANIFEST: manifest.txt — human-readable export manifest",
+                "- STRUCTURED_EVENTS: events.ndjson — structured redacted diagnostic events",
+                "- SANITIZED_PROCESS_EXIT_EVIDENCE: process-exits.ndjson — sanitized process-exit evidence",
+                "- UNRESOLVED_OPERATION_PHASES: unresolved.ndjson — unresolved operation phases",
+                "- ALLOWLISTED_APP_BUILD_DEVICE_FACTS: facts.json — allowlisted app, build, and device facts",
+                "- EXPORT_REVIEW_DECLARATION: review.txt — included and excluded category declaration",
+                "Excluded sensitive categories:",
+                "- MEDIA_BYTES: media bytes",
+                "- THUMBNAILS_AND_PREVIEWS: thumbnails and previews",
+                "- FILENAMES: filenames",
+                "- FILE_PATHS: file paths",
+                "- CONTENT_URIS: content URIs",
+                "- CAPTIONS: captions",
+                "- SEARCH_TEXT: search text",
+                "- USER_ENTERED_TEXT: user-entered text",
+                "- MEDIA_METADATA_VALUES: media metadata values",
+                "- EXCEPTION_MESSAGES: exception messages",
+                "- CLIPBOARD_CONTENT: clipboard content",
+                "- SHARE_TARGETS: share targets",
+                "- RAW_SYSTEM_TRACES: raw system traces",
+                "- RAW_MEDIA_KEYS: raw MediaKey material",
+                "- RAW_HMAC_KEY_MATERIAL: raw HMAC key material",
+            ).joinToString("\n", postfix = "\n")
+            assertEquals(expectedReview, entries["review.txt"])
+            entries.values.forEach { assertFalse("secret.jpg" in it) }
         }
     }
 
@@ -90,7 +160,7 @@ class DiagnosticExportWriterTest {
     }
 
     @Test
-    fun `cleanup and clear propagate deletion failure and revoke zip grants`() {
+    fun `cleanup ignores deletion failure while clear stays strict and revokes zip grants`() {
         val exports = directory.resolve("diagnostic-exports").toFile().apply { mkdirs() }
         val export = exports.resolve("diagnostic-stuck.zip").apply {
             writeText("stuck")
@@ -103,9 +173,7 @@ class DiagnosticExportWriterTest {
             deleteFile = { false },
         )
 
-        assertThrows(IOException::class.java) {
-            writer.cleanup(DiagnosticExportWriter.EXPORT_LIFETIME_MILLIS + 2)
-        }
+        writer.cleanup(DiagnosticExportWriter.EXPORT_LIFETIME_MILLIS + 2)
         assertTrue(export.exists())
         assertTrue(export in revoked)
         assertThrows(IOException::class.java) { writer.clearAll() }

@@ -160,16 +160,23 @@ internal class LatestNavigationCoordinator(
     }
 }
 
+private fun List<NavKey>.navigationRequest(): NavigationRequest =
+    NavigationRequest(map { key ->
+        key as? AppNavKey ?: error("The restored Navigation stack contained a foreign key")
+    })
+
+internal fun sameSavedNavigation(first: List<NavKey>, second: List<NavKey>): Boolean {
+    val restored = first.navigationRequest()
+    val expected = second.navigationRequest()
+    return restored.selectedRoot == expected.selectedRoot && restored.savedRoutes == expected.savedRoutes
+}
+
 internal fun reconcileRestoredNavigation(
     backStack: List<NavKey>,
     coldStart: AppPreferences,
 ): NavigationRequest? {
-    val restored = NavigationRequest(backStack.map { key ->
-        key as? AppNavKey ?: error("The restored Navigation stack contained a foreign key")
-    })
-    val expected = NavigationRequest(
-        listOf(RootKey(coldStart.selectedRoot)) +
-            coldStart.secondaryRoutes.map { it.toAppNavKey() },
-    )
-    return restored.takeUnless(expected::equals)
+    val restored = backStack.navigationRequest()
+    return restored.takeUnless {
+        it.selectedRoot == coldStart.selectedRoot && it.savedRoutes == coldStart.secondaryRoutes
+    }
 }

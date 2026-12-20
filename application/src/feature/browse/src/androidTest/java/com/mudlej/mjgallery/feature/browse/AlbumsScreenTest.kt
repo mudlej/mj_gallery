@@ -112,6 +112,35 @@ class AlbumsScreenTest {
     }
 
     @Test
+    fun albumCardAnnouncesRoleNameAndLocalizedVolumeLabel() {
+        val identity = AlbumCatalogIdentity(1, 3)
+        val album = AlbumId("external_primary", "Pictures/Trips/")
+        val catalogItem = AlbumCatalogItem(AlbumSummary(album, 2, 2_000, false, tile(1, 2_000)), 0, 3)
+        compose.setContent {
+            val items = remember {
+                flowOf(PagingData.from(listOf(AlbumCatalogPagingItem(identity, catalogItem))))
+            }.collectAsLazyPagingItems()
+            MjGalleryTheme {
+                AlbumsScreen(
+                    state = AlbumsScreenState.Content(FULL, 1, identity, AlbumLandingAnchor(album, 0, 0, identity), false),
+                    items = items,
+                    pagingIdentity = identity,
+                    preview = EMPTY_PREVIEW,
+                    onOpenAlbum = {},
+                    onOpenSettings = {},
+                    onRequestAccess = {},
+                    onRetry = {},
+                    onAnchorChanged = {},
+                    layoutRegions = emptyList(),
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Album Trips,", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Internal / Pictures/Trips", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("external_primary", substring = true).assertDoesNotExist()
+    }
+
+    @Test
     fun longPressOffersDetailsAndHideAlbum() {
         val hidden = mutableListOf<Triple<AlbumId, String, Int>>()
         val details = mutableListOf<AlbumId>()

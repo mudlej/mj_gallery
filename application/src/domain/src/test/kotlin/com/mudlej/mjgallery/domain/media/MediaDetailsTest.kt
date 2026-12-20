@@ -31,6 +31,24 @@ class MediaDetailsTest {
             tile.details(MediaStoreDetails(dateTakenMillis = now - 1_000L), null, now).dates.taken)
     }
 
+    @Test fun `a placeholder or future exif date is absent and falls back`() {
+        val now = 1_750_000_000_000L
+        val placeholder = TakenTime.Recorded(LocalDateTime.of(2002, 12, 8, 12, 0, 0), null)
+        val future = TakenTime.Recorded(LocalDateTime.of(2026, 1, 1, 0, 0, 0), null)
+        val store = MediaStoreDetails(dateTakenMillis = now - 1_000L)
+        val fallback = tile.details(store, null, now).dates.taken
+        assertEquals(fallback, tile.details(store, ProbedMetadata(recorded = placeholder), now).dates.taken)
+        assertEquals(fallback, tile.details(store, ProbedMetadata(recorded = future), now).dates.taken)
+        assertNull(tile.details(null, ProbedMetadata(recorded = placeholder), now).dates.taken)
+        assertNull(tile.details(null, ProbedMetadata(recorded = future), now).dates.taken)
+    }
+
+    @Test fun `absurd second values are absent rather than overflowing`() {
+        assertNull(tile.copy(dateAdded = Long.MAX_VALUE).tileDetails().dates.addedMillis)
+        assertNull(tile.details(MediaStoreDetails(dateModifiedSeconds = Long.MAX_VALUE), null).dates.modifiedMillis)
+        assertEquals(1_700_000L, tile.details(MediaStoreDetails(dateModifiedSeconds = 1_700), null).dates.modifiedMillis)
+    }
+
     @Test fun `store facts fill file section and absent probe keeps tile facts`() {
         val details = tile.details(MediaStoreDetails("DCIM/Camera/", "Internal storage", null, 1_700, 90), null)
         assertEquals("DCIM/Camera/", details.file.relativePath)

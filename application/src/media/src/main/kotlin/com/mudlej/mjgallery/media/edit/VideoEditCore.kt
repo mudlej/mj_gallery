@@ -42,7 +42,6 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.coroutines.resume
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -194,6 +193,9 @@ internal class VideoEditCore(private val context: Context, private val fastStart
                 try {
                     transformer = transformer(probed, plan, encoders, thread.looper, listener, policy)
                         .also { it.start(composition(probed, plan), file.path) }
+                } catch (_: OutOfMemoryError) {
+                    finished = true
+                    outcome.complete(Outcome.Failed(EditError(EditFailure.NO_MEMORY)))
                 } catch (failure: RuntimeException) {
                     finished = true
                     outcome.complete(Outcome.Failed(EditError(EditFailure.ENCODE_FAILED)))
@@ -327,7 +329,7 @@ internal class VideoEditCore(private val context: Context, private val fastStart
     }
 
     private suspend fun <T> Handler.call(block: () -> T): T = suspendCancellableCoroutine { continuation ->
-        if (!post { continuation.resume(block()) }) continuation.cancel()
+        if (!post { continuation.resumeWith(runCatching { block() }) }) continuation.cancel()
     }
 
     private fun sha256(file: File): String {
@@ -363,7 +365,7 @@ internal class VideoEditCore(private val context: Context, private val fastStart
         refusal.error.left()
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "VideoEditCore"
         const val BITRATE_TOLERANCE = 1_000
         const val STAGING = "video-edit-staging"

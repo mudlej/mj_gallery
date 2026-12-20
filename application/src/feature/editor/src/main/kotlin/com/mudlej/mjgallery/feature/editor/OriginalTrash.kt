@@ -11,6 +11,8 @@ import com.mudlej.mjgallery.library.EditCommitMode
 import com.mudlej.mjgallery.library.MutationAction
 import com.mudlej.mjgallery.library.MutationCoordinator
 import com.mudlej.mjgallery.library.MutationItemStatus
+import com.mudlej.mjgallery.library.MutationPhase
+import com.mudlej.mjgallery.library.MutationReason
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -122,14 +124,23 @@ internal class OriginalTrash(
         val source = original()?.key
         saved.remove<String>(TRASH)
         if (operation != null) mutations.acknowledge(id)
-        if (operation != null && operation.items.any { it.key == source && it.status == MutationItemStatus.CHANGED }) {
-            clear()
-            exit(EditorResult(EditCommitMode.CONVERT, converted, originalRemoved = true))
-        } else kept(converted, canTrash = true)
+        val item = operation?.items?.let { items -> items.firstOrNull { it.key == source } ?: items.singleOrNull() }
+        when {
+            operation == null -> kept(converted, canTrash = true)
+            item?.status == MutationItemStatus.CHANGED -> {
+                clear()
+                exit(EditorResult(EditCommitMode.CONVERT, converted, originalRemoved = true))
+            }
+            item?.status == MutationItemStatus.UNRESOLVED || operation.phase == MutationPhase.UNRESOLVED ->
+                kept(converted, canTrash = false, KeptNotice.UNRESOLVED)
+            item?.reason == MutationReason.SOURCE_CHANGED || item?.reason == MutationReason.ITEM_MISSING ->
+                kept(converted, canTrash = false, KeptNotice.CHANGED)
+            else -> kept(converted, canTrash = true)
+        }
     }
 
-    private fun kept(converted: MediaKey, canTrash: Boolean) =
-        stage(EditorCommitStage.Kept(EditorResult(EditCommitMode.CONVERT, converted), canTrash))
+    private fun kept(converted: MediaKey, canTrash: Boolean, notice: KeptNotice = if (canTrash) KeptNotice.NOT_MOVED else KeptNotice.CHANGED) =
+        stage(EditorCommitStage.Kept(EditorResult(EditCommitMode.CONVERT, converted), canTrash, notice))
 
     private fun converted(): MediaKey? = saved.get<ByteArray>(RESULT)?.let { codec.decode(it).getOrNull() }
 

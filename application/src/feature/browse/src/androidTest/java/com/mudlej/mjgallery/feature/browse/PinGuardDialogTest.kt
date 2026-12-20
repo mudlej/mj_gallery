@@ -117,6 +117,7 @@ class PinGuardDialogTest {
         override suspend fun hasShortcut(folder: FolderId) = shortcut
         override suspend fun folderPinned(folder: FolderId) = false
         override suspend fun albumPinned(album: AlbumId) = false
+        override suspend fun manualAlbumPinned(album: AlbumId) = false
         override suspend fun removeAllPins(keys: Collection<MediaKey>): Int { writes.addAll(keys); return keys.size }
         override suspend fun removeDirectoryPins(album: AlbumId) { writes += album }
         override suspend fun removeShortcut(folder: FolderId) { writes += folder }

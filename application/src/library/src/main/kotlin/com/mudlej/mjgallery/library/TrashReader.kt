@@ -2,7 +2,6 @@ package com.mudlej.mjgallery.library
 
 import android.database.sqlite.SQLiteException
 import androidx.paging.Pager
-import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.paging.map
 import androidx.room.withTransaction
@@ -69,7 +68,7 @@ class RoomTrashReader @Inject constructor(private val database: LibraryDatabase)
         }
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { database.invalidationTracker.addObserver(observer) }
         try {
-            emitAll(Pager(PagingConfig(pageSize = 60, initialLoadSize = 60, enablePlaceholders = false, maxSize = 300),
+            emitAll(Pager(DEEP_TIMELINE_PAGING_CONFIG,
                 initialKey = initial) { TrashPagingSource(database, query, field, direction).also(current::set) }.flow)
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.IO) {
@@ -117,9 +116,15 @@ class RoomTrashReader @Inject constructor(private val database: LibraryDatabase)
     private suspend fun <T> read(block: suspend () -> Either<TimelineReaderFailure,T>): Either<TimelineReaderFailure,T> =
         try { database.withTransaction { block() } } catch (failure: SQLiteException) { (failure.toTimelineReaderFailure() ?: throw failure).left() }
 }
-internal fun filteredTrash(query: String) = TRASH_FROM + if (trashQuery(query).isEmpty()) "" else " AND instr(m.displayNameSearch, ?) > 0"
-internal fun trashArgs(query: String): Array<Any> = trashQuery(query).let { if (it.isEmpty()) emptyArray() else arrayOf(it) }
-private fun trashQuery(query: String) = searchFold(query.trim())
+internal fun filteredTrash(query: String): String {
+    val folded = trashQuery(query) ?: return TRASH_FROM
+    return TRASH_FROM + if (folded.isEmpty()) " AND 0" else " AND instr(m.displayNameSearch, ?) > 0"
+}
+internal fun trashArgs(query: String): Array<Any> {
+    val folded = trashQuery(query) ?: return emptyArray()
+    return if (folded.isEmpty()) emptyArray() else arrayOf(folded)
+}
+private fun trashQuery(query: String) = query.trim().let { if (it.isEmpty()) null else searchFold(it) }
 internal fun TrashItemEntity.item(): TrashItem {
     val key = requireNotNull(MediaKey.create(volumeName, kind, mediaStoreId).getOrNull())
     return TrashItem(MediaTile(key,displayName,mimeType,width,height,durationMillis,timelineInstant,dateAdded,

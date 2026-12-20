@@ -277,20 +277,20 @@ class PreviewDiskCacheTest {
     }
 
     @Test fun malformedAndOversizedRasterEntriesAreRejected() {
-        val bytes = java.io.ByteArrayOutputStream()
-        java.io.DataOutputStream(java.util.zip.DeflaterOutputStream(bytes)).use {
-            it.writeInt(0x4d4a5001)
-            it.writeInt(Int.MAX_VALUE)
-            it.writeInt(Int.MAX_VALUE)
-            it.writeUTF("ARGB_8888")
-            it.writeBoolean(true)
-            it.writeBoolean(true)
-            it.writeInt(0)
-            it.writeBoolean(true)
-            it.writeInt(0)
-            it.writeInt(4)
-        }
-        org.junit.Assert.assertThrows(java.io.IOException::class.java) { PreviewPixels.read(bytes.toByteArray().inputStream()) }
+        val width = 1024
+        val height = previewPixelBudget() / (4 * width) + 1
+        val oversized = java.io.ByteArrayOutputStream().also { output ->
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(Color.BLACK)
+                assertTrue(bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, 100, output))
+            } finally { bitmap.recycle() }
+        }.toByteArray()
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(oversized, 0, oversized.size, bounds)
+        assertEquals("image/webp", bounds.outMimeType)
+        assertTrue(bounds.outWidth.toLong() * bounds.outHeight * 4 > previewPixelBudget())
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) { PreviewPixels.read(oversized.inputStream()) }
         org.junit.Assert.assertThrows(java.io.IOException::class.java) { PreviewPixels.read(byteArrayOf(1, 2, 3).inputStream()) }
     }
 

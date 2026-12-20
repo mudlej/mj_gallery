@@ -33,7 +33,9 @@ import java.time.ZoneOffset
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 sealed interface ImportOutcome {
@@ -53,19 +55,24 @@ class EditInbox @Inject constructor(@ApplicationContext private val context: Con
 
     suspend fun import(uri: Uri, slot: String, limits: InboxLimits = InboxLimits(), progress: ImportProgress): ImportOutcome {
         val directory = slotDirectory(slot) ?: return ImportOutcome.Refused(ImportRefusal.FAILED)
-        withContext(Dispatchers.IO) {
-            directory.deleteRecursively()
-            directory.mkdirs()
+        var imported = false
+        try {
+            withContext(Dispatchers.IO) {
+                directory.deleteRecursively()
+                directory.mkdirs()
+            }
+            val source = ProviderSource(uri)
+            val part = File(directory, PART)
+            val copy = InboxCopy(limits, { directory.usableSpace }, ::headKind)
+            val outcome = when (val copied = copy.copy(source, part) { progress.copied(it, source.claimedSize) }) {
+                is CopyResult.Refused -> ImportOutcome.Refused(copied.reason, copied.capBytes)
+                is CopyResult.Copied -> withContext(Dispatchers.IO) { finish(part, copied.kind, source.claimedName) }
+            }
+            imported = outcome is ImportOutcome.Imported
+            return outcome
+        } finally {
+            if (!imported) withContext(NonCancellable + Dispatchers.IO) { directory.deleteRecursively() }
         }
-        val source = ProviderSource(uri)
-        val part = File(directory, PART)
-        val copy = InboxCopy(limits, { directory.usableSpace }, ::headKind)
-        val outcome = when (val copied = copy.copy(source, part) { progress.copied(it, source.claimedSize) }) {
-            is CopyResult.Refused -> ImportOutcome.Refused(copied.reason, copied.capBytes)
-            is CopyResult.Copied -> withContext(Dispatchers.IO) { finish(part, copied.kind, source.claimedName) }
-        }
-        if (outcome !is ImportOutcome.Imported) withContext(Dispatchers.IO) { directory.deleteRecursively() }
-        return outcome
     }
 
     suspend fun discard(slot: String) = withContext(Dispatchers.IO) {
@@ -93,7 +100,15 @@ class EditInbox @Inject constructor(@ApplicationContext private val context: Con
         slot.takeIf { it.matches(SLOT) }?.let { File(root, it) }
 
     private fun finish(part: File, kind: MediaKind, claimedName: String?): ImportOutcome {
-        val format = try { format(part, kind) } catch (_: IOException) { null } ?: run {
+        val format = try {
+            format(part, kind)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: IOException) {
+            null
+        } catch (_: RuntimeException) {
+            null
+        } ?: run {
             part.delete()
             return ImportOutcome.Refused(ImportRefusal.FORMAT)
         }

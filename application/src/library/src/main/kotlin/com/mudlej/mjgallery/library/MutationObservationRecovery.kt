@@ -1,8 +1,5 @@
 package com.mudlej.mjgallery.library
 
-import android.database.sqlite.SQLiteCantOpenDatabaseException
-import android.database.sqlite.SQLiteDiskIOException
-import android.database.sqlite.SQLiteFullException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,9 +27,7 @@ internal class MutationObservationRecovery(private val onStorageFailure: () -> U
             emitAll(upstream.onStart { version = retryVersion.value }
                 .onEach { clearFailure(collector) }
                 .retryWhen { failure, _ ->
-                    if (failure !is SQLiteDiskIOException && failure !is SQLiteFullException &&
-                        failure !is SQLiteCantOpenDatabaseException
-                    ) return@retryWhen false
+                    if (!failure.isKnownStorageFailure()) return@retryWhen false
                     synchronized(failedCollectors) {
                         failedCollectors += collector
                         mutableFailure.value = MutationFailure.STORAGE_UNAVAILABLE

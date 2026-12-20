@@ -8,12 +8,17 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.view.KeyEvent
+import android.view.WindowManager
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.mudlej.mjgallery.design.MjGalleryTheme
 import com.mudlej.mjgallery.domain.media.MediaCollection
@@ -22,9 +27,14 @@ import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.integration.ExternalEditSources
 import com.mudlej.mjgallery.integration.OutsideViewerScreen
 import com.mudlej.mjgallery.integration.ViewTarget
+import com.mudlej.mjgallery.integration.toOutsideVideoStart
+import com.mudlej.mjgallery.media.OutsideVideoStart
+import com.mudlej.mjgallery.preferences.PreferenceLoadState
+import com.mudlej.mjgallery.preferences.PreferenceStore
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -32,6 +42,7 @@ import kotlinx.coroutines.withContext
 class OpenIntentActivity : AppCompatActivity() {
     @Inject lateinit var sources: ExternalEditSources
     @Inject lateinit var shareLock: com.mudlej.mjgallery.library.ShareLockStore
+    @Inject lateinit var preferences: PreferenceStore
 
     private var showing = false
 
@@ -47,7 +58,7 @@ class OpenIntentActivity : AppCompatActivity() {
 
     private fun open(uri: Uri, secure: Boolean, restored: Boolean) {
         lifecycleScope.launch {
-            when (val target = if (restored || secure) ViewTarget.Outside else sources.view(uri)) {
+            when (val target = if (restored) ViewTarget.Outside else sources.view(uri, secure)) {
                 is ViewTarget.Library -> {
                     val membership = target.album?.let { MediaCollectionMembership.Album(it) } ?: MediaCollectionMembership.Timeline
                     val collection = MediaCollection(membership)
@@ -71,6 +82,7 @@ class OpenIntentActivity : AppCompatActivity() {
 
     private suspend fun showOutside(uri: Uri, secure: Boolean) {
         showing = true
+        if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val (mime, name) = withContext(Dispatchers.IO) {
             val mime = intent.type ?: runCatching { contentResolver.getType(uri) }.getOrNull()
                 ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(uri.toString()).lowercase())
@@ -81,12 +93,26 @@ class OpenIntentActivity : AppCompatActivity() {
             }.getOrNull() ?: uri.lastPathSegment.orEmpty()
             mime to name
         }
+        val videoStart = when (val loaded = preferences.state.first { it !is PreferenceLoadState.Loading }) {
+            is PreferenceLoadState.Ready -> loaded.preferences.videoStart.toOutsideVideoStart()
+            else -> OutsideVideoStart.TAP
+        }
         setContent {
             MjGalleryTheme {
-                OutsideViewerScreen(uri, mime, name, canShare = !secure && uri.scheme == ContentResolver.SCHEME_CONTENT,
+                OutsideViewerScreen(uri, mime, name, videoStart,
+                    canShare = !secure && uri.scheme == ContentResolver.SCHEME_CONTENT,
                     canEdit = !secure && mime != null,
-                    onShare = { share(uri, mime) }, onEdit = { edit(uri, mime) }, onClose = ::finish)
+                    onShare = { share(uri, mime) }, onEdit = { edit(uri, mime) }, onClose = ::finish, onChromeChange = ::chrome)
             }
+        }
+    }
+
+    private fun chrome(visible: Boolean) {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            if (visible) show(WindowInsetsCompat.Type.systemBars()) else hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 
@@ -103,6 +129,9 @@ class OpenIntentActivity : AppCompatActivity() {
         startActivity(Intent(this, EditIntentActivity::class.java).setAction(Intent.ACTION_EDIT).setDataAndType(uri, mime)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        dispatchEscapeAsBack(event) || super.dispatchKeyEvent(event)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

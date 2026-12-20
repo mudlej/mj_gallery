@@ -22,7 +22,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -35,9 +34,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaTile
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -183,9 +184,11 @@ internal class ViewerGif(
                         prepared = outcome.value
                         accepted = true
                         previous?.let { scope.launch(decoderDispatcher) { it.close() } }
+                        val duration = outcome.value.timeline.durationMs
                         mutableState.value = state.value.copy(
                             animated = true,
-                            durationMs = outcome.value.timeline.durationMs,
+                            durationMs = duration,
+                            positionMs = state.value.positionMs.coerceIn(0, duration),
                             frameReady = true,
                             failure = null,
                             frameVersion = state.value.frameVersion + 1,
@@ -229,7 +232,9 @@ internal class ViewerGif(
 
     override fun seek(positionMs: Long) {
         if (prepareJob?.isActive == true) {
-            mutableState.value = state.value.copy(positionMs = positionMs.coerceIn(0, state.value.durationMs), ended = false)
+            val duration = state.value.durationMs
+            val target = if (duration > 0) positionMs.coerceIn(0, duration) else positionMs.coerceAtLeast(0)
+            mutableState.value = state.value.copy(positionMs = target, ended = false)
             prepareJob?.cancel()
             setViewport(viewport.first, viewport.second)
             return
@@ -242,8 +247,21 @@ internal class ViewerGif(
         val target = positionMs.coerceIn(0, session.timeline.durationMs)
         mutableState.value = state.value.copy(playing = false, ended = false, positionMs = target)
         seekJob = scope.launch {
-            val frame = session.timeline.frameAt(target)
-            withContext(decoderDispatcher) { session.seek(frame) }
+            try {
+                val frame = session.timeline.frameAt(target)
+                withContext(decoderDispatcher) { session.seek(frame) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: OutOfMemoryError) {
+                failAnimation(session, GifFailure.TOO_LARGE)
+                return@launch
+            } catch (_: IOException) {
+                failAnimation(session, GifFailure.UNSUPPORTED)
+                return@launch
+            } catch (_: RuntimeException) {
+                failAnimation(session, GifFailure.UNSUPPORTED)
+                return@launch
+            }
             if (!callbacks.accepts(request) || prepared !== session) return@launch
             mutableState.value = state.value.copy(
                 frameReady = true,
@@ -316,20 +334,17 @@ internal class ViewerGif(
             }
         }
         val scope = rememberCoroutineScope()
-        val zoomIn = stringResource(R.string.media_zoom_in)
-        val zoomOut = stringResource(R.string.media_zoom_out)
-        val reset = stringResource(R.string.media_zoom_reset)
-        val level = stringResource(R.string.media_zoom_level, zoom.contentTransformation.scaleMetadata.userZoom)
+        rememberViewerZoomControl(zoom, scope)
+        val labels = zoomActionLabels()
+        val transformation = zoom.contentTransformation
+        val level = stringResource(R.string.media_zoom_level, transformation.scaleMetadata.userZoom)
+        val actions = zoomAccessibilityActions(zoom, scope, box, labels)
         val semantics = Modifier.clearAndSetSemantics {
             contentDescription = description
             role = Role.Image
             stateDescription = level
             onClick(onClickLabel) { onClick(); true }
-            customActions = listOf(
-                CustomAccessibilityAction(zoomIn) { scope.launch { zoom.zoomBy(2f) }; true },
-                CustomAccessibilityAction(zoomOut) { scope.launch { zoom.zoomBy(0.5f) }; true },
-                CustomAccessibilityAction(reset) { scope.launch { zoom.resetZoom() }; true },
-            )
+            customActions = actions
         }
         Box(modifier.then(semantics)) {
             CompositionLocalProvider(LocalHapticFeedback provides NoGifZoomHaptics) {
@@ -376,51 +391,70 @@ internal class ViewerGif(
         if (!foreground || !intent.wanted || state.value.ended || state.value.failure != null ||
             prepareJob?.isActive == true || playbackJob != null || seekJob != null) return
         playbackJob = scope.launch {
-            mutableState.value = state.value.copy(playing = true)
-            var cycleStarted = SystemClock.elapsedRealtime() - state.value.positionMs
-            while (true) {
-                val elapsed = (SystemClock.elapsedRealtime() - cycleStarted).coerceAtLeast(0)
-                if (elapsed >= session.timeline.durationMs) {
-                    val plays = elapsed / session.timeline.durationMs
-                    val allowed = session.timeline.totalPlays
-                    if (allowed != null && completedPlays + plays >= allowed) {
-                        val finalFrame = session.timeline.durationsMs.lastIndex
-                        withContext(decoderDispatcher) { session.decode(finalFrame) }
-                        mutableState.value = state.value.copy(
-                            playing = false,
-                            ended = true,
-                            positionMs = session.timeline.durationMs,
-                            frameVersion = state.value.frameVersion + 1,
-                            completedLoops = state.value.completedLoops + plays,
-                        )
-                        playbackJob = null
-                        return@launch
+            try {
+                mutableState.value = state.value.copy(playing = true)
+                var cycleStarted = SystemClock.elapsedRealtime() - state.value.positionMs
+                while (true) {
+                    val elapsed = (SystemClock.elapsedRealtime() - cycleStarted).coerceAtLeast(0)
+                    if (elapsed >= session.timeline.durationMs) {
+                        val plays = elapsed / session.timeline.durationMs
+                        val allowed = session.timeline.totalPlays
+                        if (allowed != null && completedPlays + plays >= allowed) {
+                            val finalFrame = session.timeline.durationsMs.lastIndex
+                            withContext(decoderDispatcher) { session.decode(finalFrame) }
+                            mutableState.value = state.value.copy(
+                                playing = false,
+                                ended = true,
+                                positionMs = session.timeline.durationMs,
+                                frameVersion = state.value.frameVersion + 1,
+                                completedLoops = state.value.completedLoops + plays,
+                            )
+                            playbackJob = null
+                            return@launch
+                        }
+                        completedPlays += plays
+                        cycleStarted += plays * session.timeline.durationMs
+                        mutableState.value = state.value.copy(completedLoops = state.value.completedLoops + plays)
                     }
-                    completedPlays += plays
-                    cycleStarted += plays * session.timeline.durationMs
-                    mutableState.value = state.value.copy(completedLoops = state.value.completedLoops + plays)
+                    val position = (SystemClock.elapsedRealtime() - cycleStarted)
+                        .coerceIn(0, session.timeline.durationMs)
+                    val frame = session.timeline.frameAt(position)
+                    val changed = frame != session.currentFrame
+                    if (changed) withContext(decoderDispatcher) { session.decode(frame) }
+                    mutableState.value = state.value.copy(
+                        playing = true,
+                        positionMs = position,
+                        frameVersion = state.value.frameVersion + if (changed) 1 else 0,
+                    )
+                    val wait = (session.timeline.frameEndMs(frame) - (SystemClock.elapsedRealtime() - cycleStarted))
+                        .coerceIn(0, 100)
+                    delay(wait)
+                    suspendCancellableCoroutine { continuation ->
+                        val choreographer = Choreographer.getInstance()
+                        val callback = Choreographer.FrameCallback { continuation.resume(Unit) }
+                        choreographer.postFrameCallback(callback)
+                        continuation.invokeOnCancellation { choreographer.removeFrameCallback(callback) }
+                    }
                 }
-                val position = (SystemClock.elapsedRealtime() - cycleStarted)
-                    .coerceIn(0, session.timeline.durationMs)
-                val frame = session.timeline.frameAt(position)
-                val changed = frame != session.currentFrame
-                if (changed) withContext(decoderDispatcher) { session.decode(frame) }
-                mutableState.value = state.value.copy(
-                    playing = true,
-                    positionMs = position,
-                    frameVersion = state.value.frameVersion + if (changed) 1 else 0,
-                )
-                val wait = (session.timeline.frameEndMs(frame) - (SystemClock.elapsedRealtime() - cycleStarted))
-                    .coerceIn(0, 100)
-                delay(wait)
-                suspendCancellableCoroutine { continuation ->
-                    val choreographer = Choreographer.getInstance()
-                    val callback = Choreographer.FrameCallback { continuation.resume(Unit) }
-                    choreographer.postFrameCallback(callback)
-                    continuation.invokeOnCancellation { choreographer.removeFrameCallback(callback) }
-                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: OutOfMemoryError) {
+                failAnimation(session, GifFailure.TOO_LARGE)
+            } catch (_: IOException) {
+                failAnimation(session, GifFailure.UNSUPPORTED)
+            } catch (_: RuntimeException) {
+                failAnimation(session, GifFailure.UNSUPPORTED)
             }
         }
+    }
+
+    private fun failAnimation(session: ViewerAnimationFrames, reason: GifFailure) {
+        if (prepared !== session) return
+        playbackJob?.cancel()
+        playbackJob = null
+        seekJob?.cancel()
+        seekJob = null
+        mutableState.value = state.value.copy(playing = false, animated = true, failure = reason)
     }
 
     private fun suspendPlayback() {

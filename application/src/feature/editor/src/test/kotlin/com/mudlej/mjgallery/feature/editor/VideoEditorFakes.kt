@@ -53,6 +53,7 @@ internal class FakeVideoSession(override val source: VideoSource, private val ev
     var pauses = 0
     var livePosition: Long? = null
     var closed = false
+    var thumbnailsFailure: Throwable? = null
     var shownFrame: Long? = 4_566_667
 
     val parts = mutableListOf<List<VideoRange>>()
@@ -92,6 +93,7 @@ internal class FakeVideoSession(override val source: VideoSource, private val ev
 
     override suspend fun thumbnails(timesUs: List<Long>, heightPx: Int): List<Bitmap> {
         thumbnailRequests += timesUs.size to heightPx
+        thumbnailsFailure?.let { throw it }
         return List(timesUs.size) { placeholder(Bitmap::class.java) }
     }
 

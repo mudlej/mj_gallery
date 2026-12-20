@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -61,8 +63,9 @@ const val MEMORY_STORY_COUNTER_TEST_TAG = "memory-story-counter"
 
 private val Disabled = MjMediaOverlay.content.copy(alpha = 0.38f)
 private val StepContainer = MjMediaOverlay.content.copy(alpha = 0.16f)
-private const val TOP_SCRIM_ALPHA = 0.55f
+internal const val MEMORY_STORY_TOP_SCRIM_ALPHA = 0.55f
 private const val BOTTOM_SCRIM_ALPHA = 0.6f
+private const val HEADER_REFLOW_FONT_SCALE = 1.3f
 private val ScrimFade = 48.dp
 private val ControlsWidth = 560.dp
 private val NoProgress: () -> Float = { 0f }
@@ -86,7 +89,9 @@ internal fun MemoryStoryHeader(
 ) {
     val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
         .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-    val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = TOP_SCRIM_ALPHA)
+    val scrim = MaterialTheme.colorScheme.scrim.copy(alpha = MEMORY_STORY_TOP_SCRIM_ALPHA)
+    val fontScale = maxOf(LocalDensity.current.fontScale, LocalConfiguration.current.fontScale)
+    val largeText = fontScale > HEADER_REFLOW_FONT_SCALE
     Column(modifier.fillMaxWidth().storyScrim(scrim, top = true).windowInsetsPadding(insets).padding(top = 8.dp)) {
         MemoryStoryProgress(
             ordinal = state.ordinal,
@@ -98,39 +103,65 @@ internal fun MemoryStoryHeader(
             modifier = Modifier.padding(horizontal = 12.dp),
         )
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = labels.milestone,
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    color = MjMediaOverlay.content,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = labels.dateTime,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MjMediaOverlay.content,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        if (largeText) {
+            Column(Modifier.fillMaxWidth().padding(start = 12.dp)) {
+                StoryHeaderTitle(labels, Modifier.fillMaxWidth().padding(end = 4.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    StoryCounter(labels.counter, Modifier.weight(1f))
+                    StoryMuteButton(state, onToggleMute)
+                    StoryIconButton(Icons.Rounded.Close, stringRes(R.string.memories_story_close), onClick = onClose)
+                }
             }
-            Text(
-                text = labels.counter,
-                style = MaterialTheme.typography.labelLargeEmphasized.copy(fontFeatureSettings = "tnum"),
-                color = MjMediaOverlay.content,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 12.dp, end = 4.dp).testTag(MEMORY_STORY_COUNTER_TEST_TAG),
-            )
-            if (state.kind == StoryMediaKind.VIDEO && !state.unavailable) {
-                StoryIconButton(
-                    icon = if (state.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                    label = stringRes(if (state.muted) R.string.memories_story_unmute else R.string.memories_story_mute),
-                    onClick = onToggleMute,
-                )
+        } else {
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                StoryHeaderTitle(labels, Modifier.weight(1f))
+                StoryCounter(labels.counter, Modifier.padding(start = 12.dp))
+                StoryMuteButton(state, onToggleMute)
+                StoryIconButton(Icons.Rounded.Close, stringRes(R.string.memories_story_close), onClick = onClose)
             }
-            StoryIconButton(Icons.Rounded.Close, stringRes(R.string.memories_story_close), onClick = onClose)
         }
+    }
+}
+
+@Composable
+private fun StoryHeaderTitle(labels: MemoryStoryLabels, modifier: Modifier = Modifier) {
+    Column(modifier) {
+        Text(
+            text = labels.milestone,
+            style = MaterialTheme.typography.titleLargeEmphasized,
+            color = MjMediaOverlay.content,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = labels.dateTime,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MjMediaOverlay.content,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun StoryCounter(counter: String, modifier: Modifier = Modifier) {
+    Text(
+        text = counter,
+        style = MaterialTheme.typography.labelLargeEmphasized.copy(fontFeatureSettings = "tnum"),
+        color = MjMediaOverlay.content,
+        maxLines = 1,
+        modifier = modifier.padding(end = 4.dp).testTag(MEMORY_STORY_COUNTER_TEST_TAG),
+    )
+}
+
+@Composable
+private fun StoryMuteButton(state: MemoryStoryState, onToggleMute: () -> Unit) {
+    if (state.kind == StoryMediaKind.VIDEO && !state.unavailable) {
+        StoryIconButton(
+            icon = if (state.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+            label = stringRes(if (state.muted) R.string.memories_story_unmute else R.string.memories_story_mute),
+            onClick = onToggleMute,
+        )
     }
 }
 

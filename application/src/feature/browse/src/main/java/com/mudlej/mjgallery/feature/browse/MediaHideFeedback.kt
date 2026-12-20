@@ -99,8 +99,10 @@ class MediaHideViewModel @Inject constructor(
             } finally {
                 mutableWorking.value = false
             }
-            if (changed) onHidden()
-            hiddenAlbums.trySend(Unit)
+            if (changed) {
+                onHidden()
+                hiddenAlbums.trySend(Unit)
+            }
         }
     }
 

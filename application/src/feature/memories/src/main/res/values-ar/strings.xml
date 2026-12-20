@@ -85,5 +85,7 @@
     <string name="memories_albums_loading">جارٍ تحميل الألبومات.</string>
     <string name="memories_albums_unavailable">الألبومات غير متاحة.</string>
     <string name="memories_albums_none">لا توجد ألبومات بعد.</string>
-    <string name="memories_album_internal_storage">داخلي</string>
+    <string name="memories_albums_volume_internal">داخلي</string>
+    <string name="memories_albums_volume_external">خارجي</string>
+    <string name="memories_albums_write_failed">تعذّر حفظ التغيير.</string>
 </resources>

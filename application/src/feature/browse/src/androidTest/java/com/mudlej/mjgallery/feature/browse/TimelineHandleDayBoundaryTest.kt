@@ -49,7 +49,7 @@ class TimelineHandleDayBoundaryTest {
             if (direction == TimelineDirection.OLDEST_FIRST) R.string.browse_timeline_earlier_day
             else R.string.browse_timeline_later_day,
         )
-        val expected = formatTimelineDate(LocalDate.ofEpochDay(boundaryDay), Locale.getDefault(), "MMM d yyyy")
+        val expected = TimelineDateFormatter(Locale.getDefault()).format(LocalDate.ofEpochDay(boundaryDay), "MMM d yyyy")
         for (heightDp in 560..760 step 8) {
             val selected = AtomicReference<TimelineDateTarget>()
             setTimeline(

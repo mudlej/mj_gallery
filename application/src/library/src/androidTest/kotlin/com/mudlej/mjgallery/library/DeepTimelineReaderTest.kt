@@ -370,7 +370,7 @@ class DeepTimelineReaderTest {
             LocalDate.of(2025, 10, 5), LocalDate.of(2025, 12, 6),
             LocalDate.of(2026, 5, 1), LocalDate.of(2027, 5, 1),
         )
-        val denseRows = (1L..421L).map { id ->
+        val denseRows = (1L..721L).map { id ->
             staged(
                 "external_primary",
                 MediaKind.IMAGE,
@@ -407,12 +407,12 @@ class DeepTimelineReaderTest {
         )
         val stops = requireNotNull(reader.prepareNavigation(query).getOrNull())
         assertEquals(sparseDates + initialDate, (0 until stops.size).map { LocalDate.ofEpochDay(stops.epochDay(it)) })
-        assertEquals(421, stops.count(stops.size - 1))
+        assertEquals(721, stops.count(stops.size - 1))
         assertEquals(1L, reader.counters().generationsOpened)
         val before = reader.counters()
         val readerSnapshot = TimelineReaderSnapshot(query, snapshot.presentationRevision, snapshot.itemCount)
         repeat(10) { step ->
-            reader.open(query, TimelineTarget.Ordinal(420 + step, readerSnapshot))
+            reader.open(query, TimelineTarget.Ordinal(720 + step, readerSnapshot))
             assertTrue(stops === reader.prepareNavigation(query).getOrNull())
         }
         assertEquals(before.navigationQueries, reader.counters().navigationQueries)
@@ -435,6 +435,6 @@ class DeepTimelineReaderTest {
 
     private companion object {
         const val DAY_MILLIS = 86_400_000L
-        const val BOUNDED_LOCAL_WINDOW_MAX = 420
+        const val BOUNDED_LOCAL_WINDOW_MAX = 720
     }
 }

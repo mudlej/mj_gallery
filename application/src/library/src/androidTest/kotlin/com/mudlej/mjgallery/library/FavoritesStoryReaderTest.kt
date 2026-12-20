@@ -19,6 +19,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -28,7 +29,8 @@ class FavoritesStoryReaderTest {
     private val fixture = TimelineReaderRoomFixture()
     private val database = fixture.database
     private val reader = RoomFavoritesStoryReader(database)
-    private val favorites = RoomFavorites(database, context)
+    private val favorites = RoomFavorites(database, context, IGNORED_DIAGNOSTICS,
+        FavoriteStore { keys, _ -> keys.map { StoredFavorite(it.volumeName, it.kind, it.mediaStoreId, 0, 0) } })
     private val rows = (1L..60L).map(::row)
 
     @After fun close() = fixture.close()
@@ -94,6 +96,19 @@ class FavoritesStoryReaderTest {
         val afterTrash = reader.observeStory(position(anchor.mediaStoreId), members).first().getOrNull()!!
         assertEquals(10 to members.keys.size - 2, afterTrash.ordinal to afterTrash.count)
         assertEquals(members.keys[12], afterTrash.after.first().key)
+    }
+
+    @Test fun aRestoredStoryWhoseSavedFavoriteLeftStartsFromTheOldest(): Unit = runBlocking {
+        fixture.publish(rows)
+        val members = reader.observeStory(null).first().getOrNull()!!.members!!
+        val anchor = members.keys[10]
+        favorites.applied(listOf(anchor), false)
+        val expected = members.keys.filterNot { it == anchor }
+        val restored = reader.observeStory(position(anchor.mediaStoreId)).first().getOrNull()!!
+        assertEquals(expected.first(), restored.current?.key)
+        assertTrue(restored.before.isEmpty())
+        assertEquals(expected.drop(1).take(12), restored.after.map { it.key })
+        assertEquals(0 to expected.size, restored.ordinal to restored.count)
     }
 
     @Test fun anUnreadyLibraryReadsNothing(): Unit = runBlocking {

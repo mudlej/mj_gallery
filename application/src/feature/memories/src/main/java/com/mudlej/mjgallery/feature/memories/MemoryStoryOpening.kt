@@ -127,12 +127,14 @@ class MemoryStoryOpeningViewModel @Inject constructor(
     private val mutableLaunch = MutableStateFlow<MemoryStoryLaunch?>(null)
     val launch = mutableLaunch.asStateFlow()
     private var work: Job? = null
+    private var handoffId: String? = null
     private var open = false
     private var started = false
 
     fun open(card: MemoryCard, today: LocalDate, width: Int, height: Int): Boolean {
         if (open) return false
         open = true
+        handoffId = null
         val first = card.resume?.media ?: card.start
         val pending = MemoryStoryLaunch(card.cohort, today, card.resume?.media, card.resume?.positionMillis ?: 0L, null)
         if (width <= 0 || height <= 0) {
@@ -141,12 +143,16 @@ class MemoryStoryOpeningViewModel @Inject constructor(
         }
         val cached = images.cached(first, width, height)?.takeIf { it.matches(first) }
         if (cached != null) {
-            mutableLaunch.value = pending.copy(handoffId = images.offerOpening(cached))
+            val offered = images.offerOpening(cached)
+            handoffId = offered
+            mutableLaunch.value = pending.copy(handoffId = offered)
             return true
         }
         work = viewModelScope.launch {
             val frame = withTimeoutOrNull(PREPARE_LIMIT_MILLIS) { images.prepare(first, width, height).getOrNull() }
-            mutableLaunch.value = pending.copy(handoffId = frame?.takeIf { it.matches(first) }?.let(images::offerOpening))
+            val offered = frame?.takeIf { it.matches(first) }?.let(images::offerOpening)
+            handoffId = offered
+            mutableLaunch.value = pending.copy(handoffId = offered)
         }
         return true
     }
@@ -154,6 +160,7 @@ class MemoryStoryOpeningViewModel @Inject constructor(
     fun openFavorites(today: LocalDate, width: Int, height: Int): Boolean {
         if (open) return false
         open = true
+        handoffId = null
         val pending = MemoryStoryLaunch(MemoryStorySource.Favorites, today, null, 0L, null)
         work = viewModelScope.launch {
             val frame = if (width <= 0 || height <= 0) null else withTimeoutOrNull(PREPARE_LIMIT_MILLIS) {
@@ -161,7 +168,9 @@ class MemoryStoryOpeningViewModel @Inject constructor(
                 images.cached(first, width, height)?.takeIf { it.matches(first) }
                     ?: images.prepare(first, width, height).getOrNull()?.takeIf { it.matches(first) }
             }
-            mutableLaunch.value = pending.copy(handoffId = frame?.let(images::offerOpening))
+            val offered = frame?.let(images::offerOpening)
+            handoffId = offered
+            mutableLaunch.value = pending.copy(handoffId = offered)
         }
         return true
     }
@@ -180,7 +189,8 @@ class MemoryStoryOpeningViewModel @Inject constructor(
     fun finished() {
         work?.cancel()
         work = null
-        mutableLaunch.value?.let { images.discardOpening(it.handoffId) }
+        images.discardOpening(handoffId ?: mutableLaunch.value?.handoffId)
+        handoffId = null
         mutableLaunch.value = null
         open = false
         started = false

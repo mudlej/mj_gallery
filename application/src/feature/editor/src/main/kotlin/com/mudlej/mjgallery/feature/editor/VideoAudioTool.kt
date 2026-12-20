@@ -1,14 +1,11 @@
 package com.mudlej.mjgallery.feature.editor
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
@@ -19,11 +16,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -74,20 +69,14 @@ private fun VideoAudioPanel(hasAudio: Boolean, muted: Boolean, volume: Int, mode
         val hint = stringResource(R.string.editor_volume_limited)
         val spoken = if (limited) "$readout. ${stringResource(R.string.editor_volume_limited_spoken)}" else readout
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.titleSmall)
-            EditorSlider(value = volume.toFloat(), range = 0f..VIDEO_MAX_VOLUME.toFloat(), origin = VIDEO_FULL_VOLUME.toFloat(),
-                onChange = { model.setVolume(it.roundToInt()) }, onDone = model::commitVolume, enabled = !muted,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp).testTag("editor-volume-slider")
-                    .semantics { contentDescription = label; stateDescription = spoken })
-            Column(Modifier.width(IntrinsicSize.Max), horizontalAlignment = Alignment.End) {
-                Text(readout, Modifier.widthIn(min = 44.dp).testTag("editor-volume-value"), style = numberStyle(), textAlign = TextAlign.End)
-                val small = MaterialTheme.typography.labelSmall
-                Box(contentAlignment = Alignment.CenterEnd) {
-                    Text(hint, Modifier.alpha(0f).clearAndSetSemantics {}, style = small, maxLines = 1)
-                    if (limited) Text(hint, Modifier.testTag("editor-volume-hint"), style = small, maxLines = 1,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(readout, Modifier.widthIn(min = 44.dp).testTag("editor-volume-value"), style = numberStyle(), textAlign = TextAlign.End)
         }
+        EditorSlider(value = volume.toFloat(), range = 0f..VIDEO_MAX_VOLUME.toFloat(), origin = VIDEO_FULL_VOLUME.toFloat(),
+            onChange = { model.setVolume(it.roundToInt()) }, onDone = model::commitVolume, enabled = !muted,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag("editor-volume-slider")
+                .semantics { contentDescription = label; stateDescription = spoken })
+        if (limited) Text(hint, Modifier.fillMaxWidth().padding(horizontal = 8.dp).testTag("editor-volume-hint"),
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

@@ -1,6 +1,8 @@
 package com.mudlej.mjgallery.feature.settings
 
 import androidx.annotation.StringRes
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import com.mudlej.mjgallery.domain.navigation.SettingTarget
 import com.mudlej.mjgallery.preferences.AppChoice
 import com.mudlej.mjgallery.preferences.AppToggle
@@ -64,4 +66,17 @@ internal fun choiceLabel(value: Enum<*>): Int = when (value) {
     PinnedMarker.PIN -> R.string.settings_pinned_marker_pin
     PinnedMarker.GLOW -> R.string.settings_pinned_marker_glow
     else -> error("No label for $value")
+}
+
+internal fun choiceLabelArgument(value: Enum<*>): Int? = when (value) {
+    is DoubleTapZoom -> value.scale.toInt().takeIf { it > 0 }
+    is SeekStep -> value.seconds
+    is MemoryPhotoTime -> value.seconds
+    else -> null
+}
+
+@Composable
+internal fun choiceLabelText(value: Enum<*>): String {
+    val argument = choiceLabelArgument(value)
+    return if (argument == null) stringResource(choiceLabel(value)) else stringResource(choiceLabel(value), argument)
 }

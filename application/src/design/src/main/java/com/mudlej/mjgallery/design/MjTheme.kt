@@ -151,7 +151,7 @@ fun MjGalleryTheme(
 ) {
     val dark = resolveDarkTheme(themeMode, isSystemInDarkTheme())
     val colors = resolveColorScheme(palette, dark)
-    val typography = resolveTypography(LocalConfiguration.current.locales[0].language)
+    val typography = resolveTypography(LocalConfiguration.current.locales.takeIf { !it.isEmpty }?.get(0)?.language ?: "en")
     MaterialExpressiveTheme(
         colorScheme = colors,
         motionScheme = MotionScheme.expressive(),

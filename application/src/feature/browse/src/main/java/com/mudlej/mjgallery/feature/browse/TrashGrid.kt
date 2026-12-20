@@ -136,6 +136,7 @@ internal fun TrashGrid(presentation: TrashPresentation, items: LazyPagingItems<T
         val padding = TIMELINE_GRID_HORIZONTAL_PADDING_DP.dp
         val tilePx = with(LocalDensity.current) { ((maxWidth - padding * 2 - gap * (columns - 1)) / columns).roundToPx() }
             .coerceAtLeast(1)
+        VisiblePagingHints(items, grid, true) { (entries.getOrNull(it) as? TrashGridEntry.Media)?.sourceIndex }
         LazyVerticalGrid(GridCells.Fixed(columns), state = grid,
             modifier = Modifier.fillMaxSize().mjUnderHeader(headerScroll).alpha(if (presentation.positioned) 1f else 0f).testTag("trash-grid"),
             contentPadding = PaddingValues(start = padding, end = padding, top = 0.dp, bottom = bottom.coerceAtLeast(4f).dp),
@@ -152,7 +153,7 @@ internal fun TrashGrid(presentation: TrashPresentation, items: LazyPagingItems<T
                         TrashDayHeader(label, trashDay(field, entry.day, zone), presentation, toggles)
                     }
                     is TrashGridEntry.Media -> {
-                        val item = items.liveOr(entry.sourceIndex, entry.item) { it.media.key == entry.item.media.key } ?: entry.item
+                        val item = items.peekOr(entry.sourceIndex, entry.item) { it.media.key == entry.item.media.key } ?: entry.item
                         TrashTile(item, entry.sourceIndex, items.itemCount, nowSeconds, tilePx, preview)
                     }
                 }
@@ -170,13 +171,17 @@ internal fun TrashGrid(presentation: TrashPresentation, items: LazyPagingItems<T
 private fun TrashTile(item: TrashItem, index: Int, count: Int, nowSeconds: Long, tilePx: Int, preview: TimelinePreview) {
     val retention = trashRetention(item.expiresAtSeconds, nowSeconds)
     val name = BidiFormatter.getInstance(LocalConfiguration.current.locales[0]).unicodeWrap(item.media.displayName)
-    val description = stringResource(R.string.browse_timeline_item_position,
+    val description = withMediaDetails(item.media, stringResource(R.string.browse_timeline_item_position,
         stringResource(R.string.browse_trash_item_description, mediaTypeDescription(item.media, name), trashRetentionLabel(retention)),
-        index + 1, count)
+        index + 1, count))
+    val lastViewed = LocalLastViewedMedia.current.value == item.media.key
+    val viewedDescription = if (lastViewed) stringResource(R.string.browse_last_viewed_item_description, description)
+        else description
     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.small)
         .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-        preview(item.media, description, stringResource(R.string.browse_timeline_preview_unavailable),
+        preview(item.media, viewedDescription, stringResource(R.string.browse_timeline_preview_unavailable),
             tilePx, Modifier.fillMaxSize().semantics(mergeDescendants = true) {})
+        if (lastViewed) LastViewedLabel(Modifier.align(Alignment.TopStart))
         TrashRetentionChip(retention, Modifier.align(Alignment.BottomStart))
         MediaTypeBadge(item.media, Modifier.align(Alignment.BottomEnd))
     }

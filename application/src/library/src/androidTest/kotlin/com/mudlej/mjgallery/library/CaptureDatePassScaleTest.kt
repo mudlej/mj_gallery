@@ -47,10 +47,12 @@ class CaptureDatePassScaleTest {
             val epoch = seed(database)
             val rowsRead = AtomicInteger()
             val first = pass(database, epoch, rowsRead)
+            assertEquals(items.toInt(), rowsRead.get())
             val restarts = (1..3).map { pass(database, epoch, rowsRead.also { it.set(0) }) to rowsRead.get() }
             assertEquals(0, database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM pending_date").use { it.moveToFirst(); it.getInt(0) })
             Log.i("MJScale", "datePass50k first=${first}ms newProcess=${restarts.map { it.first }}ms rowsRead=${restarts.map { it.second }}")
             assertTrue(restarts.all { it.first < 60_000L })
+            assertEquals(listOf(0, 0, 0), restarts.map { it.second })
         } finally { database.close() }
     }
 

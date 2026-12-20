@@ -48,13 +48,12 @@ import com.mudlej.mjgallery.feature.editor.R as EditorR
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @AndroidEntryPoint
 class EditIntentActivity : AppCompatActivity() {
@@ -69,7 +68,15 @@ class EditIntentActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 entry.state.collect { outcome ->
-                    if (outcome is ExternalEditOutcome.Open) entry.takeLaunch()?.let { editor.launch(EditorActivity.intent(this@EditIntentActivity, it)) }
+                    if (outcome is ExternalEditOutcome.Open) entry.takeLaunch()?.let { item ->
+                        try {
+                            editor.launch(EditorActivity.intent(this@EditIntentActivity, item))
+                        } catch (_: ActivityNotFoundException) {
+                            entry.discardSlot()
+                            setResult(Activity.RESULT_CANCELED)
+                            finish()
+                        }
+                    }
                 }
             }
         }
@@ -200,10 +207,14 @@ class ExternalEditViewModel @Inject constructor(
         val slot = sources.inbox.newSlot()
         saved[SLOT] = slot
         mutableCopying.value = CopyProgress(0, null)
-        return try {
-            sources.import(uri, slot) { copied, total -> mutableCopying.value = CopyProgress(copied, total) }
+        var kept = false
+        try {
+            val outcome = sources.import(uri, slot) { copied, total -> mutableCopying.value = CopyProgress(copied, total) }
+            kept = outcome is ExternalEditOutcome.Open
+            return outcome
         } finally {
             mutableCopying.value = null
+            if (!kept) withContext(NonCancellable) { sources.inbox.discard(slot) }
         }
     }
 
@@ -221,10 +232,8 @@ class ExternalEditViewModel @Inject constructor(
         return open.item
     }
 
-    override fun onCleared() {
-        val slot = saved.get<String>(SLOT) ?: return
-        val inbox = sources.inbox
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { inbox.discard(slot) }
+    suspend fun discardSlot() {
+        saved.get<String>(SLOT)?.let { sources.inbox.discard(it) }
     }
 
     private companion object {

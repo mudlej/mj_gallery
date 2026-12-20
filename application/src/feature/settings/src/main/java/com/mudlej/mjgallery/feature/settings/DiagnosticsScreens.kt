@@ -68,6 +68,7 @@ fun DiagnosticsScreen(
             DiagnosticsContent.Loading -> MjLoadingState(
                 status = stringResource(R.string.settings_diagnostics_loading),
                 modifier = Modifier.fillMaxSize(),
+                title = null,
             )
             is DiagnosticsContent.Error -> MjErrorState(
                 message = isolate(content.message),

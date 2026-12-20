@@ -56,6 +56,10 @@ internal data class StoryLayer(val item: MediaTile, val kind: StoryMediaKind, va
     val identity: Any get() = item.key to (frame != null)
 }
 
+internal data class StoryVideoIdentity(val key: MediaKey, val generation: Long, val size: Long) {
+    constructor(item: MediaTile) : this(item.key, item.generationModified, item.size)
+}
+
 internal fun MemoryStoryState.layer(): StoryLayer? =
     item?.takeIf { !unavailable }?.let { StoryLayer(it, kind, frame) }
 
@@ -92,12 +96,20 @@ internal fun StoryCrossfade(
     val identity = target?.identity
     if (shown.layer?.identity != identity) {
         val leaving = shown.layer
-        if (leaving?.frame != null || previous == null) previous = leaving?.takeIf(fadesOut)
-        if (shown.layer == null) settled = identity
+        if (target == null) {
+            previous = null
+            settled = null
+        } else {
+            if (leaving?.frame != null || previous == null) previous = leaving?.takeIf(fadesOut)
+            if (shown.layer == null) settled = identity
+        }
     }
     shown.layer = target
     LaunchedEffect(identity) {
-        if (settled == identity) return@LaunchedEffect
+        if (settled == identity) {
+            fade.snapTo(1f)
+            return@LaunchedEffect
+        }
         fade.snapTo(0f)
         settled = identity
         fade.animateTo(1f, tween(ITEM_FADE_MILLIS, easing = LinearEasing))
@@ -194,7 +206,8 @@ private fun StoryVideo(
     onFrameNeeded: (MediaKey) -> Unit,
     onSurface: (MediaKey, Boolean) -> Unit,
 ) {
-    val key = layer.item.key
+    val identity = StoryVideoIdentity(layer.item)
+    val key = identity.key
     val frame = layer.frame
     var attached by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -214,19 +227,19 @@ private fun StoryVideo(
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val drawnBefore = remember(key, surface) { video.state.value.firstFrames }
-    val drawn by remember(video, key, drawnBefore) {
-        video.state.map { it.key == key && it.firstFrames > drawnBefore }.distinctUntilChanged()
+    val drawnBefore = remember(identity, surface) { video.state.value.firstFrames }
+    val drawn by remember(video, identity, drawnBefore) {
+        video.state.map { it.key == identity.key && it.firstFrames > drawnBefore }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(false)
-    var revealed by remember(key, surface) { mutableStateOf(false) }
-    LaunchedEffect(key, surface, drawn) {
+    var revealed by remember(identity, surface) { mutableStateOf(false) }
+    LaunchedEffect(identity, surface, drawn) {
         if (drawn) {
             repeat(SURFACE_SETTLE_FRAMES) { withFrameNanos { } }
             revealed = true
-            onDisplayed(key)
+            onDisplayed(identity.key)
         } else {
             delay(FRAME_WAIT_MILLIS)
-            onFrameNeeded(key)
+            onFrameNeeded(identity.key)
         }
     }
     video.Surface(Modifier.fillMaxSize()) { }

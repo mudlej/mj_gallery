@@ -2,16 +2,21 @@ package com.mudlej.mjgallery.feature.browse
 
 import android.graphics.Bitmap
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -24,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -50,6 +56,7 @@ import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
+import com.mudlej.mjgallery.library.CoverCollection
 import com.mudlej.mjgallery.library.FolderEntry
 import com.mudlej.mjgallery.library.FolderPageItem
 import com.mudlej.mjgallery.library.FolderQuery
@@ -368,6 +375,39 @@ class FoldersScreenTest {
         compose.runOnIdle { showShortcut = false }
         val restored = compose.onNodeWithText("No accessible folders").fetchSemanticsNode().boundsInRoot.top
         assertEquals(baseline, restored, 1f)
+    }
+
+    @Test fun pinnedAndShortcutCoversUseCoverPreviewAndRowsKeepTheirActions() {
+        val shortcut = directoryItem(1).entry as FolderEntry.Directory
+        val pinned = shortcut.copy(id = FolderId("external_primary", "Pictures/Pinned/"))
+        var opened: FolderId? = null
+        var interactiveCalls = 0
+        val interactive = TimelinePreview { _, _, _, _, _ -> interactiveCalls++ }
+        val cover = object : CollectionCoverPreview {
+            @Composable override fun invoke(collection: CoverCollection, revision: Long, authority: LibraryVisibility?,
+                count: Int, primary: MediaTile, description: String, failure: String, edge: Int, modifier: Modifier) {
+                Box(modifier.testTag("cover-preview:${(collection as CoverCollection.Folder).id.name}"))
+            }
+        }
+        compose.setContent {
+            MjGalleryTheme {
+                Column {
+                    ShortcutsSection(listOf(shortcut), interactive, { opened = it }, { id ->
+                        listOf(MjOverflowItem("Shortcut menu for ${id.name}") {})
+                    }, coverPreview = cover, revision = 3)
+                    PinnedFoldersSection(listOf(pinned), interactive, { opened = it }, { id ->
+                        listOf(MjOverflowItem("Pinned menu for ${id.name}") {})
+                    }, "Pinned", coverPreview = cover, revision = 3)
+                }
+            }
+        }
+        compose.onNodeWithTag("cover-preview:Trips", useUnmergedTree = true)
+            .assertIsDisplayed().performTouchInput { click() }
+        compose.runOnIdle { assertEquals(shortcut.id, opened) }
+        compose.onNodeWithTag("cover-preview:Pinned", useUnmergedTree = true)
+            .assertIsDisplayed().performTouchInput { longClick() }
+        compose.onNodeWithText("Pinned menu for Pinned").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, interactiveCalls) }
     }
 
     @Test fun identityBasedMenuOpensCompleteWithoutLookup() {

@@ -5,7 +5,6 @@ import android.content.IntentSender
 import android.database.sqlite.SQLiteException
 import android.provider.MediaStore
 import androidx.paging.Pager
-import androidx.paging.PagingConfig
 import androidx.paging.PagingData
 import androidx.room.InvalidationTracker
 import arrow.core.Either
@@ -13,6 +12,7 @@ import arrow.core.left
 import arrow.core.right
 import com.mudlej.mjgallery.diagnostics.DiagnosticSink
 import com.mudlej.mjgallery.domain.media.MediaKey
+import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.library.db.AccessPhase
@@ -98,8 +98,7 @@ class RoomFavorites internal constructor(
         }
         withContext(Dispatchers.IO) { database.invalidationTracker.addObserver(observer) }
         try {
-            emitAll(Pager(PagingConfig(pageSize = FAVORITE_PAGE_SIZE, initialLoadSize = FAVORITE_PAGE_SIZE,
-                enablePlaceholders = false, maxSize = 300), initialKey = anchor) {
+            emitAll(Pager(DEEP_TIMELINE_PAGING_CONFIG, initialKey = anchor) {
                 FavoritesPagingSource(database).also(current::set)
             }.flow)
         } finally {
@@ -122,7 +121,9 @@ class RoomFavorites internal constructor(
         if (distinct.isEmpty()) return MutationFailure.EMPTY.left()
         if (distinct.size > FAVORITE_REQUEST_LIMIT) return MutationFailure.UNAVAILABLE.left()
         return try {
-            MediaStore.createFavoriteRequest(context.contentResolver, distinct.map { it.shareUri() }, favorite).intentSender.right()
+            withContext(Dispatchers.IO) {
+                MediaStore.createFavoriteRequest(context.contentResolver, distinct.map { it.shareUri() }, favorite).intentSender
+            }.right()
         } catch (_: SecurityException) {
             MutationFailure.UNAVAILABLE.left()
         } catch (_: IllegalArgumentException) {
@@ -180,6 +181,8 @@ internal class FavoriteRows(private val dao: FavoritesDao, private val revision:
     suspend fun atOrAfter(position: TimelinePosition, limit: Int) = dao.rows(sql.atOrAfter(position, limit)).map { it.sorted() }
     suspend fun before(position: TimelinePosition, limit: Int) = dao.rows(sql.before(position, limit)).map { it.sorted() }
     suspend fun exact(key: MediaKey): SortedRow? = dao.row(sql.exact(key))?.sorted()
+    suspend fun exactIds(volumeName: String, kind: MediaKind, ids: List<Long>): List<SortedRow> =
+        dao.rows(sql.exactIds(volumeName, kind, ids)).map { it.sorted() }
 
     suspend fun window(anchor: TimelinePosition): ViewerWindow {
         val row = exact(anchor.key)
@@ -196,6 +199,5 @@ internal class FavoriteRows(private val dao: FavoritesDao, private val revision:
 }
 
 internal val FAVORITE_TABLES = arrayOf("media_item", "hidden_item", "hidden_album", "access_state", "volume_checkpoint")
-internal const val FAVORITE_PAGE_SIZE = 60
 const val FAVORITE_REQUEST_LIMIT = 2_000
 private const val FAVORITE_VIEWER_SIDE = 12

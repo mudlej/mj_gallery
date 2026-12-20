@@ -3,6 +3,8 @@ package com.mudlej.mjgallery.library
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabaseLockedException
+import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import arrow.core.Either
@@ -263,6 +265,19 @@ class MutationCoordinatorTest {
         assertEquals(1, requests)
     }
 
+    @Test fun processRecoveryKeepsTheAcceptedTrashTime() = runTest {
+        initialize()
+        val id = coordinator.accept(coordinator.prepare(MutationAction.TRASH, listOf(firstKey)).getOrNull()!!).getOrNull()!!
+        val acceptedAt = fixture.database.mutationDao().operation(id.value)!!.createdAtMillis
+        assertNotNull(coordinator.claimConsent(id).getOrNull())
+        fixture.mediaStore.rows = fixture.mediaStore.rows.map { if (it.mediaStoreId == 1L) it.copy(isTrashed = true) else it }
+        coordinator = newCoordinator()
+        coordinator.recover()
+        assertEquals(1, coordinator.observe(id).first()!!.changed)
+        val trashedAt = requireNotNull(RoomTrashReader(fixture.database).exact(firstKey).getOrNull()?.trashedAtMillis)
+        assertEquals(acceptedAt, trashedAt)
+    }
+
     @Test fun missingVolumeKeepsUnresolvedClaimsUntilExplicitVerification() = runTest {
         initialize()
         val id = coordinator.accept(coordinator.prepare(MutationAction.TRASH, listOf(firstKey)).getOrNull()!!).getOrNull()!!
@@ -401,4 +416,100 @@ class MutationCoordinatorTest {
         assertEquals(MutationFailure.EMPTY, coordinator.accept(empty).leftOrNull())
     }
 
+    @Test fun thousandItemTrashAdvancesRevisionAtMostOncePerChunk() = runTest {
+        val count = 1_000
+        val keys = (1L..count.toLong()).map { key("external_primary", MediaKind.IMAGE, it) }
+        fixture.mediaStore.rows = keys.map { row("external_primary", MediaKind.IMAGE, it.mediaStoreId) }
+        fixture.coordinator.refreshForTest()
+        val revisionBefore = fixture.database.libraryDao().projectionSnapshot()!!.presentationRevision
+        val trashRevisionBefore = fixture.database.trashDao().revision() ?: 0L
+        val id = coordinator.accept(coordinator.prepare(MutationAction.TRASH, keys).getOrNull()!!).getOrNull()!!
+        val claim = coordinator.claimConsent(id).getOrNull()!!
+        fixture.mediaStore.rows = fixture.mediaStore.rows.map { it.copy(isTrashed = true) }
+        coordinator.consentResult(id, claim.batchId, claim.launchToken, true)
+        val result = coordinator.observe(id).first()!!
+        assertEquals(MutationPhase.COMPLETE, result.phase)
+        assertEquals(count, result.changed)
+        assertEquals(0, result.unresolved)
+        assertTrue(fixture.database.mutationDao().items(id.value).all { it.status == MutationItemStatus.CHANGED.name })
+        val allowedAdvances = ((count + MUTATION_VERIFY_CHUNK - 1) / MUTATION_VERIFY_CHUNK).toLong()
+        assertTrue(fixture.database.libraryDao().projectionSnapshot()!!.presentationRevision - revisionBefore <= allowedAdvances)
+        assertTrue((fixture.database.trashDao().revision() ?: 0L) - trashRevisionBefore <= allowedAdvances)
+        assertEquals(0, fixture.database.libraryDao().timelineCount())
+    }
+
+    @Test fun oneFailedItemInChunkDoesNotChangeOtherResults() = runTest {
+        initialize()
+        val thirdKey = key("external_primary", MediaKind.IMAGE, 3)
+        fixture.mediaStore.rows += row("external_primary", MediaKind.IMAGE, 3)
+        fixture.coordinator.refreshForTest()
+        val id = coordinator.accept(coordinator.prepare(MutationAction.TRASH, listOf(firstKey, secondKey, thirdKey))
+            .getOrNull()!!).getOrNull()!!
+        val claim = coordinator.claimConsent(id).getOrNull()!!
+        fixture.mediaStore.rows = fixture.mediaStore.rows.map {
+            if (it.mediaStoreId == 2L) it else it.copy(isTrashed = true)
+        }
+        coordinator.consentResult(id, claim.batchId, claim.launchToken, true)
+        val result = coordinator.observe(id).first()!!
+        assertEquals(MutationPhase.PARTIAL, result.phase)
+        assertEquals(2, result.changed)
+        assertEquals(1, result.unchanged)
+        assertEquals(MutationItemStatus.CHANGED, result.items.single { it.key == firstKey }.status)
+        assertEquals(MutationItemStatus.CHANGED, result.items.single { it.key == thirdKey }.status)
+        val failed = result.items.single { it.key == secondKey }
+        assertEquals(MutationItemStatus.UNCHANGED, failed.status)
+        assertEquals(MutationReason.PROVIDER_DISAGREED, failed.reason)
+        val journalItems = fixture.database.mutationDao().items(id.value).associateBy { it.key() }
+        assertEquals(MutationItemStatus.CHANGED.name, journalItems.getValue(firstKey).status)
+        assertEquals(MutationItemStatus.CHANGED.name, journalItems.getValue(thirdKey).status)
+        assertEquals(MutationItemStatus.UNCHANGED.name, journalItems.getValue(secondKey).status)
+        assertEquals(1, fixture.database.libraryDao().timelineCount())
+    }
+
+    @Test fun recoveryAfterStopBetweenChunksFinishesRemainingItems() = runTest {
+        val count = MUTATION_VERIFY_CHUNK + 100
+        val keys = (1L..count.toLong()).map { key("external_primary", MediaKind.IMAGE, it) }
+        fixture.mediaStore.rows = keys.map { row("external_primary", MediaKind.IMAGE, it.mediaStoreId) }
+        fixture.coordinator.refreshForTest()
+        val id = coordinator.accept(coordinator.prepare(MutationAction.TRASH, keys).getOrNull()!!).getOrNull()!!
+        val claim = coordinator.claimConsent(id).getOrNull()!!
+        fixture.mediaStore.rows = fixture.mediaStore.rows.map { it.copy(isTrashed = true) }
+        var exactCalls = 0
+        fixture.mediaStore.beforeExact = {
+            exactCalls++
+            if (exactCalls > MUTATION_VERIFY_CHUNK) throw kotlinx.coroutines.CancellationException("stop between chunks")
+        }
+        var cancelled = false
+        try { coordinator.consentResult(id, claim.batchId, claim.launchToken, true) }
+        catch (_: kotlinx.coroutines.CancellationException) { cancelled = true }
+        assertTrue(cancelled)
+        val interrupted = coordinator.observe(id).first()!!
+        assertEquals(MUTATION_VERIFY_CHUNK, interrupted.changed)
+        assertEquals(count - MUTATION_VERIFY_CHUNK, interrupted.unresolved)
+        fixture.mediaStore.beforeExact = {}
+        coordinator = newCoordinator()
+        coordinator.recover()
+        val result = coordinator.observe(id).first()!!
+        assertEquals(MutationPhase.COMPLETE, result.phase)
+        assertEquals(count, result.changed)
+        assertEquals(0, result.unresolved)
+        assertTrue(fixture.database.mutationDao().items(id.value).all { it.status == MutationItemStatus.CHANGED.name })
+        assertEquals(0, fixture.database.libraryDao().timelineCount())
+    }
+
+    @Test fun lockedDatabaseBecomesStorageUnavailableInsteadOfThrowing() = runTest {
+        initialize()
+        val id = coordinator.accept(coordinator.prepare(MutationAction.TRASH, listOf(firstKey)).getOrNull()!!).getOrNull()!!
+        val claim = coordinator.claimConsent(id).getOrNull()!!
+        fixture.mediaStore.beforeExact = { throw SQLiteDatabaseLockedException("locked") }
+        assertEquals(Either.Left(MutationFailure.STORAGE_UNAVAILABLE), coordinator.prepare(MutationAction.TRASH, listOf(secondKey)))
+        coordinator.consentResult(id, claim.batchId, claim.launchToken, true)
+        fixture.mediaStore.beforeExact = {}
+        assertEquals(MutationPhase.UNRESOLVED, coordinator.observe(id).first()!!.phase)
+        fixture.mediaStore.beforeExact = { throw SQLiteException("bad sql") }
+        var defect: Throwable? = null
+        try { coordinator.prepare(MutationAction.TRASH, listOf(secondKey)) } catch (failure: SQLiteException) { defect = failure }
+        assertEquals("bad sql", defect?.message)
+        fixture.mediaStore.beforeExact = {}
+    }
 }

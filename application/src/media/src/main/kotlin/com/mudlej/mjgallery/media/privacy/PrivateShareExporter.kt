@@ -18,6 +18,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
@@ -39,6 +40,8 @@ interface PrivateShareExporter {
     fun available(copies: List<PrivateShareCopy>): Boolean
 
     suspend fun cleanup()
+
+    suspend fun discard(copies: List<PrivateShareCopy>)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -52,8 +55,19 @@ internal class AndroidPrivateShareExporter @Inject constructor(
 
     override suspend fun export(sources: List<PrivateShareSource>, onProgress: (Int, Int) -> Unit): PrivateShareResult =
         withContext(io) {
-            store.cleanup(System.currentTimeMillis())
-            val directory = store.open(System.currentTimeMillis())
+            val directory = try {
+                store.cleanup(System.currentTimeMillis())
+                store.open(System.currentTimeMillis())
+            } catch (_: IOException) {
+                null
+            } catch (_: SecurityException) {
+                null
+            } ?: return@withContext PrivateShareResult(
+                emptyList(),
+                LinkedHashMap<MediaKey, PrivateShareFailure>().apply {
+                    sources.forEach { put(it.key, PrivateShareFailure.NO_SPACE) }
+                },
+            )
             val copies = mutableListOf<PrivateShareCopy>()
             val failed = LinkedHashMap<MediaKey, PrivateShareFailure>()
             var completed = false
@@ -80,6 +94,10 @@ internal class AndroidPrivateShareExporter @Inject constructor(
 
     override suspend fun cleanup() = withContext(io) { store.cleanup(System.currentTimeMillis()) }
 
+    override suspend fun discard(copies: List<PrivateShareCopy>) = withContext(io) {
+        store.discard(copies.mapNotNull { store.file(Uri.parse(it.uri)) })
+    }
+
     private suspend fun copy(source: PrivateShareSource, directory: File): arrow.core.Either<PrivateShareFailure, PrivateShareCopy> {
         if (directory.usableSpace < source.size + 32L * 1024 * 1024) return arrow.core.Either.Left(PrivateShareFailure.NO_SPACE)
         val part = store.partFile(directory)
@@ -88,6 +106,8 @@ internal class AndroidPrivateShareExporter @Inject constructor(
             val uri = source.key.contentUri()
             val (extension, mimeType) = if (source.key.kind == MediaKind.VIDEO) video(uri, part) { job.ensureActive() } else image(uri, part)
             arrow.core.Either.Right(PrivateShareCopy(source.key, store.uri(store.publish(part, extension)).toString(), mimeType))
+        } catch (failure: CancellationException) {
+            throw failure
         } catch (failure: Rejection) {
             arrow.core.Either.Left(failure.reason)
         } catch (_: PrivacyRejected) {
@@ -100,6 +120,10 @@ internal class AndroidPrivateShareExporter @Inject constructor(
             arrow.core.Either.Left(PrivateShareFailure.UNREADABLE)
         } catch (_: IOException) {
             arrow.core.Either.Left(PrivateShareFailure.STRIP_FAILED)
+        } catch (_: RuntimeException) {
+            arrow.core.Either.Left(PrivateShareFailure.VERIFY_FAILED)
+        } catch (_: OutOfMemoryError) {
+            arrow.core.Either.Left(PrivateShareFailure.VERIFY_FAILED)
         } finally {
             part.delete()
         }

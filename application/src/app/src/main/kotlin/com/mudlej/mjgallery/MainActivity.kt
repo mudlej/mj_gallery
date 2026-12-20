@@ -74,19 +74,8 @@ class MainActivity : AppCompatActivity() {
         launchLocaleGate()
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (
-            event.keyCode == KeyEvent.KEYCODE_ESCAPE &&
-            event.action == KeyEvent.ACTION_UP &&
-            event.repeatCount == 0 &&
-            !event.isCanceled &&
-            onBackPressedDispatcher.hasEnabledCallbacks()
-        ) {
-            onBackPressedDispatcher.onBackPressed()
-            return true
-        }
-        return super.dispatchKeyEvent(event)
-    }
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        dispatchEscapeAsBack(event, dispatchWithoutCallbacks = false) || super.dispatchKeyEvent(event)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
@@ -123,9 +112,8 @@ class MainActivity : AppCompatActivity() {
             )
         ) {
             is LocaleStartupResult.Ready -> reconciled.preferences
-            LocaleStartupResult.RecreationRequested -> return
-            is LocaleStartupResult.Failed -> {
-                showPreferenceUpdateFailure()
+            LocaleStartupResult.RecreationRequested -> {
+                recreate()
                 return
             }
         }
@@ -175,15 +163,6 @@ class MainActivity : AppCompatActivity() {
             MjGalleryTheme {
                 ApplySystemBarAppearance(this)
                 MjErrorState(message = message, onRetry = ::launchLocaleGate)
-            }
-        }
-    }
-
-    private fun showPreferenceUpdateFailure() {
-        setContent {
-            MjGalleryTheme {
-                ApplySystemBarAppearance(this)
-                MjErrorState(message = getString(R.string.mj_preference_update_failed), onRetry = ::launchLocaleGate)
             }
         }
     }

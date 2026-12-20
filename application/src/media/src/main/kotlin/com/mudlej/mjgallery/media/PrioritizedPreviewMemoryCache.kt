@@ -18,6 +18,20 @@ internal class PreviewCoverKeys {
     @Synchronized operator fun contains(key: String): Boolean = keys.containsKey(key)
 }
 
+internal data class PreviewRenditionLookup(val prefix: String, val tail: String, val bucket: Int)
+
+internal fun previewRenditionLookup(canonicalKey: String): PreviewRenditionLookup? {
+    val lastPipe = canonicalKey.lastIndexOf('|')
+    if (lastPipe <= 0) return null
+    val last = canonicalKey.substring(lastPipe + 1)
+    val bucketEnd = if (last.toIntOrNull() != null) canonicalKey.length else lastPipe
+    val bucketStart = canonicalKey.lastIndexOf('|', bucketEnd - 1) + 1
+    if (bucketStart <= 0 || bucketStart >= bucketEnd) return null
+    val bucket = canonicalKey.substring(bucketStart, bucketEnd).toIntOrNull()?.takeIf { it > 0 } ?: return null
+    return PreviewRenditionLookup(canonicalKey.substring(0, bucketStart),
+        if (bucketEnd == canonicalKey.length) "" else canonicalKey.substring(lastPipe), bucket)
+}
+
 internal class PreviewRenditionIndex {
     private val entries = object : LinkedHashMap<String, LinkedHashSet<Int>>(128, .75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LinkedHashSet<Int>>?) =
@@ -29,9 +43,8 @@ internal class PreviewRenditionIndex {
     fun record(key: String) {
         if (!key.startsWith(PREVIEW_KEY_PREFIX)) return
         val version = key.indexOf(PREVIEW_VERSION_MARKER).takeIf { it > 0 } ?: return
-        val sizeStart = key.lastIndexOf('|', version - 1) + 1
-        val size = key.substring(sizeStart, version).toIntOrNull() ?: return
-        record(key.substring(0, sizeStart) + key.substring(version), size)
+        val lookup = previewRenditionLookup(key.substring(0, version)) ?: return
+        record(lookup.prefix + lookup.tail + key.substring(version), lookup.bucket)
     }
 
     @Synchronized private fun record(stem: String, size: Int) {

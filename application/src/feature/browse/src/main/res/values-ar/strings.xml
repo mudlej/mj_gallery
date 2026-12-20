@@ -55,6 +55,8 @@
     <string name="browse_timeline_preview_unavailable">المعاينة غير متاحة</string>
     <string name="browse_timeline_video_description">%1$s، فيديو</string>
     <string name="browse_timeline_gif_description">%1$s، GIF</string>
+    <string name="browse_media_photo">صورة</string>
+    <string name="browse_media_detail">%1$s، %2$s</string>
     <string name="browse_timeline_item_position">%1$s، العنصر %2$d من %3$d</string>
     <string name="browse_returned_item_description">العودة من العارض، %1$s</string>
     <string name="browse_last_viewed">آخر ما شوهد</string>
@@ -81,7 +83,7 @@
     <string name="browse_albums_empty_message">لا توجد صور أو فيديوهات يمكن الوصول إليها داخل ألبوم فعلي.</string>
     <string name="browse_albums_unavailable">تعذر التحقق من الألبومات الحالية. لا تظهر أي مجموعة قديمة.</string>
     <string name="browse_albums_page_unavailable">تعذر تحميل الألبومات. لا تظهر أي مجموعة لم يتم التحقق منها.</string>
-    <string name="browse_album_description">%1$s، %2$s، %3$s</string>
+    <string name="browse_album_description">الألبوم %1$s، %2$s، %3$s</string>
     <string name="browse_album_title_description">%1$s، %2$s</string>
     <string name="browse_folders_supporting">تصفّح حسب مكان حفظ الملفات</string>
     <plurals name="browse_albums_count">

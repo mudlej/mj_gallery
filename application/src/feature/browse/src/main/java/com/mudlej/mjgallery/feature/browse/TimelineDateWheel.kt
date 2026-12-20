@@ -94,18 +94,18 @@ internal class TimelineDateWheelHitTargets {
 
 private class TimelineDateColumn(
     val column: TimelineNavigationColumn,
-    val locale: Locale,
+    val dateFormatter: TimelineDateFormatter,
     val pattern: String,
 ) {
     val selectedIndex get() = column.selectedIndex
-    fun label(index: Int) = formatTimelineDate(column.date(index), locale, pattern)
+    fun label(index: Int) = dateFormatter.format(column.date(index), pattern)
 }
 
 @Composable
 internal fun TimelineDateWheel(
     date: LocalDate,
     navigation: TimelineNavigation,
-    locale: Locale,
+    dateFormatter: TimelineDateFormatter,
     interactionMode: TimelineScrollInteractionMode,
     wheelHeight: Dp,
     geometry: TimelineDateWheelGeometry,
@@ -118,9 +118,9 @@ internal fun TimelineDateWheel(
     onInteractionFinished: () -> Unit,
     modifier: Modifier,
 ) {
-    val year = actualDateColumn(date, navigation, TimelineScrollInteractionMode.YEAR, locale)
-    val month = actualDateColumn(date, navigation, TimelineScrollInteractionMode.MONTH, locale)
-    val day = actualDateColumn(date, navigation, TimelineScrollInteractionMode.DAY, locale)
+    val year = actualDateColumn(date, navigation, TimelineScrollInteractionMode.YEAR, dateFormatter)
+    val month = actualDateColumn(date, navigation, TimelineScrollInteractionMode.MONTH, dateFormatter)
+    val day = actualDateColumn(date, navigation, TimelineScrollInteractionMode.DAY, dateFormatter)
     val modeDescription = stringResource(
         when (interactionMode) {
             TimelineScrollInteractionMode.HANDLE -> R.string.browse_timeline_scroll_mode_handle
@@ -129,7 +129,7 @@ internal fun TimelineDateWheel(
             TimelineScrollInteractionMode.DAY -> R.string.browse_timeline_scroll_mode_day
         },
     )
-    val dateDescription = formatTimelineDate(date, locale, "MMM d yyyy")
+    val dateDescription = dateFormatter.format(date, "MMM d yyyy")
     Row(
         modifier = modifier
             .testTag("timeline-date-labels")
@@ -193,7 +193,7 @@ private fun actualDateColumn(
     selected: LocalDate,
     navigation: TimelineNavigation,
     precision: TimelineScrollInteractionMode,
-    locale: Locale,
+    dateFormatter: TimelineDateFormatter,
 ): TimelineDateColumn {
     val pattern = when (precision) {
         TimelineScrollInteractionMode.YEAR -> "y"
@@ -203,7 +203,7 @@ private fun actualDateColumn(
     }
     return TimelineDateColumn(
         navigation.column(precision, navigation.indexOf(selected.toEpochDay())),
-        locale,
+        dateFormatter,
         pattern,
     )
 }
@@ -377,10 +377,23 @@ private fun TimelineDateWheelColumn(
         }
 }
 
-internal fun formatTimelineDate(date: LocalDate, locale: Locale, skeleton: String): String {
-    val formatter = SimpleDateFormat(AndroidDateFormat.getBestDateTimePattern(locale, skeleton), locale)
-    val instant = date.atStartOfDay(ZoneId.systemDefault()).toInstant()
-    return formatter.format(Date.from(instant))
+internal class TimelineDateFormatter(
+    private val locale: Locale,
+    private val bestPattern: (Locale, String) -> String = { target, skeleton ->
+        AndroidDateFormat.getBestDateTimePattern(target, skeleton)
+    },
+    private val newFormatter: (String, Locale) -> SimpleDateFormat = { pattern, target ->
+        SimpleDateFormat(pattern, target)
+    },
+) {
+    private val formatters = HashMap<String, SimpleDateFormat>()
+
+    fun format(date: LocalDate, skeleton: String): String {
+        val formatter = formatters.getOrPut(skeleton) {
+            newFormatter(bestPattern(locale, skeleton), locale)
+        }
+        return formatter.format(Date.from(date.atStartOfDay(ZoneId.systemDefault()).toInstant()))
+    }
 }
 
 internal fun resolveTimelineChronologicalStopDelta(

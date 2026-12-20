@@ -25,10 +25,10 @@ data class PickRequest(val external: Boolean, val images: Boolean, val videos: B
     }
     companion object {
         val INTERNAL = PickRequest(external = false, images = true, videos = false, multiple = false, mimes = emptyList())
-        fun of(action: String?, type: String?, extraMimes: Array<String>?, allowMultiple: Boolean): PickRequest {
+        fun of(action: String?, type: String?, extraMimes: Array<out String?>?, allowMultiple: Boolean): PickRequest {
             if (action != Intent.ACTION_GET_CONTENT && action != Intent.ACTION_PICK) return INTERNAL
-            val wanted = (extraMimes?.takeIf { it.isNotEmpty() }?.toList() ?: listOfNotNull(type)).map { it.lowercase().trim() }
-                .filter { it.isNotEmpty() }
+            val requested = extraMimes?.mapNotNull { it?.lowercase()?.trim()?.takeIf { mime -> mime.isNotEmpty() } }.orEmpty()
+            val wanted = (if (requested.isNotEmpty()) requested else listOfNotNull(type?.lowercase()?.trim()?.takeIf { mime -> mime.isNotEmpty() }))
                 .map { when (it) { "vnd.android.cursor.dir/image" -> "image/*"; "vnd.android.cursor.dir/video" -> "video/*"; else -> it } }
             val any = wanted.isEmpty() || wanted.any { it == "*/*" }
             val images = any || wanted.any { it.startsWith("image/") }

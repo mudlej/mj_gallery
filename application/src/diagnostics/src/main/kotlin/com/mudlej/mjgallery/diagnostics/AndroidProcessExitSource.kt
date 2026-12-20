@@ -3,7 +3,6 @@ package com.mudlej.mjgallery.diagnostics
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
-import android.os.Build
 import arrow.core.Either
 import arrow.core.left
 import arrow.core.right
@@ -14,8 +13,6 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.security.MessageDigest
 import java.util.Base64
 
@@ -76,9 +73,6 @@ internal class AndroidProcessExitSource internal constructor(
             recognizedAnrFrames(optionalTraceInputStream(info))
         } else {
             emptyList()
-        }
-        if (Build.VERSION.SDK_INT >= 31 && rawReason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
-            parseNativeTombstone(optionalTraceInputStream(info))
         }
         val summary = validatedProcessSummary(info.processStateSummary)
         val timestamp = info.timestamp.coerceAtLeast(0)
@@ -146,34 +140,6 @@ internal class AndroidProcessExitSource internal constructor(
         val method = DiagnosticFrameCode.create(match.groupValues[2]).fold({ return null }, { it })
         val lineNumber = match.groupValues[3].toIntOrNull() ?: return null
         return SanitizedStackFrame(declaringType, method, lineNumber)
-    }
-
-    private fun parseNativeTombstone(stream: InputStream?): NativeEvidence {
-        if (stream == null) return NativeEvidence(false, null)
-        return try {
-            val bytes = readBounded(stream, MAX_TRACE_BYTES)
-            NativeEvidence(bytes.isNotEmpty(), TombstoneProtobufParser.architecture(bytes))
-        } catch (_: IOException) {
-            NativeEvidence(false, null)
-        } finally {
-            closeOptional(stream)
-        }
-    }
-
-    private fun validatedProcessSummary(bytes: ByteArray?): ProcessSummaryPayload? {
-        if (bytes == null || bytes.size !in PROCESS_SUMMARY_FIXED_BYTES..ProcessSummaryPayload.MAX_BYTES) return null
-        val input = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
-        if (input.get() != PROCESS_SUMMARY_VERSION) return null
-        val route = input.get().toInt() and 0xff
-        val activeCount = input.int
-        val operationCount = input.get().toInt() and 0xff
-        if (route !in 1..11 || activeCount < 0 || operationCount > MAX_SUMMARY_OPERATIONS) return null
-        if (bytes.size != PROCESS_SUMMARY_FIXED_BYTES + operationCount * PROCESS_SUMMARY_OPERATION_BYTES) return null
-        repeat(operationCount) {
-            input.long
-            if ((input.get().toInt() and 0xff) !in 1..10) return null
-        }
-        return ProcessSummaryPayload.from(bytes)
     }
 
     private fun fingerprint(
@@ -291,8 +257,6 @@ internal class AndroidProcessExitSource internal constructor(
         else -> ProcessImportance.GONE
     }
 
-    private data class NativeEvidence(val present: Boolean, val architecture: NativeArchitecture?)
-
     companion object {
         const val MAX_EXIT_RECORDS = 16
         private const val MAX_TRACE_BYTES = 64 * 1024
@@ -302,10 +266,6 @@ internal class AndroidProcessExitSource internal constructor(
         private const val MAX_EXIT_MEMORY_KB = 1024L * 1024L * 1024L
         private const val FINGERPRINT_SCHEMA = 2
         private const val FINGERPRINT_FIXED_BYTES = 64
-        private const val PROCESS_SUMMARY_VERSION: Byte = 1
-        private const val PROCESS_SUMMARY_FIXED_BYTES = 7
-        private const val PROCESS_SUMMARY_OPERATION_BYTES = 9
-        private const val MAX_SUMMARY_OPERATIONS = (ProcessSummaryPayload.MAX_BYTES - PROCESS_SUMMARY_FIXED_BYTES) / PROCESS_SUMMARY_OPERATION_BYTES
         private val RECOGNIZED_FRAME = Regex(
             "at ((?:com\\.mudlej\\.mjgallery|android|androidx|kotlin|kotlinx|java|javax)" +
                 "(?:\\.[A-Za-z0-9_$.<>]+){1,12})\\.([A-Za-z0-9_$<>]{1,96})" +
@@ -314,48 +274,3 @@ internal class AndroidProcessExitSource internal constructor(
     }
 }
 
-internal enum class NativeArchitecture { ARM32, ARM64, X86, X86_64, RISCV64 }
-
-private object TombstoneProtobufParser {
-    fun architecture(bytes: ByteArray): NativeArchitecture? {
-        var offset = 0
-        while (offset < bytes.size) {
-            val key = readVarint(bytes, offset) ?: return null
-            offset = key.next
-            val field = (key.value ushr 3).toInt()
-            val wire = (key.value and 7).toInt()
-            if (field == 1 && wire == 0) {
-                val value = readVarint(bytes, offset) ?: return null
-                return NativeArchitecture.entries.getOrNull(value.value.toInt())
-            }
-            offset = skip(bytes, offset, wire) ?: return null
-        }
-        return null
-    }
-
-    private fun skip(bytes: ByteArray, offset: Int, wire: Int): Int? = when (wire) {
-        0 -> readVarint(bytes, offset)?.next
-        1 -> (offset + 8).takeIf { it <= bytes.size }
-        2 -> {
-            val length = readVarint(bytes, offset) ?: return null
-            if (length.value > Int.MAX_VALUE) null else (length.next + length.value.toInt()).takeIf { it <= bytes.size }
-        }
-        5 -> (offset + 4).takeIf { it <= bytes.size }
-        else -> null
-    }
-
-    private fun readVarint(bytes: ByteArray, start: Int): Varint? {
-        var value = 0L
-        var shift = 0
-        var offset = start
-        while (offset < bytes.size && shift < 64) {
-            val byte = bytes[offset++].toInt() and 0xff
-            value = value or ((byte and 0x7f).toLong() shl shift)
-            if (byte and 0x80 == 0) return Varint(value, offset)
-            shift += 7
-        }
-        return null
-    }
-
-    private data class Varint(val value: Long, val next: Int)
-}

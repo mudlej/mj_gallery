@@ -16,6 +16,7 @@ import com.mudlej.mjgallery.media.edit.EditWarning
 import com.mudlej.mjgallery.media.edit.GIF_MIME_TYPE
 import com.mudlej.mjgallery.media.edit.StagedEdit
 import com.mudlej.mjgallery.media.edit.WEBP_MIME_TYPE
+import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -26,19 +27,25 @@ class EditorEligibilityTest {
     private class Engine(private val animatedIds: Set<Long>, private val refusedIds: Set<Long>) : AnimatedEditEngine {
         val opensAsked = mutableListOf<Long>()
         val probes = mutableListOf<Long>()
+        val opensFailures = mutableMapOf<Long, Throwable>()
+        val probeFailures = mutableMapOf<Long, AnimatedFailure>()
 
-        private fun id(subject: EditSubject) = (subject as EditSubject.Library).tile.key.mediaStoreId
+        private fun mediaId(subject: EditSubject) = (subject as EditSubject.Library).tile.key.mediaStoreId
 
         override fun supports(mimeType: String) = mimeType == GIF_MIME_TYPE || mimeType == WEBP_MIME_TYPE
 
         override suspend fun opens(subject: EditSubject): Boolean {
-            opensAsked += id(subject)
-            return subject.mimeType == GIF_MIME_TYPE || id(subject) in animatedIds
+            val id = mediaId(subject)
+            opensAsked += id
+            opensFailures.remove(id)?.let { throw it }
+            return subject.mimeType == GIF_MIME_TYPE || id in animatedIds
         }
 
         override suspend fun probe(subject: EditSubject): Either<AnimatedFailure, AnimatedSource> {
-            probes += id(subject)
-            return if (id(subject) in refusedIds) AnimatedFailure.TOO_LARGE.left()
+            val id = mediaId(subject)
+            probes += id
+            probeFailures.remove(id)?.let { return it.left() }
+            return if (id in refusedIds) AnimatedFailure.TOO_LARGE.left()
             else AnimatedSource(4, 4, 3, 300, subject.mimeType).right()
         }
 
@@ -63,6 +70,40 @@ class EditorEligibilityTest {
         assertTrue(eligibility.animatedEditor(tooLarge))
         assertFalse(eligibility.canEdit(tooLarge))
         assertEquals(listOf(2L, 3L), engine.probes)
+    }
+
+    @Test
+    fun `transient animation checks are not remembered`() = runTest {
+        val engine = Engine(animatedIds = setOf(2, 3, 4, 5), refusedIds = emptySet())
+        val eligibility = EditorEligibility(engine)
+        engine.opensFailures[2] = IOException("gone")
+        assertFalse(eligibility.animatedEditor(tile(2, WEBP_MIME_TYPE)))
+        assertTrue(eligibility.animatedEditor(tile(2, WEBP_MIME_TYPE)))
+        assertEquals(listOf(2L, 2L), engine.opensAsked)
+        engine.opensFailures[3] = SecurityException("denied")
+        assertFalse(eligibility.animatedEditor(tile(3, WEBP_MIME_TYPE)))
+        assertTrue(eligibility.animatedEditor(tile(3, WEBP_MIME_TYPE)))
+        assertEquals(listOf(2L, 2L, 3L, 3L), engine.opensAsked)
+        engine.probeFailures[4] = AnimatedFailure.NO_MEMORY
+        assertFalse(eligibility.canEdit(tile(4, WEBP_MIME_TYPE)))
+        assertTrue(eligibility.canEdit(tile(4, WEBP_MIME_TYPE)))
+        engine.probeFailures[5] = AnimatedFailure.UNREADABLE
+        assertFalse(eligibility.canEdit(tile(5, WEBP_MIME_TYPE)))
+        assertTrue(eligibility.canEdit(tile(5, WEBP_MIME_TYPE)))
+        assertEquals(listOf(4L, 4L, 5L, 5L), engine.probes)
+    }
+
+    @Test
+    fun `answers are keyed by size and bounded`() = runTest {
+        val engine = Engine(animatedIds = (1L..80L).toSet(), refusedIds = emptySet())
+        val eligibility = EditorEligibility(engine)
+        val item = tile(1, WEBP_MIME_TYPE)
+        assertTrue(eligibility.canEdit(item))
+        assertTrue(eligibility.canEdit(item.copy(size = item.size + 1)))
+        assertEquals(listOf(1L, 1L), engine.opensAsked)
+        (10L..74L).forEach { assertTrue(eligibility.canEdit(tile(it, WEBP_MIME_TYPE))) }
+        assertTrue(eligibility.canEdit(tile(1, WEBP_MIME_TYPE)))
+        assertEquals(3, engine.opensAsked.count { it == 1L })
     }
 
     @Test

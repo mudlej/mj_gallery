@@ -7,9 +7,11 @@ import dagger.hilt.android.HiltAndroidApp
 import com.mudlej.mjgallery.library.LibraryCoordinator
 import com.mudlej.mjgallery.library.MediaPermissionGateway
 import com.mudlej.mjgallery.media.PreviewCacheController
+import com.mudlej.mjgallery.media.edit.sweepEditStaging
 import javax.inject.Inject
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 @HiltAndroidApp
@@ -38,6 +40,7 @@ class MjGalleryApplication : Application() {
     @Inject lateinit var editCommits: com.mudlej.mjgallery.library.EditCommitCoordinator
     @Inject lateinit var editKeepAlive: com.mudlej.mjgallery.media.edit.EditKeepAlive
     @Inject lateinit var privateShare: com.mudlej.mjgallery.media.privacy.PrivateShareExporter
+    @Inject lateinit var appearance: AppAppearance
 
     override fun onCreate() {
         super.onCreate()
@@ -59,6 +62,9 @@ class MjGalleryApplication : Application() {
             }
         }
         applicationScope.launch { privateShare.cleanup() }
+        applicationScope.launch(Dispatchers.IO) { sweepEditStaging(noBackupFilesDir) }
+        appearance.start(applicationScope)
+        registerActivityLifecycleCallbacks(appearance)
         registerActivityLifecycleCallbacks(TransferForeground(transfers))
         registerActivityLifecycleCallbacks(
             LibraryForegroundRefresh(mediaPermissions) { trigger ->

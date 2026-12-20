@@ -28,6 +28,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -85,7 +86,8 @@ internal fun LastViewedLabel(modifier: Modifier = Modifier) {
             .padding(4.dp)
             .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
             .padding(horizontal = 5.dp, vertical = 1.dp)
-            .testTag("timeline-last-viewed"),
+            .testTag("timeline-last-viewed")
+            .clearAndSetSemantics {},
     )
 }
 

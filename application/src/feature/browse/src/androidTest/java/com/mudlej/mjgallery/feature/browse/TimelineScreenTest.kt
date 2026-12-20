@@ -151,8 +151,8 @@ class TimelineScreenTest {
                 SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading),
             ).fetchSemanticsNodes().size,
         )
-        compose.onNodeWithContentDescription("1, item 10001 of 25000").assertIsDisplayed()
-        compose.onNodeWithContentDescription("3, item 10003 of 25000").assertIsDisplayed()
+        compose.onNodeWithContentDescription("1, item 10001 of 25000", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("3, item 10003 of 25000", substring = true).assertIsDisplayed()
         Unit
     }
 
@@ -169,9 +169,9 @@ class TimelineScreenTest {
             density = Density(1f),
         )
 
-        val first = compose.onNodeWithContentDescription("1, item 1 of 20")
+        val first = compose.onNodeWithContentDescription("1, item 1 of 20", substring = true)
             .fetchSemanticsNode().boundsInRoot
-        val second = compose.onNodeWithContentDescription("2, item 2 of 20")
+        val second = compose.onNodeWithContentDescription("2, item 2 of 20", substring = true)
             .fetchSemanticsNode().boundsInRoot
         assertTrue(first.width >= 48f)
         assertEquals(first.width, first.height, 1f)
@@ -219,7 +219,7 @@ class TimelineScreenTest {
             listOf(item(1, 0, startsDay = true)),
             preview = WHITE_PREVIEW,
         )
-        val withoutMarker = compose.onNodeWithContentDescription("1, item 1 of 1")
+        val withoutMarker = compose.onNodeWithContentDescription("1, item 1 of 1", substring = true)
             .captureToImage().toPixelMap()[markerCenter, markerCenter]
 
         setTimeline(
@@ -228,7 +228,7 @@ class TimelineScreenTest {
             preview = WHITE_PREVIEW,
             renderIdentityMarkers = true,
         )
-        val withMarker = compose.onNodeWithContentDescription("1, item 1 of 1")
+        val withMarker = compose.onNodeWithContentDescription("1, item 1 of 1", substring = true)
             .captureToImage().toPixelMap()[markerCenter, markerCenter]
 
         assertEquals(Color.White, withoutMarker)

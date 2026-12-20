@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.view.ViewTreeObserver
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -91,6 +92,7 @@ class ViewerActivity : AppCompatActivity() {
     @Inject lateinit var hideTips: com.mudlej.mjgallery.feature.browse.HideTipRequests
     @Inject lateinit var eligibility: com.mudlej.mjgallery.feature.editor.EditorEligibility
     @Inject lateinit var preferenceStore: PreferenceStore
+    @Inject lateinit var appearance: AppAppearance
     private var palette by mutableStateOf(MjPalette.DYNAMIC)
     private var themeMode by mutableStateOf(MjThemeMode.SYSTEM)
     private var chromeVisible = true
@@ -160,6 +162,10 @@ class ViewerActivity : AppCompatActivity() {
         handoff = images.takeOpening(intent.getStringExtra(EXTRA_HANDOFF), selected.item)
         val transferred = handoff
         onBackPressedDispatcher.addCallback(this) { closeViewer(checkNotNull(model.state.value.request)) }
+        appearance.latest?.let {
+            palette = it.palette.toMjPalette()
+            themeMode = it.theme.toMjThemeMode()
+        }
         lifecycleScope.launch {
             val loaded = preferenceStore.state.first { it !is PreferenceLoadState.Loading }
             if (loaded is PreferenceLoadState.Ready) {
@@ -254,6 +260,9 @@ class ViewerActivity : AppCompatActivity() {
             }
         }
     }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
+        dispatchEscapeAsBack(event) || super.dispatchKeyEvent(event)
 
     override fun onStart() {
         super.onStart()

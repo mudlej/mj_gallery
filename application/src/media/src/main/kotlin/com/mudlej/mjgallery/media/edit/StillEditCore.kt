@@ -282,7 +282,7 @@ internal class StillEditCore(private val context: Context, private val fonts: Ma
         refusal.error.left()
     }
 
-    private companion object {
+    internal companion object {
         const val STAGING = "edit-staging"
         const val SPACE_MARGIN = 8L shl 20
     }

@@ -87,6 +87,7 @@ internal class SettingsPageViewModel @Inject constructor(
         mutableState.update { it.copy(loading = true, readFailure = null) }
         preferenceJob = viewModelScope.launch {
             store.state.collect { loaded ->
+                if (loaded != PreferenceLoadState.Loading) lastAction = null
                 mutableState.update { current ->
                     when (loaded) {
                         PreferenceLoadState.Loading -> current
@@ -94,11 +95,13 @@ internal class SettingsPageViewModel @Inject constructor(
                             preferences = loaded.preferences,
                             loading = false,
                             readFailure = null,
+                            updateFailure = null,
                         )
                         is PreferenceLoadState.Failed -> current.copy(
                             preferences = null,
                             loading = false,
                             readFailure = loaded.failure,
+                            updateFailure = null,
                         )
                     }
                 }
@@ -194,6 +197,7 @@ fun SettingsPageRoute(
                 MjLoadingState(
                     status = stringResource(R.string.settings_loading_preferences),
                     modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                    title = null,
                 )
             } else {
                 MjErrorState(

@@ -41,6 +41,7 @@ fun OpenSourceLicensesScreen(
             LicensesContent.Loading -> MjLoadingState(
                 status = stringResource(R.string.settings_loading_licenses),
                 modifier = Modifier.fillMaxSize(),
+                title = null,
             )
             is LicensesContent.Error -> MjErrorState(
                 message = stringResource(R.string.settings_license_inventory_unavailable),
@@ -196,6 +197,7 @@ fun OpenSourceLicenseDetailsRouteScreen(
             MjLoadingState(
                 status = stringResource(R.string.settings_loading_licenses),
                 modifier = Modifier.fillMaxSize(),
+                title = null,
             )
         }
         LicenseDetailsContent.Error -> Column(modifier.fillMaxSize()) {

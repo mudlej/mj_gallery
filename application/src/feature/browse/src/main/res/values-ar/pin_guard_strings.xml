@@ -30,10 +30,15 @@
     <string name="browse_pin_guard_title_album_shortcut">ألبوم له اختصار</string>
     <string name="browse_pin_guard_album">هذا الألبوم مثبّت. هل تُبقي التثبيت أم تزيله؟</string>
     <string name="browse_pin_guard_album_folder">مجلد هذا الألبوم مثبّت في المجلدات. هل تُبقي التثبيت أم تزيله؟</string>
+    <string name="browse_pin_guard_album_and_folder">هذا الألبوم مثبّت، ومجلده مثبّت في المجلدات. هل تُبقيهما أم تزيلهما؟</string>
     <string name="browse_pin_guard_album_and_shortcut">هذا الألبوم مثبّت، ولمجلده اختصار في المجلدات. هل تُبقيهما أم تزيلهما؟</string>
+    <string name="browse_pin_guard_folder_and_shortcut">مجلد هذا الألبوم مثبّت في المجلدات وله اختصار. هل تُبقيهما أم تزيلهما؟</string>
+    <string name="browse_pin_guard_album_folder_and_shortcut">هذا الألبوم مثبّت، ومجلده مثبّت في المجلدات وله اختصار. هل تُبقي الثلاثة أم تزيلها؟</string>
     <string name="browse_pin_guard_album_shortcut">لمجلد هذا الألبوم اختصار في المجلدات. هل تُبقي الاختصار أم تزيله؟</string>
     <string name="browse_pin_guard_keep_both">إبقاء الاثنين</string>
     <string name="browse_pin_guard_remove_both">إزالة الاثنين</string>
+    <string name="browse_pin_guard_keep_all_three">إبقاء الثلاثة</string>
+    <string name="browse_pin_guard_remove_all_three">إزالة الثلاثة</string>
     <string name="browse_pin_guard_keep_shortcut">إبقاء الاختصار</string>
     <string name="browse_pin_guard_remove_shortcut">إزالة الاختصار</string>
     <string name="browse_pin_guard_remove_failed">تعذّرت إزالة التثبيت</string>

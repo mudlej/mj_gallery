@@ -73,6 +73,7 @@ class EditorViewModel @Inject constructor(
     val placed = mutablePlaced.asStateFlow()
 
     private val renders = MutableStateFlow<RenderRequest?>(null)
+    private val renderedSession = MutableStateFlow<StillEditSession?>(null)
     private var session: StillEditSession? = null
     private val retiring = mutableListOf<StillEditSession>()
     private val edits = PhotoEditSession(saved, sessions)
@@ -107,6 +108,7 @@ class EditorViewModel @Inject constructor(
         discard = engine::discard,
         jpegOffer = { failure -> failure in JPEG_OFFERED && state.value.plan?.mimeType == state.value.source?.outputMimeType &&
             state.value.source?.jpegOnFailure == true },
+        awaitReady = { state.first { it.load != EditorLoad.Loading } },
     )
 
     init {
@@ -150,6 +152,7 @@ class EditorViewModel @Inject constructor(
                 opened.useContents(contents)
                 val source = opened.source
                 val kept = edits.open(source.width, source.height)
+                if (!kept) setAspectChoice(EditorAspect.FREE)
                 val restored = checkNotNull(edits.history)
                 val recipe = state.value.recipe?.takeIf { previous != null } ?: crop.inside(restored.committed.recipe, source.width, source.height)
                 mutableState.update { it.copy(load = EditorLoad.Ready, source = source, recipe = recipe,
@@ -185,10 +188,15 @@ class EditorViewModel @Inject constructor(
                 runCatching { current.leaveArea() }
             }
             mutableState.update { it.copy(message = EditorMessage.PREVIEW_FAILED) }
+            if (current === session) {
+                if (mutablePreview.value?.original !== current.original) mutablePreview.value = null
+                renderedSession.value = current
+            }
             return
         }
         if (current !== session) return
         mutablePreview.value = EditorPreview(view.first, current.original, request.recipe, request.key, ++generation, view.second)
+        renderedSession.value = current
     }
 
     private fun request(force: Boolean = false) {
@@ -213,7 +221,7 @@ class EditorViewModel @Inject constructor(
     private fun retire(old: StillEditSession) {
         retiring.add(old)
         viewModelScope.launch {
-            mutablePreview.first { it != null && it.original !== old.original }
+            renderedSession.first { it != null && it !== old }
             delay(RETIRE_DELAY_MS)
             if (retiring.remove(old)) old.close()
         }
@@ -415,10 +423,11 @@ class EditorViewModel @Inject constructor(
     override fun cancelExport() = commits.cancelExport()
 
     override fun saveAsJpeg() {
+        val metadata = state.value.metadata
         if (!commits.takeJpegOffer()) return
         saved[OUTPUT] = StillOutputChoice.JPEG.name
         mutableState.update { it.copy(output = StillOutputChoice.JPEG) }
-        commits.choose()
+        commits.choose(metadata)
     }
 
     override fun dismissCommit() = commits.dismiss()

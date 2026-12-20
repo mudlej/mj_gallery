@@ -2,10 +2,16 @@ package com.mudlej.mjgallery.integration
 
 import com.mudlej.mjgallery.design.MjRootDestination
 import com.mudlej.mjgallery.diagnostics.ProcessRouteCategory
+import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.navigation.AboutKey
+import com.mudlej.mjgallery.navigation.AlbumKey
 import com.mudlej.mjgallery.navigation.DiagnosticExportReviewKey
 import com.mudlej.mjgallery.navigation.DiagnosticsKey
+import com.mudlej.mjgallery.navigation.FavoritesKey
+import com.mudlej.mjgallery.navigation.FolderKey
+import com.mudlej.mjgallery.navigation.HiddenKey
 import com.mudlej.mjgallery.navigation.LicenseDetailsKey
 import com.mudlej.mjgallery.navigation.LicensesKey
 import com.mudlej.mjgallery.navigation.RootKey
@@ -24,6 +30,10 @@ class AppRuntimeIntegrationTest {
             RootKey(RootDestination.FOLDERS) to ProcessRouteCategory.FOLDERS,
             RootKey(RootDestination.MEMORIES) to ProcessRouteCategory.MEMORIES,
             RootKey(RootDestination.TRASH) to ProcessRouteCategory.TRASH,
+            AlbumKey(AlbumId("external_primary", "DCIM/Camera/")) to ProcessRouteCategory.ALBUMS,
+            FolderKey(FolderId("external_primary", "DCIM/")) to ProcessRouteCategory.FOLDERS,
+            HiddenKey to ProcessRouteCategory.TRASH,
+            FavoritesKey to ProcessRouteCategory.MEMORIES,
             SettingsKey to ProcessRouteCategory.SETTINGS,
             SettingsPageKey() to ProcessRouteCategory.SETTINGS,
             AboutKey to ProcessRouteCategory.ABOUT,

@@ -15,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.layout.onSizeChanged
@@ -37,8 +38,31 @@ data class MjBarAction(
 
 @Stable
 class MjActionBarObstruction {
+    internal class Token
+
+    private val heights = mutableMapOf<Token, Int>()
+
     var heightPx by mutableIntStateOf(0)
-        internal set
+        private set
+
+    internal fun registerBar(token: Token) {
+        if (token !in heights) heights[token] = 0
+    }
+
+    internal fun updateBar(token: Token, height: Int) {
+        if (heights[token] != height) {
+            heights[token] = height
+            publishHeight()
+        }
+    }
+
+    internal fun unregisterBar(token: Token) {
+        if (heights.remove(token) != null) publishHeight()
+    }
+
+    private fun publishHeight() {
+        heightPx = heights.values.maxOrNull() ?: 0
+    }
 }
 
 val LocalMjActionBarObstruction = staticCompositionLocalOf { MjActionBarObstruction() }
@@ -46,9 +70,13 @@ val LocalMjActionBarObstruction = staticCompositionLocalOf { MjActionBarObstruct
 @Composable
 fun MjActionBar(actions: List<MjBarAction>, modifier: Modifier = Modifier) {
     val obstruction = LocalMjActionBarObstruction.current
-    DisposableEffect(obstruction) { onDispose { obstruction.heightPx = 0 } }
+    val token = remember(obstruction) { MjActionBarObstruction.Token() }
+    DisposableEffect(obstruction, token) {
+        obstruction.registerBar(token)
+        onDispose { obstruction.unregisterBar(token) }
+    }
     Surface(
-        modifier.fillMaxWidth().onSizeChanged { obstruction.heightPx = it.height }
+        modifier.fillMaxWidth().onSizeChanged { obstruction.updateBar(token, it.height) }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = MaterialTheme.shapes.extraLarge,

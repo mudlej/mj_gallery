@@ -51,7 +51,7 @@ interface VideoSessionEngine {
     fun setMuted(muted: Boolean) {
         if (muted != state.value.muted) toggleMute()
     }
-    fun setResumePolicy(policy: VideoResumePolicy) = Unit
+    fun setResumePolicy(policy: VideoResumePolicy)
     fun seek(position: Long)
     fun sample()
     fun pause()

@@ -38,6 +38,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -93,6 +94,49 @@ class SettingsWorkflowViewModelTest {
             runCurrent()
             assertEquals(listOf("theme:DARK", "theme:DARK"), store.calls)
             assertFalse(model.state.value.updating)
+        }
+
+    @Test
+    fun `a read failure and its recovery clear an old write failure and retry action`() =
+        runTest(main.dispatcher.scheduler) {
+            val store = FakePreferenceStore()
+            val model = SettingsPageViewModel(store, FakeLocaleAdapter())
+            runCurrent()
+
+            store.nextWrite = CompletableDeferred(preferenceFailure("write-failed").left())
+            model.selectTheme(AppTheme.DARK)
+            runCurrent()
+            assertEquals("write-failed", model.state.value.updateFailure?.diagnosticId?.value)
+            assertEquals(listOf("theme:DARK"), store.calls)
+
+            store.emit(
+                PreferenceLoadState.Failed(
+                    com.mudlej.mjgallery.preferences.PreferenceReadFailure(
+                        com.mudlej.mjgallery.preferences.PreferenceFailureCode.STORAGE_UNAVAILABLE,
+                        diagnosticId("read-failed"),
+                    ),
+                ),
+            )
+            runCurrent()
+            assertEquals(null, model.state.value.updateFailure)
+            assertTrue(model.state.value.readFailure != null)
+
+            store.emit(PreferenceLoadState.Ready(AppPreferences(theme = AppTheme.LIGHT)))
+            runCurrent()
+            assertEquals(null, model.state.value.readFailure)
+            assertEquals(null, model.state.value.updateFailure)
+
+            store.nextWrite = CompletableDeferred(preferenceFailure("write-failed-again").left())
+            model.selectPalette(AppPalette.ROSE)
+            runCurrent()
+            assertEquals("write-failed-again", model.state.value.updateFailure?.diagnosticId?.value)
+
+            store.emit(PreferenceLoadState.Ready(AppPreferences(palette = AppPalette.BLUE)))
+            runCurrent()
+            assertEquals(null, model.state.value.updateFailure)
+            model.retry()
+            runCurrent()
+            assertEquals(listOf("theme:DARK", "palette:ROSE"), store.calls)
         }
 
     @Test
@@ -192,18 +236,27 @@ class SettingsWorkflowViewModelTest {
     @Test
     fun `appearance never exposes defaults as current after a preference read failure`() =
         runTest(main.dispatcher.scheduler) {
-            val store = FakePreferenceStore()
-            val model = SettingsPageViewModel(store, FakeLocaleAdapter())
-            runCurrent()
-
-            store.emit(
-                PreferenceLoadState.Failed(
-                    com.mudlej.mjgallery.preferences.PreferenceReadFailure(
-                        com.mudlej.mjgallery.preferences.PreferenceFailureCode.STORAGE_UNAVAILABLE,
-                        diagnosticId("read-failed"),
-                    ),
-                ),
+            var collections = 0
+            val store = FakePreferenceStore(
+                stateSource = {
+                    flow {
+                        collections += 1
+                        emit(
+                            if (collections == 1) {
+                                PreferenceLoadState.Failed(
+                                    com.mudlej.mjgallery.preferences.PreferenceReadFailure(
+                                        com.mudlej.mjgallery.preferences.PreferenceFailureCode.STORAGE_UNAVAILABLE,
+                                        diagnosticId("read-failed"),
+                                    ),
+                                )
+                            } else {
+                                PreferenceLoadState.Ready(AppPreferences(theme = AppTheme.LIGHT))
+                            },
+                        )
+                    }
+                },
             )
+            val model = SettingsPageViewModel(store, FakeLocaleAdapter())
             runCurrent()
 
             assertEquals(null, model.state.value.preferences)
@@ -211,8 +264,8 @@ class SettingsWorkflowViewModelTest {
             assertTrue(store.calls.isEmpty())
 
             model.retry()
-            store.emit(PreferenceLoadState.Ready(AppPreferences(theme = AppTheme.LIGHT)))
             runCurrent()
+            assertEquals(2, collections)
             assertEquals(AppTheme.LIGHT, model.state.value.preferences?.theme)
         }
 
@@ -254,7 +307,55 @@ class SettingsWorkflowViewModelTest {
                 details.content.value,
             )
             assertEquals(LicenseSourceFailure.NO_HANDLER, sourceFailed.sourceFailure)
+            details.sourceOpened()
+            val sourceCleared = assertInstanceOf(
+                LicenseDetailsContent.Ready::class.java,
+                details.content.value,
+            )
+            assertEquals(null, sourceCleared.sourceFailure)
         }
+
+    @Test
+    fun `unavailable diagnostics store renders an error instead of ready with zeros`() {
+        val ready = DiagnosticsContent.Ready(
+            health = DiagnosticHealth.HEALTHY,
+            retainedPeriod = "none",
+            retainedSize = "0 B",
+            eventCounts = emptyList(),
+            lastExitCategory = null,
+            clearEnabled = true,
+            exportEnabled = true,
+        )
+        assertEquals(
+            DiagnosticsContent.Error("store unavailable"),
+            diagnosticsContent(
+                loading = false,
+                summary = DiagnosticSummary.EMPTY.copy(
+                    health = com.mudlej.mjgallery.diagnostics.DiagnosticHealth.UNAVAILABLE,
+                ),
+                unavailableMessage = "store unavailable",
+                ready = ready,
+            ),
+        )
+        assertEquals(
+            ready,
+            diagnosticsContent(
+                loading = false,
+                summary = DiagnosticSummary.EMPTY,
+                unavailableMessage = "store unavailable",
+                ready = ready,
+            ),
+        )
+        assertEquals(
+            DiagnosticsContent.Loading,
+            diagnosticsContent(
+                loading = true,
+                summary = DiagnosticSummary.EMPTY,
+                unavailableMessage = "store unavailable",
+                ready = null,
+            ),
+        )
+    }
 
     @Test
     fun `diagnostics refreshes explicitly and Clear has one admitted typed failure`() =
@@ -285,11 +386,13 @@ class SettingsWorkflowViewModelTest {
 
     private class FakePreferenceStore(
         private val effects: MutableList<String>? = null,
+        private val stateSource: (() -> Flow<PreferenceLoadState>)? = null,
     ) : PreferenceStore {
         private val mutablePreferences = MutableStateFlow<PreferenceLoadState>(
             PreferenceLoadState.Ready(AppPreferences()),
         )
-        override val state: Flow<PreferenceLoadState> = mutablePreferences
+        override val state: Flow<PreferenceLoadState>
+            get() = stateSource?.invoke() ?: mutablePreferences
         val calls = mutableListOf<String>()
         var nextWrite = CompletableDeferred<Either<PreferenceUpdateFailure, Unit>>(Unit.right())
 

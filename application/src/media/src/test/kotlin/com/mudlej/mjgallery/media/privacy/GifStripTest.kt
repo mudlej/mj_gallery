@@ -32,6 +32,19 @@ class GifStripTest {
     }
 
     @Test
+    fun `strip keeps one loop block from a loop extension with extra sub-blocks and inspect rejects the extra`() {
+        val extra = bin { u8(3); u8(1); u8(0x53); u8(0x65) }
+        val crafted = concat(
+            ascii("GIF89a"), screen, palette, bin { u8(0x21); u8(0xFF); u8(11) }, ascii("NETSCAPE2.0"),
+            bin { u8(3); u8(1); u16le(0) }, extra, byteArrayOf(0), image, trailer,
+        )
+        val output = GifStrip.stripBytes(crafted)
+        assertBytes(concat(ascii("GIF89a"), screen, palette, netscape, image, trailer), output)
+        GifStrip.inspectBytes(output)
+        GifStrip.assertInspectRejected(crafted)
+    }
+
+    @Test
     fun `a GIF87a image without a global table passes through`() {
         val input = concat(ascii("GIF87a"), bin { u16le(1); u16le(1); u8(0); u8(0); u8(0) }, image, trailer)
         assertBytes(input, GifStrip.stripBytes(input))

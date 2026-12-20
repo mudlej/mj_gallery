@@ -206,6 +206,7 @@ internal fun SearchGrid(
         val padding = TIMELINE_GRID_HORIZONTAL_PADDING_DP.dp
         val tilePx = with(LocalDensity.current) { ((maxWidth - padding * 2 - gap * (columns - 1)) / columns).roundToPx() }
             .coerceAtLeast(1)
+        VisiblePagingHints(items, grid, true) { (entries.getOrNull(it) as? SearchGridEntry.Media)?.sourceIndex }
         LazyVerticalGrid(GridCells.Fixed(columns), state = grid,
             modifier = Modifier.fillMaxSize().nestedScroll(hideKeyboard).alpha(if (presentation.positioned) 1f else 0f)
                 .testTag("search-results"),
@@ -224,7 +225,7 @@ internal fun SearchGrid(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 8.dp, top = 14.dp)
                             .semantics { heading() })
                     is SearchGridEntry.Media -> {
-                        val tile = items.liveOr(entry.sourceIndex, entry.tile) { it.key == entry.tile.key } ?: entry.tile
+                        val tile = items.peekOr(entry.sourceIndex, entry.tile) { it.key == entry.tile.key } ?: entry.tile
                         SearchTile(tile, tilePx, preview)
                     }
                     SearchGridEntry.MediaError -> MjErrorState(stringResource(R.string.browse_search_unavailable), items::retry,
@@ -304,11 +305,15 @@ private fun SearchToggle(entry: SearchGridEntry.Toggle, onClick: () -> Unit) {
 @Composable
 private fun SearchTile(tile: MediaTile, tilePx: Int, preview: TimelinePreview) {
     val name = BidiFormatter.getInstance(LocalConfiguration.current.locales[0]).unicodeWrap(tile.displayName)
-    val description = mediaTypeDescription(tile, name)
+    val description = withMediaDetails(tile, mediaTypeDescription(tile, name))
+    val lastViewed = LocalLastViewedMedia.current.value == tile.key
+    val viewedDescription = if (lastViewed) stringResource(R.string.browse_last_viewed_item_description, description)
+        else description
     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.small)
         .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-        preview(tile, description, stringResource(R.string.browse_timeline_preview_unavailable), tilePx,
+        preview(tile, viewedDescription, stringResource(R.string.browse_timeline_preview_unavailable), tilePx,
             Modifier.fillMaxSize().semantics(mergeDescendants = true) {})
+        if (lastViewed) LastViewedLabel(Modifier.align(Alignment.TopStart))
         MediaTypeBadge(tile, Modifier.align(Alignment.BottomEnd))
     }
 }

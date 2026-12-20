@@ -15,9 +15,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.UnfoldMore
@@ -74,7 +77,7 @@ internal fun PinnedMarkerSection(
     ) {
         SettingsRowTitle(title)
         Text(
-            text = stringResource(choiceLabel(marker)),
+            text = choiceLabelText(marker),
             style = MaterialTheme.typography.bodyMediumEmphasized,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -84,12 +87,14 @@ internal fun PinnedMarkerSection(
         onDismissRequest = { open = false },
         title = { Text(title, style = MaterialTheme.typography.headlineSmallEmphasized) },
         text = {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm)) {
-                PinnedMarker.entries.forEach { style ->
-                    MarkerStyleCard(style, style == marker, enabled, Modifier.weight(1f).fillMaxHeight()) {
-                        open = false
-                        if (style != marker) onSelect(style)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(MjSpacing.sm)) {
+                    PinnedMarker.entries.forEach { style ->
+                        MarkerStyleCard(style, style == marker, enabled, Modifier.weight(1f).fillMaxHeight()) {
+                            open = false
+                            if (style != marker) onSelect(style)
+                        }
                     }
                 }
             }
@@ -123,8 +128,8 @@ private fun MarkerStyleCard(
             .padding(MjSpacing.sm),
         verticalArrangement = Arrangement.spacedBy(MjSpacing.sm),
     ) {
-        Box(Modifier.padding(MjSpacing.xxs)) { PinnedTilePreview(style) }
-        Text(stringResource(choiceLabel(style)), style = MaterialTheme.typography.titleSmall,
+        Box(Modifier.padding(MjSpacing.xxs).align(Alignment.CenterHorizontally)) { PinnedTilePreview(style) }
+        Text(choiceLabelText(style), style = MaterialTheme.typography.titleSmall,
             color = if (selected) scheme.onSecondaryContainer else scheme.onSurface)
     }
 }
@@ -142,7 +147,8 @@ private fun PinnedTilePreview(style: PinnedMarker) {
     val glow = if (style == PinnedMarker.GLOW) Modifier.mjGlow(tile, scheme.primary, fullSize = tileWidth) else Modifier
     var captionHeight by remember { mutableIntStateOf(0) }
     Box(
-        Modifier.fillMaxWidth().aspectRatio(1f).onSizeChanged { width = it.width }.then(glow).clip(tile)
+        Modifier.sizeIn(maxWidth = PreviewSize, maxHeight = PreviewSize).aspectRatio(1f)
+            .onSizeChanged { width = it.width }.then(glow).clip(tile)
             .background(Brush.linearGradient(listOf(scheme.primary, scheme.tertiary)))
             .drawWithCache {
                 val solidTop = (size.height - captionHeight).coerceIn(0f, size.height)
@@ -167,5 +173,6 @@ private fun PinnedTilePreview(style: PinnedMarker) {
     }
 }
 
+private val PreviewSize = 96.dp
 private val SCRIM = Color.Black.copy(alpha = 0.62f)
 private val SCRIM_FADE = 24.dp

@@ -60,8 +60,11 @@ class MjThemeTest {
             { it.titleLarge }, { it.titleMedium }, { it.titleSmall },
             { it.bodyLarge }, { it.bodyMedium }, { it.bodySmall },
             { it.labelLarge }, { it.labelMedium }, { it.labelSmall },
-            { it.displaySmallEmphasized }, { it.headlineSmallEmphasized }, { it.titleLargeEmphasized },
-            { it.bodyLargeEmphasized }, { it.labelLargeEmphasized },
+            { it.displayLargeEmphasized }, { it.displayMediumEmphasized }, { it.displaySmallEmphasized },
+            { it.headlineLargeEmphasized }, { it.headlineMediumEmphasized }, { it.headlineSmallEmphasized },
+            { it.titleLargeEmphasized }, { it.titleMediumEmphasized }, { it.titleSmallEmphasized },
+            { it.bodyLargeEmphasized }, { it.bodyMediumEmphasized }, { it.bodySmallEmphasized },
+            { it.labelLargeEmphasized }, { it.labelMediumEmphasized }, { it.labelSmallEmphasized },
         )
         styles.forEach { style ->
             assertSame(MjDisplayFont, style(english).fontFamily)
@@ -70,8 +73,27 @@ class MjThemeTest {
             assertEquals(style(standard).lineHeight, style(english).lineHeight)
             assertEquals(0.sp, style(arabic).letterSpacing)
         }
+        val stripEnglish = navigationLabelStyle(english)
+        val stripArabic = navigationLabelStyle(arabic)
+        assertSame(MjDisplayFont, stripEnglish.fontFamily)
+        assertSame(MjDisplayFont, stripArabic.fontFamily)
+        assertEquals(0.sp, stripArabic.letterSpacing)
+        assertEquals(english.labelMedium.letterSpacing, stripEnglish.letterSpacing)
         assertNotEquals(0.sp, english.bodyLarge.letterSpacing)
         assertTrue(english.displaySmallEmphasized.fontWeight!!.weight > english.displaySmall.fontWeight!!.weight)
+    }
+
+    @Test
+    fun `seek bar inactive tracks keep three to one contrast`() {
+        namedSchemes.forEach { (name, scheme) ->
+            val track = compositeOver(scheme.primary.copy(alpha = MjSeekTrackInactiveAlpha), scheme.surface)
+            val ratio = contrastRatio(track, scheme.surface)
+            assertTrue(ratio >= MINIMUM_NON_TEXT_CONTRAST, "$name inactive seek track ratio=$ratio")
+        }
+        val scrim = compositeOver(Color.Black.copy(alpha = 0.6f), Color.White)
+        val track = compositeOver(Color.White.copy(alpha = MjSeekScrimTrackInactiveAlpha), scrim)
+        val ratio = contrastRatio(track, scrim)
+        assertTrue(ratio >= MINIMUM_NON_TEXT_CONTRAST, "viewer scrim seek track ratio=$ratio")
     }
 
     @Test
@@ -180,6 +202,16 @@ class MjThemeTest {
         }
     }
 
+    private fun compositeOver(foreground: Color, background: Color): Color {
+        val alpha = foreground.alpha
+        return Color(
+            red = foreground.red * alpha + background.red * (1f - alpha),
+            green = foreground.green * alpha + background.green * (1f - alpha),
+            blue = foreground.blue * alpha + background.blue * (1f - alpha),
+            alpha = 1f,
+        )
+    }
+
     private fun contrastRatio(first: Color, second: Color): Double {
         val light = max(luminance(first), luminance(second))
         val dark = min(luminance(first), luminance(second))
@@ -196,6 +228,7 @@ class MjThemeTest {
 
     private companion object {
         const val MINIMUM_TEXT_CONTRAST = 4.5
+        const val MINIMUM_NON_TEXT_CONTRAST = 3.0
         val namedSchemes = linkedMapOf(
             "VioletLight" to VioletLightColorScheme,
             "VioletDark" to VioletDarkColorScheme,

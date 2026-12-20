@@ -261,7 +261,7 @@ internal class RoomEditCommitCoordinator @Inject constructor(
     }
 
     private suspend fun backToRestore(row: EditCommitEntity, reason: EditCommitFailure): Either<EditCommitFailure, Unit> {
-        copies.removeOutput(row)
+        copies.removeOutput(row.asOriginal())
         save(row.copy(phase = EditStep.NEEDS_RESTORE.name, outputUri = null, outputId = null))
         return Either.Left(reason)
     }
@@ -286,7 +286,7 @@ internal class RoomEditCommitCoordinator @Inject constructor(
     }
 
     private suspend fun restoreNow(initial: EditCommitEntity): Either<EditCommitFailure, Unit> {
-        if (initial.step != EditStep.NEEDS_RESTORE) settle(initial)
+        if (initial.step != EditStep.NEEDS_RESTORE) settle(initial, restoring = true)
         val row = journal.get(initial.operationId) ?: return Either.Left(EditCommitFailure.BUSY)
         if (row.step == EditStep.DONE || row.step == EditStep.FAILED) return Either.Right(Unit)
         if (row.step != EditStep.NEEDS_RESTORE) return Either.Left(EditCommitFailure.PROVIDER_FAILED)
@@ -294,15 +294,14 @@ internal class RoomEditCommitCoordinator @Inject constructor(
         if (state is Either.Left) return if (state.value == EditCommitFailure.SOURCE_CHANGED) saveOriginal(row) else state
         val current = (state as Either.Right).value ?: return saveOriginal(row)
         when (current.digest) {
-            row.staged -> return storage.verify(row, row.staged).map { done(row) }
+            row.staged -> Unit
             row.backup -> {
                 storage.verify(row, row.backup!!).onLeft { external(row, it) }
                 fail(row, EditCommitFailure.INTERRUPTED)
                 return Either.Right(Unit)
             }
-            else -> Unit
+            else -> if (current.generation != row.observedGeneration) return saveOriginal(row)
         }
-        if (current.generation != row.observedGeneration) return saveOriginal(row)
         return when (val restored = restoreInPlace(row, current.generation)) {
             is Either.Right -> { fail(row, EditCommitFailure.INTERRUPTED); Either.Right(Unit) }
             is Either.Left -> {
@@ -364,22 +363,25 @@ internal class RoomEditCommitCoordinator @Inject constructor(
         if (row.mode != EditCommitMode.REPLACE.name) copies.resume(row) else when (row.step) {
             in UNSETTLED -> settle(row)
             EditStep.NEEDS_RESTORE -> recheck(row)
-            EditStep.SAVING -> if (storage.publishedCopy(row.asOriginal()).getOrNull() != null) keptAsNewItem(row)
-                else backToRestore(row, EditCommitFailure.INTERRUPTED)
+            EditStep.SAVING -> when (val published = storage.publishedCopy(row.asOriginal())) {
+                is Either.Left -> record.external(row, published.value)
+                is Either.Right -> if (published.value != null) keptAsNewItem(row) else backToRestore(row, EditCommitFailure.INTERRUPTED)
+            }
             else -> fail(row, EditCommitFailure.INTERRUPTED)
         }
     }
 
-    private suspend fun settle(row: EditCommitEntity) {
+    private suspend fun settle(row: EditCommitEntity, restoring: Boolean = false) {
         val after = row.observedGeneration.takeIf { row.step != EditStep.VERIFYING }
         val state = storage.providerState(row, after)
         if (state is Either.Left) return if (state.value == EditCommitFailure.SOURCE_CHANGED) park(row, state.value) else Unit
         val current = (state as Either.Right).value ?: return park(row, EditCommitFailure.SOURCE_UNAVAILABLE)
         when (current.digest) {
-            row.staged -> when (val verified = storage.verify(row, row.staged)) {
-                is Either.Right -> done(row)
-                is Either.Left -> if (verified.value == EditCommitFailure.VERIFY_FAILED) park(row, verified.value, current.generation)
-            }
+            row.staged -> if (restoring) park(row, EditCommitFailure.INTERRUPTED, current.generation)
+                else when (val verified = storage.verify(row, row.staged)) {
+                    is Either.Right -> done(row)
+                    is Either.Left -> if (verified.value == EditCommitFailure.VERIFY_FAILED) park(row, verified.value, current.generation)
+                }
             row.backup -> {
                 storage.verify(row, row.backup!!).onLeft { external(row, it) }
                 fail(row, EditCommitFailure.INTERRUPTED)

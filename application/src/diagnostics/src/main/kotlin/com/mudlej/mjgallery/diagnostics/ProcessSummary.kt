@@ -41,12 +41,20 @@ data class ProcessSummaryState(
     }
 }
 
+private const val PROCESS_SUMMARY_VERSION: Byte = 1
+private const val PROCESS_SUMMARY_FIXED_BYTES = 1 + 1 + Int.SIZE_BYTES + 1
+private const val PROCESS_SUMMARY_OPERATION_BYTES = Long.SIZE_BYTES + 1
+private const val PROCESS_SUMMARY_MAX_OPERATIONS =
+    (ProcessSummaryPayload.MAX_BYTES - PROCESS_SUMMARY_FIXED_BYTES) / PROCESS_SUMMARY_OPERATION_BYTES
+private val MAX_PROCESS_ROUTE_WIRE = ProcessRouteCategory.entries.maxOf { it.wireCode.toInt() }
+private val MAX_PROCESS_PHASE_WIRE = DiagnosticOperationPhase.entries.maxOf { it.wireCode.toInt() }
+
 internal class ProcessSummaryEncoder {
     fun encode(state: ProcessSummaryState): ProcessSummaryPayload {
         val operations = state.representedOperations.sortedBy { it.operationHash.value }
-        val size = FIXED_BYTES + operations.size * OPERATION_BYTES
+        val size = PROCESS_SUMMARY_FIXED_BYTES + operations.size * PROCESS_SUMMARY_OPERATION_BYTES
         val buffer = ByteBuffer.allocate(size).order(ByteOrder.BIG_ENDIAN)
-        buffer.put(VERSION)
+        buffer.put(PROCESS_SUMMARY_VERSION)
         buffer.put(state.route.wireCode)
         buffer.putInt(state.activeAcceptedOperationCount)
         buffer.put(operations.size.toByte())
@@ -58,12 +66,27 @@ internal class ProcessSummaryEncoder {
     }
 
     companion object {
-        private const val VERSION: Byte = 1
-        private const val FIXED_BYTES = 1 + 1 + Int.SIZE_BYTES + 1
-        private const val OPERATION_BYTES = Long.SIZE_BYTES + 1
         const val MAX_REPRESENTED_OPERATIONS =
-            (ProcessSummaryPayload.MAX_BYTES - FIXED_BYTES) / OPERATION_BYTES
+            (ProcessSummaryPayload.MAX_BYTES - PROCESS_SUMMARY_FIXED_BYTES) / PROCESS_SUMMARY_OPERATION_BYTES
     }
+}
+
+internal fun validatedProcessSummary(bytes: ByteArray?): ProcessSummaryPayload? {
+    if (bytes == null || bytes.size !in PROCESS_SUMMARY_FIXED_BYTES..ProcessSummaryPayload.MAX_BYTES) return null
+    val input = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+    if (input.get() != PROCESS_SUMMARY_VERSION) return null
+    val route = input.get().toInt() and 0xff
+    val activeCount = input.int
+    val operationCount = input.get().toInt() and 0xff
+    if (route !in 1..MAX_PROCESS_ROUTE_WIRE || activeCount < 0 || operationCount > PROCESS_SUMMARY_MAX_OPERATIONS) {
+        return null
+    }
+    if (bytes.size != PROCESS_SUMMARY_FIXED_BYTES + operationCount * PROCESS_SUMMARY_OPERATION_BYTES) return null
+    repeat(operationCount) {
+        input.long
+        if ((input.get().toInt() and 0xff) !in 1..MAX_PROCESS_PHASE_WIRE) return null
+    }
+    return ProcessSummaryPayload.from(bytes)
 }
 
 private val DiagnosticOperationPhase.wireCode: Byte

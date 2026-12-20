@@ -112,6 +112,7 @@ data class PreviewRequest(
     val onEvent: ((PreviewEvent) -> Unit)? = null,
     val allowRetry: Boolean = true,
     val showFailure: Boolean = true,
+    val onFailureChange: ((Boolean) -> Unit)? = null,
 )
 
 enum class PreviewStatus { SUCCESS, UNREADABLE, TEMPORARY, UNAVAILABLE }
@@ -382,11 +383,18 @@ internal class CoilMediaPreview @Inject constructor(
             }
         }
 
+        val image = (presentation.outcome as? PreviewLoadOutcome.Success)?.takeIf { permit != null && it.permit == permit }?.image
+        val failed = request.showFailure && image == null && presentation.outcome != null &&
+            presentation.outcome != PreviewLoadOutcome.Cancelled
+        val failureChange by rememberUpdatedState(request.onFailureChange)
+        if (failed) DisposableEffect(Unit) {
+            failureChange?.invoke(true)
+            onDispose { failureChange?.invoke(false) }
+        }
         Box(
             modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest),
             contentAlignment = Alignment.Center,
         ) {
-            val image = (presentation.outcome as? PreviewLoadOutcome.Success)?.takeIf { permit != null && it.permit == permit }?.image
             if (image != null) {
                 val context = LocalContext.current
                 val painter = remember(image, context) { image.asPainter(context) }
@@ -397,7 +405,7 @@ internal class CoilMediaPreview @Inject constructor(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (request.showFailure && image == null && presentation.outcome != null && presentation.outcome != PreviewLoadOutcome.Cancelled) {
+            if (failed) {
                 Icon(
                     imageVector = Icons.Outlined.BrokenImage,
                     contentDescription = request.failureDescription,

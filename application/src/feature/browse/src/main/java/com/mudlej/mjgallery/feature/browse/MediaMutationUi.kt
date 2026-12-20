@@ -166,8 +166,9 @@ fun MediaMutationDialogs(
                 } else Column(Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val items = current.review.items
-                    Text(stringResource(R.string.browse_mutation_review_count,
-                        numbers.format(items.size + current.review.rejected.size)))
+                    val reviewCount = items.size + current.review.rejected.size
+                    Text(pluralStringResource(R.plurals.browse_mutation_review_count, reviewCount,
+                        numbers.format(reviewCount)))
                     if (action == MutationAction.PERMANENT_DELETE && items.isNotEmpty()) Text(stringResource(
                         R.string.browse_mutation_review_size, android.text.format.Formatter.formatShortFileSize(
                             LocalContext.current, items.sumOf { it.size })), modifier = Modifier.testTag("mutation-total-size"))
@@ -193,11 +194,11 @@ fun MediaMutationDialogs(
                         }
                     }
                     if (items.size == 1) Text(BidiFormatter.getInstance().unicodeWrap(items.single().displayName))
-                    Text(stringResource(when (action) {
-                        MutationAction.TRASH -> R.string.browse_mutation_trash_notice
-                        MutationAction.RESTORE -> R.string.browse_mutation_restore_notice
-                        MutationAction.PERMANENT_DELETE -> R.string.browse_mutation_delete_notice
-                    }))
+                    Text(when (action) {
+                        MutationAction.TRASH -> stringResource(R.string.browse_mutation_trash_notice)
+                        MutationAction.RESTORE -> stringResource(R.string.browse_mutation_restore_notice)
+                        MutationAction.PERMANENT_DELETE -> pluralStringResource(R.plurals.browse_mutation_delete_notice, items.size)
+                    })
                     if (remaining > 0) Text(pluralStringResource(R.plurals.browse_mutation_wait, remaining, numbers.format(remaining)))
                     if (current.offersOptOut) DontAskAgain(current.dontAskAgain, model::setDontAskAgain)
                 }

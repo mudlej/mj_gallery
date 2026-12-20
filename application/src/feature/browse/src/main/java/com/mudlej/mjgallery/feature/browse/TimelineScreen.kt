@@ -373,12 +373,12 @@ internal fun TimelineTile(
     val tile = item.media
     val isolatedName = BidiFormatter.getInstance().unicodeWrap(tile.displayName)
     val mediaDescription = mediaTypeDescription(tile, isolatedName)
-    val positionedDescription = stringResource(
+    val positionedDescription = withMediaDetails(tile, stringResource(
         R.string.browse_timeline_item_position,
         mediaDescription,
         item.globalOrdinal + 1,
         itemCount,
-    )
+    ))
     val viewedDescription = if (lastViewed) stringResource(R.string.browse_last_viewed_item_description, positionedDescription)
         else positionedDescription
     val returnedDescription = if (glowing) stringResource(R.string.browse_returned_item_description, viewedDescription)

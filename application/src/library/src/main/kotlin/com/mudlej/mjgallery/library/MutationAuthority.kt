@@ -8,9 +8,14 @@ import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaReadContext
 import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.library.db.ExactCommit
 import com.mudlej.mjgallery.library.db.LibraryDatabase
 import com.mudlej.mjgallery.library.db.MutationItemEntity
+import com.mudlej.mjgallery.library.db.advanceExactCommits
+import com.mudlej.mjgallery.library.db.applyExactCommits
 import javax.inject.Inject
+
+internal const val MUTATION_VERIFY_CHUNK = 200
 
 internal class MutationAuthority @Inject constructor(
     private val database: LibraryDatabase,
@@ -52,44 +57,88 @@ internal class MutationAuthority @Inject constructor(
         else MutationFailure.UNAVAILABLE, reason,
     ))
 
-    suspend fun verify(action: MutationAction, item: MutationItemEntity, knownTime: Long?): MutationItemEntity =
-        gates.withVolume(item.volumeName) {
-            val key = item.key()
-            val scope = permissions.currentScope()
-            if (item.volumeName !in mounts.currentSpecificVolumes()) {
-                return@withVolume persist(item.unresolved(MutationReason.VOLUME_UNAVAILABLE))
-            }
-            if (!scope.allows(key.kind)) return@withVolume persist(item.unresolved(MutationReason.PERMISSION_LOST))
-            val projection = database.libraryDao().readPublishedProjection()
-                ?: return@withVolume persist(item.unresolved(MutationReason.PROVIDER_UNAVAILABLE))
-            if (projection.scope != scope) return@withVolume persist(item.unresolved(MutationReason.PERMISSION_LOST))
-            val result = readStable(key, item.expectedVersion)
-            if (result is Either.Left) return@withVolume persist(
-                if (result.value == MutationReason.SOURCE_CHANGED) item.replaced() else item.unresolved(result.value))
-            val read = (result as Either.Right).value
-            val row = read.row
-            if (permissions.currentScope() != scope || item.volumeName !in mounts.currentSpecificVolumes()) {
-                return@withVolume persist(item.unresolved(MutationReason.PROVIDER_UNAVAILABLE))
-            }
-            val outcome = classifyMutation(action, item, row, scope)
-            val checkpoint = projection.checkpoints.firstOrNull { it.volumeName == item.volumeName }
-                ?: return@withVolume persist(item.unresolved(MutationReason.PROVIDER_UNAVAILABLE))
-            database.withTransaction {
-                if (outcome.status != MutationItemStatus.UNRESOLVED.name &&
-                    database.libraryDao().commitExact(
-                        expectedEpoch = projection.accessEpoch,
-                        expectedScope = scope,
-                        expectedFence = checkpoint.copy(durableGeneration = read.fence.generation),
-                        item = row?.takeUnless { it.isPending || it.isTrashed }?.toMediaItem(projection.accessEpoch),
-                        keyKind = key.kind,
-                        keyId = key.mediaStoreId,
-                        trashItem = row?.takeIf { it.isTrashed && !it.isPending }
-                            ?.toTrashItem(projection.accessEpoch, knownTime.takeIf { outcome.status == MutationItemStatus.CHANGED.name }),
-                        fileDated = row?.fileDated == true,
-                    ).not()
-                ) persist(item.unresolved(MutationReason.PROVIDER_UNAVAILABLE)) else persist(outcome)
+    suspend fun verify(
+        action: MutationAction,
+        items: List<MutationItemEntity>,
+        knownTime: Long?,
+        finish: (MutationItemEntity) -> MutationItemEntity = { it },
+    ): List<MutationItemEntity> {
+        if (items.isEmpty()) return emptyList()
+        val verified = arrayOfNulls<MutationItemEntity>(items.size)
+        items.withIndex().groupBy { it.value.volumeName }.values.forEach { grouped ->
+            grouped.chunked(MUTATION_VERIFY_CHUNK).forEach { chunk ->
+                val results = verifyChunk(action, chunk.map { it.value }, knownTime, finish)
+                chunk.forEachIndexed { offset, entry -> verified[entry.index] = results[offset] }
             }
         }
+        return verified.map { requireNotNull(it) }
+    }
+
+    private suspend fun verifyChunk(
+        action: MutationAction,
+        items: List<MutationItemEntity>,
+        knownTime: Long?,
+        finish: (MutationItemEntity) -> MutationItemEntity,
+    ): List<MutationItemEntity> = gates.withVolume(items.first().volumeName) {
+        val prepared = items.map { prepareVerify(action, it, knownTime) }
+        val commits = prepared.mapNotNull { it.commit }
+        database.withTransaction {
+            val outcomes = database.libraryDao().applyExactCommits(commits)
+            var nextOutcome = 0
+            val results = prepared.map { preparedItem ->
+                val commit = preparedItem.commit
+                val item = if (commit == null) preparedItem.item else {
+                    val outcome = outcomes[nextOutcome++]
+                    if (outcome.applied) preparedItem.item else preparedItem.item.unresolved(MutationReason.PROVIDER_UNAVAILABLE)
+                }
+                finish(item)
+            }
+            database.libraryDao().advanceExactCommits(outcomes)
+            database.mutationDao().updateItems(results)
+            results
+        }
+    }
+
+    private suspend fun prepareVerify(
+        action: MutationAction,
+        item: MutationItemEntity,
+        knownTime: Long?,
+    ): PreparedVerification {
+        val key = item.key()
+        val scope = permissions.currentScope()
+        if (item.volumeName !in mounts.currentSpecificVolumes()) {
+            return PreparedVerification(item.unresolved(MutationReason.VOLUME_UNAVAILABLE))
+        }
+        if (!scope.allows(key.kind)) return PreparedVerification(item.unresolved(MutationReason.PERMISSION_LOST))
+        val projection = database.libraryDao().readPublishedProjection()
+            ?: return PreparedVerification(item.unresolved(MutationReason.PROVIDER_UNAVAILABLE))
+        if (projection.scope != scope) return PreparedVerification(item.unresolved(MutationReason.PERMISSION_LOST))
+        val result = readStable(key, item.expectedVersion)
+        if (result is Either.Left) return PreparedVerification(
+            if (result.value == MutationReason.SOURCE_CHANGED) item.replaced() else item.unresolved(result.value))
+        val read = (result as Either.Right).value
+        val row = read.row
+        if (permissions.currentScope() != scope || item.volumeName !in mounts.currentSpecificVolumes()) {
+            return PreparedVerification(item.unresolved(MutationReason.PROVIDER_UNAVAILABLE))
+        }
+        val outcome = classifyMutation(action, item, row, scope)
+        val checkpoint = projection.checkpoints.firstOrNull { it.volumeName == item.volumeName }
+            ?: return PreparedVerification(item.unresolved(MutationReason.PROVIDER_UNAVAILABLE))
+        if (outcome.status == MutationItemStatus.UNRESOLVED.name) return PreparedVerification(outcome)
+        return PreparedVerification(outcome, ExactCommit(
+            expectedEpoch = projection.accessEpoch,
+            expectedScope = scope,
+            expectedFence = checkpoint.copy(durableGeneration = read.fence.generation),
+            item = row?.takeUnless { it.isPending || it.isTrashed }?.toMediaItem(projection.accessEpoch),
+            keyKind = key.kind,
+            keyId = key.mediaStoreId,
+            trashItem = row?.takeIf { it.isTrashed && !it.isPending }
+                ?.toTrashItem(projection.accessEpoch, knownTime.takeIf { outcome.status == MutationItemStatus.CHANGED.name }),
+            fileDated = row?.fileDated == true,
+        ))
+    }
+
+    private data class PreparedVerification(val item: MutationItemEntity, val commit: ExactCommit? = null)
 
     private suspend fun readStable(key: MediaKey, version: String): Either<MutationReason, StableMutationRead> {
         val before = mediaStore.currentFence(setOf(key.volumeName)).getOrNull()?.volumes?.get(key.volumeName)
@@ -110,11 +159,6 @@ internal class MutationAuthority @Inject constructor(
     }
 
     private data class StableMutationRead(val row: StagedMedia?, val fence: VolumeFence)
-
-    private suspend fun persist(item: MutationItemEntity): MutationItemEntity {
-        database.mutationDao().updateItem(item)
-        return item
-    }
 }
 
 internal fun classifyMutation(

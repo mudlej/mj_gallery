@@ -26,6 +26,7 @@ import com.mudlej.mjgallery.domain.media.MediaReadPermit
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -211,6 +212,9 @@ internal class PreviewDiskCache @Inject constructor(
                             ?: run { writerRunning = false; drained = true; null }
                     } ?: break
                     try { persist(next.first, next.second) }
+                    catch (cancelled: CancellationException) { throw cancelled }
+                    catch (_: RuntimeException) { counters.diskFailure() }
+                    catch (_: OutOfMemoryError) { counters.diskFailure() }
                     finally { synchronized(writing) { writing.remove(next.first) } }
                 }
             } finally {

@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -108,6 +109,7 @@ class MemoryStoryScreenTest {
         previous.assertIsFocused()
         listOf("Pause", "Share", "Open in Viewer").forEach { compose.onNodeWithContentDescription(it).assertDoesNotExist() }
         compose.onNodeWithTag(MEMORY_STORY_MEDIA_TEST_TAG).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+        compose.onNodeWithTag(MEMORY_STORY_MEDIA_TEST_TAG).assert(SemanticsMatcher.keyNotDefined(SemanticsActions.RequestFocus))
         listOf(previous, next).forEach { it.assertHeightIsAtLeast(48.dp).assertHasClickAction() }
         val close = compose.onNode(hasText("Close") and hasClickAction()).assertHeightIsAtLeast(48.dp)
         assertTrue(previous.fetchSemanticsNode().boundsInRoot.right <= next.fetchSemanticsNode().boundsInRoot.left)
@@ -278,7 +280,8 @@ class MemoryStoryScreenTest {
     fun anUnavailableItemSaysSoAndOffersOnlyStepping() {
         show(state(PHOTO, 3, 9, frame = false, unavailable = true, playing = false))
 
-        compose.onNodeWithText("This item is no longer available").assertIsDisplayed()
+        compose.onAllNodes(hasText("This item is no longer available")).assertCountEquals(0)
+        compose.onAllNodes(hasContentDescription("This item is no longer available")).assertCountEquals(1)
         compose.onNodeWithTag(MEMORY_STORY_MEDIA_TEST_TAG).assertContentDescriptionEquals("This item is no longer available")
         compose.onNodeWithTag(MEMORY_STORY_PROGRESS_TEST_TAG).assertContentDescriptionEquals("Item 4 of 9")
         listOf("Play", "Share", "Open in Viewer").forEach { compose.onNodeWithContentDescription(it).assertIsNotEnabled() }
@@ -291,7 +294,7 @@ class MemoryStoryScreenTest {
     fun anItemThatLeftTheStoryShowsNothingOfItsOwn() {
         show(state(PHOTO, 3, 9, frame = false, unavailable = true, removed = true, playing = false))
 
-        compose.onNodeWithText("This item is no longer available").assertIsDisplayed()
+        compose.onNodeWithTag(MEMORY_STORY_MEDIA_TEST_TAG).assertContentDescriptionEquals("This item is no longer available")
         compose.onAllNodes(hasText("August 16", substring = true)).assertCountEquals(0)
         compose.onAllNodes(hasContentDescription("August 16", substring = true)).assertCountEquals(0)
         listOf("Share", "Open in Viewer").forEach { compose.onNodeWithContentDescription(it).assertIsNotEnabled() }

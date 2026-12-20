@@ -25,6 +25,7 @@ import com.mudlej.mjgallery.library.db.finishBulkCollectionProjection
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 
 data class HiddenMediaItem(val media: MediaTile, val album: AlbumId?)
@@ -50,6 +51,10 @@ interface HiddenMedia {
     suspend fun hideAlbumChanged(album: AlbumId): Boolean = hideAlbum(album) > 0
     suspend fun unhideAlbum(album: AlbumId): Int
     suspend fun prune(): Int
+    suspend fun isHidden(key: MediaKey, album: AlbumId?): Either<TimelineReaderFailure, Boolean> =
+        observe().first().map { content ->
+            content.items.any { it.media.key == key } || (album != null && content.albums.any { it.album == album })
+        }
     fun observe(): Flow<Either<TimelineReaderFailure, HiddenContent>>
     fun observeAlbum(album: AlbumId): Flow<Either<TimelineReaderFailure, HiddenAlbumContent>>
 }
@@ -136,6 +141,7 @@ class RoomHiddenMedia internal constructor(
         val now = System.currentTimeMillis()
         keys.forEach { key ->
             val dateAdded = dao.mediaDateAdded(key.volumeName, key.kind, key.mediaStoreId) ?: return@forEach
+            if (dao.hiddenMatchingDateIds(key.volumeName, key.kind, listOf(key.mediaStoreId)).isNotEmpty()) return@forEach
             dao.visibleInstant(key.volumeName, key.kind, key.mediaStoreId)?.let(removed::add)
             dao.upsert(HiddenItemEntity(key.volumeName, key.kind, key.mediaStoreId, dateAdded, now))
             dao.touch(key.volumeName, key.kind, key.mediaStoreId)
@@ -167,11 +173,15 @@ class RoomHiddenMedia internal constructor(
         keys.forEachIdChunk { volume, kind, ids ->
             val rows = dao.mediaDatesAdded(volume, kind, ids)
             if (rows.isEmpty()) return@forEachIdChunk
-            removed += dao.visibleInstants(volume, kind, ids)
-            dao.upsert(rows.map { HiddenItemEntity(volume, kind, it.mediaStoreId, it.dateAdded, now) })
-            hidden?.let { rows.mapTo(it) { row -> persistedMediaKey(volume, kind, row.mediaStoreId) } }
+            val alreadyHidden = dao.hiddenMatchingDateIds(volume, kind, rows.map { it.mediaStoreId }).toHashSet()
+            val fresh = rows.filterNot { it.mediaStoreId in alreadyHidden }
+            if (fresh.isEmpty()) return@forEachIdChunk
+            val freshIds = fresh.map { it.mediaStoreId }
+            removed += dao.visibleInstants(volume, kind, freshIds)
+            dao.upsert(fresh.map { HiddenItemEntity(volume, kind, it.mediaStoreId, it.dateAdded, now) })
+            hidden?.let { fresh.mapTo(it) { row -> persistedMediaKey(volume, kind, row.mediaStoreId) } }
             volumes += volume
-            changed += rows.size
+            changed += fresh.size
         }
         if (changed > 0) {
             rebuildCollections(volumes)
@@ -208,6 +218,11 @@ class RoomHiddenMedia internal constructor(
     }
 
     override suspend fun prune(): Int = database.withTransaction { dao.pruneMissing() }
+
+    override suspend fun isHidden(key: MediaKey, album: AlbumId?): Either<TimelineReaderFailure, Boolean> = hiddenRead {
+        dao.hiddenExact(key.volumeName, key.kind, key.mediaStoreId) != null ||
+            (album != null && dao.albumHidden(album.volumeName, album.relativePath))
+    }
 
     private suspend fun publish(advance: TimelineDayAdvance) {
         val library = database.libraryDao()
@@ -255,7 +270,15 @@ internal inline fun Collection<MediaKey>.forEachIdChunk(block: (String, MediaKin
     }
 
 internal suspend fun readHiddenSelection(database: LibraryDatabase, keys: Collection<MediaKey>): Either<TimelineReaderFailure, List<MediaTile>> =
-    hiddenRead { keys.mapNotNull { database.hiddenDao().hiddenExact(it.volumeName, it.kind, it.mediaStoreId)?.item()?.media } }
+    hiddenRead {
+        keyOrdered(keys) { volume, kind, ids -> database.hiddenDao().hiddenExactIds(volume, kind, ids).map { it.item().media } }
+    }
+
+internal inline fun keyOrdered(keys: Collection<MediaKey>, lookup: (String, MediaKind, List<Long>) -> List<MediaTile>): List<MediaTile> {
+    val found = HashMap<MediaKey, MediaTile>(keys.size)
+    keys.forEachIdChunk { volume, kind, ids -> lookup(volume, kind, ids).forEach { found.getOrPut(it.key) { it } } }
+    return keys.mapNotNull(found::get)
+}
 
 internal suspend fun readHiddenItems(database: LibraryDatabase): Either<TimelineReaderFailure, List<HiddenMediaItem>> =
     hiddenRead { database.hiddenDao().individualHiddenRows().map { it.item() }.sortedWith(hiddenOrder) }

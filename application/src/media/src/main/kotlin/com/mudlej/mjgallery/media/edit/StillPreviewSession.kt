@@ -87,10 +87,12 @@ internal class StillPreviewSession(
     override suspend fun render(recipe: EditRecipe, finish: Boolean): Bitmap = try {
         renders.withLock {
             if (closed) throw CancellationException("Edit session closed")
-            val drawn = if (recipe.marks.isEmpty()) null else withContext(Dispatchers.Default) { marks?.of(recipe) }
-            val brushed = strokes?.of(recipe)
-            val pipeline = StillPipeline(recipe, picture, finish, StageInputs(drawn, brushed))
-            val warp = PictureWarp.of(recipe.warp, source.width, source.height)
+            val (inputs, pipeline, warp) = withContext(Dispatchers.Default) {
+                val inputs = StageInputs(if (recipe.marks.isEmpty()) null else marks?.of(recipe), strokes?.of(recipe))
+                Triple(inputs, StillPipeline(recipe, picture, finish, inputs), PictureWarp.of(recipe.warp, source.width, source.height))
+            }
+            val drawn = inputs.marks
+            val brushed = inputs.strokes
             if (pipeline.isEmpty && warp == null) return@withLock original
             withContext(Dispatchers.Default) {
                 val frame = StageFrame.of(whole, width, height, picture, recipe.crop, wholeCache)

@@ -568,6 +568,21 @@ class MemoryStoryMachineTest {
     }
 
     @Test
+    fun `a still ending before the next window arrives waits without a timer`() {
+        val story = machine()
+        story.window(null, MemoryStoryWindow(emptyList(), photos[0], emptyList(), 0, 4, 1))
+        story.displayed(photos[0].key)
+        now = 5_000
+        assertEquals(emptyList<StoryEffect>(), story.tick())
+        assertTrue(story.state.advancing)
+        assertNull(story.stillRemainingMillis())
+        story.window(photos[0].key, MemoryStoryWindow(emptyList(), photos[0], listOf(photos[1]), 0, 4, 2))
+        assertEquals(photos[1], story.state.item)
+        assertEquals(1, story.state.ordinal)
+        assertEquals(0, story.positionMillis())
+    }
+
+    @Test
     fun `a stored item that is gone starts from the oldest`() {
         val story = machine(StoryStart(storyTile(99).storyPosition(), 3_000))
         story.window(storyTile(99).key, MemoryStoryWindow(photos, null, emptyList(), 4, 4, 1))

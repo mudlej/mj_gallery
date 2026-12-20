@@ -19,7 +19,7 @@ internal fun stillPreviewDraft(source: StillSource, original: Bitmap, pixels: In
             val c = pixels[at + width]
             val d = pixels[at + width + 1]
             var value = 0
-            for (shift in intArrayOf(24, 16, 8, 0)) {
+            for (shift in CHANNEL_SHIFTS) {
                 val sum = ((a ushr shift) and 0xff) + ((b ushr shift) and 0xff) + ((c ushr shift) and 0xff) + ((d ushr shift) and 0xff)
                 value = value or (((sum + 2) shr 2) shl shift)
             }
@@ -33,5 +33,7 @@ internal fun stillPreviewDraft(source: StillSource, original: Bitmap, pixels: In
     if (Build.VERSION.SDK_INT >= 34 && original.hasGainmap()) bitmap.gainmap = original.gainmap
     return StillPreviewSession(source, bitmap, half, w, h, colorSpace, painter = painter)
 }
+
+private val CHANNEL_SHIFTS = intArrayOf(24, 16, 8, 0)
 
 private const val DRAFT_MIN_SIDE = 256

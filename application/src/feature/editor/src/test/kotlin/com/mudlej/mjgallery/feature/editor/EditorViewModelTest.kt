@@ -490,6 +490,34 @@ class EditorViewModelTest {
         assertTrue(engine.sessions.single().closed)
     }
 
+    @Test fun `replacing the session closes the old one even when the first render fails`() {
+        val model = opened()
+        val first = engine.sessions.single()
+        engine.renderFailure = IllegalStateException("preview failed")
+        model.locationAccessChanged()
+        idle()
+        assertEquals(EditorMessage.PREVIEW_FAILED, model.state.value.message)
+        assertNull(model.preview.value)
+        assertTrue(first.closed)
+    }
+
+    @Test fun `when history is not restored the saved aspect is reset with the crop`() {
+        val saved = SavedStateHandle()
+        val first = opened(saved)
+        first.setAspect(EditorAspect.SQUARE)
+        first.setTone(ToneField.CONTRAST, 40)
+        first.commitTone()
+        idle()
+        val id = checkNotNull(saved.get<String>("editor.session"))
+        File(models.sessionRoot, "$id/history.log").delete()
+        val copy = saved.copied()
+        val restored = opened(copy)
+        assertEquals(EditorMessage.EDITS_NOT_RESTORED, restored.state.value.message)
+        assertEquals(EditorAspect.FREE, restored.state.value.aspect)
+        assertEquals(EditorAspect.FREE.name, copy.get<String>("editor.aspect"))
+        assertEquals(EditRecipe(EditCrop(0, 0, 400, 300)), restored.recipe)
+    }
+
     @Test fun `the aspect choice is part of each history entry and of the saved history`() {
         val saved = SavedStateHandle()
         val model = opened(saved)

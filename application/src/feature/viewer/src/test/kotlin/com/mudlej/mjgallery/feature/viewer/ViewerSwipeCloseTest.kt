@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.viewer
 
+import com.mudlej.mjgallery.domain.media.MediaKind
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -41,6 +42,14 @@ class ViewerSwipeCloseTest {
         assertTrue(swipeCloses(offset = 30f, velocity = 1200f, distance = 120f, minimumVelocity = 900f))
         assertFalse(swipeCloses(offset = 60f, velocity = 300f, distance = 120f, minimumVelocity = 900f))
         assertFalse(swipeCloses(offset = 0f, velocity = 1200f, distance = 120f, minimumVelocity = 900f))
+    }
+
+    @Test fun swipeCloseEligibilityComesFromThePage() {
+        assertTrue(swipeCloseEligible(MediaKind.VIDEO, ready = false, fitted = false))
+        assertTrue(swipeCloseEligible(MediaKind.VIDEO, ready = true, fitted = false))
+        assertFalse(swipeCloseEligible(MediaKind.IMAGE, ready = false, fitted = true))
+        assertFalse(swipeCloseEligible(MediaKind.IMAGE, ready = true, fitted = false))
+        assertTrue(swipeCloseEligible(MediaKind.IMAGE, ready = true, fitted = true))
     }
 
     @Test fun thePhotoShrinksUntilHalfTheScreenAndNeverMovesUp() {

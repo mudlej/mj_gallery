@@ -30,15 +30,18 @@ internal class DiagnosticExportWriter(
     private val listFiles: (File) -> Array<File>? = { it.listFiles() },
     private val deleteFile: (File) -> Boolean = { it.delete() },
 ) {
-    @Throws(IOException::class)
     fun cleanup(nowWallMillis: Long) {
         if (!exportDirectory.exists()) return
-        val entries = listFiles(exportDirectory)
-            ?: throw IOException("Unable to enumerate diagnostic exports")
+        val entries = listFiles(exportDirectory) ?: return
         entries.forEach { file ->
             val expired = !DiagnosticExportAccess.isWithinLifetime(file.lastModified(), nowWallMillis) ||
                 file.extension !in setOf("zip", "tmp")
-            if (expired) deleteChecked(file)
+            if (expired) {
+                try {
+                    deleteChecked(file)
+                } catch (_: IOException) {
+                }
+            }
         }
     }
 

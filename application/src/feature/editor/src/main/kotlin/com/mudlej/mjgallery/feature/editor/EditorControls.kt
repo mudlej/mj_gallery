@@ -151,6 +151,6 @@ internal fun rememberRepeatingStep(interaction: MutableInteractionSource, onStep
 
 internal val SLIDER_HEIGHT = 44.dp
 private val SLIDER_THUMB = 24.dp
-private val SEGMENT_HEIGHT = 44.dp
+private val SEGMENT_HEIGHT = 48.dp
 private const val REPEAT_DELAY_MS = 400L
 private const val REPEAT_INTERVAL_MS = 50L

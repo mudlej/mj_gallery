@@ -97,8 +97,11 @@ sealed interface EditorCommitStage {
     data class Failed(val mode: EditCommitMode, val failure: EditorFailure, val originalKept: Boolean = true) : EditorCommitStage
     data object Removing : EditorCommitStage
     class AwaitingTrash(val sender: IntentSender, val launched: Boolean = false) : EditorCommitStage
-    data class Kept(val result: EditorResult, val canTrash: Boolean) : EditorCommitStage
+    data class Kept(val result: EditorResult, val canTrash: Boolean,
+        val notice: KeptNotice = if (canTrash) KeptNotice.NOT_MOVED else KeptNotice.CHANGED) : EditorCommitStage
 }
+
+enum class KeptNotice { NOT_MOVED, CHANGED, UNRESOLVED }
 
 internal val EditorCommitStage.busy: Boolean get() = this is EditorCommitStage.Exporting || this is EditorCommitStage.Saving ||
     this is EditorCommitStage.Committing || this is EditorCommitStage.Removing || this is EditorCommitStage.AwaitingTrash

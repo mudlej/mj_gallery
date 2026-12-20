@@ -186,16 +186,18 @@ internal class PrivacyVerifier(private val context: Context) {
             open(retriever)
             fun key(code: Int) = retriever.extractMetadata(code)
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            val frames = listOf(0L, duration * 500, maxOf(0L, duration * 1000 - 1)).map {
-                retriever.getFrameAtTime(it, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            val frame = listOf(0L, duration * 500, maxOf(0L, duration * 1000 - 1)).all {
+                val scaled = retriever.getScaledFrameAtTime(it, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 64, 64)
+                scaled?.recycle()
+                scaled != null
             }
-            val frame = frames.takeIf { list -> list.all { it != null } }?.first()
-            frames.drop(1).forEach { it?.recycle() }
             Video(key(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH), key(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT),
                 key(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION),
                 key(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
                 key(MediaMetadataRetriever.METADATA_KEY_LOCATION),
-                frame != null).also { frame?.recycle() }
+                frame)
+        } catch (failure: OutOfMemoryError) {
+            throw PrivacyRejected("Video unreadable: out of memory")
         } catch (failure: RuntimeException) {
             throw PrivacyRejected("Video unreadable: ${failure.message}")
         } finally {

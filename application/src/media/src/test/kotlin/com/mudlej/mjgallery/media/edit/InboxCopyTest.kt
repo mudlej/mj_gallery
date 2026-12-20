@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.media.edit
 
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.media.edit.gif.GifFixture
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
@@ -29,6 +30,7 @@ class InboxCopyTest {
     private fun sniff(file: File): MediaKind? = when (String(file.readBytes().copyOf(3), Charsets.US_ASCII)) {
         "IMG" -> MediaKind.IMAGE
         "VID" -> MediaKind.VIDEO
+        "GIF" -> MediaKind.IMAGE
         else -> null
     }
 
@@ -48,6 +50,24 @@ class InboxCopyTest {
             return len
         }
         override fun available() = 10
+    }
+
+    private class Fixed(head: String, private val size: Int) : InputStream() {
+        private val start = head.toByteArray()
+        private var at = 0
+        override fun read(): Int {
+            if (at >= size) return -1
+            val value = if (at < start.size) start[at].toInt() else 0
+            at++
+            return value
+        }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (at >= size) return -1
+            val count = minOf(len, size - at)
+            for (index in 0 until count) b[off + index] = if (at + index < start.size) start[at + index] else 0
+            at += count
+            return count
+        }
     }
 
     private class Stalling(head: String, private val wakes: Boolean) : InputStream() {
@@ -160,7 +180,38 @@ class InboxCopyTest {
         assertEquals(CopyResult.Refused(ImportRefusal.NO_SPACE), copy(source, free = { 0 }, limits = limits.copy(reserveBytes = 1)))
         assertEquals(0, source.opened.get())
         val tight = limits.copy(reserveBytes = 1L shl 20, videoBytes = 1L shl 40)
-        assertEquals(CopyResult.Refused(ImportRefusal.NO_SPACE), copy(Source { Endless("VID") }, free = { 5L shl 20 }, limits = tight))
+        assertEquals(CopyResult.Refused(ImportRefusal.NO_SPACE),
+            copy(Source { Endless("VID") }, free = { (5L shl 20) - target.length() }, limits = tight))
+        assertFalse(target.exists())
+    }
+
+    @Test fun `free space already excludes the bytes written and is checked once more before finishing`() {
+        val total = 16 * 1024 * 1024
+        val limits = limits.copy(videoBytes = 20L shl 20, reserveBytes = 4L shl 20)
+        val initial = 24L shl 20
+        assertEquals(CopyResult.Copied(total.toLong(), MediaKind.VIDEO),
+            copy(Source { Fixed("VID", total) }, free = { initial - target.length() }, limits = limits))
+        name = "part-small"
+        val small = 2 * 1024 * 1024
+        assertEquals(CopyResult.Refused(ImportRefusal.NO_SPACE),
+            copy(Source { Fixed("VID", small) }, free = { (5L shl 20) - target.length() }, limits = limits))
+        assertFalse(target.exists())
+    }
+
+    @Test fun `an animated GIF is copied within the GIF engine limit and a still GIF is refused`() {
+        val animated = GifFixture(2, 1, intArrayOf(0, 0xff0000)).frame(0, 0, 2, 1, intArrayOf(0, 1))
+            .frame(0, 0, 2, 1, intArrayOf(1, 0), 20).bytes()
+        assertEquals(CopyResult.Copied(animated.size.toLong(), MediaKind.IMAGE),
+            copy(Source { ByteArrayInputStream(animated) }))
+        assertArrayEquals(animated, target.readBytes())
+        val still = GifFixture(2, 1, intArrayOf(0, 0xff0000)).frame(0, 0, 2, 1, intArrayOf(0, 1)).bytes()
+        assertEquals(CopyResult.Refused(ImportRefusal.FORMAT), copy(Source { ByteArrayInputStream(still) }))
+        assertFalse(target.exists())
+    }
+
+    @Test fun `a GIF stream stops at the GIF engine limit and reports that cap`() {
+        val outcome = copy(Source { Endless("GIF89a") }, limits = limits.copy(photoBytes = 1L shl 40))
+        assertEquals(CopyResult.Refused(ImportRefusal.TOO_LARGE, 32L shl 20), outcome)
         assertFalse(target.exists())
     }
 

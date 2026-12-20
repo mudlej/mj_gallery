@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.feature.editor
 import androidx.lifecycle.SavedStateHandle
 import arrow.core.left
 import arrow.core.right
+import com.mudlej.mjgallery.domain.media.EditMetadataPolicy
 import com.mudlej.mjgallery.library.EditCommitMode
 import com.mudlej.mjgallery.media.edit.CropEdge
 import com.mudlej.mjgallery.media.edit.EditError
@@ -88,6 +89,54 @@ class EditorJpegFallbackTest {
         assertNull(restored.get<String>("editor.commit.jpegOffer"))
         val again = SavedStateHandle(restored.keys().associateWith { restored.get<Any>(it) })
         assertEquals(EditorCommitStage.None, models.editor(engine, coordinator, again).state.value.commit)
+    }
+
+    @Test fun `the JPEG fallback keeps Remove metadata`() {
+        engine.source = heic
+        val model = edited()
+        model.requestSave()
+        model.setMetadata(EditMetadataPolicy.REMOVE)
+        engine.exportResult = EditError(EditFailure.ENCODE_FAILED).left()
+        model.chooseCopy()
+        idle()
+        assertEquals(EditorCommitStage.Failed(EditCommitMode.SAVE_COPY, EditorFailure.Export(EditFailure.ENCODE_FAILED, jpeg = true)),
+            model.state.value.commit)
+        engine.exportResult = staged().right()
+        model.saveAsJpeg()
+        idle()
+        assertEquals(EditorCommitStage.Choosing, model.state.value.commit)
+        assertEquals(EditMetadataPolicy.REMOVE, model.state.value.metadata)
+        model.chooseCopy()
+        idle()
+        assertEquals(EditMetadataPolicy.REMOVE, coordinator.requests.single().metadata)
+        assertEquals(listOf(EditMetadataPolicy.REMOVE, EditMetadataPolicy.REMOVE), engine.policies)
+    }
+
+    @Test fun `the JPEG offer's metadata choice survives process death`() {
+        engine.source = heic
+        engine.exportResult = EditError(EditFailure.VERIFY_FAILED).left()
+        val saved = SavedStateHandle()
+        val first = edited(saved)
+        first.requestSave()
+        first.setMetadata(EditMetadataPolicy.REMOVE)
+        first.chooseCopy()
+        idle()
+        val restored = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) })
+        val second = models.editor(engine, coordinator, restored)
+        assertEquals(EditorCommitStage.Failed(EditCommitMode.SAVE_COPY, EditorFailure.Export(EditFailure.VERIFY_FAILED, jpeg = true)),
+            second.state.value.commit)
+        assertEquals(EditMetadataPolicy.REMOVE, second.state.value.metadata)
+        second.open(item)
+        second.setViewport(800, 600)
+        idle()
+        engine.exportResult = staged().right()
+        second.saveAsJpeg()
+        idle()
+        assertEquals(EditorCommitStage.Choosing, second.state.value.commit)
+        assertEquals(EditMetadataPolicy.REMOVE, second.state.value.metadata)
+        second.chooseCopy()
+        idle()
+        assertEquals(EditMetadataPolicy.REMOVE, coordinator.requests.single().metadata)
     }
 
     @Test fun `a format that is not written by a HEIF encoder offers no JPEG`() {

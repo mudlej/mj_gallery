@@ -12,11 +12,11 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.regex.Pattern
 
 @RunWith(AndroidJUnit4::class)
 class StageZeroMacrobenchmark {
@@ -30,7 +30,12 @@ class StageZeroMacrobenchmark {
 
     @Test
     fun targetVariantIsExact() {
-        assertEquals(TARGET_PACKAGE, InstrumentationRegistry.getInstrumentation().targetContext.packageName)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        assertEquals(INSTRUMENTATION_TARGET_PACKAGE, instrumentation.targetContext.packageName)
+        val launchIntent = instrumentation.targetContext.packageManager
+            .getLaunchIntentForPackage(TARGET_PACKAGE)
+        assertNotNull("The benchmark app under test is not installed", launchIntent)
+        assertEquals(TARGET_PACKAGE, launchIntent!!.component?.packageName)
     }
 
     @Test
@@ -42,6 +47,7 @@ class StageZeroMacrobenchmark {
             startupMode = StartupMode.COLD,
             iterations = 5,
             setupBlock = {
+                MediaManagementAccess.allow(TARGET_PACKAGE)
                 device.setOrientationNatural()
                 pressHome()
             },
@@ -49,15 +55,13 @@ class StageZeroMacrobenchmark {
             startActivityAndWait()
             assertTrue(
                 "The benchmark shell did not expose Settings",
-                device.wait(Until.hasObject(By.text("Settings")), TIMEOUT_MILLIS / 2) ||
-                    device.wait(Until.hasObject(By.text("الإعدادات")), TIMEOUT_MILLIS / 2),
+                SETTINGS.find(device, TIMEOUT_MILLIS) != null,
             )
             device.setOrientationLeft()
             device.waitForIdle()
             assertTrue(
                 "The shell was not interactive after configuration recreation",
-                device.wait(Until.hasObject(By.text("Settings")), TIMEOUT_MILLIS / 2) ||
-                    device.wait(Until.hasObject(By.text("الإعدادات")), TIMEOUT_MILLIS / 2),
+                SETTINGS.find(device, TIMEOUT_MILLIS) != null,
             )
         }
     }
@@ -71,6 +75,7 @@ class StageZeroMacrobenchmark {
             startupMode = StartupMode.COLD,
             iterations = 1,
             setupBlock = {
+                MediaManagementAccess.allow(TARGET_PACKAGE)
                 device.setOrientationNatural()
                 pressHome()
             },
@@ -102,7 +107,7 @@ class StageZeroMacrobenchmark {
     }
 
     private fun androidx.benchmark.macro.MacrobenchmarkScope.clickText(text: LocalizedText) {
-        val objectToClick = device.wait(Until.findObject(text.selector), TIMEOUT_MILLIS / 2) ?: run {
+        val objectToClick = text.find(device, TIMEOUT_MILLIS / 2) ?: run {
             device.findObject(By.scrollable(true))?.scrollUntil(Direction.DOWN, Until.findObject(text.selector))
         }
         assertTrue(
@@ -113,16 +118,8 @@ class StageZeroMacrobenchmark {
         device.waitForIdle()
     }
 
-    private class LocalizedText(
-        val english: String,
-        val arabic: String,
-    ) {
-        val selector = By.text(
-            Pattern.compile("^(?:${Pattern.quote(english)}|${Pattern.quote(arabic)})$"),
-        )
-    }
-
     private companion object {
+        const val INSTRUMENTATION_TARGET_PACKAGE = "com.mudlej.mjgallery.benchmark.test"
         const val TARGET_PACKAGE = "com.mudlej.mjgallery.benchmark"
         const val TIMEOUT_MILLIS = 10_000L
         const val EXPORT_TIMEOUT_MILLIS = 30_000L

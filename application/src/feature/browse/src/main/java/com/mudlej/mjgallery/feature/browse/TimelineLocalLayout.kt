@@ -151,7 +151,7 @@ internal class TimelineLocalLayout private constructor(
     }
 }
 
-internal const val TIMELINE_LOCAL_MEDIA_LIMIT = 420
+internal const val TIMELINE_LOCAL_MEDIA_LIMIT = 720
 
 internal fun timelineTileSaveableKey(key: MediaKey): String =
     "${key.volumeName.length}:${key.volumeName}:${key.kind.canonicalDiscriminator}:${key.mediaStoreId}"

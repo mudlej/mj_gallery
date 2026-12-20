@@ -2,6 +2,10 @@ package com.mudlej.mjgallery.feature.editor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +42,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -65,33 +70,64 @@ internal fun SplitButton(enabled: Boolean, onSplit: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PartsRow(parts: TrimPartsUi) {
     val locale = LocalConfiguration.current.locales[0]
     val numbers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
     val count = ltrIsolated(stringResource(R.string.editor_part_count, numbers.format(parts.chosen + 1), numbers.format(parts.parts.size)))
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            verticalAlignment = Alignment.CenterVertically) {
-            val previous = stringResource(R.string.editor_part_previous)
-            IconButton(onClick = parts.actions::previousPart, enabled = parts.chosen > 0, modifier = Modifier.testTag("editor-part-previous")) {
-                Icon(Icons.Default.ChevronLeft, previous)
-            }
-            Text(count, Modifier.weight(1f).testTag("editor-part-count").semantics { liveRegion = LiveRegionMode.Polite },
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        val stacked = maxWidth < 340.dp || LocalDensity.current.fontScale > 1.5f
+        if (stacked) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(count, Modifier.testTag("editor-part-count").semantics { liveRegion = LiveRegionMode.Polite },
                 style = numberStyle(), textAlign = TextAlign.Center, maxLines = 1)
-            val next = stringResource(R.string.editor_part_next)
-            IconButton(onClick = parts.actions::nextPart, enabled = parts.chosen < parts.parts.lastIndex,
-                modifier = Modifier.testTag("editor-part-next")) {
-                Icon(Icons.Default.ChevronRight, next)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    PreviousPart(parts)
+                    NextPart(parts)
+                }
+                RemovePart(parts)
             }
+        } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                verticalAlignment = Alignment.CenterVertically) {
+                PreviousPart(parts)
+                Text(count, Modifier.weight(1f).testTag("editor-part-count").semantics { liveRegion = LiveRegionMode.Polite },
+                    style = numberStyle(), textAlign = TextAlign.Center, maxLines = 1)
+                NextPart(parts)
+            }
+            RemovePart(parts)
         }
-        FilledTonalButton(onClick = parts.actions::removePart, enabled = parts.many, modifier = Modifier.heightIn(min = 48.dp)
-            .testTag("editor-part-remove")) {
-            Icon(Icons.Outlined.Delete, null, Modifier.size(20.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.editor_part_remove), maxLines = 1)
-        }
+    }
+}
+
+@Composable
+private fun PreviousPart(parts: TrimPartsUi) {
+    val previous = stringResource(R.string.editor_part_previous)
+    IconButton(onClick = parts.actions::previousPart, enabled = parts.chosen > 0, modifier = Modifier.testTag("editor-part-previous")) {
+        Icon(Icons.Default.ChevronLeft, previous)
+    }
+}
+
+@Composable
+private fun NextPart(parts: TrimPartsUi) {
+    val next = stringResource(R.string.editor_part_next)
+    IconButton(onClick = parts.actions::nextPart, enabled = parts.chosen < parts.parts.lastIndex,
+        modifier = Modifier.testTag("editor-part-next")) {
+        Icon(Icons.Default.ChevronRight, next)
+    }
+}
+
+@Composable
+private fun RemovePart(parts: TrimPartsUi) {
+    FilledTonalButton(onClick = parts.actions::removePart, enabled = parts.many, modifier = Modifier.heightIn(min = 48.dp)
+        .testTag("editor-part-remove")) {
+        Icon(Icons.Outlined.Delete, null, Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.editor_part_remove), maxLines = 1)
     }
 }
 

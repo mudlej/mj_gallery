@@ -7,6 +7,8 @@ import com.mudlej.mjgallery.library.EditCommit
 import com.mudlej.mjgallery.library.EditCommitMode
 import com.mudlej.mjgallery.library.EditCommitPhase
 import com.mudlej.mjgallery.library.MutationFailure
+import com.mudlej.mjgallery.library.MutationItemStatus
+import com.mudlej.mjgallery.library.MutationReason
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -113,6 +115,57 @@ class EditConversionFlowTest {
         assertTrue(model.state.value.commit is EditorCommitStage.Kept)
         model.dismissCommit()
         assertEquals(EditorExit(EditorResult(EditCommitMode.CONVERT, result)), model.state.value.exit)
+    }
+
+    @Test fun `an unresolved Trash result keeps the copy without offering Trash again`() {
+        mutations.deliveredStatus = MutationItemStatus.UNRESOLVED
+        mutations.deliveredReason = MutationReason.VOLUME_UNAVAILABLE
+        val model = converted()
+        model.takeTrashConsent()
+        model.trashResult(true)
+        idle()
+        assertEquals(EditorCommitStage.Kept(EditorResult(EditCommitMode.CONVERT, result), canTrash = false,
+            notice = KeptNotice.UNRESOLVED), model.state.value.commit)
+        assertNull(model.state.value.exit)
+    }
+
+    @Test fun `an unresolved Trash result left after process death is settled without offering Trash again`() {
+        val saved = SavedStateHandle()
+        converted(saved).takeTrashConsent()
+        mutations.finish(MutationItemStatus.UNRESOLVED, MutationReason.PROVIDER_UNAVAILABLE)
+        val restored = models.editor(engine, coordinator, saved.copied(), mutations)
+        idle()
+        assertEquals(EditorCommitStage.Kept(EditorResult(EditCommitMode.CONVERT, result), canTrash = false,
+            notice = KeptNotice.UNRESOLVED), restored.state.value.commit)
+        assertNull(restored.state.value.exit)
+    }
+
+    @Test fun `a finished Trash whose source changed or is missing is reported as changed and not offered again`() {
+        listOf(MutationReason.SOURCE_CHANGED, MutationReason.ITEM_MISSING).forEach { reason ->
+            models.clear()
+            coordinator.progress(id).value = null
+            val local = FakeMutations().apply {
+                deliveredStatus = MutationItemStatus.UNCHANGED
+                deliveredReason = reason
+            }
+            val model = models.editor(engine, coordinator, SavedStateHandle(), local).apply {
+                open(item)
+                setViewport(800, 600)
+                idle()
+                rotateRight()
+                requestSave()
+                chooseReplace()
+                idle()
+                coordinator.progress(id).value = done()
+                idle()
+            }
+            model.takeTrashConsent()
+            model.trashResult(true)
+            idle()
+            assertEquals(EditorCommitStage.Kept(EditorResult(EditCommitMode.CONVERT, result), canTrash = false,
+                notice = KeptNotice.CHANGED), model.state.value.commit, reason.name)
+            assertNull(model.state.value.exit)
+        }
     }
 
     @Test fun `an original that changed since the editor opened is never moved to Trash`() {

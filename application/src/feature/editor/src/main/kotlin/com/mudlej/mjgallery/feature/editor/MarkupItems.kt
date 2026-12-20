@@ -77,8 +77,15 @@ internal class MarkThumbnails(private val pictures: MarkPictures) {
 
     suspend fun load(key: MarkThumbKey) {
         if (key in kept) return
-        val picture = withContext(Dispatchers.Default) { pictures.of(key.mark, key.recipe, key.source, key.pixels) } ?: return
-        kept[key] = Bitmap.createBitmap(picture.pixels, picture.width, picture.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+        val image = try {
+            val picture = withContext(Dispatchers.Default) { pictures.of(key.mark, key.recipe, key.source, key.pixels) } ?: return
+            Bitmap.createBitmap(picture.pixels, picture.width, picture.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+        } catch (_: OutOfMemoryError) {
+            return
+        } catch (_: java.io.IOException) {
+            return
+        }
+        kept[key] = image
         order.addLast(key)
         while (order.size > KEPT) kept.remove(order.removeFirst())
     }

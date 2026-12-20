@@ -2,10 +2,16 @@
     <string name="browse_trash">Trash</string>
     <string name="browse_restore">Restore</string>
     <string name="browse_permanent_delete">Delete forever</string>
-    <string name="browse_mutation_review_count">Selected items: %1$s</string>
+    <plurals name="browse_mutation_review_count">
+        <item quantity="one">Selected item: %1$s</item>
+        <item quantity="other">Selected items: %1$s</item>
+    </plurals>
     <string name="browse_mutation_trash_notice">Items stay in Trash until Android removes them. You can restore them before that.</string>
     <string name="browse_mutation_restore_notice">Restore these items to your gallery?</string>
-    <string name="browse_mutation_delete_notice">Permanently delete these items? This cannot be undone.</string>
+    <plurals name="browse_mutation_delete_notice">
+        <item quantity="one">Permanently delete this item? This cannot be undone.</item>
+        <item quantity="other">Permanently delete these items? This cannot be undone.</item>
+    </plurals>
     <plurals name="browse_mutation_wait">
         <item quantity="one">Available in %1$s second</item>
         <item quantity="other">Available in %1$s seconds</item>
@@ -37,6 +43,7 @@
     <string name="browse_trash_empty_message">Items moved to Trash appear here until Android removes them.</string>
     <string name="browse_trash_search">Search filenames in Trash</string>
     <string name="browse_trash_no_matches">No matching items in Trash</string>
+    <string name="browse_trash_no_matches_message">No items in Trash match this search.</string>
     <string name="browse_trash_unknown_date">Deletion date unknown</string>
     <string name="browse_trash_retention_unknown">Expiration unknown</string>
     <string name="browse_trash_retention_expired">Android may remove this item at any time</string>
@@ -51,7 +58,6 @@
     <string name="browse_trash_access_limited">Only items Android currently lets you access are shown.</string>
     <string name="browse_trash_unavailable">Trash is unavailable. Check access and attached storage.</string>
     <string name="browse_trash_item_description">%1$s, %2$s</string>
-    <string name="browse_trash_video_duration">%1$s, duration %2$s</string>
     <string name="browse_mutation_subset_review">Available: %1$s. Unavailable: %2$s. Continue only with the available items?</string>
     <string name="browse_mutation_unavailable_item">Unavailable item %1$s</string>
     <string name="browse_mutation_confirm_subset">Continue with available items</string>
@@ -65,7 +71,6 @@
     <string name="browse_trash_empty_trash">Empty Trash</string>
     <string name="browse_trash_empty_action">Empty</string>
     <string name="browse_trash_delete_matches">Delete matches</string>
-    <string name="browse_trash_delete_matches_description">Delete all matches forever</string>
     <string name="browse_trash_close_search">Close search</string>
     <string name="browse_trash_clear_search">Clear search</string>
     <string name="browse_trash_select_day">Select day, %1$s</string>
@@ -105,4 +110,5 @@
     </plurals>
     <string name="browse_trash_next_any_time">Android may delete some items at any time</string>
     <string name="browse_mutation_review_size">Total size: %1$s</string>
+    <string name="browse_trash_video_duration">%1$s, duration %2$s</string>
 </resources>

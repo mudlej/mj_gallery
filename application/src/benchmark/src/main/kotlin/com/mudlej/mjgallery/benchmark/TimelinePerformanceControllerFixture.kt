@@ -5,10 +5,15 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
 import java.io.File
 import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 
 internal class TimelinePerformanceControllerFixture : AutoCloseable {
@@ -23,6 +28,7 @@ internal class TimelinePerformanceControllerFixture : AutoCloseable {
         markRunActive()
         verifyDeviceProfile()
         prepareTarget()
+        configureTimelineGrid()
         val publishStartNanos = SystemClock.elapsedRealtimeNanos()
         val manifest = TimelineMediaStoreCorpus(context).ensurePublished()
         val corpusPublishMillis = elapsedMillisSince(publishStartNanos)
@@ -68,13 +74,13 @@ internal class TimelinePerformanceControllerFixture : AutoCloseable {
     }
 
     fun removeOwnedCorpus() {
-        check(activeRunMarker().isFile) {
-            "Timeline performance cleanup requires this installation's active-run marker"
-        }
         grantImagePermission(instrumentation.context.packageName)
         TimelineMediaStoreCorpus(context).deleteAll()
-        check(activeRunMarker().delete()) {
-            "Timeline performance cleanup could not remove its active-run marker"
+        val marker = activeRunMarker()
+        if (marker.exists()) {
+            check(marker.delete()) {
+                "Timeline performance cleanup could not remove its active-run marker"
+            }
         }
     }
 
@@ -116,9 +122,69 @@ internal class TimelinePerformanceControllerFixture : AutoCloseable {
         device.setOrientationNatural()
         assertEquals("Success", shell("pm clear ${contract.TARGET_PACKAGE}"))
         grantImagePermission(contract.TARGET_PACKAGE)
+        MediaManagementAccess.allow(contract.TARGET_PACKAGE)
         grantImagePermission(instrumentation.context.packageName)
         shell("cmd locale set-app-locales ${contract.TARGET_PACKAGE} --user 0 --locales en")
         shell("am force-stop ${contract.TARGET_PACKAGE}")
+    }
+
+    private fun configureTimelineGrid() {
+        val output = shell("am start -W -n ${contract.TARGET_PACKAGE}/com.mudlej.mjgallery.MainActivity")
+        assertTrue("Timeline grid setup did not launch the benchmark target: $output", output.contains("Status: ok"))
+        click(SETTINGS)
+        click(BROWSING)
+        click(TIMELINE_GRID)
+        setNarrowGridColumns(contract.EXPECTED_COLUMNS)
+        click(DONE)
+        assertNotNull(
+            "Timeline grid setup did not persist the two-column summary",
+            device.wait(Until.findObject(By.text(TWO_COLUMN_SUMMARY)), GRID_SETUP_TIMEOUT_MILLIS),
+        )
+        shell("am force-stop ${contract.TARGET_PACKAGE}")
+    }
+
+    private fun click(text: LocalizedText) {
+        val node = text.find(device, GRID_SETUP_TIMEOUT_MILLIS) ?: run {
+            device.findObjects(By.scrollable(true)).forEach { scrollable ->
+                runCatching { scrollable.scroll(Direction.DOWN, 0.9f) }
+            }
+            device.waitForIdle()
+            text.find(device, GRID_SETUP_TIMEOUT_MILLIS / 2)
+        }
+        assertNotNull("Timeline grid setup did not expose ${text.english} / ${text.arabic}", node)
+        val target = clickableAncestor(node!!)
+        assertNotNull("${text.english} / ${text.arabic} did not expose a click action", target)
+        target!!.click()
+        device.waitForIdle()
+    }
+
+    private fun setNarrowGridColumns(columns: Int) {
+        val expected = "$columns columns"
+        val fraction = (columns - 1) / (NARROW_SLIDER_MAX_COLUMNS - 1).toFloat()
+        repeat(10) {
+            device.waitForIdle()
+            val slider = device.wait(
+                Until.findObject(By.descStartsWith(NARROW_SLIDER_LABEL)),
+                GRID_SETUP_TIMEOUT_MILLIS,
+            ) ?: throw AssertionError("Timeline grid dialog did not expose the Narrow screens slider")
+            if (slider.contentDescription.endsWith(expected)) return
+            val bounds = slider.visibleBounds
+            device.click(
+                (bounds.left + SLIDER_EDGE + (bounds.width() - 2 * SLIDER_EDGE) * fraction).toInt(),
+                bounds.centerY(),
+            )
+            SystemClock.sleep(300)
+        }
+        throw AssertionError("Narrow screens slider did not reach $expected")
+    }
+
+    private fun clickableAncestor(node: UiObject2): UiObject2? {
+        var current: UiObject2? = node
+        repeat(6) {
+            if (current?.isClickable == true) return current
+            current = runCatching { current?.parent }.getOrNull()
+        }
+        return null
     }
 
     private fun grantImagePermission(packageName: String) {
@@ -160,4 +226,16 @@ internal class TimelinePerformanceControllerFixture : AutoCloseable {
         (SystemClock.elapsedRealtimeNanos() - startNanos + contract.NANOS_PER_MILLI - 1L) /
             contract.NANOS_PER_MILLI
         ).toInt()
+
+    private companion object {
+        const val GRID_SETUP_TIMEOUT_MILLIS = 10_000L
+        const val SLIDER_EDGE = 8
+        const val NARROW_SLIDER_MAX_COLUMNS = 5
+        const val NARROW_SLIDER_LABEL = "Narrow screens"
+        const val TWO_COLUMN_SUMMARY = "Narrow: 2 \u00b7 Wide: Automatic"
+        val SETTINGS = LocalizedText("Settings", "الإعدادات")
+        val BROWSING = LocalizedText("Browsing", "التصفح")
+        val TIMELINE_GRID = LocalizedText("Timeline", "المخطط الزمني")
+        val DONE = LocalizedText("Done", "تم")
+    }
 }

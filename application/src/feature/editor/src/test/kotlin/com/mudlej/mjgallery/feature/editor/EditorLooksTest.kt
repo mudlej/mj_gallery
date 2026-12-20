@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -71,6 +72,31 @@ class EditorLooksTest {
         val film = session.looks.last().second[Looks.all.indexOf(Looks.byId("film"))]
         assertEquals(Looks.byId("film")!!.tone(100), film.tone)
         assertEquals(20, film.detail.sharpness)
+    }
+
+    @Test fun `a failed or short look render clears the strip and allows a retry`() {
+        val model = opened()
+        val session = engine.sessions.single()
+        model.lookThumbnails.request(model.recipe(), 150)
+        idle()
+        assertTrue(model.lookThumbnails.strip.value != null)
+        session.looksFailure = IllegalStateException("render failed")
+        model.change { it.copy(detail = EditDetail(sharpness = 20)) }
+        model.finishChange()
+        model.lookThumbnails.request(model.recipe(), 150)
+        idle()
+        assertNull(model.lookThumbnails.strip.value)
+        session.looksFailure = null
+        session.lookCount = 2
+        model.rotateRight()
+        model.lookThumbnails.request(model.recipe(), 150)
+        idle()
+        assertNull(model.lookThumbnails.strip.value)
+        session.lookCount = null
+        model.lookThumbnails.request(model.recipe(), 150)
+        idle()
+        assertTrue(model.lookThumbnails.strip.value != null)
+        assertEquals(4, session.looks.size)
     }
 
     @Test fun `a look and a strength change are one undo step each, and a moved slider unmarks the look`() {

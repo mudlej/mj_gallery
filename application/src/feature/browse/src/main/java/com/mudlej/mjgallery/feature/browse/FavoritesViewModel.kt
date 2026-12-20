@@ -80,6 +80,12 @@ internal class FavoritesViewModel @Inject constructor(
         restart(if (same) viewport else request.position, if (same) viewportOffset else 0)
     }
 
+    fun cancelReturn() {
+        returning = null
+        mutableReturn.value = null
+        if (presentation.value.returnKey != null) mutablePresentation.value = presentation.value.copy(returnKey = null)
+    }
+
     fun placed(generation: Long, returnedShown: Boolean) {
         if (generation != presentation.value.generation) return
         mutablePresentation.value = presentation.value.copy(positioned = true)

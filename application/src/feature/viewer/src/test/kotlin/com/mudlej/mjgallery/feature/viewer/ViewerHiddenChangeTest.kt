@@ -64,6 +64,8 @@ class ViewerHiddenChangeTest {
 
         assertEquals(listOf(camera2024, screenshots2025, stray), model.state.value.pages.map { it.media })
         assertEquals(stray, model.state.value.request?.item)
+        assertEquals(ViewerPageAvailability.WAITING, model.state.value.pages.last().availability)
+        assertFalse(model.canExpose())
         model.close()
     }
 

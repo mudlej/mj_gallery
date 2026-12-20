@@ -192,6 +192,23 @@ class HiddenAlbumTest {
         } finally { library.close() }
     }
 
+    @Test fun theSingleItemHiddenCheckAnswersForVisibleAndBothKindsOfHidden(): Unit = runBlocking {
+        val library = Library(Int.MAX_VALUE)
+        try {
+            assertFalse(library.hidden.isHidden(key(primary, 3), AlbumId(primary, camera)).getOrNull()!!)
+            assertFalse(library.hidden.isHidden(key(primary, 5), album).getOrNull()!!)
+            library.hidden.hide(listOf(key(primary, 2)))
+            assertTrue(library.hidden.isHidden(key(primary, 2), AlbumId(primary, camera)).getOrNull()!!)
+            assertFalse(library.hidden.isHidden(key(primary, 3), AlbumId(primary, camera)).getOrNull()!!)
+            library.hidden.hideAlbum(album)
+            assertTrue(library.hidden.isHidden(key(primary, 5), album).getOrNull()!!)
+            assertTrue(library.hidden.isHidden(key(primary, 6), album).getOrNull()!!)
+            assertFalse(library.hidden.isHidden(key(primary, 11), AlbumId(primary, sub)).getOrNull()!!)
+            assertFalse(library.hidden.isHidden(key(primary, 3), AlbumId(primary, camera)).getOrNull()!!)
+            assertFalse(library.hidden.isHidden(key(card, 21), AlbumId(card, private)).getOrNull()!!)
+        } finally { library.close() }
+    }
+
     @Test fun theHiddenReadsTheViewerAndTheSelectionAgree(): Unit = runBlocking {
         val library = Library(Int.MAX_VALUE)
         try {

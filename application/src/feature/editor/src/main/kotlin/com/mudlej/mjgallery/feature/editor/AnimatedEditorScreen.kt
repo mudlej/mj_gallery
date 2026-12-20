@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -53,6 +54,7 @@ import com.mudlej.mjgallery.media.edit.AnimatedFailure
 import com.mudlej.mjgallery.media.edit.WEBP_MIME_TYPE
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.PreviewPlayback
+import java.text.NumberFormat
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -69,14 +71,28 @@ fun AnimatedEditorRoute(model: AnimatedEditorViewModel, onClose: (EditorResult?)
             }
             is AnimatedLoad.Failed -> EditorMessageScreen(model::requestClose) {
                 val webp = state.item?.mimeType.equals(WEBP_MIME_TYPE, ignoreCase = true)
-                Text(stringResource(if (webp) load.failure.webpText() else load.failure.text()), textAlign = TextAlign.Center,
-                    modifier = Modifier.testTag("editor-load-failure"))
+                Text(failureText(load.failure, webp), textAlign = TextAlign.Center, modifier = Modifier.testTag("editor-load-failure"))
             }
             AnimatedLoad.Ready -> AnimatedWorkspace(state, model, controls)
         }
     }
     EditorCommitUi(state.commit, state.source?.let { SaveFacts(state.warnings, state.replace, video = false, state.replaceLocation, state.metadata) },
         state.confirmingDiscard, model)
+}
+
+@Composable
+private fun failureText(failure: AnimatedFailure, webp: Boolean): String {
+    val locale = LocalConfiguration.current.locales[0]
+    val numbers = remember(locale) { NumberFormat.getIntegerInstance(locale) }
+    fun n(value: Int) = numbers.format(value)
+    return when {
+        failure == AnimatedFailure.TOO_LARGE && webp ->
+            stringResource(R.string.editor_animated_webp_failed_too_large, n(32), n(10_000), n(2))
+        failure == AnimatedFailure.TOO_LARGE ->
+            stringResource(R.string.editor_animated_failed_too_large, n(32), n(2))
+        webp -> stringResource(failure.webpText())
+        else -> stringResource(failure.text())
+    }
 }
 
 private fun AnimatedFailure.webpText(): Int = when (this) {

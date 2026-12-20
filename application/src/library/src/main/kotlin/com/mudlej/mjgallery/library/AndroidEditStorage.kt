@@ -160,7 +160,9 @@ internal class AndroidEditStorage @Inject constructor(
         val key = outputKey(row)
         val volume = row.target.volumeName
         val version = exact.fence(volume)?.opaqueVersion ?: return@call Either.Left(EditCommitFailure.PROVIDER_FAILED)
-        val before = exact.stable(key, version).getOrNull() ?: return@call Either.Right(null)
+        val stable = exact.stable(key, version)
+        if (stable is Either.Left) return@call Either.Left(stable.value.edit())
+        val before = (stable as Either.Right).value ?: return@call Either.Right(null)
         if (!publishedAsExpected(before, row) || providerBytes(uri) != row.staged) return@call Either.Right(null)
         gates.withVolume(volume) {
             carryHidden(row, before.dateAdded)
@@ -177,9 +179,14 @@ internal class AndroidEditStorage @Inject constructor(
         gates.withVolume(volume) {
             val current = exact.stable(outputKey(row), exact.fence(volume)?.opaqueVersion ?: "")
             if (current is Either.Left) return@withVolume Either.Left(EditCommitFailure.PROVIDER_FAILED)
-            if ((current as Either.Right).value == null) return@withVolume Either.Right(Unit)
-            if (!owned(uri, row, pending = false)) return@withVolume Either.Left(EditCommitFailure.VERIFY_FAILED)
-            carryPins(row, checkNotNull(current.value), back = true)
+            val media = (current as Either.Right).value ?: return@withVolume Either.Right(Unit)
+            val verified = when {
+                media.isPending -> owned(uri, row, pending = true)
+                publishedAsExpected(media, row) -> owned(uri, row, pending = false) && providerBytes(uri) == row.staged
+                else -> false
+            }
+            if (!verified) return@withVolume Either.Left(EditCommitFailure.VERIFY_FAILED)
+            carryPins(row, media, back = true)
             resolver.delete(uri, Bundle().apply {
                 putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
                 putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
@@ -354,7 +361,7 @@ internal class AndroidEditStorage @Inject constructor(
     }
 
     private suspend fun carryHidden(row: EditCommitEntity, dateAdded: Long) {
-        if (row.mode != EditCommitMode.CONVERT.name) return
+        if (row.mode == EditCommitMode.SAVE_COPY.name) return
         val hidden = database.hiddenDao()
         if (hidden.hiddenIds(row.key.volumeName, row.mediaKind, listOf(row.key.mediaStoreId)).isEmpty()) return
         hidden.upsert(HiddenItemEntity(row.target.volumeName, row.outputMediaKind, row.outputId!!, dateAdded, System.currentTimeMillis()))

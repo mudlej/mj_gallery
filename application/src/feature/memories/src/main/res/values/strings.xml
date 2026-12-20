@@ -65,5 +65,7 @@
     <string name="memories_albums_loading">Loading albums.</string>
     <string name="memories_albums_unavailable">Albums are unavailable.</string>
     <string name="memories_albums_none">No albums yet.</string>
-    <string name="memories_album_internal_storage">Internal storage</string>
+    <string name="memories_albums_volume_internal">Internal</string>
+    <string name="memories_albums_volume_external">External</string>
+    <string name="memories_albums_write_failed">The change could not be saved.</string>
 </resources>

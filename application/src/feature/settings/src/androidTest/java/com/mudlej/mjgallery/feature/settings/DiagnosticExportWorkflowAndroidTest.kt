@@ -74,6 +74,21 @@ class DiagnosticExportWorkflowAndroidTest {
         assertEquals(ExportCleanupDisposition.HANDED_OFF, navigation.cleanupDisposition)
         assertTrue(store.discarded.isEmpty())
 
+        val ambiguousStore = FakeStore()
+        val ambiguous = DiagnosticExportViewModel(ambiguousStore, FakeValidator())
+        ambiguous.createExport()
+        awaitState<DiagnosticExportWorkflowState.Ready>(ambiguous)
+        ambiguous.share()
+        val ambiguousPending = awaitState<DiagnosticExportWorkflowState.LaunchRequested>(ambiguous)
+        assertTrue(ambiguous.claimShareRequest(ambiguousPending.id) != null)
+        assertTrue(ambiguous.state.value is DiagnosticExportWorkflowState.HandoffAmbiguous)
+        assertTrue(ambiguousStore.discarded.isEmpty())
+
+        ambiguous.requestExit()
+        val ambiguousNavigation = awaitState<DiagnosticExportWorkflowState.AwaitingNavigation>(ambiguous)
+        assertEquals(ExportCleanupDisposition.HANDED_OFF, ambiguousNavigation.cleanupDisposition)
+        assertTrue(ambiguousStore.discarded.isEmpty())
+
         val retainedPlatformTypes = DiagnosticExportViewModel::class.java.declaredFields.map { it.type }
         assertTrue(Intent::class.java !in retainedPlatformTypes)
         assertTrue(Uri::class.java !in retainedPlatformTypes)

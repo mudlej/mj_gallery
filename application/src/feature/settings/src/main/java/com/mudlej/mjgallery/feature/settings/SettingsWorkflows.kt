@@ -46,7 +46,7 @@ internal class SettingsHubViewModel @Inject constructor(
     val query: StateFlow<String> = savedStateHandle.getStateFlow(QUERY_KEY, "")
 
     fun updateQuery(query: String) {
-        savedStateHandle[QUERY_KEY] = query
+        savedStateHandle[QUERY_KEY] = query.take(QUERY_MAX_LENGTH)
     }
 
     fun clearQuery() {
@@ -59,6 +59,7 @@ internal class SettingsHubViewModel @Inject constructor(
 
     companion object {
         private const val QUERY_KEY = "settings_query"
+        private const val QUERY_MAX_LENGTH = 200
     }
 }
 
@@ -155,6 +156,11 @@ internal class LicenseDetailsViewModel @Inject constructor(
         val ready = mutableContent.value as? LicenseDetailsContent.Ready ?: return
         mutableContent.value = ready.copy(sourceFailure = failure)
     }
+
+    fun sourceOpened() {
+        val ready = mutableContent.value as? LicenseDetailsContent.Ready ?: return
+        if (ready.sourceFailure != null) mutableContent.value = ready.copy(sourceFailure = null)
+    }
 }
 
 @Composable
@@ -175,6 +181,7 @@ fun LicenseDetailsRoute(
             onOpenSource = { source ->
                 try {
                     activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(source)))
+                    model.sourceOpened()
                 } catch (_: ActivityNotFoundException) {
                     model.sourceOpenFailed(LicenseSourceFailure.NO_HANDLER)
                 } catch (_: SecurityException) {
@@ -253,8 +260,8 @@ fun DiagnosticsRoute(
 ) {
     val model: DiagnosticsViewModel = viewModel(factory = hiltViewModelFactory)
     val workflow by model.state.collectAsStateWithLifecycle()
-    val content = if (workflow.loading) {
-        DiagnosticsContent.Loading
+    val ready = if (workflow.loading || workflow.summary.health == DomainDiagnosticHealth.UNAVAILABLE) {
+        null
     } else {
         workflow.summary.toUi(
             busy = workflow.actionInProgress,
@@ -266,6 +273,12 @@ fun DiagnosticsRoute(
             },
         )
     }
+    val content = diagnosticsContent(
+        loading = workflow.loading,
+        summary = workflow.summary,
+        unavailableMessage = stringResource(R.string.settings_diagnostic_store_unavailable),
+        ready = ready,
+    )
     DiagnosticsScreen(
         state = DiagnosticsState(content),
         callbacks = DiagnosticsCallbacks(
@@ -275,6 +288,17 @@ fun DiagnosticsRoute(
             onReviewExport = onReviewExport,
         ),
     )
+}
+
+internal fun diagnosticsContent(
+    loading: Boolean,
+    summary: DiagnosticSummary,
+    unavailableMessage: String,
+    ready: DiagnosticsContent.Ready?,
+): DiagnosticsContent = when {
+    loading -> DiagnosticsContent.Loading
+    summary.health == DomainDiagnosticHealth.UNAVAILABLE -> DiagnosticsContent.Error(unavailableMessage)
+    else -> checkNotNull(ready)
 }
 
 @Composable

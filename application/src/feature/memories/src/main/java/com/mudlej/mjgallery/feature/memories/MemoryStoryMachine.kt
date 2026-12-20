@@ -125,7 +125,7 @@ internal class MemoryStoryMachine(
     fun stillFraction(): Float = positionMillis().toFloat() / stillMillis
 
     fun stillRemainingMillis(): Long? =
-        if (advancing && kind == StoryMediaKind.STILL) stillMillis - positionMillis() else null
+        if (advancing && kind == StoryMediaKind.STILL && !advancePending) stillMillis - positionMillis() else null
 
     fun window(anchorKey: MediaKey?, window: MemoryStoryWindow): List<StoryEffect> {
         if (closing || anchorKey != anchor?.key) return emptyList()

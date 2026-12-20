@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 class AdaptiveNavigationPolicyTest {
     @Test fun `measured label height keeps both reflow rows inside the navigation surface`() {
@@ -13,6 +14,19 @@ class AdaptiveNavigationPolicyTest {
         assertTrue(result.navigationBounds.heightDp >= 72f * 2f)
         assertTrue(result.contentRegions.first().bottomOverlayClearanceDp >= result.navigationBounds.heightDp)
     }
+    @Test
+    fun `zero-width vertical hinge does not change whole-window width class`() {
+        assertEquals(
+            MjWindowWidthClass.MEDIUM,
+            decision(
+                width = 700f,
+                startInset = 80f,
+                endInset = 80f,
+                hinge = MjSeparatingHinge(MjHingeOrientation.VERTICAL, 350f, 350f),
+            ).windowWidthClass,
+        )
+    }
+
     @Test
     fun `whole-window width class uses standard boundaries`() {
         assertEquals(MjWindowWidthClass.COMPACT, resolveMjWindowWidthClass(599.99f))
@@ -96,6 +110,28 @@ class AdaptiveNavigationPolicyTest {
     }
 
     @Test
+    fun `one-point-five font on a wide pane reflows instead of widening past the strip cap`() {
+        val decision = decision(width = 1200f, height = 900f, fontScale = 1.5f)
+
+        assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
+        assertBounds(MjLayoutBounds(390f, 763f, 810f, 888f), decision.navigationBounds)
+        assertBounds(MjLayoutBounds(0f, 0f, 1200f, 751f), decision.contentBounds)
+        assertTrue(decision.navigationBounds.widthDp <= MjSizes.navigationMaximumWidth.value)
+        assertNavigationInsidePane(decision)
+    }
+
+    @Test
+    fun `one-point-seven font on a wide pane reflows instead of widening past the strip cap`() {
+        val decision = decision(width = 1200f, height = 900f, fontScale = 1.7f)
+
+        assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
+        assertBounds(MjLayoutBounds(390f, 757.8f, 810f, 888f), decision.navigationBounds)
+        assertBounds(MjLayoutBounds(0f, 0f, 1200f, 745.8f), decision.contentBounds)
+        assertTrue(decision.navigationBounds.widthDp <= MjSizes.navigationMaximumWidth.value)
+        assertNavigationInsidePane(decision)
+    }
+
+    @Test
     fun `two-point-zero font uses exact expanded bottom reflow bounds`() {
         val decision = decision(width = 1000f, height = 900f, fontScale = 2f)
 
@@ -156,6 +192,27 @@ class AdaptiveNavigationPolicyTest {
     }
 
     @Test
+    fun `zero-width vertical hinge constrains compact strip to logical-start ltr pane`() {
+        val decision = decision(
+            width = 700f,
+            hinge = MjSeparatingHinge(MjHingeOrientation.VERTICAL, 350f, 350f),
+        )
+
+        assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
+        assertEquals(MjLayoutBounds(0f, 0f, 350f, 800f), decision.paneBounds)
+        assertEquals(MjLayoutBounds(16f, 676f, 334f, 788f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 350f, 664f), decision.contentBounds)
+        assertEquals(
+            listOf(
+                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 350f, 800f), 136f),
+                MjRootLayoutRegion(MjLayoutBounds(350f, 0f, 700f, 800f), 0f),
+            ),
+            decision.contentRegions,
+        )
+        assertNavigationInsidePane(decision)
+    }
+
+    @Test
     fun `vertical hinge tie selects logical-start rtl pane for compact strip`() {
         val decision = decision(
             width = 700f,
@@ -177,6 +234,27 @@ class AdaptiveNavigationPolicyTest {
     }
 
     @Test
+    fun `zero-width vertical hinge tie selects logical-start rtl pane for compact strip`() {
+        val decision = decision(
+            width = 700f,
+            direction = LayoutDirection.Rtl,
+            hinge = MjSeparatingHinge(MjHingeOrientation.VERTICAL, 350f, 350f),
+        )
+
+        assertEquals(MjNavigationLayout.BOTTOM_REFLOW, decision.layout)
+        assertEquals(MjLayoutBounds(350f, 0f, 700f, 800f), decision.paneBounds)
+        assertEquals(MjLayoutBounds(366f, 676f, 684f, 788f), decision.navigationBounds)
+        assertEquals(
+            listOf(
+                MjRootLayoutRegion(MjLayoutBounds(350f, 0f, 700f, 800f), 136f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 350f, 800f), 0f),
+            ),
+            decision.contentRegions,
+        )
+        assertNavigationInsidePane(decision)
+    }
+
+    @Test
     fun `vertical hinge centers expanded compact strip in one pane`() {
         val decision = decision(
             width = 1800f,
@@ -188,6 +266,21 @@ class AdaptiveNavigationPolicyTest {
         assertEquals(MjLayoutBounds(0f, 0f, 880f, 1000f), decision.paneBounds)
         assertEquals(MjLayoutBounds(230f, 927f, 650f, 988f), decision.navigationBounds)
         assertEquals(MjLayoutBounds(0f, 0f, 880f, 915f), decision.contentBounds)
+        assertNavigationInsidePane(decision)
+    }
+
+    @Test
+    fun `zero-width vertical hinge centers expanded compact strip in one pane`() {
+        val decision = decision(
+            width = 1800f,
+            height = 1000f,
+            hinge = MjSeparatingHinge(MjHingeOrientation.VERTICAL, 900f, 900f),
+        )
+
+        assertEquals(MjNavigationLayout.BOTTOM_ROW, decision.layout)
+        assertEquals(MjLayoutBounds(0f, 0f, 900f, 1000f), decision.paneBounds)
+        assertEquals(MjLayoutBounds(240f, 927f, 660f, 988f), decision.navigationBounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 900f, 915f), decision.contentBounds)
         assertNavigationInsidePane(decision)
     }
 
@@ -304,6 +397,100 @@ class AdaptiveNavigationPolicyTest {
     }
 
     @Test
+    fun `zero-width vertical hinge gives ready body both touching safe regions with one overlay clearance`() {
+        val decision = decision(
+            width = 700f,
+            hinge = MjSeparatingHinge(MjHingeOrientation.VERTICAL, 350f, 350f),
+        )
+
+        val bodies = resolveMjBodyRegions(
+            layoutRegions = decision.contentRegions,
+            headerHeightDp = 144f,
+            ready = true,
+        )
+
+        assertEquals(
+            listOf(
+                MjRootLayoutRegion(MjLayoutBounds(0f, 144f, 350f, 800f), 136f),
+                MjRootLayoutRegion(MjLayoutBounds(350f, 0f, 700f, 800f), 0f),
+            ),
+            bodies,
+        )
+        assertTrue(bodies.none { it.bounds.leftDp < 350f && it.bounds.rightDp > 350f })
+    }
+
+    @Test
+    fun `vertical hinge body spans two regions across a separating hinge`() {
+        val result = resolveMjVerticalHingeBody(
+            layoutRegions = listOf(
+                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 340f, 800f), 136f),
+                MjRootLayoutRegion(MjLayoutBounds(360f, 0f, 700f, 800f), 0f),
+            ),
+            headerHeightDp = 144f,
+        )
+
+        assertEquals(
+            MjRootLayoutRegion(MjLayoutBounds(0f, 144f, 700f, 800f), 136f) to MjVerticalHinge(340f, 360f),
+            result,
+        )
+    }
+
+    @Test
+    fun `zero-width vertical hinge body spans touching regions`() {
+        val result = resolveMjVerticalHingeBody(
+            layoutRegions = listOf(
+                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 350f, 800f), 136f),
+                MjRootLayoutRegion(MjLayoutBounds(350f, 0f, 700f, 800f), 0f),
+            ),
+            headerHeightDp = 144f,
+        )
+
+        assertEquals(
+            MjRootLayoutRegion(MjLayoutBounds(0f, 144f, 700f, 800f), 136f) to MjVerticalHinge(350f, 350f),
+            result,
+        )
+    }
+
+    @Test
+    fun `vertical hinge body rejects overlapping regions`() {
+        val result = resolveMjVerticalHingeBody(
+            layoutRegions = listOf(
+                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 360f, 800f), 0f),
+                MjRootLayoutRegion(MjLayoutBounds(350f, 0f, 700f, 800f), 0f),
+            ),
+            headerHeightDp = 0f,
+        )
+
+        assertEquals(null, result)
+    }
+
+    @Test
+    fun `vertical hinge rejects inverted bounds`() {
+        assertThrows<IllegalArgumentException> { MjVerticalHinge(360f, 340f) }
+    }
+
+    @Test
+    fun `body resolver filters regions shorter than the minimum height`() {
+        val bodies = resolveMjBodyRegions(
+            layoutRegions = listOf(
+                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 340f, 184f), 0f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 184f, 340f, 280f), 0f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 280f, 700f, 800f), 0f),
+            ),
+            headerHeightDp = 104f,
+            ready = true,
+        )
+
+        assertEquals(
+            listOf(
+                MjRootLayoutRegion(MjLayoutBounds(0f, 184f, 340f, 280f), 0f),
+                MjRootLayoutRegion(MjLayoutBounds(0f, 280f, 700f, 800f), 0f),
+            ),
+            bodies,
+        )
+    }
+
+    @Test
     fun `non-ready body selects one region that can retain a touch target`() {
         val bodies = resolveMjBodyRegions(
             layoutRegions = listOf(
@@ -320,6 +507,23 @@ class AdaptiveNavigationPolicyTest {
         )
         assertTrue(bodies.single().bounds.heightDp >= MjSizes.minimumTouchTarget.value)
         assertTrue(bodies.single().bounds.widthDp >= MjSizes.minimumTouchTarget.value)
+    }
+
+    @Test
+    fun `non-ready body picks one of two touching regions`() {
+        val bodies = resolveMjBodyRegions(
+            layoutRegions = listOf(
+                MjRootLayoutRegion(MjLayoutBounds(0f, 0f, 350f, 628f), 152f),
+                MjRootLayoutRegion(MjLayoutBounds(350f, 0f, 700f, 800f), 0f),
+            ),
+            headerHeightDp = 144f,
+            ready = false,
+        )
+
+        assertEquals(
+            listOf(MjRootLayoutRegion(MjLayoutBounds(350f, 0f, 700f, 800f), 0f)),
+            bodies,
+        )
     }
 
     private fun MjLayoutBounds.overlaps(other: MjLayoutBounds): Boolean =

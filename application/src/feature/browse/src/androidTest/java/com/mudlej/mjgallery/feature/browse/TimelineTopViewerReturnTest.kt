@@ -52,7 +52,7 @@ class TimelineTopViewerReturnTest {
         }
         compose.waitUntil(5000) { compose.onAllNodesWithTag("timeline-scroll-handle").fetchSemanticsNodes().isNotEmpty() }
         compose.waitForIdle()
-        val first = compose.onNodeWithContentDescription("1, item 1 of 60")
+        val first = compose.onNodeWithContentDescription("1, item 1 of 60", substring = true)
         first.assertIsDisplayed()
         val before = first.fetchSemanticsNode().boundsInRoot.top
 

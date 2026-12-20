@@ -45,6 +45,17 @@ internal class PrivateShareStore @Inject constructor(@ApplicationContext private
         active -= directory.name
     }
 
+    fun discard(files: Collection<File>) {
+        files.forEach { file ->
+            published.remove(file.path)
+            file.delete()
+        }
+        val directories = files.mapNotNull { it.parentFile }.toSet()
+        directories.forEach { directory ->
+            if (directory != root && directory.list().isNullOrEmpty()) directory.delete()
+        }
+    }
+
     fun partFile(directory: File): File = File(directory, token(12) + PART)
 
     fun publish(part: File, extension: String): File {

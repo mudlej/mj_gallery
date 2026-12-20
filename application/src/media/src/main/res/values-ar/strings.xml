@@ -4,6 +4,10 @@
     <string name="media_zoom_out">تصغير</string>
     <string name="media_zoom_reset">إعادة ضبط التكبير</string>
     <string name="media_zoom_level">التكبير %1$.1f مرة</string>
+    <string name="media_pan_left">تحريك إلى اليسار</string>
+    <string name="media_pan_right">تحريك إلى اليمين</string>
+    <string name="media_pan_up">تحريك إلى الأعلى</string>
+    <string name="media_pan_down">تحريك إلى الأسفل</string>
     <string name="media_retry_preview">إعادة محاولة تحميل الصورة المصغرة</string>
     <string name="media_edit_export_channel">تحرير الصور والفيديو</string>
     <string name="media_edit_export_title">جارٍ حفظ الفيديو المعدَّل</string>

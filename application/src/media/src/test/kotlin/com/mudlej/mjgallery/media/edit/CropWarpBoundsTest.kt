@@ -123,7 +123,7 @@ class CropWarpBoundsTest {
 
     @Test fun `no warp leaves the frame as before`() {
         val plain = CropFrame(400, 300, EditCrop(10, 20, 390, 280))
-        assertEquals(plain.moveEdge(CropEdge.LEFT, -40), plain.copy(bounds = emptyList()).moveEdge(CropEdge.LEFT, -40))
+        assertEquals(CropFrame(400, 300, EditCrop(0, 20, 390, 280)), plain.moveEdge(CropEdge.LEFT, -40))
         assertEquals(EditCrop(0, 20, 390, 280), plain.moveEdge(CropEdge.LEFT, -40).rect)
     }
 

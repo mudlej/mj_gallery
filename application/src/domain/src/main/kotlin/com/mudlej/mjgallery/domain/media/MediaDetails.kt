@@ -82,7 +82,7 @@ data class MediaStoreDetails(
 
 fun MediaTile.tileDetails(): MediaDetails = MediaDetails(
     file = FileDetails(displayName, mimeType, size.takeIf { it > 0L }),
-    dates = DateDetails(addedMillis = dateAdded.takeIf { it > 0L }?.times(1_000L)),
+    dates = DateDetails(addedMillis = secondsMillis(dateAdded)),
     image = if (key.kind == MediaKind.IMAGE) ImageDetails(width.takeIf { it > 0 }, height.takeIf { it > 0 }) else null,
     video = if (key.kind == MediaKind.VIDEO) VideoDetails(durationMillis = durationMillis.takeIf { it > 0L },
         width = width.takeIf { it > 0 }, height = height.takeIf { it > 0 }) else null,
@@ -91,7 +91,7 @@ fun MediaTile.tileDetails(): MediaDetails = MediaDetails(
 fun MediaTile.details(store: MediaStoreDetails?, probed: ProbedMetadata?, nowMillis: Long = System.currentTimeMillis()): MediaDetails {
     val base = tileDetails()
     val latest = if (nowMillis > Long.MAX_VALUE - FUTURE_SLACK_MILLIS) Long.MAX_VALUE else nowMillis + FUTURE_SLACK_MILLIS
-    val taken = probed?.recorded ?: store?.dateTakenMillis?.takeIf { it in 1L..latest }?.let {
+    val taken = acceptedCaptureDate(probed?.recorded, nowMillis) ?: store?.dateTakenMillis?.takeIf { it in 1L..latest }?.let {
         TakenTime.Recorded(LocalDateTime.ofEpochSecond(Math.floorDiv(timelineInstant, 1_000L), 0, ZoneOffset.UTC), null)
     }
     val orientation = probed?.orientation ?: store?.orientationDegrees?.let { ImageOrientation(it, false) }
@@ -102,10 +102,13 @@ fun MediaTile.details(store: MediaStoreDetails?, probed: ProbedMetadata?, nowMil
     }
     return base.copy(
         file = base.file.copy(relativePath = store?.relativePath?.takeIf { it.isNotBlank() }, volume = store?.volume?.takeIf { it.isNotBlank() }),
-        dates = base.dates.copy(taken = taken, modifiedMillis = store?.dateModifiedSeconds?.takeIf { it > 0L }?.times(1_000L)),
+        dates = base.dates.copy(taken = taken, modifiedMillis = secondsMillis(store?.dateModifiedSeconds)),
         image = base.image?.copy(orientation = orientation),
         camera = probed?.camera?.takeUnless { it.empty },
         video = video,
         location = probed?.location,
     )
 }
+
+private fun secondsMillis(seconds: Long?): Long? =
+    seconds?.takeIf { it in 1L..Long.MAX_VALUE / 1_000L }?.times(1_000L)

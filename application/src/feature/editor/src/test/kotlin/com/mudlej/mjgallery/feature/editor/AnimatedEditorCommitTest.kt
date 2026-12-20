@@ -157,6 +157,26 @@ class AnimatedEditorCommitTest {
         assertEquals(listOf(gifStaged()), engine.discarded)
     }
 
+    @Test fun `a restored consent approved before the animated session opens waits and then replaces`() {
+        val saved = SavedStateHandle()
+        val first = edited(saved)
+        first.choosing()
+        first.chooseReplace(locationGranted = true)
+        idle()
+        assertTrue(first.takeConsent() != null)
+        val restored = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) })
+        val second = models.animated(engine, coordinator, restored)
+        assertEquals(EditorCommitStage.ConsentPending, second.state.value.commit)
+        second.consentResult(approved = true)
+        assertEquals(EditorCommitStage.Exporting(EditCommitMode.REPLACE), second.state.value.commit)
+        idle()
+        assertTrue(coordinator.requests.isEmpty())
+        second.open(item)
+        idle()
+        assertEquals(EditCommitMode.REPLACE, coordinator.requests.single().mode)
+        assertEquals(listOf(1..5 to EditMetadataPolicy.KEEP), engine.exports)
+    }
+
     @Test fun `cancel during the export discards it and process death does not start it again`() {
         engine.exportGate = CompletableDeferred()
         val saved = SavedStateHandle()

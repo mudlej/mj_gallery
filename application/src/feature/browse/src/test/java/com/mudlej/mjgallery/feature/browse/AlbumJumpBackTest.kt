@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.feature.browse
 
 import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.viewModelScope
 import com.mudlej.mjgallery.domain.media.AlbumId
 import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
@@ -12,6 +13,8 @@ import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.TimelineQuery
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import com.mudlej.mjgallery.library.AlbumLastVisited
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -99,6 +102,17 @@ class AlbumJumpBackTest {
         assertEquals(listOf(album to viewed), store.recorded)
     }
 
+    @Test fun `a recorded visit completes when the album closes mid-write`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val store = FakeStore(emptyMap(), gate)
+        val model = AlbumJumpBackViewModel(store, SavedStateHandle())
+        model.attached()
+        model.returned(album, request(MediaCollectionMembership.Album(album), position))
+        model.viewModelScope.cancel()
+        gate.complete(Unit)
+        assertEquals(listOf(album to position), store.recorded)
+    }
+
     @Test fun `a return from the viewer while checking the screen cancels the offer`() = runBlocking {
         val store = FakeStore(mapOf(album to position))
         val model = AlbumJumpBackViewModel(store, SavedStateHandle())
@@ -129,11 +143,17 @@ class AlbumJumpBackTest {
 
     private fun key(id: Long) = requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull())
 
-    private class FakeStore(private val items: Map<AlbumId, TimelinePosition>) : AlbumLastVisited {
+    private class FakeStore(
+        private val items: Map<AlbumId, TimelinePosition>,
+        private val gate: CompletableDeferred<Unit>? = null,
+    ) : AlbumLastVisited {
         val recorded = mutableListOf<Pair<AlbumId, TimelinePosition>>()
         var finds = 0
 
-        override suspend fun record(album: AlbumId, position: TimelinePosition) { recorded += album to position }
+        override suspend fun record(album: AlbumId, position: TimelinePosition) {
+            gate?.await()
+            recorded += album to position
+        }
         override suspend fun find(album: AlbumId): TimelinePosition? { finds++; return items[album] }
     }
 }

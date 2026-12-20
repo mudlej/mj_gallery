@@ -5,9 +5,8 @@ import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.EditStateFormat
 import com.mudlej.mjgallery.media.edit.EditStateRecord
 import com.mudlej.mjgallery.media.edit.EditStateTags
+import com.mudlej.mjgallery.media.edit.session.EDIT_SESSION_HISTORY_LIMIT
 import com.mudlej.mjgallery.media.edit.session.HistoryLine
-
-internal const val HISTORY_LIMIT = 100
 
 internal data class EditorEntry(val recipe: EditRecipe, val aspect: EditorAspect = EditorAspect.FREE)
 
@@ -17,7 +16,7 @@ internal class SessionHistory<E : Any> private constructor(
     private val same: (E, E) -> Boolean,
 ) {
     constructor(initial: E, same: (E, E) -> Boolean = { a, b -> a == b }) :
-        this(HistoryLine<E>(HISTORY_LIMIT).apply { append(0, initial) }, 0, same)
+        this(HistoryLine<E>(EDIT_SESSION_HISTORY_LIMIT).apply { append(0, initial) }, 0, same)
 
     var position: Int = position
         private set
@@ -41,7 +40,7 @@ internal class SessionHistory<E : Any> private constructor(
 
     companion object {
         fun <E : Any> restore(entries: List<Pair<Int, E>>, position: Int, same: (E, E) -> Boolean = { a, b -> a == b }): SessionHistory<E>? {
-            val line = HistoryLine<E>(HISTORY_LIMIT)
+            val line = HistoryLine<E>(EDIT_SESSION_HISTORY_LIMIT)
             if (entries.any { (at, entry) -> !line.append(at, entry) } || line.size != entries.size || !line.contains(position)) return null
             return SessionHistory(line, position, same)
         }

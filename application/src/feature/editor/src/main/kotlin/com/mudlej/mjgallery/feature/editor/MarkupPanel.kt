@@ -195,6 +195,7 @@ private fun Swatch(colour: MarkColour, chosen: Boolean, cell: Dp, enabled: Boole
 @Composable
 private fun StyleRow(markup: MarkupState, selected: MarkItem?, onList: () -> Unit, onPlace: () -> Unit) {
     val marks = markup.recipe.marks
+    val widthRow = selected !is TextMark && selected !is PictureMark && (selected != null || markup.mode != MarkupMode.TEXT)
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         when {
             selected is TextMark -> FilledTonalButton(onClick = { markup.text.open(selected, markup.texts.bodies[selected.body]?.text.orEmpty()) },
@@ -202,15 +203,14 @@ private fun StyleRow(markup: MarkupState, selected: MarkItem?, onList: () -> Uni
                 Icon(Icons.Outlined.Edit, null, Modifier.size(18.dp))
                 Text(stringResource(R.string.editor_mark_edit_text), Modifier.padding(start = 8.dp), maxLines = 1)
             }
-            selected is PictureMark -> Unit
-            selected != null || markup.mode != MarkupMode.TEXT -> WidthChoices(markup, selected)
+            widthRow -> WidthChoices(markup, selected, Modifier.weight(1f))
         }
         if (selected == null) {
-            Spacer(Modifier.weight(1f))
+            if (!widthRow) Spacer(Modifier.weight(1f))
             if (marks.isNotEmpty()) Action(Icons.Outlined.Layers, stringResource(R.string.editor_mark_items), "editor-mark-items", onClick = onList)
             return@Row
         }
-        Spacer(Modifier.weight(1f))
+        if (!widthRow) Spacer(Modifier.weight(1f))
         Action(Icons.Outlined.Delete, stringResource(R.string.editor_mark_delete), "editor-mark-delete") {
             markup.selectedId = null
             markup.commit { MarkupEdits.removed(it, selected.id) }
@@ -230,16 +230,19 @@ private fun StyleRow(markup: MarkupState, selected: MarkItem?, onList: () -> Uni
 }
 
 @Composable
-private fun WidthChoices(markup: MarkupState, selected: MarkItem?) {
+private fun WidthChoices(markup: MarkupState, selected: MarkItem?, modifier: Modifier) {
     val width = selected?.let(::widthOf)
-    Row(Modifier.width(230.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).selectableGroup()) {
-        MarkWidth.entries.forEachIndexed { index, entry ->
-            val mode = selected?.let(::modeOf) ?: markup.mode
-            val chosen = if (selected == null) markup.width == entry else width == entry.of(mode)
-            IconChoice(stringResource(entry.label), chosen, "editor-mark-width-${entry.name}", Modifier.weight(1f), onClick = {
-                markup.width = entry
-                if (selected != null) markup.commit { MarkupEdits.replaced(it, rewidened(selected, entry.of(mode))) }
-            }) { Box(Modifier.size(WIDTH_DOTS[index]).background(LocalContentColor.current, CircleShape)) }
+    BoxWithConstraints(modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        val cell = max(48.dp, maxWidth / MarkWidth.entries.size)
+        Row(Modifier.horizontalScroll(rememberScrollState()).selectableGroup()) {
+            MarkWidth.entries.forEachIndexed { index, entry ->
+                val mode = selected?.let(::modeOf) ?: markup.mode
+                val chosen = if (selected == null) markup.width == entry else width == entry.of(mode)
+                IconChoice(stringResource(entry.label), chosen, "editor-mark-width-${entry.name}", Modifier.width(cell), onClick = {
+                    markup.width = entry
+                    if (selected != null) markup.commit { MarkupEdits.replaced(it, rewidened(selected, entry.of(mode))) }
+                }) { Box(Modifier.size(WIDTH_DOTS[index]).background(LocalContentColor.current, CircleShape)) }
+            }
         }
     }
 }

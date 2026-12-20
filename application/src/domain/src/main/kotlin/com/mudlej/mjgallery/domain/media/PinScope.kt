@@ -1,5 +1,7 @@
 package com.mudlej.mjgallery.domain.media
 
+enum class PinOrigin { ALBUM, FOLDER }
+
 sealed interface PinScope {
     data object Timeline : PinScope
     data class Directory(val volumeName: String, val relativePath: String) : PinScope

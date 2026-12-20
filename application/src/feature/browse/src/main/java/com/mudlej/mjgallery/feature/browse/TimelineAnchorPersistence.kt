@@ -23,6 +23,7 @@ internal fun SavedStateHandle.readTimelineAnchor(): TimelineViewportAnchor? {
     val field = get<String>(SAVED_QUERY_FIELD)?.let { name -> MediaSortField.entries.firstOrNull { it.name == name } ?: return null }
         ?: MediaSortField.DATE_TAKEN
     val size = get<Long>(SAVED_SIZE)?.takeIf { it >= 0 } ?: 0L
+    val globalOrdinal = if (get<Boolean>(SAVED_AT_START) == true) 0 else null
     if (timelineInstant < 0 || dateAdded < 0 || presentationRevision < 0 || generationId <= 0) return null
     val kind = try {
         MediaKind.valueOf(kindName)
@@ -47,6 +48,7 @@ internal fun SavedStateHandle.readTimelineAnchor(): TimelineViewportAnchor? {
         presentationRevision,
         pixelOffset,
         TimelineGenerationIdentity(generationId, query),
+        globalOrdinal,
     )
 }
 
@@ -65,6 +67,7 @@ internal fun SavedStateHandle.writeTimelineAnchor(anchor: TimelineViewportAnchor
     this[SAVED_QUERY_FIELD] = anchor.generationIdentity.query.field.name
     this[SAVED_SIZE] = position.size
     this[SAVED_NAME_KEY] = position.nameSortKey
+    this[SAVED_AT_START] = anchor.globalOrdinal == 0
 }
 
 internal fun TimelineViewportAnchor.toSavedStateBundle() = Bundle().apply {
@@ -81,6 +84,7 @@ internal fun TimelineViewportAnchor.toSavedStateBundle() = Bundle().apply {
     putString(SAVED_QUERY_FIELD, generationIdentity.query.field.name)
     putLong(SAVED_SIZE, position.size)
     putString(SAVED_NAME_KEY, position.nameSortKey)
+    putBoolean(SAVED_AT_START, globalOrdinal == 0)
 }
 
 internal fun SavedStateHandle.clearTimelineAnchor() {
@@ -100,6 +104,7 @@ internal const val SAVED_QUERY_TIME_ZONE = "timeline.anchor.time-zone"
 internal const val SAVED_QUERY_FIELD = "timeline.anchor.field"
 internal const val SAVED_SIZE = "timeline.anchor.size"
 internal const val SAVED_NAME_KEY = "timeline.anchor.name"
+internal const val SAVED_AT_START = "timeline.anchor.at-start"
 
 private val TIMELINE_SAVED_STATE_KEYS = listOf(
     SAVED_VOLUME_NAME,
@@ -115,4 +120,5 @@ private val TIMELINE_SAVED_STATE_KEYS = listOf(
     SAVED_QUERY_FIELD,
     SAVED_SIZE,
     SAVED_NAME_KEY,
+    SAVED_AT_START,
 )

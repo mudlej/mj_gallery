@@ -99,12 +99,14 @@ class VideoFrameFlowTest {
         assertEquals(EditorMessage.FRAME_FAILED, model.state.value.message)
         assertFalse(model.state.value.frameSaving)
         assertTrue(coordinator.requests.isEmpty())
+        assertTrue(engine.discarded.isEmpty())
         model.messageShown()
         engine.frameResult = FakeVideoEngine().frameResult
         coordinator.commitResult = EditCommitFailure.BUSY.left()
         model.saveFrame()
         idle()
         assertEquals(EditorMessage.FRAME_FAILED, model.state.value.message)
+        assertEquals(1, engine.discarded.size)
         model.messageShown()
         coordinator.commitResult = id.let { arrow.core.Either.Right(it) }
         model.saveFrame()
@@ -113,6 +115,7 @@ class VideoFrameFlowTest {
         idle()
         assertEquals(EditorMessage.FRAME_FAILED, model.state.value.message)
         assertEquals(listOf(id), coordinator.acknowledged)
+        assertEquals(1, engine.discarded.size)
     }
 
     @Test fun `without a shown picture nothing is exported`() {

@@ -35,6 +35,7 @@ interface Pins {
     suspend fun pinAlbum(album: AlbumId)
     suspend fun unpinAlbum(album: AlbumId)
     suspend fun albumPinned(album: AlbumId): Boolean
+    suspend fun manualAlbumPinned(album: AlbumId): Boolean
     suspend fun directoryPinned(album: AlbumId): Boolean
     suspend fun pinFolder(folder: FolderId)
     suspend fun unpinFolder(folder: FolderId)
@@ -86,6 +87,10 @@ class RoomPins @Inject constructor(
     }
 
     override suspend fun albumPinned(album: AlbumId): Boolean = logged { readAlbumPinned(album) }
+
+    override suspend fun manualAlbumPinned(album: AlbumId): Boolean = logged {
+        dao.albumPin(album.volumeName, album.relativePath)?.pinned == true
+    }
 
     private suspend fun readAlbumPinned(album: AlbumId): Boolean {
         val pin = dao.albumPin(album.volumeName, album.relativePath)

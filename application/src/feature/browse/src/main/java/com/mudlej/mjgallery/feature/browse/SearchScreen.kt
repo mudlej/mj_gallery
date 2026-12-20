@@ -139,7 +139,7 @@ internal fun SearchScreen(
                         stringResource(R.string.browse_search_start_message), bodyModifier)
                 }
                 presentation.waiting || presentation.noMatch && typing ->
-                    MjLoadingState(stringResource(com.mudlej.mjgallery.design.R.string.design_loading_title), bodyModifier)
+                    MjLoadingState(stringResource(com.mudlej.mjgallery.design.R.string.design_loading_title), bodyModifier, title = null)
                 presentation.noMatch -> MjEmptyState(stringResource(R.string.browse_empty_search_title),
                     stringResource(R.string.browse_empty_search_message), bodyModifier)
                 else -> SearchGrid(presentation, items, preview, coverPreview, density, mediaFailed, callbacks, bodyModifier)

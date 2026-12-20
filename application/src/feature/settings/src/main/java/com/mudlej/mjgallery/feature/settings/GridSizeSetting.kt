@@ -29,6 +29,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -41,6 +42,7 @@ import com.mudlej.mjgallery.design.MjSpacing
 import com.mudlej.mjgallery.preferences.CollectionLayout
 import com.mudlej.mjgallery.preferences.GridSetting
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
+import java.util.Locale
 
 @Composable
 internal fun GridSizeSection(
@@ -79,7 +81,12 @@ private fun gridValue(grid: GridSetting): String {
 }
 
 @Composable
-private fun shortColumns(columns: Int?): String = columns?.toString() ?: stringResource(R.string.settings_automatic)
+private fun shortColumns(columns: Int?): String {
+    if (columns == null) return stringResource(R.string.settings_automatic)
+    return formatColumns(LocalConfiguration.current.locales[0], columns)
+}
+
+internal fun formatColumns(locale: Locale, columns: Int): String = String.format(locale, "%d", columns)
 
 @Composable
 private fun columnsText(columns: Int?): String =

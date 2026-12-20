@@ -100,6 +100,34 @@ class GifDecoderInstalledTest {
         }
     }
 
+    @Test fun aSeekWhilePreparingIsKeptWhenTheDurationIsKnown() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val resolver = context.contentResolver
+        val uri = requireNotNull(resolver.insert(MediaStore.Images.Media.getContentUri("external_primary"),
+            ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, "gif-decoder-prepare.gif")
+                put(MediaStore.Images.Media.MIME_TYPE, "image/gif")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/MJGifDecoderTest/")
+            }))
+        val engine = ViewerGif(context)
+        try {
+            resolver.openOutputStream(uri).use { requireNotNull(it).write(twoFrameGif(8, 4)) }
+            withContext(Dispatchers.Main) {
+                engine.select(source(ContentUris.parseId(uri)))
+                engine.pause()
+                engine.setViewport(8, 4)
+                engine.seek(600)
+            }
+            val ready = withTimeout(3000) { engine.state.first { it.frameReady } }
+            assertEquals(1_000, ready.durationMs)
+            assertEquals(600, ready.positionMs)
+        } finally {
+            val closed = withContext(Dispatchers.Main) { engine.close() }
+            withTimeout(3000) { closed.join() }
+            resolver.delete(uri, null, null)
+        }
+    }
+
     private fun source(id: Long) = MediaTile(
         requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, id).getOrNull()),
         "source.gif", "image/gif", 8, 4, 0, 0, 0, 1, 100,

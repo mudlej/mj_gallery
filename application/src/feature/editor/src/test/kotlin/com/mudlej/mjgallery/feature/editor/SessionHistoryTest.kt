@@ -8,6 +8,7 @@ import com.mudlej.mjgallery.media.edit.ImageRect
 import com.mudlej.mjgallery.media.edit.LineMark
 import com.mudlej.mjgallery.media.edit.StrokeMark
 import com.mudlej.mjgallery.media.edit.ToneColor
+import com.mudlej.mjgallery.media.edit.session.EDIT_SESSION_HISTORY_LIMIT
 import kotlin.random.Random
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -39,7 +40,7 @@ class SessionHistoryTest {
                 assertEquals(old.canUndo, new.canUndo)
                 assertEquals(old.canRedo, new.canRedo)
             }
-            val replayed = com.mudlej.mjgallery.media.edit.session.HistoryLine<EditorEntry>(HISTORY_LIMIT)
+            val replayed = com.mudlej.mjgallery.media.edit.session.HistoryLine<EditorEntry>(EDIT_SESSION_HISTORY_LIMIT)
             log.forEach { (position, value) -> assertTrue(replayed.append(position, value)) }
             assertEquals(new.entries(), replayed.entries())
             val restored = checkNotNull(SessionHistory.restore(replayed.entries(), new.position))
@@ -95,7 +96,7 @@ private class ReferenceHistory<T>(var committed: T) {
     fun commit(entry: T): Boolean {
         if (entry == committed) return false
         undo.addLast(committed)
-        while (undo.size > HISTORY_LIMIT) undo.removeFirst()
+        while (undo.size > EDIT_SESSION_HISTORY_LIMIT) undo.removeFirst()
         redo.clear()
         committed = entry
         return true

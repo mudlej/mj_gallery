@@ -18,6 +18,7 @@ import com.mudlej.mjgallery.library.MemoryStoryWindow
 import com.mudlej.mjgallery.library.TimelineReaderFailure
 import com.mudlej.mjgallery.media.AnimatedMediaEngine
 import com.mudlej.mjgallery.media.PreviewLoader
+import com.mudlej.mjgallery.media.VideoResumePolicy
 import com.mudlej.mjgallery.media.VideoSessionEngine
 import com.mudlej.mjgallery.media.ViewerFrame
 import com.mudlej.mjgallery.media.ViewerGifState
@@ -104,9 +105,10 @@ internal class FakeStoryImages : PreviewLoader {
     val prepared = mutableListOf<MediaKey>()
     val delays = mutableMapOf<MediaKey, Long>()
     val failing = mutableSetOf<MediaKey>()
+    val discarded = mutableListOf<String?>()
     override fun offerOpening(frame: ViewerFrame): String = error("The story never offers")
     override fun takeOpening(id: String?, source: MediaTile): ViewerFrame? = null
-    override fun discardOpening(id: String?) = Unit
+    override fun discardOpening(id: String?) { discarded += id }
     override fun cached(source: MediaTile, width: Int, height: Int): ViewerFrame? = null
     override suspend fun prepare(source: MediaTile, width: Int, height: Int): Either<ViewerMediaFailure, ViewerFrame> {
         prepared += source.key
@@ -118,11 +120,13 @@ internal class FakeStoryImages : PreviewLoader {
 
 internal class FakeStoryVideo : VideoSessionEngine {
     override val state = MutableStateFlow(ViewerVideoState())
+    val policies = mutableListOf<VideoResumePolicy>()
     var selected: MediaTile? = null
     var remembered = 0L
     val seeks = mutableListOf<Long>()
     var closes = 0
     private var foreground = false
+    override fun setResumePolicy(policy: VideoResumePolicy) { policies += policy }
     override fun select(source: MediaTile?) {
         if (source == selected) return
         selected = source

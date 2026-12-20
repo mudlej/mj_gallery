@@ -56,11 +56,13 @@ import com.mudlej.mjgallery.design.MjSizes
 import com.mudlej.mjgallery.library.MemoryCard
 import com.mudlej.mjgallery.media.PreviewRenderer
 
+internal const val MEMORY_CARD_SCRIM_ALPHA = 0.62f
+internal const val MEMORY_CARD_PROGRESS_TRACK_ALPHA = 0.53f
 private val CardShape = RoundedCornerShape(MjCorners.cover)
 private val WrappedPillShape = RoundedCornerShape(14.dp)
-private val ScrimColor = Color.Black.copy(alpha = 0.62f)
+private val ScrimColor = Color.Black.copy(alpha = MEMORY_CARD_SCRIM_ALPHA)
 private val SecondaryText = MjMediaOverlay.content.copy(alpha = 0.85f)
-private val ProgressTrack = MjMediaOverlay.content.copy(alpha = 0.30f)
+private val ProgressTrack = MjMediaOverlay.content.copy(alpha = MEMORY_CARD_PROGRESS_TRACK_ALPHA)
 private val CardInset = 16.dp
 private val PillInset = 12.dp
 private val PillGap = 4.dp

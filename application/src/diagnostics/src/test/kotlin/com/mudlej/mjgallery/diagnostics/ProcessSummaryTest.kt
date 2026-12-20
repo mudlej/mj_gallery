@@ -10,6 +10,7 @@ import java.util.concurrent.CancellationException
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
@@ -135,6 +136,48 @@ class ProcessSummaryTest {
         assertEquals(defect, assertThrows(AssertionError::class.java) {
             defective.update(state(1), 0)
         })
+    }
+
+    @Test
+    fun `encoder output validates for every route and phase`() {
+        ProcessRouteCategory.entries.forEach { route ->
+            DiagnosticOperationPhase.entries.forEach { phase ->
+                val state = ProcessSummaryState(
+                    route = route,
+                    activeAcceptedOperationCount = 3,
+                    representedOperations = listOf(
+                        ProcessOperationSummary(ProcessOperationHash(9), phase),
+                    ),
+                )
+                val payload = encoder.encode(state)
+
+                assertEquals(payload, validatedProcessSummary(payload.copyBytes()))
+            }
+        }
+    }
+
+    @Test
+    fun `validator rejects out of range route and phase`() {
+        val encoded = encoder.encode(
+            ProcessSummaryState(
+                route = ProcessRouteCategory.TIMELINE,
+                activeAcceptedOperationCount = 1,
+                representedOperations = listOf(
+                    ProcessOperationSummary(ProcessOperationHash(9), DiagnosticOperationPhase.ACCEPTED),
+                ),
+            ),
+        ).copyBytes()
+        val maxRoute = ProcessRouteCategory.entries.maxOf { it.wireCode.toInt() }
+        listOf(0, maxRoute + 1).forEach { invalidRoute ->
+            val bytes = encoded.copyOf().also { it[1] = invalidRoute.toByte() }
+            assertNull(validatedProcessSummary(bytes))
+        }
+        val maxPhase = DiagnosticOperationPhase.entries.size
+        val phaseIndex = encoded.lastIndex
+        listOf(0, maxPhase + 1).forEach { invalidPhase ->
+            val bytes = encoded.copyOf().also { it[phaseIndex] = invalidPhase.toByte() }
+            assertNull(validatedProcessSummary(bytes))
+        }
     }
 
     private fun state(hash: Long): ProcessSummaryState = state(

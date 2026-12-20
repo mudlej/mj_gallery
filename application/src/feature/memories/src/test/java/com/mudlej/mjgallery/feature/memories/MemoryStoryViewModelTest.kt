@@ -12,6 +12,7 @@ import com.mudlej.mjgallery.domain.memories.MemoryMilestoneUnit
 import com.mudlej.mjgallery.library.MemoryStoryMembers
 import com.mudlej.mjgallery.library.TimelineReaderFailure
 import com.mudlej.mjgallery.media.AnimatedMediaEngineFactory
+import com.mudlej.mjgallery.media.VideoResumePolicy
 import com.mudlej.mjgallery.media.VideoSessionEngineFactory
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
@@ -149,6 +150,38 @@ class MemoryStoryViewModelTest {
     }
 
     @Test
+    fun `completing after skipping items before they drew records them all as seen`() {
+        val model = open(photos)
+        model.next()
+        model.next()
+        assertEquals(listOf(photos[0].key), store.seen)
+        model.next()
+        scheduler.runCurrent()
+        assertTrue(model.state.value.ended)
+        assertEquals(photos.map { it.key }, store.seen)
+        assertEquals(listOf("completed"), store.calls)
+    }
+
+    @Test
+    fun `closing before the end still records only items that drew`() {
+        val model = open(photos)
+        model.next()
+        model.next()
+        model.close()
+        scheduler.runCurrent()
+        assertTrue(model.state.value.closed)
+        assertEquals(listOf(photos[0].key), store.seen)
+    }
+
+    @Test
+    fun `closing before the first frame discards the opening handoff`() {
+        reader.failure.value = TimelineReaderFailure.DATABASE_UNAVAILABLE
+        open(photos, mapOf(STORY_HANDOFF to "opening"))
+        owner.clear()
+        assertEquals(listOf<String?>("opening"), images.discarded)
+    }
+
+    @Test
     fun `next on the last item completes and previous on the first restarts`() {
         val model = open(photos)
         scheduler.advanceTimeBy(2_000)
@@ -227,6 +260,14 @@ class MemoryStoryViewModelTest {
     }
 
     @Test
+    fun `the story video engine does not store resume positions`() {
+        val model = open(listOf(photos[0], firstVideo))
+        model.next()
+        show(model)
+        assertEquals(listOf(VideoResumePolicy.DISABLED), video.policies)
+    }
+
+    @Test
     fun `a video engine is created for the first video starts at zero muted and its end advances`() {
         val model = open(listOf(photos[0], firstVideo, secondVideo))
         assertEquals(0, videoCreations)
@@ -262,6 +303,71 @@ class MemoryStoryViewModelTest {
         owner.clear()
         assertEquals(1, video.closes)
         assertEquals(0, animation.closes)
+    }
+
+    @Test
+    fun `rotating a video seeks back to the position it had when the surface detached`() {
+        val model = open(listOf(firstVideo, secondVideo), resume(firstVideo, 1_200))
+        assertEquals(listOf(1_200L), video.seeks)
+        video.state.value = video.state.value.copy(positionMs = 2_500)
+        model.hostStopped(changingConfigurations = true)
+        model.videoSurface(firstVideo.key, false)
+        scheduler.runCurrent()
+        model.hostStarted(2400, 1080)
+        model.videoSurface(firstVideo.key, true)
+        scheduler.runCurrent()
+        assertEquals(listOf(1_200L, 2_500L), video.seeks)
+        assertTrue(model.state.value.advancing)
+        assertTrue(video.state.value.playWhenReady)
+        model.previous()
+        scheduler.runCurrent()
+        assertEquals(0L, video.seeks.last())
+    }
+
+    @Test
+    fun `a rewritten video is selected again and displayed fires again`() {
+        val model = open(listOf(firstVideo, photos[0]))
+        assertTrue(model.state.value.advancing)
+        val rewritten = firstVideo.copy(generationModified = 2, size = 9_000)
+        assertTrue(StoryVideoIdentity(firstVideo) != StoryVideoIdentity(rewritten))
+        assertTrue(StoryVideoIdentity(firstVideo) != StoryVideoIdentity(firstVideo.copy(size = 9_000)))
+        reader.items.value = listOf(rewritten, photos[0])
+        scheduler.runCurrent()
+        assertEquals(rewritten, video.selected)
+        assertEquals(rewritten, model.state.value.item)
+        assertFalse(model.state.value.advancing)
+        model.displayed(rewritten.key)
+        scheduler.runCurrent()
+        assertTrue(model.state.value.advancing)
+        assertTrue(video.state.value.playWhenReady)
+        val resized = rewritten.copy(size = 7_000)
+        reader.items.value = listOf(resized, photos[0])
+        scheduler.runCurrent()
+        assertEquals(resized, video.selected)
+        assertFalse(model.state.value.advancing)
+        model.displayed(resized.key)
+        scheduler.runCurrent()
+        assertTrue(model.state.value.advancing)
+    }
+
+    @Test
+    fun `an engine pause pauses the story so reconcile does not resume it`() {
+        val model = open(listOf(firstVideo, photos[0]))
+        assertTrue(model.state.value.advancing)
+        assertTrue(video.state.value.playWhenReady)
+        video.state.value = video.state.value.copy(playing = false, playWhenReady = false)
+        scheduler.runCurrent()
+        assertFalse(model.state.value.playing)
+        assertFalse(model.state.value.advancing)
+        model.settings(photoSeconds = 5, videosMuted = true)
+        model.hostStarted(1080, 2400)
+        scheduler.runCurrent()
+        assertFalse(model.state.value.advancing)
+        assertFalse(video.state.value.playWhenReady)
+        model.togglePlay()
+        scheduler.runCurrent()
+        assertTrue(video.state.value.playWhenReady)
+        assertTrue(model.state.value.advancing)
     }
 
     @Test

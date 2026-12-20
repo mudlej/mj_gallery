@@ -18,8 +18,7 @@ class TrashPositionTest {
         val positions = listOf(position(4), position(3, 100), position(2, 200), position(1, 100), position(0))
         assertEquals(listOf(2L, 1L, 3L, 0L, 4L), positions.sortedWith(trashPositionComparator(TimelineDirection.NEWEST_FIRST)).map { it.key.mediaStoreId })
         assertEquals(listOf(1L, 3L, 2L, 0L, 4L), positions.sortedWith(trashPositionComparator(TimelineDirection.OLDEST_FIRST)).map { it.key.mediaStoreId })
-        assertEquals(positions.order(TrashSortField.DATE_DELETED, TimelineDirection.NEWEST_FIRST),
-            positions.sortedWith(trashPositionComparator(TimelineDirection.NEWEST_FIRST)).map { it.key.mediaStoreId })
+        assertEquals(listOf(2L, 1L, 3L, 0L, 4L), positions.order(TrashSortField.DATE_DELETED, TimelineDirection.NEWEST_FIRST))
     }
 
     @Test fun `expiring soonest keeps unknown expiry last in both directions`() {

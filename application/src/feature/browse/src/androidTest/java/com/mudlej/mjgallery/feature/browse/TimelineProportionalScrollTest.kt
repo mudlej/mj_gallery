@@ -106,8 +106,8 @@ class TimelineProportionalScrollTest {
         val handleBounds = handle.fetchSemanticsNode().boundsInRoot
         val thumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
         val grid = compose.onNodeWithTag("timeline-grid").fetchSemanticsNode().boundsInRoot
-        val first = compose.onNodeWithContentDescription("1, item 1 of ${values.size}").fetchSemanticsNode().boundsInRoot
-        val secondRow = compose.onNodeWithContentDescription("4, item 4 of ${values.size}").fetchSemanticsNode().boundsInRoot
+        val first = compose.onNodeWithContentDescription("1, item 1 of ${values.size}", substring = true).fetchSemanticsNode().boundsInRoot
+        val secondRow = compose.onNodeWithContentDescription("4, item 4 of ${values.size}", substring = true).fetchSemanticsNode().boundsInRoot
         val rowPitch = secondRow.top - first.top
         val headerPitch = first.top - grid.top - 2f
         val dayOffsets = counts.runningFold(0f) { offset, count -> offset + headerPitch + ((count + 2) / 3) * rowPitch }
@@ -135,8 +135,8 @@ class TimelineProportionalScrollTest {
                 val row = (ordinal - counts.take(day).sum()) / 3
                 val actualOffset = placed.top + 2 + dayOffsets[day] + headerPitch + row * rowPitch - visible.boundsInRoot.top
                 assertEquals("Grid at $fraction while physical=$physical", fraction * maxScroll, actualOffset, 1.1f)
-                if (fraction == 1f) compose.onNodeWithContentDescription("${values.size}, item ${values.size} of ${values.size}").assertIsDisplayed()
-                if (fraction == 0f) compose.onNodeWithContentDescription("1, item 1 of ${values.size}").assertIsDisplayed()
+                if (fraction == 1f) compose.onNodeWithContentDescription("${values.size}, item ${values.size} of ${values.size}", substring = true).assertIsDisplayed()
+                if (fraction == 0f) compose.onNodeWithContentDescription("1, item 1 of ${values.size}", substring = true).assertIsDisplayed()
                 val currentThumb = compose.onNodeWithTag("timeline-scroll-thumb").fetchSemanticsNode().boundsInRoot
                 assertEquals("Thumb at $fraction", fraction * travel, currentThumb.top - handleBounds.top, 1f)
             }

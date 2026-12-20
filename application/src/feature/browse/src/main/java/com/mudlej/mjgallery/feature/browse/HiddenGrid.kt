@@ -169,7 +169,8 @@ private fun HiddenGridLayout(
 @Composable
 private fun HiddenMediaTile(media: MediaTile, index: Int, count: Int, preview: TimelinePreview, tilePx: Int, locale: java.util.Locale) {
     val name = BidiFormatter.getInstance(locale).unicodeWrap(media.displayName)
-    val description = stringResource(R.string.browse_timeline_item_position, mediaTypeDescription(media, name), index + 1, count)
+    val description = withMediaDetails(media,
+        stringResource(R.string.browse_timeline_item_position, mediaTypeDescription(media, name), index + 1, count))
     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(TimelineTileShape)
         .background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
         preview(media, description, stringResource(R.string.browse_timeline_preview_unavailable), tilePx, Modifier.fillMaxSize())

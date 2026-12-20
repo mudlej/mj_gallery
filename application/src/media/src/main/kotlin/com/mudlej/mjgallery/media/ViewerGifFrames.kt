@@ -13,6 +13,7 @@ import com.mudlej.mjgallery.domain.media.MediaTile
 import java.io.IOException
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlinx.coroutines.CancellationException
 import pl.droidsonroids.gif.GifDecoder
 import pl.droidsonroids.gif.GifOptions
 import pl.droidsonroids.gif.InputSource
@@ -59,6 +60,12 @@ internal fun prepareGif(context: Context, source: MediaTile, width: Int, height:
         PrepareOutcome.Failed(GifFailure.UNAVAILABLE)
     } catch (_: SecurityException) {
         PrepareOutcome.Failed(GifFailure.UNAVAILABLE)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: RuntimeException) {
+        PrepareOutcome.Failed(GifFailure.UNSUPPORTED)
+    } catch (_: OutOfMemoryError) {
+        PrepareOutcome.Failed(GifFailure.TOO_LARGE)
     } finally {
         if (!accepted) {
             decoder?.recycle()

@@ -206,12 +206,28 @@ class MemoriesReaderTest {
             assertEquals(27, moved.ordinal)
 
             val stranger = library.story(cohort, TimelinePosition(library.at(day.plusDays(1)), 0, key(PRIMARY, MediaKind.IMAGE, 999)), members)
-            assertEquals(Triple(emptyList<Long>(), null, (1L..12L).toList()), stranger.ids())
+            assertEquals(Triple(emptyList<Long>(), 1L, (2L..13L).toList()), stranger.ids())
             assertEquals(0 to 38, stranger.ordinal to stranger.count)
 
             val empty = library.story(library.cohort(MONTHS, 3, today), null)
             assertEquals(Triple(emptyList<Long>(), null, emptyList<Long>()), empty.ids())
             assertEquals(0 to 0, empty.ordinal to empty.count)
+        } finally { library.close() }
+    }
+
+    @Test fun aRestoredStoryWhoseSavedItemLeftTheCohortStartsFromTheOldest(): Unit = runBlocking {
+        val library = MemoriesTestLibrary()
+        try {
+            val day = today.minusYears(1)
+            library.publish((1L..15L).map { library.row(it, library.at(day, HOUR + it * 1_000L)) })
+            val cohort = library.cohort(YEARS, 1, today)
+            val saved = TimelinePosition(library.at(day, HOUR + 1_000L), 1, key(PRIMARY, MediaKind.IMAGE, 1))
+            library.redate(1, library.at(day.plusDays(1), HOUR))
+            val window = library.story(cohort, saved)
+            assertEquals(2L, window.current?.key?.mediaStoreId)
+            assertTrue(window.before.isEmpty())
+            assertEquals((3L..14L).toList(), window.after.map { it.key.mediaStoreId })
+            assertEquals(0 to 14, window.ordinal to window.count)
         } finally { library.close() }
     }
 

@@ -92,7 +92,10 @@ internal class SaveFacts(
     val metadata: EditMetadataPolicy = EditMetadataPolicy.KEEP,
     val output: VideoSavePlan? = null,
     val hidden: Set<HideStyle> = emptySet(),
-)
+) {
+    val visibleWarnings: Set<EditWarning>
+        get() = if (metadata == EditMetadataPolicy.REMOVE) warnings - EditWarning.LOCATION_NOT_READABLE else warnings
+}
 
 @Composable
 internal fun EditorCommitUi(stage: EditorCommitStage, facts: SaveFacts?, confirmingDiscard: Boolean, actions: CommitActions) {
@@ -153,7 +156,11 @@ private fun EditorTrashLauncher(stage: EditorCommitStage, actions: CommitActions
 private fun EditorKeptDialog(stage: EditorCommitStage.Kept, actions: CommitActions) {
     AlertDialog(onDismissRequest = actions::dismissCommit, modifier = Modifier.testTag("editor-kept"),
         title = { Text(stringResource(R.string.editor_kept_title)) },
-        text = { Text(stringResource(if (stage.canTrash) R.string.editor_kept_message else R.string.editor_kept_changed)) },
+        text = { Text(stringResource(when (stage.notice) {
+            KeptNotice.NOT_MOVED -> R.string.editor_kept_message
+            KeptNotice.CHANGED -> R.string.editor_kept_changed
+            KeptNotice.UNRESOLVED -> R.string.editor_kept_unresolved
+        })) },
         confirmButton = { TextButton(onClick = actions::dismissCommit, Modifier.testTag("editor-kept-ok")) { Text(stringResource(R.string.editor_ok)) } },
         dismissButton = {
             if (stage.canTrash) TextButton(onClick = actions::trashOriginal, Modifier.testTag("editor-trash-original")) {
@@ -216,7 +223,7 @@ private fun EditorCommitSheet(facts: SaveFacts, actions: CommitActions) {
             .padding(horizontal = 24.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.editor_save_title), Modifier.semantics { heading() },
                 style = MaterialTheme.typography.titleLarge)
-            EditWarning.entries.filter { it in facts.warnings }.forEach { warning ->
+            EditWarning.entries.filter { it in facts.visibleWarnings }.forEach { warning ->
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(Icons.Outlined.Info, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Column(Modifier.weight(1f)) {
@@ -316,6 +323,7 @@ private fun EditorFailureDialog(stage: EditorCommitStage.Failed, video: Boolean,
 
 private fun SaveFacts.named(warning: EditWarning, locale: Locale): String {
     if (warning == EditWarning.FRAMES_DROPPED) return ltrIsolated(NumberFormat.getIntegerInstance(locale).format(output?.frameRate ?: 0))
+    if (warning == EditWarning.DEPTH_REDUCED) return NumberFormat.getIntegerInstance(locale).format(8)
     val mimeType = when (warning) {
         EditWarning.FORMAT_CONVERSION -> output?.mimeType
         EditWarning.VIDEO_REENCODED -> output?.videoMimeType

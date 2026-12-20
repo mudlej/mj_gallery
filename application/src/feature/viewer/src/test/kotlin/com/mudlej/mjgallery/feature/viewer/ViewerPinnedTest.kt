@@ -65,7 +65,7 @@ class ViewerPinnedTest {
         val state = model.state.value
         assertEquals(b, state.request?.item)
         assertEquals(listOf(a, b, c, d), media(model))
-        assertTrue(state.pages.all { it.available })
+        assertTrue(state.pages.all { it.availability == ViewerPageAvailability.AVAILABLE })
         assertFalse(state.failed)
         assertFalse(state.exitRequested)
         assertEquals(4, state.count)
@@ -85,7 +85,7 @@ class ViewerPinnedTest {
 
         assertEquals(b, model.state.value.request?.item)
         assertEquals(listOf(a, b, c, d), media(model))
-        assertTrue(model.state.value.pages.first { it.media == b }.available)
+        assertEquals(ViewerPageAvailability.AVAILABLE, model.state.value.pages.first { it.media == b }.availability)
         model.close()
     }
 
@@ -163,13 +163,13 @@ class ViewerPinnedTest {
         model.open(request(b))
         pins.blank = true
         pins.pin(d)
-        assertFalse(model.state.value.pages.first { it.media.key == b.key }.available)
+        assertEquals(ViewerPageAvailability.UNAVAILABLE, model.state.value.pages.first { it.media.key == b.key }.availability)
 
         pins.blank = false
         pins.pin(stranger)
 
         assertEquals(b, model.state.value.request?.item)
-        assertTrue(model.state.value.pages.first { it.media.key == b.key }.available)
+        assertEquals(ViewerPageAvailability.AVAILABLE, model.state.value.pages.first { it.media.key == b.key }.availability)
         model.close()
     }
 

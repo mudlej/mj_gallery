@@ -3,7 +3,7 @@ package com.mudlej.mjgallery.library
 import androidx.paging.PagingConfig
 import java.util.concurrent.atomic.AtomicLong
 
-internal val DEEP_TIMELINE_PAGING_CONFIG = PagingConfig(
+val DEEP_TIMELINE_PAGING_CONFIG = PagingConfig(
     pageSize = DEEP_TIMELINE_PAGE_SIZE,
     initialLoadSize = DEEP_TIMELINE_PAGE_SIZE,
     prefetchDistance = DEEP_TIMELINE_PAGE_SIZE,
@@ -87,4 +87,4 @@ internal class MutableTimelineReaderCounters {
 }
 
 internal const val DEEP_TIMELINE_PAGE_SIZE = 60
-internal const val DEEP_TIMELINE_MAX_SIZE = 300
+internal const val DEEP_TIMELINE_MAX_SIZE = 600

@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.integration
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.LayoutDirection
 import com.mudlej.mjgallery.design.MjHingeOrientation
+import com.mudlej.mjgallery.design.MjLayoutBounds
 import com.mudlej.mjgallery.design.MjSafeInsets
 import com.mudlej.mjgallery.design.MjSeparatingHinge
 import com.mudlej.mjgallery.design.resolveMjNavigationLayout
@@ -57,7 +58,12 @@ class AppRouteLayoutTest {
         assertTrue(layout.folderRegions.first().bounds.leftDp > layout.folderRegions.last().bounds.leftDp)
         val settings = layout.localBoundsFor(SettingsKey)
         assertTrue(layout.folderRegions.any { it.bounds == settings })
-        assertEquals(layout.folderRegions.map { it.bounds }, layout.rootRegions.map { it.bounds })
+        assertEquals(MjLayoutBounds(500f, 0f, 968f, 744f), layout.folderRegions.first().bounds)
+        assertEquals(MjLayoutBounds(0f, 0f, 460f, 744f), layout.folderRegions.last().bounds)
+        assertEquals(MjLayoutBounds(500f, 0f, 968f, 744f), settings)
+        assertEquals(MjLayoutBounds(0f, 0f, 968f, 744f), layout.localBoundsFor(root))
+        assertTrue(layout.folderRegions.all { it.bottomOverlayClearanceDp == 0f })
+        assertTrue(layout.rootRegions.any { it.bottomOverlayClearanceDp > 0f })
     }
 
     @Test fun `push and Back keep the covering page's actual pane size and vertical origin`() {

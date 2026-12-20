@@ -31,7 +31,7 @@ class TimelineWheelMotionTest {
                     Box(Modifier.size(360.dp, 400.dp)) {
                         TimelineDateWheel(
                             date = navigation.date(selected.intValue), navigation = navigation,
-                            locale = Locale.US, interactionMode = TimelineScrollInteractionMode.DAY,
+                            dateFormatter = TimelineDateFormatter(Locale.US), interactionMode = TimelineScrollInteractionMode.DAY,
                             wheelHeight = 160.dp,
                             geometry = TimelineDateWheelGeometry(68.dp, 84.dp, 56.dp),
                             hitTargets = TimelineDateWheelHitTargets(),

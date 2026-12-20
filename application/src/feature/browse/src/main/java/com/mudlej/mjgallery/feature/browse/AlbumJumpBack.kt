@@ -24,7 +24,9 @@ import com.mudlej.mjgallery.library.AlbumLastVisited
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @HiltViewModel
 internal class AlbumJumpBackViewModel @Inject constructor(
@@ -45,7 +47,7 @@ internal class AlbumJumpBackViewModel @Inject constructor(
         open = false
         returned = true
         if (request.collection.membership != MediaCollectionMembership.Album(album)) return
-        viewModelScope.launch { store.record(album, request.position) }
+        viewModelScope.launch { withContext(NonCancellable) { store.record(album, request.position) } }
     }
 
     suspend fun offer(album: AlbumId, enabled: Boolean = true, shown: suspend (MediaKey) -> Boolean): TimelinePosition? {

@@ -127,6 +127,14 @@ abstract class TimelineDao {
         mediaStoreId: Long,
     ): TimelinePageRow?
 
+    @Query(TimelineSql.EXACT_KEYS)
+    abstract suspend fun activeRows(
+        expectedRevision: Long,
+        volumeName: String,
+        kind: MediaKind,
+        mediaStoreIds: List<Long>,
+    ): List<TimelinePageRow>
+
     @Query(TimelineSql.NEWEST_COUNT_BEFORE)
     abstract suspend fun newestRowsBeforeCount(
         expectedRevision: Long,

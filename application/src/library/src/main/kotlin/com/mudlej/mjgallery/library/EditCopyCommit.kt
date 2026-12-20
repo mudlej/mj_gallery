@@ -86,9 +86,9 @@ internal class EditCopyCommit(private val storage: EditStorage, private val reco
     }
 
     suspend fun resume(row: EditCommitEntity) = when (row.step) {
-        EditStep.PUBLISHING, EditStep.PUBLISHED -> {
-            val published = storage.publishedCopy(row).getOrNull()
-            if (published != null) record.done(row) else abandon(row, EditCommitFailure.INTERRUPTED)
+        EditStep.PUBLISHING, EditStep.PUBLISHED -> when (val published = storage.publishedCopy(row)) {
+            is Either.Left -> record.external(row, published.value)
+            is Either.Right -> if (published.value != null) record.done(row) else abandon(row, EditCommitFailure.INTERRUPTED)
         }
         else -> abandon(row, EditCommitFailure.INTERRUPTED)
     }

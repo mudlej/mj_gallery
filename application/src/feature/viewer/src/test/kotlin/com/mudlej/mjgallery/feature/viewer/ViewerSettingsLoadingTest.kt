@@ -28,13 +28,18 @@ import com.mudlej.mjgallery.media.ViewerMediaFailure
 import com.mudlej.mjgallery.media.ViewerVideoState
 import com.mudlej.mjgallery.preferences.AppChoice
 import com.mudlej.mjgallery.preferences.AppPreferences
+import com.mudlej.mjgallery.preferences.AppToggle
+import com.mudlej.mjgallery.preferences.DoubleTapZoom
 import com.mudlej.mjgallery.preferences.PreferenceFailureCode
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceReadFailure
 import com.mudlej.mjgallery.preferences.PreferenceStore
+import com.mudlej.mjgallery.preferences.SeekStep
 import com.mudlej.mjgallery.preferences.VideoResume
 import com.mudlej.mjgallery.preferences.VideoStart
 import com.mudlej.mjgallery.domain.diagnostics.DiagnosticId
+import java.io.File
+import java.nio.file.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
@@ -49,6 +54,7 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ViewerSettingsLoadingTest {
@@ -58,8 +64,11 @@ class ViewerSettingsLoadingTest {
     private var creations = 0
     private val chosen = AppPreferences(choices = mapOf(AppChoice.VIDEO_START to VideoStart.AUTOPLAY_MUTED.name,
         AppChoice.VIDEO_RESUME to VideoResume.RESTART.name))
+    private val dispatcher = UnconfinedTestDispatcher()
+    @TempDir lateinit var directory: Path
+    private val positionsFile get() = File(directory.toFile(), "viewer-video-positions")
 
-    @BeforeEach fun mainDispatcher() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
+    @BeforeEach fun mainDispatcher() { Dispatchers.setMain(dispatcher) }
     @AfterEach fun resetDispatcher() { Dispatchers.resetMain() }
 
     @Test fun `stored settings govern the first video of a session`() {
@@ -91,14 +100,59 @@ class ViewerSettingsLoadingTest {
     }
 
     @Test fun `unreadable settings fall back to the defaults instead of blocking the viewer`() {
+        positionsFile.writeText("saved 12000\n")
+        video.onPolicy = { if (it != VideoResumePolicy.REMEMBER) positionsFile.delete() }
         val failed = PreferenceLoadState.Failed(PreferenceReadFailure(PreferenceFailureCode.STORAGE_UNAVAILABLE, DiagnosticId.create("diagnostic_1").getOrNull()!!))
         val model = model(object : PreferenceStore by Tips() { override val state: Flow<PreferenceLoadState> = flowOf(failed) })
         model.setForeground(true)
         model.open(request())
         assertEquals(ViewerSettings(), model.settings.value)
         assertTrue(model.state.value.confirmed)
-        assertEquals(listOf(VideoResumePolicy.UNTIL_EXIT), video.policies)
+        assertTrue(video.policies.isEmpty())
+        assertTrue(positionsFile.exists())
         assertFalse(video.state.value.playWhenReady)
+        model.close()
+    }
+
+    @Test fun `a ready preference applies resume policy at once`() {
+        val untilExit = AppPreferences(choices = mapOf(AppChoice.VIDEO_RESUME to VideoResume.UNTIL_EXIT.name))
+        val model = model(Tips(untilExit))
+        model.setForeground(true)
+        model.open(request())
+        assertEquals(listOf(VideoResumePolicy.UNTIL_EXIT), video.policies)
+        assertTrue(model.state.value.confirmed)
+        model.close()
+    }
+
+    @Test fun `a late ready preference applies settings without reopening the current video`() {
+        positionsFile.writeText("saved 12000\n")
+        video.onPolicy = { if (it != VideoResumePolicy.REMEMBER) positionsFile.delete() }
+        val loading = MutableStateFlow<PreferenceLoadState>(PreferenceLoadState.Loading)
+        val store = object : PreferenceStore by Tips() { override val state: Flow<PreferenceLoadState> = loading }
+        val late = AppPreferences(
+            toggles = mapOf(AppToggle.VIEWER_SYSTEM_BARS to true, AppToggle.VIDEO_KEEP_SCREEN_ON to false,
+                AppToggle.ANIMATED_AUTOPLAY to false, AppToggle.DOUBLE_TAP_STEPS to false),
+            choices = mapOf(AppChoice.VIDEO_START to VideoStart.AUTOPLAY_MUTED.name,
+                AppChoice.VIDEO_RESUME to VideoResume.REMEMBER.name, AppChoice.DOUBLE_TAP_ZOOM to DoubleTapZoom.X4.name,
+                AppChoice.SEEK_STEP to SeekStep.S15.name),
+        )
+        val model = model(store)
+        model.setForeground(true)
+        model.open(request())
+        dispatcher.scheduler.advanceTimeBy(2_000)
+        assertEquals(1, creations)
+        assertTrue(video.policies.isEmpty())
+        assertTrue(positionsFile.exists())
+        assertEquals(0, video.playToggles)
+        loading.value = PreferenceLoadState.Ready(late)
+        dispatcher.scheduler.runCurrent()
+        assertEquals(late.viewerSettings(), model.settings.value)
+        assertEquals(listOf(VideoResumePolicy.REMEMBER), video.policies)
+        assertTrue(positionsFile.exists())
+        assertEquals(1, video.selections.size)
+        assertEquals(1, video.playToggles)
+        assertTrue(video.state.value.playWhenReady)
+        assertTrue(video.state.value.muted)
         model.close()
     }
 
@@ -125,10 +179,13 @@ class ViewerSettingsLoadingTest {
     private class RecordingVideo : VideoSessionEngine {
         override val state = MutableStateFlow(ViewerVideoState())
         val policies = mutableListOf<VideoResumePolicy>()
+        val selections = mutableListOf<MediaTile?>()
         var playToggles = 0
+        var onPolicy: (VideoResumePolicy) -> Unit = {}
         private var foreground = false
-        override fun setResumePolicy(policy: VideoResumePolicy) { policies += policy }
+        override fun setResumePolicy(policy: VideoResumePolicy) { policies += policy; onPolicy(policy) }
         override fun select(source: MediaTile?) {
+            selections += source
             if (source?.key != state.value.key) state.value = ViewerVideoState(key = source?.key, muted = state.value.muted)
         }
         override fun setForeground(active: Boolean) { foreground = active; if (!active) pause() }

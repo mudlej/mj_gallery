@@ -1,5 +1,7 @@
 package com.mudlej.mjgallery.library
 
+import android.database.sqlite.SQLiteDatabaseLockedException
+import android.database.sqlite.SQLiteException
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -128,6 +130,21 @@ class ViewerReaderTest {
             assertEquals(1, nested.count)
             assertNull(nested.current)
             assertEquals(listOf(3L), (nested.before + nested.after).map { it.key.mediaStoreId })
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun mappedDatabaseFailureBecomesLeftAndUnknownFailureStillThrows() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), LibraryDatabase::class.java).build()
+        try {
+            val anchor = TimelinePosition(1, 1, MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull()!!)
+            val locked = MediaCollection(MediaCollectionMembership.Locked)
+            val busy = RoomViewerReader(db) { throw SQLiteDatabaseLockedException("locked") }
+            assertEquals(TimelineReaderFailure.DATABASE_BUSY, busy.observe(locked, anchor).first().leftOrNull())
+            val defect = RoomViewerReader(db) { throw SQLiteException("bad sql") }
+            assertThrows(SQLiteException::class.java) { runBlocking { defect.observe(locked, anchor).first() } }
+            Unit
         } finally {
             db.close()
         }

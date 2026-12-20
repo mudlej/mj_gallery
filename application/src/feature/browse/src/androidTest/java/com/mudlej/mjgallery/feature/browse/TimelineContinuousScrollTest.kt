@@ -56,7 +56,7 @@ class TimelineContinuousScrollTest {
                     moveTo(Offset(thumb.center.x - bounds.left, thumb.height / 2 + travel * step / 20f))
                 }
                 compose.mainClock.advanceTimeByFrame()
-                if (step > 0) compose.onNodeWithContentDescription("1, item 1 of 1200").assertIsNotDisplayed()
+                if (step > 0) compose.onNodeWithContentDescription("1, item 1 of 1200", substring = true).assertIsNotDisplayed()
                 val placed = compose.onNodeWithTag("timeline-grid").fetchSemanticsNode().boundsInRoot
                 val visible = compose.onAllNodes(rows).fetchSemanticsNodes().filter {
                     it.boundsInRoot.height >= firstRow.height - 1 &&

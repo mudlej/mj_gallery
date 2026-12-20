@@ -8,6 +8,7 @@ import com.mudlej.mjgallery.domain.media.MediaKind
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.media.AnimatedMediaEngine
 import com.mudlej.mjgallery.media.AnimatedMediaEngineFactory
+import com.mudlej.mjgallery.media.VideoResumePolicy
 import com.mudlej.mjgallery.media.VideoSessionEngine
 import com.mudlej.mjgallery.media.VideoSessionEngineFactory
 import com.mudlej.mjgallery.media.ViewerGifState
@@ -251,6 +252,7 @@ class ViewerPlaybackSessionTest {
         var closes = 0
         var pauses = 0
         var playToggles = 0
+        override fun setResumePolicy(policy: VideoResumePolicy) = Unit
         override fun select(source: MediaTile?) { selections += source }
         override fun setForeground(active: Boolean) { foreground += active }
         override fun pause() { pauses++ }

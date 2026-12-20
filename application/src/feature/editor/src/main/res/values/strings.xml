@@ -61,7 +61,7 @@
     <string name="editor_warning_format">This image is saved as JPEG because its format cannot be written.</string>
     <string name="editor_warning_hdr">The extra HDR brightness is not kept.</string>
     <string name="editor_warning_motion">The motion part of this photo is not kept.</string>
-    <string name="editor_warning_depth">Colors are saved with 8 bits per channel, so some precision is lost.</string>
+    <string name="editor_warning_depth">Colors are saved with %1$s bits per channel, so some precision is lost.</string>
     <string name="editor_warning_metadata">Extra metadata such as XMP is not kept.</string>
     <string name="editor_warning_location">The saved location in this photo cannot be read, so it will not be kept.</string>
     <string name="editor_allow">Allow</string>
@@ -137,10 +137,10 @@
     <string name="editor_video_failure_busy">Another change to this video is in progress. Try again in a moment.</string>
     <string name="editor_video_failure_lost">MJ Gallery lost track of this save. Check the video in the gallery before you edit it again.</string>
     <string name="editor_export_cancelled">Saving was cancelled. Nothing was changed.</string>
-    <string name="editor_hide_original">Hide original</string>
     <string name="editor_replace_location_needed">Replace original first needs access to saved locations, to keep a complete backup.</string>
     <string name="editor_replace_location_denied">Replace original needs location access so MJ Gallery can keep a complete backup. You can still save a copy.</string>
     <string name="editor_recovery_gone">This item no longer exists. MJ Gallery still keeps its original.</string>
+    <string name="editor_recovery_unavailable">This item cannot be reached right now. MJ Gallery still keeps its original.</string>
     <string name="editor_save_original_as_new">Save the original as a new item</string>
     <string name="editor_discard_original_confirm">Discard the kept original? It is the only copy and cannot be recovered.</string>
     <string name="editor_saved_original_as_new">The original was saved as a new item in the MJ Gallery album.</string>
@@ -160,6 +160,7 @@
     <string name="editor_kept_title">Saved as a copy</string>
     <string name="editor_kept_message">The edit was saved as a new item next to the original. The original was not moved to Trash.</string>
     <string name="editor_kept_changed">The edit was saved as a new item next to the original. The original changed or is no longer available, so it was kept.</string>
+    <string name="editor_kept_unresolved">The edit was saved as a new item next to the original. MJ Gallery could not confirm whether the original was moved to Trash.</string>
     <string name="editor_trash_original">Move original to Trash</string>
     <string name="editor_converted_kept">Saved as a copy. The original was kept.</string>
     <string name="editor_warning_transparency_png">This image has transparency, which HEIC and AVIF cannot keep here, so it is saved as PNG.</string>

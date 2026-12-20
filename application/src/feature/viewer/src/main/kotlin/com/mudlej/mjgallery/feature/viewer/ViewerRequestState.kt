@@ -11,6 +11,7 @@ import com.mudlej.mjgallery.domain.media.MediaKeyCodec
 import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.domain.media.MediaTile
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
+import com.mudlej.mjgallery.domain.media.PinOrigin
 import com.mudlej.mjgallery.domain.media.identity
 import com.mudlej.mjgallery.domain.media.pinnedMembership
 import com.mudlej.mjgallery.domain.media.TimelineDirection
@@ -39,9 +40,12 @@ fun MediaViewingRequest.toViewerBundle(): Bundle = Bundle().apply {
             putString("identity.volume", membership.folder.volumeName)
             putString("identity.path", membership.folder.relativePath)
         }
-        is MediaCollectionMembership.Pinned -> membership.scope.identity.let { (volume, path) ->
-            putString("identity.volume", volume)
-            putString("identity.path", path)
+        is MediaCollectionMembership.Pinned -> {
+            membership.scope.identity.let { (volume, path) ->
+                putString("identity.volume", volume)
+                putString("identity.path", path)
+            }
+            putString("pin.origin", membership.origin.name)
         }
     }
     putString("direction", collection.direction.name)
@@ -115,7 +119,10 @@ private fun Bundle.membership(): MediaCollectionMembership? = when (getString("m
     MediaCollectionSurface.SEARCH.name -> if (getInt("version") >= SEARCH_DESCRIPTOR_VERSION && getString("identity.volume") == null &&
         getString("identity.path") == null) getString("search.query")?.let { MediaCollectionMembership.Search(it) } else null
     MediaCollectionSurface.PINNED.name -> if (getInt("version") >= PINNED_DESCRIPTOR_VERSION) {
-        pinnedMembership(getString("identity.volume"), getString("identity.path"))
+        val origin = getString("pin.origin")?.let { value ->
+            PinOrigin.entries.firstOrNull { it.name == value } ?: return null
+        } ?: PinOrigin.ALBUM
+        pinnedMembership(getString("identity.volume"), getString("identity.path"))?.copy(origin = origin)
     } else null
     MediaCollectionSurface.FAVORITES.name -> MediaCollectionMembership.Favorites.takeIf {
         getInt("version") >= FAVORITES_DESCRIPTOR_VERSION && getString("identity.volume") == null && getString("identity.path") == null

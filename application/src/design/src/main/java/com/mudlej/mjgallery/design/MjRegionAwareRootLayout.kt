@@ -92,7 +92,7 @@ fun resolveMjBodyRegions(
 
 @Immutable
 data class MjVerticalHinge(val leftDp: Float, val rightDp: Float) {
-    init { require(leftDp >= 0f && rightDp > leftDp) }
+    init { require(leftDp >= 0f && rightDp >= leftDp) }
 }
 
 val LocalMjVerticalHinge = staticCompositionLocalOf<MjVerticalHinge?> { null }
@@ -104,7 +104,7 @@ fun resolveMjVerticalHingeBody(
     val bodies = resolveMjBodyRegions(layoutRegions, headerHeightDp, ready = true)
     if (bodies.size != 2) return null
     val (left, right) = bodies.sortedBy { it.bounds.leftDp }
-    if (left.bounds.rightDp >= right.bounds.leftDp) return null
+    if (left.bounds.rightDp > right.bounds.leftDp) return null
     val top = maxOf(left.bounds.topDp, right.bounds.topDp)
     val bottom = minOf(left.bounds.bottomDp, right.bounds.bottomDp)
     if (bottom - top < MjSizes.minimumTouchTarget.value * 2f) return null

@@ -136,6 +136,7 @@ internal fun FavoritesGrid(
             }
             placed(presentation.generation, returned >= 0)
         }
+        VisiblePagingHints(items, grid, true) { (entries.getOrNull(it) as? FavoritesGridEntry.Media)?.sourceIndex }
         LazyVerticalGrid(GridCells.Fixed(columns), state = grid,
             modifier = Modifier.fillMaxSize().mjUnderHeader(headerScroll).alpha(if (presentation.positioned) 1f else 0f)
                 .testTag("favorites-grid"),
@@ -150,7 +151,7 @@ internal fun FavoritesGrid(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 8.dp, top = 14.dp)
                             .semantics { heading() })
                     is FavoritesGridEntry.Media -> {
-                        val tile = items.liveOr(entry.sourceIndex, entry.tile) { it.key == entry.tile.key } ?: entry.tile
+                        val tile = items.peekOr(entry.sourceIndex, entry.tile) { it.key == entry.tile.key } ?: entry.tile
                         FavoriteTile(tile, tilePx, preview, tile.key == glowKey)
                     }
                 }
@@ -174,12 +175,16 @@ private suspend fun LazyGridState.awaitShown(key: String) {
 @Composable
 private fun FavoriteTile(tile: MediaTile, tilePx: Int, preview: TimelinePreview, glowing: Boolean) {
     val name = BidiFormatter.getInstance(LocalConfiguration.current.locales[0]).unicodeWrap(tile.displayName)
-    val description = mediaTypeDescription(tile, name)
+    val description = withMediaDetails(tile, mediaTypeDescription(tile, name))
+    val lastViewed = LocalLastViewedMedia.current.value == tile.key
+    val viewedDescription = if (lastViewed) stringResource(R.string.browse_last_viewed_item_description, description)
+        else description
     Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.small)
         .background(MaterialTheme.colorScheme.surfaceContainerHighest)
         .viewerReturnGlow(glowing, MaterialTheme.colorScheme.primary)) {
-        preview(tile, description, stringResource(R.string.browse_timeline_preview_unavailable), tilePx,
+        preview(tile, viewedDescription, stringResource(R.string.browse_timeline_preview_unavailable), tilePx,
             Modifier.fillMaxSize().semantics(mergeDescendants = true) {})
+        if (lastViewed) LastViewedLabel(Modifier.align(Alignment.TopStart))
         MediaTypeBadge(tile, Modifier.align(Alignment.BottomEnd))
     }
 }

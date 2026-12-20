@@ -9,6 +9,7 @@ import com.mudlej.mjgallery.media.edit.EditFailure
 import com.mudlej.mjgallery.media.edit.EditOrientation
 import com.mudlej.mjgallery.media.edit.EditRecipe
 import com.mudlej.mjgallery.media.edit.VideoEdit
+import com.mudlej.mjgallery.media.edit.session.EDIT_SESSION_HISTORY_LIMIT
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -305,6 +306,19 @@ class VideoEditorViewModelTest {
         assertEquals(12, model.thumbnails.value?.size)
     }
 
+    @Test fun `video look thumbnails retry after a failed load`() {
+        val model = opened()
+        val current = session
+        current.thumbnailsFailure = IllegalStateException("failed")
+        model.loadLookThumbnails(96)
+        idle()
+        assertNull(model.lookThumbnails.value)
+        current.thumbnailsFailure = null
+        model.loadLookThumbnails(96)
+        idle()
+        assertEquals(listOf(1 to 96, 1 to 96), current.thumbnailRequests)
+    }
+
     @Test fun `recipe, tool, aspect and the whole history survive process death`() {
         val saved = SavedStateHandle()
         val first = opened(saved)
@@ -329,11 +343,11 @@ class VideoEditorViewModelTest {
         (1..120).forEach { second.setStart(it * 10L); second.commitTrim() }
         val third = opened(restored.copied())
         assertEquals(second.recipe, third.recipe)
-        repeat(HISTORY_LIMIT) { third.undo() }
+        repeat(EDIT_SESSION_HISTORY_LIMIT) { third.undo() }
         assertEquals(VideoEdit(200, 10_000, muted = true, volume = 60), third.trim)
         assertFalse(third.state.value.canUndo)
-        assertTrue(restored.keys().containsAll(listOf("editor.session", "editor.format", "editor.position")))
-        assertTrue(restored.keys().none { it.startsWith("video.edit") })
+        assertEquals(setOf("video.tool", "video.aspect", "video.part", "editor.session", "editor.format", "editor.position"),
+            restored.keys().filterNot { it.startsWith("editor.item.") }.toSet())
     }
 
     @Test fun `clearing the model closes the session`() {
@@ -342,14 +356,13 @@ class VideoEditorViewModelTest {
         assertTrue(session.closed)
     }
 
-    @Test fun `every video is offered to the editor and its probe decides`() {
+    @Test fun `every video MIME type is offered to the editor and the engine open result decides`() {
         listOf("video/mp4", "video/quicktime", "video/3gpp", "video/webm", "video/x-matroska", "video/avi", "video/x-msvideo",
-            "video/mp2t", "video/x-flv", "VIDEO/MP4").forEach {
-            assertTrue(editable(videoTile(mime = it)), it)
-            assertTrue(FakeVideoEngine().supports(it), it)
-        }
+            "video/mp2t", "video/x-flv", "VIDEO/MP4").forEach { assertTrue(editable(videoTile(mime = it)), it) }
         listOf("image/jpeg", "application/octet-stream").forEach { assertFalse(editable(videoTile(mime = it)), it) }
         assertFalse(editable(tile(mime = "video/mp4", kind = MediaKind.IMAGE)))
+        engine.openFailure = EditError(EditFailure.UNDECODABLE)
+        assertEquals(EditorLoad.Failed(EditorLoadFailure.UNDECODABLE), opened().state.value.load)
     }
 
     @Test fun `trim times are m ss SSS with hours when needed in the locale's separator`() {

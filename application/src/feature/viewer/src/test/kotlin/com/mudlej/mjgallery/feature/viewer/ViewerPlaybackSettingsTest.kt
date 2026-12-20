@@ -133,6 +133,40 @@ class ViewerPlaybackSettingsTest {
         assertEquals(listOf("autoplay=true", "zoom=2.0", "select"), animated.calls.take(3))
     }
 
+    @Test fun `settings arriving later configure the open video without reopening it`() {
+        val video = PlayingVideo()
+        val animated = ConfiguredAnimation()
+        var ready = false
+        var current = ViewerSettings()
+        val session = ViewerPlaybackSession({ video }, { animated }, { ready }) { current }
+        session.setForeground(true)
+        session.select(first)
+        assertTrue(video.policies.isEmpty())
+        assertEquals(0, video.playToggles)
+        assertEquals(1, video.calls.count { it == "select" })
+        ready = true
+        current = ViewerSettings(videoStart = VideoStart.AUTOPLAY_MUTED, videoResume = VideoResumePolicy.REMEMBER)
+        session.settingsChanged()
+        assertEquals(listOf(VideoResumePolicy.REMEMBER), video.policies)
+        assertEquals(1, video.playToggles)
+        assertTrue(video.state.value.playWhenReady)
+        assertTrue(video.state.value.muted)
+        assertEquals(1, video.calls.count { it == "select" })
+    }
+
+    @Test fun `settings arriving later reconfigure an animation already created`() {
+        val animated = ConfiguredAnimation()
+        var ready = false
+        var current = ViewerSettings()
+        val session = ViewerPlaybackSession({ PlayingVideo() }, { animated }, { ready }) { current }
+        session.select(item(MediaKind.IMAGE, "image/gif", 3))
+        assertEquals(listOf("autoplay=true", "zoom=2.0", "select"), animated.calls)
+        ready = true
+        current = ViewerSettings(animatedAutoplay = false, doubleTapZoom = 3f)
+        session.settingsChanged()
+        assertEquals(listOf("autoplay=true", "zoom=2.0", "select", "autoplay=false", "zoom=3.0"), animated.calls)
+    }
+
     private fun item(kind: MediaKind, mime: String, id: Long) = MediaTile(
         MediaKey.create("external_primary", kind, id).getOrNull()!!,
         "source", mime, 20, 30, 0, 1000, 1, 1, 100,

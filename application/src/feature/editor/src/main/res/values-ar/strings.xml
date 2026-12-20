@@ -65,7 +65,7 @@
     <string name="editor_warning_format">تُحفظ هذه الصورة بصيغة JPEG لأنه لا يمكن الكتابة بصيغتها.</string>
     <string name="editor_warning_hdr">لا يُحتفظ بالسطوع الإضافي لتقنية HDR.</string>
     <string name="editor_warning_motion">لا يُحتفظ بالجزء المتحرك من هذه الصورة.</string>
-    <string name="editor_warning_depth">تُحفظ الألوان بعمق 8 بت لكل قناة، لذا تُفقد بعض الدقة.</string>
+    <string name="editor_warning_depth">تُحفظ الألوان بعمق %1$s بت لكل قناة، لذا تُفقد بعض الدقة.</string>
     <string name="editor_warning_metadata">لا يُحتفظ بالبيانات الوصفية الإضافية مثل XMP.</string>
     <string name="editor_warning_location">تتعذّر قراءة الموقع المحفوظ في هذه الصورة، لذا لن يُحتفظ به.</string>
     <string name="editor_allow">سماح</string>
@@ -141,10 +141,10 @@
     <string name="editor_video_failure_busy">يجري تغيير آخر على هذا الفيديو. حاول مجددًا بعد قليل.</string>
     <string name="editor_video_failure_lost">فقد معرض مدلج تتبّع عملية الحفظ هذه. تحقّق من الفيديو في المعرض قبل أن تعدّله مجددًا.</string>
     <string name="editor_export_cancelled">أُلغي الحفظ. لم يتغيّر شيء.</string>
-    <string name="editor_hide_original">إخفاء الأصل</string>
     <string name="editor_replace_location_needed">يحتاج استبدال الأصل أولًا إلى الوصول إلى الموقع المحفوظ، للاحتفاظ بنسخة احتياطية كاملة.</string>
     <string name="editor_replace_location_denied">يحتاج استبدال الأصل إلى الوصول إلى الموقع كي يحتفظ معرض مدلج بنسخة احتياطية كاملة. لا يزال بإمكانك حفظ نسخة.</string>
     <string name="editor_recovery_gone">لم يعد هذا العنصر موجودًا. لا يزال معرض مدلج يحتفظ بأصله.</string>
+    <string name="editor_recovery_unavailable">تعذّر الوصول إلى هذا العنصر الآن. لا يزال معرض مدلج يحتفظ بأصله.</string>
     <string name="editor_save_original_as_new">حفظ الأصل كعنصر جديد</string>
     <string name="editor_discard_original_confirm">هل تريد تجاهل الأصل المحفوظ؟ إنه النسخة الوحيدة ولا يمكن استرجاعه بعد ذلك.</string>
     <string name="editor_saved_original_as_new">حُفظ الأصل كعنصر جديد في ألبوم MJ Gallery.</string>
@@ -164,6 +164,7 @@
     <string name="editor_kept_title">تم الحفظ كنسخة</string>
     <string name="editor_kept_message">حُفظ التعديل كعنصر جديد بجانب الأصل. ولم يُنقل الأصل إلى المهملات.</string>
     <string name="editor_kept_changed">حُفظ التعديل كعنصر جديد بجانب الأصل. تغيّر الأصل أو لم يعد متاحًا، لذلك بقي كما هو.</string>
+    <string name="editor_kept_unresolved">حُفظ التعديل كعنصر جديد بجانب الأصل. وتعذّر على معرض مدلج تأكيد ما إذا كان الأصل قد نُقل إلى المهملات.</string>
     <string name="editor_trash_original">نقل الأصل إلى المهملات</string>
     <string name="editor_converted_kept">تم الحفظ كنسخة، وبقي الأصل.</string>
     <string name="editor_warning_transparency_png">لهذه الصورة شفافية لا يمكن الاحتفاظ بها بصيغة HEIC أو AVIF هنا، لذلك تُحفظ بصيغة PNG.</string>

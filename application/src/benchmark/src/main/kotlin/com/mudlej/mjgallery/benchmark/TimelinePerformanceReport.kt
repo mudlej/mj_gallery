@@ -26,12 +26,12 @@ internal data class TimelinePerformanceReport(
     fun toJson(): String = buildString {
         append("{\n")
         append("  \"schemaVersion\": 2,\n")
-        append("  \"sourceRevision\": \"").append(sourceRevision).append("\",\n")
+        append("  \"sourceRevision\": ").appendJsonString(sourceRevision).append(",\n")
         append("  \"sourceDirty\": ").append(sourceDirty).append(",\n")
-        append("  \"sourceManifestSha256\": \"").append(sourceManifestSha256).append("\",\n")
-        append("  \"targetApkSha256\": \"").append(targetApkSha256).append("\",\n")
-        append("  \"controllerApkSha256\": \"").append(controllerApkSha256).append("\",\n")
-        append("  \"deviceFingerprint\": \"").append(deviceFingerprint).append("\",\n")
+        append("  \"sourceManifestSha256\": ").appendJsonString(sourceManifestSha256).append(",\n")
+        append("  \"targetApkSha256\": ").appendJsonString(targetApkSha256).append(",\n")
+        append("  \"controllerApkSha256\": ").appendJsonString(controllerApkSha256).append(",\n")
+        append("  \"deviceFingerprint\": ").appendJsonString(deviceFingerprint).append(",\n")
         append("  \"sdkInt\": ").append(sdkInt).append(",\n")
         append("  \"deviceIsEmulator\": ").append(deviceIsEmulator).append(",\n")
         append("  \"displayWidthPixels\": ").append(displayWidthPixels).append(",\n")
@@ -41,7 +41,7 @@ internal data class TimelinePerformanceReport(
         append("  \"animationsDisabled\": ").append(animationsDisabled).append(",\n")
         append("  \"externalAccessibilityServicesEnabled\": ")
             .append(externalAccessibilityServicesEnabled).append(",\n")
-        append("  \"corpusRunToken\": \"").append(corpusRunToken).append("\",\n")
+        append("  \"corpusRunToken\": ").appendJsonString(corpusRunToken).append(",\n")
         append("  \"controllerInclusiveTiming\": true,\n")
         append("  \"corpusPublishMillis\": ").append(corpusPublishMillis).append(",\n")
         append("  \"controlRunMillis\": ").append(controlRunMillis).append(",\n")
@@ -51,7 +51,7 @@ internal data class TimelinePerformanceReport(
         append("  \"samples\": [\n")
         samples.forEachIndexed { index, sample ->
             append("    {\n")
-            append("      \"name\": \"").append(sample.name).append("\",\n")
+            append("      \"name\": ").appendJsonString(sample.name).append(",\n")
             append("      \"firstCorrectMillis\": ").append(sample.firstCorrectMillis).append(",\n")
             append("      \"twoRowsCorrectMillis\": ").append(sample.twoRowsCorrectMillis).append(",\n")
             append("      \"wrongThumbnailCount\": ").append(sample.wrongThumbnailCount).append(",\n")
@@ -67,4 +67,25 @@ internal data class TimelinePerformanceReport(
         append("  ]\n")
         append("}\n")
     }
+}
+
+private fun StringBuilder.appendJsonString(value: String): StringBuilder {
+    append('"')
+    value.forEach { character ->
+        when (character) {
+            '"' -> append("\\\"")
+            '\\' -> append("\\\\")
+            '\b' -> append("\\b")
+            '\u000c' -> append("\\f")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> if (character < ' ') {
+                append("\\u").append(character.code.toString(16).padStart(4, '0'))
+            } else {
+                append(character)
+            }
+        }
+    }
+    return append('"')
 }

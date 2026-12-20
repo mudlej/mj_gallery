@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.media
 import coil3.Canvas
 import coil3.Image
 import coil3.memory.MemoryCache
+import com.mudlej.mjgallery.domain.media.MediaReadContext
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
@@ -27,6 +28,26 @@ class PrioritizedPreviewMemoryCacheTest {
         cache.remove(key(rendition(112)))
         assertEquals(listOf(224), cache.renditions(prefix, previewVersionSuffix("v|1")).map { it.first })
         assertEquals(listOf(224), cache.renditions.sizes(prefix + previewVersionSuffix("v|1")))
+    }
+
+    @Test fun trashAndActiveRenditionsAreIndexedAndFoundByCanonicalKey() {
+        val media = com.mudlej.mjgallery.domain.media.MediaKey.create("external_primary",
+            com.mudlej.mjgallery.domain.media.MediaKind.IMAGE, 7).getOrNull()!!
+        fun source(context: MediaReadContext, size: Int) = PreviewSource(media, 1, 100, size, readContext = context)
+        fun stored(context: MediaReadContext, size: Int) =
+            source(context, size).identity.canonicalKey + previewVersionSuffix("v|1")
+        cache[key(stored(MediaReadContext.ACTIVE, 112))] = value(100)
+        cache[key(stored(MediaReadContext.TRASH, 224))] = value(100)
+        val active = previewRenditionLookup(source(MediaReadContext.ACTIVE, 1).identity.canonicalKey)!!
+        val trash = previewRenditionLookup(source(MediaReadContext.TRASH, 1).identity.canonicalKey)!!
+        val version = previewVersionSuffix("v|1")
+        assertEquals(listOf(112), cache.renditions(active.prefix, active.tail + version).map { it.first })
+        assertEquals(listOf(224), cache.renditions(trash.prefix, trash.tail + version).map { it.first })
+        assertEquals(emptyList<Int>(),
+            cache.renditions(active.prefix, active.tail + previewVersionSuffix("v|2")).map { it.first })
+        assertEquals(emptyList<Int>(),
+            cache.renditions(trash.prefix, trash.tail + previewVersionSuffix("v|2")).map { it.first })
+        assertEquals(listOf(224), cache.renditions.sizes(trash.prefix + trash.tail + version))
     }
 
     @Test fun ordinaryImagesEvictBeforeCoversWithinTheSharedBudget() {

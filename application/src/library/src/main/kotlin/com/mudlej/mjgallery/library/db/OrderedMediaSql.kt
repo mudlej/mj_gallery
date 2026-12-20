@@ -93,6 +93,11 @@ internal class OrderedMediaSql(
 
     fun countBefore(position: TimelinePosition): SupportSQLiteQuery = counted(position)
 
+    fun countBeforeWithin(position: TimelinePosition, leading: LongRange): SupportSQLiteQuery {
+        require(!scope.timeline)
+        return counted(position, leading)
+    }
+
     fun exact(volumeName: String, kind: MediaKind, mediaStoreId: Long): SupportSQLiteQuery {
         val builder = Builder().from(SELECT, indexed = false, ROOT_PATH)
         if (scope.timeline) {
@@ -128,12 +133,17 @@ internal class OrderedMediaSql(
         return builder.build()
     }
 
-    private fun counted(position: TimelinePosition?): SupportSQLiteQuery {
+    private fun counted(position: TimelinePosition?, leading: LongRange? = null): SupportSQLiteQuery {
         val builder = Builder().append("SELECT ")
         (if (scope.folderRoot) ROOT_PATHS else listOf(null)).forEachIndexed { arm, path ->
             if (arm > 0) builder.append(" + ")
             builder.append("(").from("SELECT COUNT(*)", indexed = position != null, path, rowCheck = false)
             if (position != null) builder.cursor(position, "<")
+            if (leading != null) {
+                builder.append(" AND ${columns.first()} BETWEEN ? AND ?")
+                builder.args += leading.first
+                builder.args += leading.last
+            }
             builder.append(")")
         }
         if (scope.timeline) builder.hiddenAlbumPart(position)

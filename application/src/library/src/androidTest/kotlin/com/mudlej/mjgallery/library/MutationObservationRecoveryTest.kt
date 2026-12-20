@@ -1,9 +1,12 @@
 package com.mudlej.mjgallery.library
 
 import android.database.sqlite.SQLiteCantOpenDatabaseException
+import android.database.sqlite.SQLiteDatabaseLockedException
 import android.database.sqlite.SQLiteDiskIOException
 import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteFullException
+import android.database.sqlite.SQLiteReadOnlyDatabaseException
+import android.database.sqlite.SQLiteTableLockedException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,7 +28,8 @@ import org.junit.runner.RunWith
 @OptIn(ExperimentalCoroutinesApi::class)
 class MutationObservationRecoveryTest {
     @Test fun knownStorageFailuresPreserveLastResultAndRetryOnlyOnRequest() = runTest {
-        for (failure in listOf(SQLiteDiskIOException(), SQLiteFullException(), SQLiteCantOpenDatabaseException())) {
+        for (failure in listOf(SQLiteDiskIOException(), SQLiteFullException(), SQLiteCantOpenDatabaseException(),
+            SQLiteDatabaseLockedException(), SQLiteTableLockedException(), SQLiteReadOnlyDatabaseException())) {
             var diagnostics = 0
             var attempts = 0
             val recovery = MutationObservationRecovery { diagnostics++ }

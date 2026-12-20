@@ -14,13 +14,16 @@ internal class MemoryStoryDays(
     private val scope: CoroutineScope,
     private val reader: MemoriesReader,
     private val changed: () -> Unit,
+    private val failed: () -> Unit,
 ) {
     var days: MemoryNeighbourDays? = null
+        private set
+    var lookedUp = false
         private set
     private var work: Job? = null
 
     fun lookUp(cohort: MemoryCohort) {
-        if (days != null || work != null) return
+        if (days != null || work?.isActive == true) return
         work = scope.launch {
             var result = reader.neighbourDays(cohort)
             var attempts = 1
@@ -29,8 +32,14 @@ internal class MemoryStoryDays(
                 result = reader.neighbourDays(cohort)
                 attempts++
             }
-            days = result.getOrNull() ?: MemoryNeighbourDays(null, null)
-            changed()
+            lookedUp = true
+            val found = result.getOrNull()
+            if (found != null) {
+                days = found
+                changed()
+            } else {
+                failed()
+            }
         }
     }
 

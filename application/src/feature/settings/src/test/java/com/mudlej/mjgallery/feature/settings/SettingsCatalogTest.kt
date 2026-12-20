@@ -5,6 +5,11 @@ import com.mudlej.mjgallery.domain.navigation.SettingsPage
 import com.mudlej.mjgallery.preferences.AppChoice
 import com.mudlej.mjgallery.preferences.AppPalette
 import com.mudlej.mjgallery.preferences.AppToggle
+import com.mudlej.mjgallery.preferences.DoubleTapZoom
+import com.mudlej.mjgallery.preferences.MemoryPhotoTime
+import com.mudlej.mjgallery.preferences.PinnedMarker
+import com.mudlej.mjgallery.preferences.SeekStep
+import java.util.Locale
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -117,6 +122,56 @@ class SettingsCatalogTest {
         )
         assertEquals(emptyList<ResolvedSettingsSearchItem>(), filterSettingsCatalog("grid locale", items))
         assertEquals(emptyList<ResolvedSettingsSearchItem>(), filterSettingsCatalog("   ", items))
+    }
+
+    @Test
+    fun `search folds Arabic hamza teh marbuta and Arabic-Indic digits`() {
+        val items = listOf(
+            resolved(
+                target = SettingTarget.APP_LANGUAGE,
+                title = "اللغة",
+                summary = "اختر اللغة",
+                category = "الإعدادات",
+                keywords = "لغة محلية",
+            ),
+            resolved(
+                target = SettingTarget.CONFIRM_TRASH,
+                title = "السؤال قبل النقل",
+                summary = "عرض تأكيد",
+                category = "عام",
+                keywords = "إزالة",
+            ),
+            resolved(
+                target = SettingTarget.SEEK_STEP,
+                title = "Skip buttons",
+                summary = "How far the buttons jump.",
+                category = "Videos",
+                keywords = "skip 15 seconds",
+            ),
+        )
+        listOf("الاعدادات", "اللغه").forEach { query ->
+            assertEquals(SettingTarget.APP_LANGUAGE, target(filterSettingsCatalog(query, items).single()))
+        }
+        assertEquals(SettingTarget.CONFIRM_TRASH, target(filterSettingsCatalog("ازالة", items).single()))
+        assertEquals(SettingTarget.SEEK_STEP, target(filterSettingsCatalog("١٥", items).single()))
+    }
+
+    @Test
+    fun `grid summary formats columns in the locale digits`() {
+        assertEquals("4", formatColumns(Locale.US, 4))
+        assertEquals("٤", formatColumns(Locale.forLanguageTag("ar"), 4))
+    }
+
+    @Test
+    fun `numeric choice labels carry the option value as format argument`() {
+        assertEquals(5, choiceLabelArgument(SeekStep.S5))
+        assertEquals(15, choiceLabelArgument(SeekStep.S15))
+        assertEquals(3, choiceLabelArgument(MemoryPhotoTime.S3))
+        assertEquals(8, choiceLabelArgument(MemoryPhotoTime.S8))
+        assertEquals(2, choiceLabelArgument(DoubleTapZoom.X2))
+        assertEquals(4, choiceLabelArgument(DoubleTapZoom.X4))
+        assertNull(choiceLabelArgument(DoubleTapZoom.FILL))
+        assertNull(choiceLabelArgument(PinnedMarker.PIN))
     }
 
     @Test

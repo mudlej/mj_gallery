@@ -32,6 +32,7 @@ internal class VideoFrameFlow(
 ) {
     private var job: Job? = null
     private var handedOff = false
+    private var committing = false
 
     fun restore() {
         val id = saved.get<String>(COMMIT_ID)?.let { OperationId.create(it).getOrNull() }
@@ -50,6 +51,7 @@ internal class VideoFrameFlow(
         val edit = recipe() ?: return
         val preview = session() ?: return
         handedOff = false
+        committing = false
         saved[EXPORTING] = true
         update(true, null)
         job = scope.launch {
@@ -61,14 +63,17 @@ internal class VideoFrameFlow(
                 val file = frame.staged
                 val request = EditCommitRequest(subject, EditCommitMode.SAVE_COPY, file.file, file.mimeType, file.extension, file.bytes,
                     file.sha256, EditMetadataPolicy.KEEP, EditFrameOutput(frame.name, frame.date?.absoluteMillis))
-                handedOff = true
+                committing = true
                 val id = withContext(NonCancellable) { coordinator.commit(request) }
-                    .fold({ return@launch finish(EditorMessage.FRAME_FAILED) }, { it })
+                    .fold({ committing = false; return@launch finish(EditorMessage.FRAME_FAILED) }, { it })
+                handedOff = true
+                committing = false
                 saved[COMMIT_ID] = id.value
                 saved[HDR] = frame.hdr
                 saved.remove<Boolean>(EXPORTING)
                 observe(id, frame.hdr)
             } finally {
+                committing = false
                 val leftover = staged
                 if (leftover != null && !handedOff) withContext(NonCancellable) { engine.discard(leftover.staged) }
             }
@@ -76,7 +81,7 @@ internal class VideoFrameFlow(
     }
 
     fun cancel(): Boolean {
-        if (job?.isActive != true || handedOff) return false
+        if (job?.isActive != true || handedOff || committing) return false
         job?.cancel()
         saved.remove<Boolean>(EXPORTING)
         update(false, null)

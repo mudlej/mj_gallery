@@ -247,7 +247,17 @@ fun MjOverlayPill(text: String, modifier: Modifier = Modifier, icon: ImageVector
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp), tint = MjMediaOverlay.content)
-        Text(text, style = MaterialTheme.typography.labelMediumEmphasized, color = MjMediaOverlay.content, maxLines = 1)
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMediumEmphasized,
+            color = MjMediaOverlay.content,
+            maxLines = 1,
+            softWrap = false,
+            autoSize = TextAutoSize.StepBased(
+                minFontSize = 11.sp,
+                maxFontSize = MaterialTheme.typography.labelMediumEmphasized.fontSize,
+            ),
+        )
     }
 }
 

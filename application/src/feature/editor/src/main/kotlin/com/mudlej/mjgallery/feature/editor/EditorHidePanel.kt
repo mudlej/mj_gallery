@@ -154,7 +154,7 @@ private fun ShapeRow(area: HideArea?, stage: HideStage) {
 private fun SizeRow(area: HideArea?, stage: HideStage) {
     val current = area?.let { BrushSize.of(it.width) } ?: stage.choice.brush
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        Row(Modifier.width(230.dp).clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).selectableGroup()) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).selectableGroup()) {
             BrushSize.entries.forEachIndexed { index, size ->
                 IconChoice(stringResource(size.label), size == current, "editor-hide-size-${size.name}", Modifier.weight(1f), onClick = {
                     stage.onChoice(stage.choice.copy(brush = size))

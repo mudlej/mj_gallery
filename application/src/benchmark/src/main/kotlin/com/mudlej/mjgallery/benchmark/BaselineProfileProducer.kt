@@ -20,10 +20,10 @@ class BaselineProfileProducer {
             packageName = TARGET_PACKAGE,
             includeInStartupProfile = true,
         ) {
+            MediaManagementAccess.allow(TARGET_PACKAGE)
             pressHome()
             startActivityAndWait()
-            val settings = device.wait(Until.findObject(By.text("Settings")), TIMEOUT_MILLIS / 2)
-                ?: device.wait(Until.findObject(By.text("الإعدادات")), TIMEOUT_MILLIS / 2)
+            val settings = SETTINGS.find(device, TIMEOUT_MILLIS)
             assertTrue("The profiled shell did not become interactive", settings != null)
             settings!!.click()
             assertTrue(
@@ -37,5 +37,6 @@ class BaselineProfileProducer {
     private companion object {
         const val TARGET_PACKAGE = "com.mudlej.mjgallery.benchmark"
         const val TIMEOUT_MILLIS = 10_000L
+        val SETTINGS = LocalizedText("Settings", "الإعدادات")
     }
 }

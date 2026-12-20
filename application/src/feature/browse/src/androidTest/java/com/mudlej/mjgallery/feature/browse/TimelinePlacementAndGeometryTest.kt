@@ -121,7 +121,7 @@ class TimelinePlacementAndGeometryTest {
 
         assertNotNull(rejected.get())
         assertEquals(0.875f, rejected.get().contentFraction)
-        compose.onNodeWithContentDescription("1, item 11 of 100000").assertIsDisplayed()
+        compose.onNodeWithContentDescription("1, item 11 of 100000", substring = true).assertIsDisplayed()
         Unit
     }
 
@@ -179,7 +179,7 @@ class TimelinePlacementAndGeometryTest {
             density = Density(1f),
             observableState = screenState,
         )
-        val tile = compose.onNodeWithContentDescription("7", substring = true)
+        val tile = compose.onNodeWithContentDescription("7, video", substring = true)
         val gridBounds = compose.onNodeWithTag("timeline-grid").fetchSemanticsNode().boundsInRoot
         val beforeTop = tile.fetchSemanticsNode().boundsInRoot.top
         val focal = tile.fetchSemanticsNode().boundsInRoot.center - gridBounds.topLeft
@@ -222,7 +222,7 @@ class TimelinePlacementAndGeometryTest {
         )
 
         compose.waitUntil(5_000) { acknowledged.get() == 4L }
-        compose.onNodeWithContentDescription("8, item 50001 of 100000").assertIsDisplayed()
+        compose.onNodeWithContentDescription("8, item 50001 of 100000", substring = true).assertIsDisplayed()
         assertEquals(value.position.key, anchor.get().position.key)
         assertEquals(-12, anchor.get().pixelOffset)
     }

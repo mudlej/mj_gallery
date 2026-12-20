@@ -80,6 +80,34 @@ class HiddenBulkEquivalenceTest {
         } finally { bulk.close() }
     }
 
+    @Test fun hidingAnAlreadyHiddenItemChangesNothingInEitherPath(): Unit = runBlocking {
+        for (threshold in listOf(Int.MAX_VALUE, 0)) {
+            val library = Library(threshold)
+            try {
+                val first = key(primary, MediaKind.IMAGE, 1)
+                val second = key(primary, MediaKind.IMAGE, 2)
+                val newcomer = key(card, MediaKind.IMAGE, 50)
+                assertEquals(2, library.hidden.hide(listOf(first, second)))
+                library.database.openHelper.writableDatabase.execSQL("UPDATE hidden_item SET hiddenAtMillis = 42")
+                val before = library.revision()
+                assertEquals(0, library.hidden.hide(listOf(first)))
+                assertEquals(before, library.revision())
+                assertEquals(42L, library.hiddenAt(1))
+                assertEquals(emptyList<MediaKey>(), library.hidden.hideChanged(listOf(first)))
+                assertEquals(before, library.revision())
+                assertEquals(42L, library.hiddenAt(1))
+                assertEquals(listOf(newcomer), library.hidden.hideChanged(listOf(first, newcomer)))
+                assertEquals(42L, library.hiddenAt(1))
+                assertTrue(library.revision() > before)
+                assertTrue(library.hiddenAt(50) != null)
+                val afterNew = library.revision()
+                assertEquals(0, library.hidden.hide(listOf(first, second, newcomer)))
+                assertEquals(afterNew, library.revision())
+                assertEquals(42L, library.hiddenAt(1))
+            } finally { library.close() }
+        }
+    }
+
     private inner class Library(threshold: Int) {
         val fixture = TimelineReaderRoomFixture()
         val database = fixture.database
@@ -109,6 +137,12 @@ class HiddenBulkEquivalenceTest {
                 MediaItemEntity(primary, MediaKind.IMAGE, id, "DCIM/Camera/", "IMG_$id.jpg", "image/jpeg", 1, 1, 0,
                     9 * day + id, id, 1, 1, epoch),
                 MediaKind.IMAGE, id))
+        }
+
+        suspend fun revision() = database.timelineDao().presentationSnapshot()!!.presentationRevision
+
+        fun hiddenAt(id: Long): Long? = database.query("SELECT hiddenAtMillis FROM hidden_item WHERE mediaStoreId = $id", emptyArray()).use {
+            if (it.moveToFirst()) it.getLong(0) else null
         }
 
         suspend fun assertSameAs(other: Library, step: String) {

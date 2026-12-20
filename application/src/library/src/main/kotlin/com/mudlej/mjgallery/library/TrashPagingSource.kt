@@ -15,13 +15,17 @@ internal class TrashPagingSource(
     private val field: TrashSortField,
     private val direction: TimelineDirection,
 ) : PagingSource<Int, TrashItem>() {
+    @Volatile private var loadedCount = -1
+
     override suspend fun load(params: LoadParams<Int>): LoadResult<Int, TrashItem> = try {
-        database.withTransaction {
+        database.withTransaction<LoadResult<Int, TrashItem>> {
             val requested = params.key ?: 0
             val start = if (params is LoadParams.Prepend) (requested - params.loadSize).coerceAtLeast(0) else requested
             val size = if (params is LoadParams.Prepend) requested - start else params.loadSize
             val dao = database.trashDao()
             val count = dao.count(SimpleSQLiteQuery("SELECT COUNT(*)" + filteredTrash(query), trashArgs(query)))
+            if (params is LoadParams.Refresh) loadedCount = count
+            else if (loadedCount >= 0 && count != loadedCount) return@withTransaction LoadResult.Invalid()
             val offset = start.coerceAtMost((count - 1).coerceAtLeast(0))
             val rows = dao.rows(SimpleSQLiteQuery("SELECT m.*" + filteredTrash(query) + trashOrder(field, direction) + " LIMIT ? OFFSET ?",
                 arrayOf(*trashArgs(query), size, offset)))

@@ -3,6 +3,7 @@ package com.mudlej.mjgallery.feature.editor
 import androidx.lifecycle.SavedStateHandle
 import com.mudlej.mjgallery.domain.media.EditSubject
 import com.mudlej.mjgallery.media.edit.AnimatedFailure
+import com.mudlej.mjgallery.media.edit.session.EDIT_SESSION_HISTORY_LIMIT
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -177,16 +178,18 @@ class AnimatedEditorViewModelTest {
         again.open(gifTile())
         idle()
         assertEquals(restored.trim, again.trim)
-        repeat(HISTORY_LIMIT) { again.undo() }
+        repeat(EDIT_SESSION_HISTORY_LIMIT) { again.undo() }
         assertFalse(again.state.value.canUndo)
         assertNull(again.state.value.message)
         engine.frames = gifFrames(longArrayOf(100, 50, 0, 200))
-        val stale = models.animated(engine, coordinator, SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) }))
+        val staleSaved = SavedStateHandle(saved.keys().associateWith { saved.get<Any>(it) })
+        val stale = models.animated(engine, coordinator, staleSaved)
         stale.open(gifTile())
         idle()
         assertEquals(TrimSpan(0, 350), stale.trim)
         assertEquals(EditorMessage.EDITS_NOT_RESTORED, stale.state.value.message)
-        assertTrue(saved.keys().none { it.startsWith("animated.") })
+        assertTrue(staleSaved.keys().none { it in setOf("editor.session", "editor.format", "editor.position") })
+        assertTrue(staleSaved.keys().filterNot { it.startsWith("editor.item.") }.isEmpty())
     }
 
     @Test fun `play, scrub and the playhead cut drive the session`() {

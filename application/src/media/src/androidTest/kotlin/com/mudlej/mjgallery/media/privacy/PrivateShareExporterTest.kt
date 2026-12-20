@@ -76,7 +76,13 @@ class PrivateShareExporterTest {
             val decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(copy)) { decoder, _, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
-            assertEquals("$format oriented size", source, decoded.width to decoded.height)
+            try {
+                assertEquals("$format oriented size", source, decoded.width to decoded.height)
+                val center = decoded.getPixel(decoded.width / 2, decoded.height / 2)
+                assertTrue("$format red", kotlin.math.abs(android.graphics.Color.red(center) - 0x33) <= 12)
+                assertTrue("$format green", kotlin.math.abs(android.graphics.Color.green(center) - 0x66) <= 12)
+                assertTrue("$format blue", kotlin.math.abs(android.graphics.Color.blue(center) - 0xcc) <= 12)
+            } finally { decoded.recycle() }
             assertTrue(copy.name.matches(Regex("MJ_[a-z0-9]{8}\\.$extension")))
             file.delete()
         }
@@ -86,11 +92,14 @@ class PrivateShareExporterTest {
         val gif = File(context.cacheDir, "$token.gif").apply { writeBytes(animatedGifWithComment()) }
         val webp = File(context.cacheDir, "$token.webp").apply { writeBytes(asset("privacy-animated.webp")) }
         val avif = File(context.cacheDir, "$token.avif").apply { writeBytes(asset("privacy-still.avif")) }
+        val copies = mutableMapOf<String, File>()
         for ((file, mime) in listOf(gif to "image/gif", webp to "image/webp")) {
             val copy = exportOne(insert(file, mime, MediaKind.IMAGE))
+            copies[mime] = copy
             assertTrue("$mime stays animated", ImageDecoder.decodeDrawable(ImageDecoder.createSource(copy)) is AnimatedImageDrawable)
         }
-        assertTrue(String(gif.readBytes(), Charsets.ISO_8859_1).contains("secret comment"))
+        assertTrue("GIF copy retains comment",
+            !String(copies.getValue("image/gif").readBytes(), Charsets.ISO_8859_1).contains("secret comment"))
         val avifKey = insert(avif, "image/avif", MediaKind.IMAGE)
         if (decodes(avif)) {
             val copy = exportOne(avifKey)

@@ -4,11 +4,13 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
+import com.mudlej.mjgallery.domain.media.MediaAccessScope
+import com.mudlej.mjgallery.domain.media.MediaGrant
 import com.mudlej.mjgallery.domain.media.MediaKind
 
 abstract class TrashProjectionDao {
     @Upsert
-    protected abstract suspend fun upsertMediaItem(item: MediaItemEntity)
+    internal abstract suspend fun upsertMediaItem(item: MediaItemEntity)
 
     @Query(
         """
@@ -16,12 +18,12 @@ abstract class TrashProjectionDao {
         WHERE volumeName = :volumeName AND kind = :kind AND mediaStoreId = :mediaStoreId
         """,
     )
-    protected abstract suspend fun mediaItem(volumeName: String, kind: MediaKind, mediaStoreId: Long): MediaItemEntity?
+    internal abstract suspend fun mediaItem(volumeName: String, kind: MediaKind, mediaStoreId: Long): MediaItemEntity?
 
     @Query(
         "DELETE FROM media_item WHERE volumeName = :volumeName AND kind = :kind AND mediaStoreId = :mediaStoreId",
     )
-    protected abstract suspend fun deleteMediaItem(volumeName: String, kind: MediaKind, mediaStoreId: Long)
+    internal abstract suspend fun deleteMediaItem(volumeName: String, kind: MediaKind, mediaStoreId: Long)
 
     @Query("DELETE FROM media_item WHERE volumeName = :volumeName")
     protected abstract suspend fun deleteVolumeItems(volumeName: String)
@@ -61,7 +63,7 @@ abstract class TrashProjectionDao {
     @Query("""SELECT EXISTS (SELECT 1 FROM hidden_item WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id
         AND dateAdded = :dateAdded) OR EXISTS (SELECT 1 FROM hidden_album WHERE volumeName = :volume AND relativePath = :path)""")
     protected abstract suspend fun hiddenMatch(volume: String, kind: MediaKind, id: Long, dateAdded: Long, path: String?): Boolean
-    protected suspend fun MediaItemEntity.hidden() = hiddenMatch(volumeName, kind, mediaStoreId, dateAdded, relativePath)
+    internal suspend fun MediaItemEntity.hidden() = hiddenMatch(volumeName, kind, mediaStoreId, dateAdded, relativePath)
 
     @Query("SELECT * FROM trash_item WHERE volumeName = :volume AND kind = :kind AND mediaStoreId = :id")
     abstract suspend fun trashItem(volume: String, kind: MediaKind, id: Long): TrashItemEntity?
@@ -94,11 +96,17 @@ abstract class TrashProjectionDao {
     @Query("DELETE FROM trash_item WHERE (volumeName, kind, mediaStoreId) IN (SELECT volumeName, kind, mediaStoreId FROM reconcile_staging WHERE runId = :run AND (:volume IS NULL OR volumeName = :volume) AND (isPending = 1 OR isTrashed = 0))")
     protected abstract suspend fun deleteStagedNonTrash(run: String, volume: String?): Int
     @Query("""
-        DELETE FROM trash_item WHERE (:volume IS NULL OR volumeName = :volume) AND NOT EXISTS
+        DELETE FROM trash_item WHERE (:volume IS NULL OR volumeName = :volume)
+        AND ((kind = 'IMAGE' AND :images = 1) OR (kind = 'VIDEO' AND :videos = 1)) AND NOT EXISTS
         (SELECT 1 FROM reconcile_staging s WHERE s.runId = :run AND s.volumeName = trash_item.volumeName
          AND s.kind = trash_item.kind AND s.mediaStoreId = trash_item.mediaStoreId AND s.isPending = 0 AND s.isTrashed = 1)
     """)
-    protected abstract suspend fun deleteTrashOutsideRun(run: String, volume: String?): Int
+    protected abstract suspend fun deleteTrashOutsideRun(
+        run: String,
+        volume: String?,
+        images: Boolean,
+        videos: Boolean,
+    ): Int
     @Query("""
         INSERT INTO trash_item (volumeName,kind,mediaStoreId,relativePath,displayName,mimeType,width,height,
           durationMillis,timelineInstant,dateAdded,generationModified,size,accessEpoch,generationAdded,expiresAtSeconds,trashedAtMillis,displayNameSearch,displayNameTurkic,dateUnknown,dateTakenMillis,nameSortKey)
@@ -121,9 +129,21 @@ abstract class TrashProjectionDao {
     protected abstract suspend fun copyTrashRun(run: String, volume: String?)
     @Query("SELECT EXISTS(SELECT 1 FROM reconcile_staging WHERE runId=:run AND (:volume IS NULL OR volumeName=:volume) AND isPending=0 AND isTrashed=1)")
     protected abstract suspend fun hasStagedTrash(run: String, volume: String?): Boolean
-    protected suspend fun routeTrashRun(run: String, volume: String?, replacement: Boolean) {
+    protected suspend fun routeTrashRun(
+        run: String,
+        volume: String?,
+        replacement: Boolean,
+        scope: MediaAccessScope,
+    ) {
         deleteStagedInactive(run, volume)
-        val removed = deleteStagedNonTrash(run, volume) + if (replacement) deleteTrashOutsideRun(run, volume) else 0
+        val removed = deleteStagedNonTrash(run, volume) + if (replacement) {
+            deleteTrashOutsideRun(
+                run,
+                volume,
+                images = scope.images != MediaGrant.DENIED,
+                videos = scope.videos != MediaGrant.DENIED,
+            )
+        } else 0
         val staged = hasStagedTrash(run, volume)
         if (staged) copyTrashRun(run, volume)
         if (removed > 0 || staged) advanceTrashRevision()

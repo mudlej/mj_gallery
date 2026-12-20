@@ -329,11 +329,15 @@ class SettingsScreenTest {
         }
         SettingTarget.entries.forEach { expected ->
             compose.runOnIdle { shown = expected.page to expected }
-            compose.waitUntil(timeoutMillis = 5_000) {
-                runCatching {
-                    compose.onNode(focusedTarget(expected.row)).assertExists()
-                    true
-                }.getOrDefault(false)
+            try {
+                compose.waitUntil(timeoutMillis = 5_000) {
+                    runCatching {
+                        compose.onNode(focusedTarget(expected.row)).assertExists()
+                        true
+                    }.getOrDefault(false)
+                }
+            } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+                throw AssertionError("No focus on $expected", failure)
             }
         }
     }

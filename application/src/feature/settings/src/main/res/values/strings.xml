@@ -86,7 +86,7 @@
     <string name="settings_include_events">Error and warning records, with personal details removed</string>
     <string name="settings_include_exit">Why the app closed, if it crashed</string>
     <string name="settings_include_operations">Steps of unfinished actions, such as a move that was interrupted</string>
-    <string name="settings_include_device">Device model, Android version, and app version</string>
+    <string name="settings_include_device">Device maker and model, Android version, app version and build type, and processor types (ABIs)</string>
     <string name="settings_include_review">This list of what is and isn’t included</string>
     <string name="settings_exclude_media_bytes">Your photos and videos</string>
     <string name="settings_exclude_previews">Thumbnails and previews</string>
@@ -171,7 +171,7 @@
     <string name="settings_about_section_developer">Developer</string>
     <string name="settings_about_privacy">Privacy</string>
     <string name="settings_about_privacy_summary">Everything stays on this device</string>
-    <string name="settings_about_privacy_text">MJ Gallery works entirely on this device. It has no Internet permission, so it cannot send your photos, videos, or anything else anywhere. There are no ads, no accounts, and no tracking.\n\nPermissions\n• Photos and videos: to show and organize your library.\n• Media management: to move, trash, and delete items without Android asking each time.\n• Media location: to show where a photo was taken and to remove the location when you share without metadata.\n• Biometrics: to unlock hidden media with your fingerprint or face.\n\nIf something goes wrong, the app keeps a small error log on this device. The log holds no photos, file names, or locations, and it leaves the device only if you share it yourself from Troubleshooting.</string>
+    <string name="settings_about_privacy_text">MJ Gallery works entirely on this device. It has no Internet permission, so it cannot send your photos, videos, or anything else anywhere. There are no ads, no accounts, and no tracking.\n\nPermissions\n• Photos and videos: to show and organize your library.\n• Media management: to move, trash, and delete items without Android asking each time.\n• Media location: to show where a photo was taken and to remove the location from photos shared without metadata. For videos, location is removed only when “Remove metadata from videos” is on.\n• Biometrics: to confirm it is you with your fingerprint or face.\n\nIf something goes wrong, the app keeps a small error log on this device. The log holds no photos, file names, or locations, and it leaves the device only if you share it yourself from Troubleshooting.</string>
     <string name="settings_about_license">License</string>
     <string name="settings_about_license_name">GNU General Public License v3.0</string>
     <string name="settings_about_source_code">Source code</string>
@@ -227,11 +227,11 @@
     <string name="settings_video_resume_remember">Always remember</string>
     <string name="settings_seek_step">Skip buttons</string>
     <string name="settings_seek_step_summary">How far the back and forward buttons jump.</string>
-    <string name="settings_seconds_3">3 seconds</string>
-    <string name="settings_seconds_5">5 seconds</string>
-    <string name="settings_seconds_8">8 seconds</string>
-    <string name="settings_seconds_10">10 seconds</string>
-    <string name="settings_seconds_15">15 seconds</string>
+    <string name="settings_seconds_3">%1$d seconds</string>
+    <string name="settings_seconds_5">%1$d seconds</string>
+    <string name="settings_seconds_8">%1$d seconds</string>
+    <string name="settings_seconds_10">%1$d seconds</string>
+    <string name="settings_seconds_15">%1$d seconds</string>
     <string name="settings_video_keep_screen_on">Keep the screen on</string>
     <string name="settings_video_keep_screen_on_summary">While a video is playing.</string>
     <string name="settings_double_tap_zoom">Double-tap zoom</string>
@@ -247,9 +247,9 @@
     <string name="settings_double_tap_reset">Reset</string>
     <string name="settings_zoom_fill">Fill screen</string>
     <string name="settings_zoom_fill_short">Fill</string>
-    <string name="settings_zoom_2">2×</string>
-    <string name="settings_zoom_3">3×</string>
-    <string name="settings_zoom_4">4×</string>
+    <string name="settings_zoom_2">%1$d×</string>
+    <string name="settings_zoom_3">%1$d×</string>
+    <string name="settings_zoom_4">%1$d×</string>
     <string name="settings_animated_autoplay">Play animated images</string>
     <string name="settings_animated_autoplay_summary">GIFs and animated WebP start on their own. When off, they wait for a tap.</string>
     <string name="settings_viewer_system_bars">Keep system bars visible</string>
@@ -301,4 +301,5 @@
     <string name="settings_whats_new_menus_body">Copy and Move share one row, Pin says where the photo is pinned, and the viewer menu ends with Move to Trash.</string>
     <string name="settings_whats_new_fixes_title">Fixes</string>
     <string name="settings_whats_new_fixes_body">The Timeline shows a loading indicator the first time your library loads, and Folders no longer stay on loading after the screen turns back on.</string>
+    <string name="settings_diagnostic_store_unavailable">The error log is unavailable on this device.</string>
 </resources>

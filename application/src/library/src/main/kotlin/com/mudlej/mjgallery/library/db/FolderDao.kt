@@ -140,6 +140,15 @@ interface FolderDao {
         kind: MediaKind,
         mediaStoreId: Long,
     ): TimelinePageRow?
+
+    @Query(FolderSql.DIRECT_EXACT_IDS)
+    suspend fun directExactIds(
+        expectedRevision: Long,
+        volumeName: String,
+        parent: String,
+        kind: MediaKind,
+        mediaStoreIds: List<Long>,
+    ): List<TimelinePageRow>
 }
 
 internal object FolderSql {
@@ -325,6 +334,8 @@ internal object FolderSql {
     const val DIRECT_COUNT = "SELECT COUNT(*) " + DIRECT
     const val DIRECT_EXACT = MEDIA + DIRECT +
         " AND m.kind = :kind AND m.mediaStoreId = :mediaStoreId LIMIT 1"
+    const val DIRECT_EXACT_IDS = MEDIA + DIRECT +
+        " AND m.kind = :kind AND m.mediaStoreId IN (:mediaStoreIds)"
 
     const val PINNED_CHILDREN = CHILD_SELECT + """
         FROM folder_pin AS p

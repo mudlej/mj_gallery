@@ -59,6 +59,8 @@ internal object WarpResampler {
         val m0 = m[0]
         val m3 = m[3]
         val m6 = m[6]
+        val columns = IntArray(4)
+        val wx = FloatArray(4)
         for (row in from until to) {
             val py = frame.y(row)
             val nx = m[1] * py + m[2]
@@ -111,19 +113,25 @@ internal object WarpResampler {
                     b += wy * (x0 * (a0 and 0xff) + x1 * (a1 and 0xff) + x2 * (a2 and 0xff) + x3 * (a3 and 0xff))
                 }
                 out[index++] = if (opaque ushr 24 == 0xff) (0xff shl 24) or (level(r) shl 16) or (level(g) shl 8) or level(b)
-                    else premultiplied(pixels, tw, lastY, j0, c0, c1, c2, c3, x0, x1, x2, x3, q)
+                    else premultiplied(pixels, tw, lastY, j0, c0, c1, c2, c3, x0, x1, x2, x3, q, columns, wx)
             }
         }
     }
 
     private fun premultiplied(pixels: IntArray, tw: Int, lastY: Int, j0: Int, c0: Int, c1: Int, c2: Int, c3: Int,
-        x0: Float, x1: Float, x2: Float, x3: Float, q: Int): Int {
+        x0: Float, x1: Float, x2: Float, x3: Float, q: Int, columns: IntArray, wx: FloatArray): Int {
         var alpha = 0f
         var r = 0f
         var g = 0f
         var b = 0f
-        val columns = intArrayOf(c0, c1, c2, c3)
-        val wx = floatArrayOf(x0, x1, x2, x3)
+        columns[0] = c0
+        columns[1] = c1
+        columns[2] = c2
+        columns[3] = c3
+        wx[0] = x0
+        wx[1] = x1
+        wx[2] = x2
+        wx[3] = x3
         for (k in 0..3) {
             val base = (j0 - 1 + k).coerceIn(0, lastY) * tw
             val wy = weights[q * 4 + k]

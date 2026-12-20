@@ -135,15 +135,15 @@ class ViewerPageContinuityTest {
             bWindow.value = ViewerWindow(listOf(a), null, emptyList(), 1, 1, 3).right()
         }
         compose.waitUntil { model.state.value.confirmed }
-        compose.onNodeWithText(compose.activity.getString(R.string.viewer_load_failed)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.viewer_unavailable)).assertIsDisplayed()
         compose.onNodeWithTag("fit-2-3", useUnmergedTree = true).assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(b.key, model.state.value.request?.item?.key)
-            assertFalse(model.state.value.pages.single { it.media.key == b.key }.available)
+            assertEquals(ViewerPageAvailability.UNAVAILABLE, model.state.value.pages.single { it.media.key == b.key }.availability)
             assertEquals(true, saved.get<Boolean>("viewer.unavailable"))
             bWindow.value = ViewerWindow(listOf(a), b, emptyList(), 1, 2, 4).right()
         }
-        compose.onNodeWithText(compose.activity.getString(R.string.viewer_load_failed)).assertIsDisplayed()
+        compose.onNodeWithText(compose.activity.getString(R.string.viewer_unavailable)).assertIsDisplayed()
         if (pageAway) {
             pager.performTouchInput { swipeRight() }
             compose.waitUntil { model.state.value.request?.item?.key == a.key && model.state.value.confirmed }
@@ -196,7 +196,7 @@ class ViewerPageContinuityTest {
         }
         if (clearCache) {
             compose.runOnIdle { bWindow.value = window(null).right() }
-            compose.onNodeWithText(compose.activity.getString(R.string.viewer_load_failed)).assertIsDisplayed()
+            compose.onNodeWithText(compose.activity.getString(R.string.viewer_unavailable)).assertIsDisplayed()
             compose.onNodeWithTag("fit-2-3", useUnmergedTree = true).assertDoesNotExist()
         } else {
             val replacement = b.copy(generationModified = 4, size = 2048)

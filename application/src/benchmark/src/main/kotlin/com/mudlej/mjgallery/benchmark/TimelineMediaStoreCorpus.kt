@@ -74,6 +74,7 @@ internal class TimelineMediaStoreCorpus(
     fun ensurePublished(): TimelineCorpusManifest {
         checkNoImages()
         val runToken = System.currentTimeMillis().toString(radix = 36)
+        val dateAddedSeconds = Instant.now().epochSecond
         val manifest = expectedManifest(runToken)
         val bitmap = Bitmap.createBitmap(IMAGE_EDGE_PX, IMAGE_EDGE_PX, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -89,7 +90,7 @@ internal class TimelineMediaStoreCorpus(
                     IMAGE_EDGE_PX.toFloat(),
                     paint,
                 )
-                publish(entry, bitmap)
+                publish(entry, bitmap, dateAddedSeconds)
             }
         } finally {
             bitmap.recycle()
@@ -118,13 +119,14 @@ internal class TimelineMediaStoreCorpus(
         }
     }
 
-    private fun publish(entry: TimelineCorpusEntry, bitmap: Bitmap) {
+    private fun publish(entry: TimelineCorpusEntry, bitmap: Bitmap, dateAddedSeconds: Long) {
         val uri = requireNotNull(
             resolver.insert(
                 collection,
                 ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, entry.displayName)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(MediaStore.Images.Media.DATE_ADDED, dateAddedSeconds)
                     put(MediaStore.Images.Media.RELATIVE_PATH, RELATIVE_PATH)
                     put(MediaStore.Images.Media.WIDTH, IMAGE_EDGE_PX)
                     put(MediaStore.Images.Media.HEIGHT, IMAGE_EDGE_PX)
@@ -442,7 +444,7 @@ internal class TimelineMediaStoreCorpus(
     private fun checkNoForeignImages() {
         val foreignCount = foreignImageCount()
         check(foreignCount == 0) {
-            "$FOREIGN_MEDIA_MESSAGE: count=$foreignCount, first=${firstForeignImage()}"
+            "$FOREIGN_MEDIA_MESSAGE: count=$foreignCount"
         }
     }
 
@@ -462,7 +464,7 @@ internal class TimelineMediaStoreCorpus(
             }
         }
         check(imageCount == 0) {
-            "$FOREIGN_MEDIA_MESSAGE: count=$imageCount, first=${firstForeignImage()}"
+            "$FOREIGN_MEDIA_MESSAGE: count=$imageCount"
         }
     }
 
@@ -479,29 +481,4 @@ internal class TimelineMediaStoreCorpus(
         ?.toIntOrNull()
         ?.let { ordinal -> ordinal in 0 until CORPUS_SIZE }
         ?: false
-
-    private fun firstForeignImage(): String {
-        externalCollections.forEach { externalCollection ->
-            resolver.query(
-                externalCollection,
-                arrayOf(
-                    MediaStore.Images.Media.DISPLAY_NAME,
-                    MediaStore.Images.Media.RELATIVE_PATH,
-                    MediaStore.MediaColumns.OWNER_PACKAGE_NAME,
-                ),
-                null,
-                null,
-                null,
-            ).use { cursor ->
-                checkNotNull(cursor)
-                if (cursor.moveToFirst()) {
-                    return "volume=$externalCollection," +
-                        "name=${cursor.getString(0)},path=${cursor.getString(1)}," +
-                        "owner=${cursor.getString(2)}"
-                }
-            }
-        }
-        return "unavailable"
-    }
-
 }

@@ -58,6 +58,7 @@ class ViewerPinViewModelTest {
         override suspend fun pinAlbum(album: AlbumId) = Unit
         override suspend fun unpinAlbum(album: AlbumId) = Unit
         override suspend fun albumPinned(album: AlbumId) = false
+        override suspend fun manualAlbumPinned(album: AlbumId) = false
         override suspend fun directoryPinned(album: AlbumId) = false
         override suspend fun pinFolder(folder: FolderId) = Unit
         override suspend fun unpinFolder(folder: FolderId) = Unit

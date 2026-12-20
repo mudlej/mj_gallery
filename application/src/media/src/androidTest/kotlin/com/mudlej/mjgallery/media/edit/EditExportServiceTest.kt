@@ -1,6 +1,7 @@
 package com.mudlej.mjgallery.media.edit
 
 import android.app.ActivityManager
+import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -28,8 +29,21 @@ class EditExportServiceTest {
 
     private suspend fun awaitRunning(running: Boolean) = withTimeout(10_000) { while (serviceRunning() != running) delay(50) }
 
-    private fun actions(): Int? = context.getSystemService(NotificationManager::class.java).activeNotifications
-        .firstOrNull { it.notification.channelId == "media_edit_export" }?.notification?.let { it.actions?.size ?: 0 }
+    private fun exportNotification(): Notification? = context.getSystemService(NotificationManager::class.java).activeNotifications
+        .firstOrNull { it.notification.channelId == "media_edit_export" }?.notification
+
+    private suspend fun awaitActions(expected: Int) {
+        if (!context.getSystemService(NotificationManager::class.java).areNotificationsEnabled()) return
+        var found: Notification? = null
+        withTimeout(10_000) {
+            while (found == null) {
+                found = exportNotification()
+                if (found == null) delay(50)
+            }
+        }
+        val notification = checkNotNull(found) { "export notification missing" }
+        assertEquals("export notification actions", expected, notification.actions?.size ?: 0)
+    }
 
     @After fun idle() = runBlocking {
         assertTrue(EditExports.activity.value.idle)
@@ -55,7 +69,7 @@ class EditExportServiceTest {
         val job = Job()
         val running = EditExports.begin(context, job, MutableStateFlow(null))
         awaitRunning(true)
-        actions()?.let { assertEquals(1, it) }
+        awaitActions(1)
         EditExports.end(running)
         awaitRunning(false)
         assertFalse(job.isCancelled)
@@ -65,7 +79,7 @@ class EditExportServiceTest {
     @Test fun aKeepAliveHoldsTheServiceAndClosingTwiceIsHarmless() = runBlocking {
         val hold = keepAlive.acquire()
         awaitRunning(true)
-        actions()?.let { assertEquals(0, it) }
+        awaitActions(0)
         assertEquals(1, EditExports.activity.value.holds)
         hold.close()
         hold.close()

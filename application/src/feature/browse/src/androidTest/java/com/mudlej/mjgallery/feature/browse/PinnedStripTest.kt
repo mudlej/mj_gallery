@@ -109,7 +109,7 @@ class PinnedStripTest {
         assertTrue(within(compose.onNodeWithTag("pinned-tile:1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot))
         assertTrue(within(compose.onNodeWithTag(MJ_LARGE_HEADER_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot))
         val screen = compose.onNodeWithTag(SCREEN_TAG).fetchSemanticsNode().boundsInRoot
-        val firstGridTile = compose.onNodeWithContentDescription("1, item 1 of 60").fetchSemanticsNode().boundsInRoot
+        val firstGridTile = compose.onNodeWithContentDescription("1, item 1 of 60", substring = true).fetchSemanticsNode().boundsInRoot
         assertTrue(firstGridTile.top >= screen.top && firstGridTile.top < screen.bottom)
     }
 
@@ -137,7 +137,7 @@ class PinnedStripTest {
         assertTrue(within(compose.onNodeWithTag("pinned-tile:1", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot))
         assertFalse(within(compose.onNodeWithText("Show less").fetchSemanticsNode().boundsInRoot))
         assertTrue(dragUntil { within(compose.onNodeWithText("Show less").fetchSemanticsNode().boundsInRoot) })
-        assertTrue(dragUntil { within(compose.onNodeWithContentDescription("1, item 1 of 60").fetchSemanticsNode().boundsInRoot) })
+        assertTrue(dragUntil { within(compose.onNodeWithContentDescription("1, item 1 of 60", substring = true).fetchSemanticsNode().boundsInRoot) })
     }
 
     private fun dragUntil(done: () -> Boolean): Boolean {

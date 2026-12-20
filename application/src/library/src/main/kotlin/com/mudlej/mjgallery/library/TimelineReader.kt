@@ -547,6 +547,8 @@ internal fun SQLiteException.toTimelineReaderFailure(): TimelineReaderFailure? =
     else -> null
 }
 
+internal fun Throwable.isKnownStorageFailure(): Boolean = this is SQLiteException && toTimelineReaderFailure() != null
+
 internal fun interface TimelineSeekRebuildObserver {
     suspend fun rowsScanned(count: Int)
 }

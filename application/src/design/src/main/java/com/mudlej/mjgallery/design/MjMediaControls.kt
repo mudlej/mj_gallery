@@ -51,6 +51,9 @@ import kotlin.coroutines.coroutineContext
 import kotlin.math.PI
 import kotlin.math.sin
 
+const val MjSeekTrackInactiveAlpha = 0.69f
+const val MjSeekScrimTrackInactiveAlpha = 0.56f
+
 @Composable
 fun MjPlayPauseButton(
     playing: Boolean,
@@ -109,7 +112,7 @@ fun MjSeekBar(
     playing: Boolean = false,
     enabled: Boolean = true,
     active: Color = MaterialTheme.colorScheme.primary,
-    inactive: Color = active.copy(alpha = 0.32f),
+    inactive: Color = active.copy(alpha = MjSeekTrackInactiveAlpha),
 ) {
     val span = durationMs.coerceAtLeast(1)
     val slider = remember(span) { SliderState(trackRange = 0f..span.toFloat()) }

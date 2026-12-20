@@ -153,7 +153,30 @@ internal class FolderListing(
         var beforeCount = minOf(anchor.globalOrdinal, bounded / 2)
         var afterCount = minOf(count - anchor.globalOrdinal - 1, bounded - beforeCount - 1)
         beforeCount = minOf(anchor.globalOrdinal, bounded - afterCount - 1)
-        return normalizeDayStarts(before(anchor, beforeCount) + anchor + after(anchor, afterCount))
+        return placeInDays(normalizeDayStarts(before(anchor, beforeCount) + anchor + after(anchor, afterCount)))
+    }
+
+    suspend fun placeInDays(items: List<FolderPageItem>, previous: FolderPageItem? = null): List<FolderPageItem> {
+        var last = previous?.entry as? FolderEntry.Media
+        return items.map { page ->
+            val entry = page.entry as? FolderEntry.Media
+            if (entry == null) {
+                last = null
+                return@map page
+            }
+            val item = entry.item
+            val position = when {
+                !query.field.grouped -> item.globalOrdinal
+                item.startsEpochDay -> 0
+                last?.let { it.item.media.key.volumeName == item.media.key.volumeName && it.item.epochDay == item.epochDay } == true ->
+                    requireNotNull(last).dayPosition + 1
+                else -> sections.firstOrNull { it.volume == item.media.key.volumeName && it.directCount > 0 }
+                    ?.let { media.of(it.volume, it.path).sameDayBefore(item.position, zone) } ?: 0
+            }
+            val placed = entry.copy(dayPosition = position)
+            last = placed
+            page.copy(entry = placed)
+        }
     }
 
     suspend fun startWindow(size: Int): List<FolderPageItem> =
@@ -459,8 +482,8 @@ internal class FolderPagingSource(
                         it.globalOrdinal == key.globalOrdinal && it.entry.stableKey == key.entry.stableKey
                     } && seed.size == minOf(size, listing.count)
                 ) seed else key?.let { listing.window(it, size) } ?: listing.startWindow(size) }
-                is LoadParams.Append -> listing.after(params.key, size)
-                is LoadParams.Prepend -> listing.before(params.key, size)
+                is LoadParams.Append -> listing.placeInDays(listing.after(params.key, size), params.key)
+                is LoadParams.Prepend -> listing.placeInDays(listing.before(params.key, size))
             }
             if (!listing.isCurrent()) return@withContext LoadResult.Invalid()
             val first = values.firstOrNull()

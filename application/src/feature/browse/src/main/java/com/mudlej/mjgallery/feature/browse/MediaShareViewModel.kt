@@ -259,12 +259,23 @@ class MediaShareViewModel @Inject constructor(
     }
 
     fun dismiss() {
+        val copies = when (val current = state.value) {
+            is MediaShareState.Partial -> current.copies
+            is MediaShareState.Ready -> current.copies
+            is MediaShareState.LaunchFailed -> current.copies
+            is MediaShareState.Review -> current.stripped?.copies.orEmpty()
+            is MediaShareState.Stripping -> run?.photos?.copies.orEmpty()
+            else -> emptyList()
+        }
         work?.cancel()
         run = null
         lockWatch?.cancel()
         lockWatch = null
         unlock = null
         mutableState.value = MediaShareState.Idle
+        if (copies.isNotEmpty()) viewModelScope.launch {
+            withContext(NonCancellable) { exporter.discard(copies) }
+        }
     }
 
     private fun cleanVideos() = stored.value?.cleanSharedVideos == true

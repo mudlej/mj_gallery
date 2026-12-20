@@ -143,7 +143,7 @@ internal fun TrashScreen(
                     val overflow = listOf(
                         MjOverflowItem(stringResource(R.string.browse_trash_select_all), populated, Icons.Rounded.SelectAll, onClick = onSelectAll),
                         MjOverflowItem(stringResource(if (presentation.query.isEmpty()) R.string.browse_trash_empty_trash
-                            else R.string.browse_trash_delete_matches_description), populated, Icons.Rounded.DeleteForever, destructive = true, onClick = onEmptyTrash),
+                            else R.string.browse_trash_delete_matches), populated, Icons.Rounded.DeleteForever, destructive = true, onClick = onEmptyTrash),
                         MjOverflowItem(stringResource(com.mudlej.mjgallery.design.R.string.design_settings), icon = Icons.Rounded.Settings, onClick = onOpenSettings),
                     )
                     if (searching) TrashSearchBar(presentation, overflow, closeSearch, onSearch, onSort)
@@ -174,7 +174,8 @@ internal fun TrashScreen(
                 snapshot?.initialized != true -> MjLoadingState(stringResource(R.string.browse_trash_loading), below)
                 snapshot.count == 0 -> MjEmptyState(
                     stringResource(if (presentation.query.isBlank()) R.string.browse_trash_empty else R.string.browse_trash_no_matches),
-                    stringResource(R.string.browse_trash_empty_message), below)
+                    stringResource(if (presentation.query.isBlank()) R.string.browse_trash_empty_message
+                        else R.string.browse_trash_no_matches_message), below)
                 items.loadState.refresh is LoadState.Error -> MjErrorState(stringResource(R.string.browse_trash_unavailable),
                     items::retry, below)
                 else -> TrashGrid(presentation, items, preview, bottom, nowSeconds, toggles, onPlaced, onAnchor, bodyModifier,

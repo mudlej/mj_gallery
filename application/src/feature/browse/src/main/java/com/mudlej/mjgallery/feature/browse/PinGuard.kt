@@ -43,11 +43,24 @@ sealed interface PinRemoval {
     data class Items(val keys: List<MediaKey>) : PinRemoval {
         fun limitedTo(changed: Collection<MediaKey>): Items = changed.toHashSet().let { done -> Items(keys.filter { it in done }) }
     }
-    data class Directory(val album: AlbumId) : PinRemoval
+    data class Directory(val album: AlbumId, val marks: AlbumMarks) : PinRemoval
     data class Shortcut(val folder: FolderId) : PinRemoval
 }
 
-enum class AlbumMarks { PIN, FOLDER_PIN, PIN_AND_SHORTCUT, SHORTCUT }
+enum class AlbumMarks(val albumPin: Boolean, val folderPin: Boolean, val shortcut: Boolean) {
+    PIN(true, false, false),
+    FOLDER_PIN(false, true, false),
+    SHORTCUT(false, false, true),
+    PIN_AND_FOLDER(true, true, false),
+    PIN_AND_SHORTCUT(true, false, true),
+    FOLDER_AND_SHORTCUT(false, true, true),
+    PIN_AND_FOLDER_AND_SHORTCUT(true, true, true);
+
+    companion object {
+        fun of(albumPin: Boolean, folderPin: Boolean, shortcut: Boolean): AlbumMarks? =
+            entries.firstOrNull { it.albumPin == albumPin && it.folderPin == folderPin && it.shortcut == shortcut }
+    }
+}
 
 sealed interface PinGuardAsk {
     data class Items(val count: Int) : PinGuardAsk
@@ -76,15 +89,14 @@ class PinGuardViewModel @Inject constructor(private val pins: Pins) : ViewModel(
     fun album(album: AlbumId, proceed: PinGuardedAction) = guard(proceed) {
         if (!pins.directoryPinned(album)) return@guard null
         val folder = FolderId(album.volumeName, album.relativePath)
-        val shortcut = pins.hasShortcut(folder)
-        val folderPin = pins.folderPinned(folder)
-        val albumPin = if (!shortcut && !folderPin) true else pins.albumPinned(album)
-        when {
-            !albumPin && !folderPin -> PinGuardAsk.Album(AlbumMarks.SHORTCUT) to PinRemoval.Shortcut(folder)
-            shortcut -> PinGuardAsk.Album(AlbumMarks.PIN_AND_SHORTCUT) to PinRemoval.Directory(album)
-            albumPin -> PinGuardAsk.Album(AlbumMarks.PIN) to PinRemoval.Directory(album)
-            else -> PinGuardAsk.Album(AlbumMarks.FOLDER_PIN) to PinRemoval.Directory(album)
-        }
+        val marks = AlbumMarks.of(
+            albumPin = pins.manualAlbumPinned(album),
+            folderPin = pins.folderPinned(folder),
+            shortcut = pins.hasShortcut(folder),
+        ) ?: return@guard null
+        val removal = if (marks == AlbumMarks.SHORTCUT) PinRemoval.Shortcut(folder)
+        else PinRemoval.Directory(album, marks)
+        PinGuardAsk.Album(marks) to removal
     }
 
     fun keep() {
@@ -111,7 +123,12 @@ class PinGuardViewModel @Inject constructor(private val pins: Pins) : ViewModel(
                 withContext(NonCancellable) {
                     when (removal) {
                         is PinRemoval.Items -> pins.removeAllPins(removal.keys)
-                        is PinRemoval.Directory -> pins.removeDirectoryPins(removal.album)
+                        is PinRemoval.Directory -> {
+                            val folder = FolderId(removal.album.volumeName, removal.album.relativePath)
+                            if (removal.marks.albumPin) pins.unpinAlbum(removal.album)
+                            if (removal.marks.folderPin) pins.unpinFolder(folder)
+                            if (removal.marks.shortcut) pins.removeShortcut(folder)
+                        }
                         is PinRemoval.Shortcut -> pins.removeShortcut(removal.folder)
                     }
                 }
@@ -200,17 +217,20 @@ private fun pinGuardText(ask: PinGuardAsk): PinGuardText = when (ask) {
     is PinGuardAsk.Album -> when (ask.marks) {
         AlbumMarks.PIN -> albumPinText(R.string.browse_pin_guard_album)
         AlbumMarks.FOLDER_PIN -> albumPinText(R.string.browse_pin_guard_album_folder)
-        AlbumMarks.PIN_AND_SHORTCUT -> PinGuardText(
-            stringResource(R.string.browse_pin_guard_title_album),
-            stringResource(R.string.browse_pin_guard_album_and_shortcut),
-            stringResource(R.string.browse_pin_guard_keep_both),
-            stringResource(R.string.browse_pin_guard_remove_both),
-        )
         AlbumMarks.SHORTCUT -> PinGuardText(
             stringResource(R.string.browse_pin_guard_title_album_shortcut),
             stringResource(R.string.browse_pin_guard_album_shortcut),
             stringResource(R.string.browse_pin_guard_keep_shortcut),
             stringResource(R.string.browse_pin_guard_remove_shortcut),
+        )
+        AlbumMarks.PIN_AND_FOLDER -> bothAlbumText(R.string.browse_pin_guard_album_and_folder)
+        AlbumMarks.PIN_AND_SHORTCUT -> bothAlbumText(R.string.browse_pin_guard_album_and_shortcut)
+        AlbumMarks.FOLDER_AND_SHORTCUT -> bothAlbumText(R.string.browse_pin_guard_folder_and_shortcut)
+        AlbumMarks.PIN_AND_FOLDER_AND_SHORTCUT -> PinGuardText(
+            stringResource(R.string.browse_pin_guard_title_album),
+            stringResource(R.string.browse_pin_guard_album_folder_and_shortcut),
+            stringResource(R.string.browse_pin_guard_keep_all_three),
+            stringResource(R.string.browse_pin_guard_remove_all_three),
         )
     }
 }
@@ -221,4 +241,12 @@ private fun albumPinText(message: Int) = PinGuardText(
     stringResource(message),
     pluralStringResource(R.plurals.browse_pin_guard_keep, 1),
     pluralStringResource(R.plurals.browse_pin_guard_remove, 1),
+)
+
+@Composable
+private fun bothAlbumText(message: Int) = PinGuardText(
+    stringResource(R.string.browse_pin_guard_title_album),
+    stringResource(message),
+    stringResource(R.string.browse_pin_guard_keep_both),
+    stringResource(R.string.browse_pin_guard_remove_both),
 )

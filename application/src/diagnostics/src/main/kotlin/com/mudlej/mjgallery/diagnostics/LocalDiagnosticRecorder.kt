@@ -10,7 +10,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,6 +47,8 @@ internal class LocalDiagnosticRecorder internal constructor(
     private val mirror: DiagnosticEncodedMirror,
     private val applicationFacts: DiagnosticApplicationFacts,
     private val clearBoundaryObserver: DiagnosticClearBoundaryObserver = DiagnosticClearBoundaryObserver(),
+    private val createShardStore: (File) -> DiagnosticShardStore = { DiagnosticShardStore(it) },
+    private val exportWriterOverride: DiagnosticExportWriter? = null,
 ) : DiagnosticCapability {
     private val queue = DiagnosticQueue()
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -59,10 +60,10 @@ internal class LocalDiagnosticRecorder internal constructor(
         DiagnosticMetadataStore(File(diagnosticDirectory, DIAGNOSTIC_METADATA_FILE))
     }
     private val shardStore by lazy(LazyThreadSafetyMode.NONE) {
-        DiagnosticShardStore(diagnosticDirectory)
+        createShardStore(diagnosticDirectory)
     }
     private val exportWriter by lazy(LazyThreadSafetyMode.NONE) {
-        DiagnosticExportWriter(
+        exportWriterOverride ?: DiagnosticExportWriter(
             exportDirectory = File(context.cacheDir, DIAGNOSTIC_EXPORT_DIRECTORY),
             revokeReadGrant = { exportFile ->
                 DiagnosticShareRequestFactory.revoke(context, exportFile, applicationFacts.applicationId)
@@ -130,14 +131,21 @@ internal class LocalDiagnosticRecorder internal constructor(
                     return@withLock storeFailure(DiagnosticStoreFailureCode.STORAGE_UNAVAILABLE).left()
                 }
             val pending = newMetadata(now, exitFingerprints).copy(clearPending = true)
+            var pendingDurable = false
             try {
                 metadataStore.write(pending)
+                pendingDurable = true
                 clearBoundaryObserver.crossed(DiagnosticClearBoundary.REPLACEMENT_DURABLE)
                 val completed = completePendingClearUnderMutex(pending, observeBoundaries = true)
                 val snapshot = shardStore.prepare(completed)
                 updateSummary(DiagnosticHealth.HEALTHY, snapshot)
                 Unit.right()
             } catch (_: IOException) {
+                if (pendingDurable) abandonDurableClearUnderMutex()
+                mutableSummary.value = mutableSummary.value.copy(health = DiagnosticHealth.UNAVAILABLE)
+                storeFailure(DiagnosticStoreFailureCode.WRITE_FAILED).left()
+            } catch (_: IllegalArgumentException) {
+                if (pendingDurable) abandonDurableClearUnderMutex()
                 mutableSummary.value = mutableSummary.value.copy(health = DiagnosticHealth.UNAVAILABLE)
                 storeFailure(DiagnosticStoreFailureCode.WRITE_FAILED).left()
             }
@@ -182,11 +190,7 @@ internal class LocalDiagnosticRecorder internal constructor(
             return@withLock exportFailure(DiagnosticExportFailureCode.STORAGE_UNAVAILABLE).left()
         }
         val now = clock.wallTimeMillis().coerceAtLeast(0)
-        try {
-            exportWriter.cleanup(now)
-        } catch (_: IOException) {
-            return@withLock exportFailure(DiagnosticExportFailureCode.WRITE_FAILED).left()
-        }
+        exportWriter.cleanup(now)
         val exportId = SafeIdentifier.checked(prepared.handle.value)
         when (
             val result = exportWriter.write(
@@ -197,7 +201,11 @@ internal class LocalDiagnosticRecorder internal constructor(
             )
         ) {
             is ExportWriteResult.Success -> {
-                updateSummary(importHealth, snapshot)
+                try {
+                    updateSummary(importHealth, snapshot)
+                } catch (_: IllegalArgumentException) {
+                    return@withLock exportFailure(DiagnosticExportFailureCode.STORAGE_UNAVAILABLE).left()
+                }
                 DiagnosticExport(
                     handle = prepared.handle,
                     createdAtEpochMillis = now,
@@ -237,6 +245,8 @@ internal class LocalDiagnosticRecorder internal constructor(
                 appendQueueUnderMutex(activeMetadata ?: metadata, importHealth)
             } catch (_: IOException) {
                 mutableSummary.value = mutableSummary.value.copy(health = DiagnosticHealth.UNAVAILABLE)
+            } catch (_: IllegalArgumentException) {
+                mutableSummary.value = mutableSummary.value.copy(health = DiagnosticHealth.UNAVAILABLE)
             }
         }
     }
@@ -250,6 +260,8 @@ internal class LocalDiagnosticRecorder internal constructor(
                 appendQueueUnderMutex(metadata, importHealth)
             } catch (_: IOException) {
                 mutableSummary.value = mutableSummary.value.copy(health = DiagnosticHealth.UNAVAILABLE)
+            } catch (_: IllegalArgumentException) {
+                mutableSummary.value = mutableSummary.value.copy(health = DiagnosticHealth.UNAVAILABLE)
             }
         }
     }
@@ -257,7 +269,7 @@ internal class LocalDiagnosticRecorder internal constructor(
     private fun ensureOpenUnderMutex(): DiagnosticMetadata? {
         val now = clock.wallTimeMillis().coerceAtLeast(0)
         val active = activeMetadata
-        if (active != null && lastFullOpenWall >= 0 && now >= lastFullOpenWall &&
+        if (active != null && !active.clearPending && lastFullOpenWall >= 0 && now >= lastFullOpenWall &&
             now - lastFullOpenWall < FULL_OPEN_INTERVAL_MS && now / DAY_MS == lastFullOpenWall / DAY_MS
         ) {
             return (if (now > active.wallHighWaterMillis) active.copy(wallHighWaterMillis = now) else active)
@@ -308,6 +320,16 @@ internal class LocalDiagnosticRecorder internal constructor(
         } catch (_: IOException) {
             mutableSummary.value = mutableSummary.value.copy(health = DiagnosticHealth.UNAVAILABLE)
             null
+        } catch (_: IllegalArgumentException) {
+            mutableSummary.value = mutableSummary.value.copy(health = DiagnosticHealth.UNAVAILABLE)
+            null
+        }
+    }
+
+    private fun abandonDurableClearUnderMutex() {
+        if (activeMetadata?.clearPending != true) {
+            activeMetadata = null
+            lastFullOpenWall = -1L
         }
     }
 
@@ -425,7 +447,7 @@ internal class LocalDiagnosticRecorder internal constructor(
             var lostEvents = SeverityCounts()
             drain.records.drop(persistedEvents).forEach { lostEvents = lostEvents.increment(it.severity) }
             queue.notePersistenceLossUnderStoreMutex(lostEvents)
-            updateSummaryFromDisk(metadata, successHealth)
+            updateSummaryFromDisk(metadata, DiagnosticHealth.UNAVAILABLE)
             return false
         }
         updateSummaryFromDisk(metadata, successHealth)
@@ -461,6 +483,8 @@ internal class LocalDiagnosticRecorder internal constructor(
         try {
             updateSummary(health, shardStore.snapshot(metadata))
         } catch (_: IOException) {
+            mutableSummary.value = mutableSummary.value.copy(health = DiagnosticHealth.UNAVAILABLE)
+        } catch (_: IllegalArgumentException) {
             mutableSummary.value = mutableSummary.value.copy(health = DiagnosticHealth.UNAVAILABLE)
         }
     }
@@ -562,21 +586,5 @@ internal class LocalDiagnosticRecorder internal constructor(
         private const val DAY_MS = 86_400_000L
         private const val MAX_EXIT_IMPORT = 16
         private val NON_IDENTIFIER = Regex("[^A-Za-z0-9_-]")
-    }
-}
-
-internal suspend fun runDiagnosticWriterLoop(
-    wake: ReceiveChannel<Unit>,
-    onUnavailable: () -> Unit,
-    flush: suspend () -> Unit,
-) {
-    for (ignored in wake) {
-        try {
-            flush()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: RuntimeException) {
-            onUnavailable()
-        }
     }
 }

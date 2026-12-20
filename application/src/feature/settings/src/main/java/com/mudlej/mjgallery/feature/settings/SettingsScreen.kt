@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mudlej.mjgallery.design.MjGroupRowGap
@@ -225,16 +227,18 @@ private fun SettingsSearchField(
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val searchLabel = stringResource(R.string.settings_search)
     TextField(
         value = query,
         onValueChange = onQueryChanged,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = MjSizes.preferredTouchTarget),
+            .heightIn(min = MjSizes.preferredTouchTarget)
+            .semantics { contentDescription = searchLabel },
         singleLine = true,
         shape = CircleShape,
         textStyle = MaterialTheme.typography.bodyLarge,
-        placeholder = { Text(stringResource(R.string.settings_search)) },
+        placeholder = { Text(searchLabel) },
         leadingIcon = {
             MjIcon(
                 glyph = MjIconGlyph.SEARCH,

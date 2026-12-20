@@ -13,6 +13,7 @@ import com.mudlej.mjgallery.domain.media.MediaViewingRequest
 import com.mudlej.mjgallery.domain.media.MediaCollection
 import com.mudlej.mjgallery.domain.media.MediaCollectionMembership
 import com.mudlej.mjgallery.domain.media.MediaTile
+import com.mudlej.mjgallery.domain.media.PinOrigin
 import com.mudlej.mjgallery.domain.media.PinScope
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
@@ -172,7 +173,7 @@ fun FoldersRoute(
     }
     val stripPreview = rememberSelectableMediaPreview(previewRenderer, selection,
         MediaSelectionScope.Folder(folder), onOpenMedia?.let { open ->
-            { tile -> stripScope?.let { open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Pinned(it)), tile)) } }
+            { tile -> stripScope?.let { open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Pinned(it, PinOrigin.FOLDER)), tile)) } }
         })
     val selectionPins: SelectionPinViewModel = viewModel(factory = hiltViewModelFactory)
     PinWriteFeedback(folderPins.writeFailed, snackbar)
@@ -201,13 +202,18 @@ fun FoldersRoute(
         else folderPinMenu(id, folderPins, id in identities, id in shortcutIds)
     }
     val waitingForStrip = stripScope != null && (stripState.scope != stripScope || !stripState.loaded)
+    val folderContent = presentation.state as? FoldersState.Content
     val headerBlock: (@Composable () -> Unit)? =
         if (waitingForStrip || shortcuts.isEmpty() && pinnedFolders.isEmpty() && pinnedItems.isEmpty()) null else {
             {
                 Column {
-                    if (folder == null && shortcuts.isNotEmpty()) ShortcutsSection(shortcuts, preview, onOpenShortcut, folderMenu)
+                    if (folder == null && shortcuts.isNotEmpty()) ShortcutsSection(shortcuts, preview, onOpenShortcut, folderMenu,
+                        coverPreview = coverPreview, revision = folderContent?.identity?.revision ?: 0L,
+                        authority = folderContent?.visibility)
                     if (pinnedFolders.isNotEmpty()) PinnedFoldersSection(pinnedFolders, preview, onOpenFolder, folderMenu,
-                        if (folder == null || pinnedItems.isEmpty()) stringResource(R.string.browse_pinned) else null)
+                        if (folder == null || pinnedItems.isEmpty()) stringResource(R.string.browse_pinned) else null,
+                        coverPreview = coverPreview, revision = folderContent?.identity?.revision ?: 0L,
+                        authority = folderContent?.visibility)
                     if (pinnedItems.isNotEmpty()) PinnedStrip(pinnedItems, stripPreview, pendingStripKey ?: stripReturnKey ?: returnedKey, returnTarget = pinnedTarget)
                 }
             }

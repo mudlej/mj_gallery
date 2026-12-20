@@ -27,6 +27,7 @@ import com.mudlej.mjgallery.media.edit.VideoSpeed
 import com.mudlej.mjgallery.media.edit.session.EditSessionStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import com.mudlej.mjgallery.media.edit.Looks
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -103,6 +105,7 @@ class VideoEditorViewModel @Inject constructor(
         },
         discard = engine::discard,
         afterExport = ::resumePreview,
+        awaitReady = { state.first { it.load != EditorLoad.Loading } },
     )
 
     private val frameSaves = VideoFrameFlow(viewModelScope, saved, engine, coordinator, { state.value.item }, { state.value.recipe },
@@ -150,6 +153,7 @@ class VideoEditorViewModel @Inject constructor(
                 val recipe = restored.committed.recipe
                 val parts = checkNotNull(recipe.video).parts
                 if (!kept) forgetScreen()
+                planned = recipe
                 mutableState.update { it.copy(load = EditorLoad.Ready, source = source, recipe = recipe,
                     canUndo = restored.canUndo, canRedo = restored.canRedo, part = it.part.coerceIn(0, parts.lastIndex),
                     message = if (kept) it.message else EditorMessage.EDITS_NOT_RESTORED) }
@@ -264,12 +268,19 @@ class VideoEditorViewModel @Inject constructor(
         val current = session ?: return
         if (lookLoad != null) return
         lookLoad = viewModelScope.launch {
-            val frame = current.thumbnails(listOf(current.playback.value.positionMs * 1000), heightPx).firstOrNull()
-            if (frame == null) lookLoad = null
-            else lookFrames.value = try {
-                tonedCopies(frame, Looks.all.map { it.tone(Looks.FULL) })
-            } finally {
-                frame.recycle()
+            try {
+                val frame = current.thumbnails(listOf(current.playback.value.positionMs * 1000), heightPx).firstOrNull()
+                if (frame == null) lookLoad = null
+                else lookFrames.value = try {
+                    tonedCopies(frame, Looks.all.map { it.tone(Looks.FULL) })
+                } finally {
+                    frame.recycle()
+                }
+            } catch (cancelled: CancellationException) {
+                lookLoad = null
+                throw cancelled
+            } catch (_: Throwable) {
+                lookLoad = null
             }
         }
     }
@@ -371,8 +382,7 @@ class VideoEditorViewModel @Inject constructor(
     private suspend fun loadWarnings(open: Boolean) {
         val item = state.value.item
         val recipe = if (open) edits.history?.committed?.recipe else planned
-        val source = state.value.source
-        if (item == null || recipe == null || source == null) {
+        if (item == null || recipe == null) {
             mutableState.update { it.copy(preparingSave = false) }
             return
         }
@@ -382,7 +392,7 @@ class VideoEditorViewModel @Inject constructor(
             if (open) commits.failBeforeChoice(EditorFailure.Export(error.failure, error.requiredBytes, error.availableBytes))
         }, { output ->
             planned = recipe
-            mutableState.update { it.copy(warnings = source.warnings + output.warnings, output = output) }
+            mutableState.update { it.copy(warnings = output.warnings, output = output) }
             if (open) commits.choose()
         })
     }

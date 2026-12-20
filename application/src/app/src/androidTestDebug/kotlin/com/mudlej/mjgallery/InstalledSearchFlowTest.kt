@@ -48,16 +48,16 @@ class InstalledSearchFlowTest {
                 openSearch("Timeline search action")
                 await(By.res("library-search"), "search field").text = query
                 inResults(By.descContains(names[0]), "the matching tile")
-                inResults(By.descStartsWith("$album, "), "the matching album")
+                inResults(By.descStartsWith("Album $album, "), "the matching album")
                 inResults(By.descStartsWith("Folder $album"), "the matching folder")
 
-                tapInResults(By.descStartsWith("$album, "), "the album row")
+                tapInResults(By.descStartsWith("Album $album, "), "the album row")
                 assertTrue("The album did not open over search", device.wait(Until.gone(By.res("library-search")), DEADLINE))
                 await(By.descContains(names[1]), "album content")
                 device.pressBack()
                 await(By.res("library-search"), "search after the album")
                 assertEquals(query, device.findObject(By.res("library-search")).text)
-                inResults(By.descStartsWith("$album, "), "the album row after returning")
+                inResults(By.descStartsWith("Album $album, "), "the album row after returning")
                 inResults(By.descContains(names[0]), "the tile after returning")
 
                 tapInResults(By.descContains(names[0]), "the tile")

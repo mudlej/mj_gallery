@@ -66,6 +66,7 @@ interface MutationJournalDao {
     @Insert suspend fun insertClaims(rows: List<MutationKeyClaimEntity>)
     @Upsert suspend fun updateOperation(row: MutationOperationEntity)
     @Upsert suspend fun updateItem(row: MutationItemEntity)
+    @Upsert suspend fun updateItems(rows: List<MutationItemEntity>)
     @Upsert suspend fun updateBatch(row: MutationBatchEntity)
     @Query("DELETE FROM mutation_item WHERE operationId = :id") suspend fun deleteItems(id: String)
     @Query("DELETE FROM mutation_batch WHERE operationId = :id") suspend fun deleteBatches(id: String)

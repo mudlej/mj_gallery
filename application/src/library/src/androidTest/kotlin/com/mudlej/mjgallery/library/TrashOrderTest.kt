@@ -98,6 +98,20 @@ class TrashOrderTest {
         assertTrue(searched.isNotEmpty())
     }
 
+    @Test fun aPageLoadedAfterTheTrashShrankAsksForANewGenerationInsteadOfRepeatingRows() = runBlocking {
+        fixture.publish((1L..45L).map(::row))
+        val source = TrashPagingSource(fixture.database, "", TrashSortField.DATE_DELETED, TimelineDirection.NEWEST_FIRST)
+        val first = source.load(PagingSource.LoadParams.Refresh(30, 10, false)) as PagingSource.LoadResult.Page
+        assertEquals(30, first.itemsBefore)
+        fixture.publish((1L..20L).map(::row))
+        assertTrue(source.load(PagingSource.LoadParams.Append(first.nextKey!!, 10, false)) is PagingSource.LoadResult.Invalid)
+        assertTrue(source.load(PagingSource.LoadParams.Prepend(first.prevKey!!, 10, false)) is PagingSource.LoadResult.Invalid)
+        val fresh = TrashPagingSource(fixture.database, "", TrashSortField.DATE_DELETED, TimelineDirection.NEWEST_FIRST)
+        val refreshed = fresh.load(PagingSource.LoadParams.Refresh(30, 10, false)) as PagingSource.LoadResult.Page
+        assertEquals(19, refreshed.itemsBefore)
+        assertEquals(null, refreshed.nextKey)
+    }
+
     private suspend fun pages(query: String, field: TrashSortField, direction: TimelineDirection): List<TrashItem> {
         val shown = mutableListOf<TrashItem>()
         var key: Int? = null

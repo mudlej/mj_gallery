@@ -106,15 +106,7 @@ internal class AndroidWebpEditEngine @Inject constructor(
 
     override suspend fun opens(subject: EditSubject): Boolean = subject.kind == MediaKind.IMAGE && supports(subject.mimeType) &&
         withContext(Dispatchers.IO) {
-            try {
-                subjects.uri(subject)?.let { StillFormat.probe(resolver, it)?.animated } == true
-            } catch (_: IOException) {
-                false
-            } catch (_: SecurityException) {
-                false
-            } catch (_: IllegalArgumentException) {
-                false
-            }
+            subjects.uri(subject)?.let { StillFormat.probe(resolver, it)?.animated } == true
         }
 
     override suspend fun probe(subject: EditSubject): Either<AnimatedFailure, AnimatedSource> = withContext(Dispatchers.IO) {
@@ -299,7 +291,7 @@ internal class AndroidWebpEditEngine @Inject constructor(
         EditError(EditFailure.UNREADABLE).left()
     }
 
-    private companion object {
+    internal companion object {
         const val STAGING = "webp-edit-staging"
         const val EXTENSION = "webp"
         const val SPACE_MARGIN = 8L shl 20

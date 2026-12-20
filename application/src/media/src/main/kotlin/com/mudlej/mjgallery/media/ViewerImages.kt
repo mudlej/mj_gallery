@@ -33,7 +33,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -45,7 +44,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -213,20 +211,18 @@ internal class ViewerImages @Inject constructor(
         DisposableEffect(zoom) { onDispose { currentOnFitted(false) } }
         val imageState = rememberZoomableImageState(zoom)
         val scope = rememberCoroutineScope()
-        val zoomIn = stringResource(R.string.media_zoom_in)
-        val zoomOut = stringResource(R.string.media_zoom_out)
-        val reset = stringResource(R.string.media_zoom_reset)
-        val level = stringResource(R.string.media_zoom_level, zoom.contentTransformation.scaleMetadata.userZoom)
+        rememberViewerZoomControl(zoom, scope)
+        val labels = zoomActionLabels()
+        var viewport by remember { mutableStateOf(IntSize.Zero) }
+        val transformation = zoom.contentTransformation
+        val level = stringResource(R.string.media_zoom_level, transformation.scaleMetadata.userZoom)
+        val actions = zoomAccessibilityActions(zoom, scope, viewport, labels)
         val imageSemantics = Modifier.clearAndSetSemantics {
             contentDescription = description
             role = Role.Image
             stateDescription = level
             onClick(onClickLabel) { onClick(); true }
-            customActions = listOf(
-                CustomAccessibilityAction(zoomIn) { scope.launch { zoom.zoomBy(2f) }; true },
-                CustomAccessibilityAction(zoomOut) { scope.launch { zoom.zoomBy(0.5f) }; true },
-                CustomAccessibilityAction(reset) { scope.launch { zoom.resetZoom() }; true },
-            )
+            customActions = actions
         }
         val currentOnClick by rememberUpdatedState(onClick)
         val earlyTap = Modifier.pointerInput(Unit) {
@@ -249,7 +245,6 @@ internal class ViewerImages @Inject constructor(
                 if (!secondTap) currentOnClick()
             }
         }
-        var viewport by remember { mutableStateOf(IntSize.Zero) }
         Box(modifier.then(imageSemantics).then(earlyTap).onSizeChanged { viewport = it }) {
             CompositionLocalProvider(LocalHapticFeedback provides NoViewerZoomHaptics) {
                 ZoomableAsyncImage(

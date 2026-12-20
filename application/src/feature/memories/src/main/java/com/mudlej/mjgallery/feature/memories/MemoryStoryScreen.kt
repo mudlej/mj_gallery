@@ -193,7 +193,9 @@ fun MemoryStoryScreen(
         }
     }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(focus) { focus.requestFocus() }
+    LaunchedEffect(focus, state.ended) {
+        if (!state.ended) focus.requestFocus()
+    }
     val gestureActions by rememberUpdatedState(
         StoryGestureActions(
             previous = actions.previous,
@@ -242,7 +244,7 @@ fun MemoryStoryScreen(
         }
         Box(
             Modifier.fillMaxSize().testTag(MEMORY_STORY_MEDIA_TEST_TAG)
-                .focusRequester(focus).focusable()
+                .then(if (state.ended) Modifier else Modifier.focusRequester(focus).focusable())
                 .storyGestures(gestures, rtl, scope) { gestureActions }
                 .then(if (state.ended) Modifier.clearAndSetSemantics { } else Modifier.semantics {
                     contentDescription = labels.media
@@ -335,6 +337,7 @@ private fun StoryUnavailable(modifier: Modifier) {
             style = MaterialTheme.typography.titleMediumEmphasized,
             color = MjMediaOverlay.content,
             textAlign = TextAlign.Center,
+            modifier = Modifier.clearAndSetSemantics { },
         )
     }
 }

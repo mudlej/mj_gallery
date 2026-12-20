@@ -23,10 +23,12 @@ internal class LookThumbnails(private val scope: CoroutineScope, private val ses
     private var wanted: Any? = null
     private var job: Job? = null
 
+    fun key(recipe: EditRecipe, side: Int): Any? = session()?.let { stripKey(it, Looks.base(recipe), side) }
+
     fun request(recipe: EditRecipe, side: Int) {
         val current = session() ?: return
         val base = Looks.base(recipe)
-        val key = listOf(current.original, stillPreviewKey(base, true), base.crop, base.orientation, side)
+        val key = stripKey(current, base, side)
         if (key == wanted) return
         wanted = key
         job?.cancel()
@@ -36,13 +38,24 @@ internal class LookThumbnails(private val scope: CoroutineScope, private val ses
                 current.renderLooks(base, looks, side)
             } catch (cancelled: CancellationException) {
                 currentCoroutineContext().ensureActive()
-                if (wanted == key) wanted = null
+                failed(key)
                 return@launch
             } catch (failure: Throwable) {
-                if (wanted == key) wanted = null
+                failed(key)
                 return@launch
             }
             if (wanted == key && drawn.size == looks.size) mutable.value = LookStrip(key, drawn)
+            else failed(key)
+        }
+    }
+
+    private fun stripKey(current: StillEditSession, base: EditRecipe, side: Int): Any =
+        listOf(current.original, stillPreviewKey(base, true), base.crop, base.orientation, side)
+
+    private fun failed(key: Any) {
+        if (wanted == key) {
+            wanted = null
+            mutable.value = null
         }
     }
 

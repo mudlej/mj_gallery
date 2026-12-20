@@ -33,6 +33,7 @@ import com.mudlej.mjgallery.media.edit.MarkTextMeasure
 import com.mudlej.mjgallery.media.edit.PixelSize
 import com.mudlej.mjgallery.media.edit.TextExtent
 import com.mudlej.mjgallery.media.edit.TextMark
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -87,9 +88,17 @@ internal class MarkTexts(private val measure: MarkTextMeasure) {
 
     suspend fun load(marks: List<MarkItem>, model: EditorViewModel) {
         for (mark in marks.filterIsInstance<TextMark>()) {
-            val body = bodies[mark.body] ?: model.contents.read(mark.body)?.let(MarkTextBody::decode)?.also { bodies[mark.body] = it } ?: continue
-            if (extents[mark.body to mark.font] == null) {
-                extents[mark.body to mark.font] = withContext(Dispatchers.Default) { measure.extent(body, mark.font) }
+            try {
+                val body = bodies[mark.body] ?: model.contents.read(mark.body)?.let(MarkTextBody::decode)?.also { bodies[mark.body] = it } ?: continue
+                if (extents[mark.body to mark.font] == null) {
+                    extents[mark.body to mark.font] = withContext(Dispatchers.Default) { measure.extent(body, mark.font) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: RuntimeException) {
+                continue
+            } catch (_: OutOfMemoryError) {
+                continue
             }
         }
     }

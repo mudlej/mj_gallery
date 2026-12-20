@@ -55,21 +55,78 @@ class MediaSortTest {
     }
 
     @Test
-    fun `each field's other direction is the exact reverse of its default`() {
+    fun `each field orders its items as expected in both directions`() {
         val positions = (1L..12L).map { id ->
             TimelinePosition(id % 3 * 1_000, id % 4, MediaKey.create(volume, if (id % 2 == 0L) MediaKind.IMAGE else MediaKind.VIDEO, id).getOrNull()!!,
                 size = id % 5, nameSortKey = mediaNameSortKey("n${id % 6}"))
         }
+        val expected = mapOf(
+            MediaSortField.DATE_TAKEN to (
+                listOf(11L, 2L, 5L, 8L, 7L, 10L, 1L, 4L, 3L, 6L, 9L, 12L) to
+                    listOf(12L, 9L, 6L, 3L, 4L, 1L, 10L, 7L, 8L, 5L, 2L, 11L)
+                ),
+            MediaSortField.DATE_ADDED to (
+                listOf(11L, 7L, 3L, 2L, 10L, 6L, 5L, 1L, 9L, 8L, 4L, 12L) to
+                    listOf(12L, 4L, 8L, 9L, 1L, 5L, 6L, 10L, 2L, 3L, 7L, 11L)
+                ),
+            MediaSortField.NAME to (
+                listOf(12L, 6L, 7L, 1L, 8L, 2L, 9L, 3L, 10L, 4L, 11L, 5L) to
+                    listOf(5L, 11L, 4L, 10L, 3L, 9L, 2L, 8L, 1L, 7L, 6L, 12L)
+                ),
+            MediaSortField.SIZE to (
+                listOf(9L, 4L, 3L, 8L, 7L, 2L, 12L, 1L, 11L, 6L, 5L, 10L) to
+                    listOf(10L, 5L, 6L, 11L, 1L, 12L, 2L, 7L, 8L, 3L, 4L, 9L)
+                ),
+        )
         MediaSortField.entries.forEach { field ->
-            val newest = positions.sortedWith(mediaPositionComparator(field, TimelineDirection.NEWEST_FIRST))
-            val oldest = positions.sortedWith(mediaPositionComparator(field, TimelineDirection.OLDEST_FIRST))
-            assertEquals(newest.reversed(), oldest, field.name)
-            assertEquals(positions.size, newest.toSet().size)
+            val (newest, oldest) = expected.getValue(field)
+            assertEquals(newest, positions.sortedWith(mediaPositionComparator(field, TimelineDirection.NEWEST_FIRST))
+                .map { it.key.mediaStoreId }, "$field newest")
+            assertEquals(oldest, positions.sortedWith(mediaPositionComparator(field, TimelineDirection.OLDEST_FIRST))
+                .map { it.key.mediaStoreId }, "$field oldest")
         }
-        val bySize = positions.sortedWith(mediaPositionComparator(MediaSortField.SIZE, TimelineDirection.NEWEST_FIRST))
-        assertEquals(bySize.map { it.size }.sortedDescending(), bySize.map { it.size })
-        val byAdded = positions.sortedWith(mediaPositionComparator(MediaSortField.DATE_ADDED, TimelineDirection.NEWEST_FIRST))
-        assertEquals(byAdded.map { it.dateAdded }.sortedDescending(), byAdded.map { it.dateAdded })
+    }
+
+    @Test
+    fun `date added name and size tie breaks follow each field's key order`() {
+        fun position(id: Long, volumeName: String, kind: MediaKind, instant: Long, added: Long, size: Long, name: String) =
+            TimelinePosition(instant, added, requireNotNull(MediaKey.create(volumeName, kind, id).getOrNull()),
+                size = size, nameSortKey = mediaNameSortKey(name))
+        fun ids(positions: List<TimelinePosition>, field: MediaSortField, direction: TimelineDirection) =
+            positions.sortedWith(mediaPositionComparator(field, direction)).map { it.key.mediaStoreId }
+
+        val added = listOf(
+            position(1, "a", MediaKind.VIDEO, instant = 100, added = 50, size = 0, name = ""),
+            position(2, "a", MediaKind.IMAGE, instant = 100, added = 50, size = 0, name = ""),
+            position(3, "a", MediaKind.IMAGE, instant = 100, added = 50, size = 0, name = ""),
+            position(4, "b", MediaKind.IMAGE, instant = 100, added = 50, size = 0, name = ""),
+            position(5, "a", MediaKind.IMAGE, instant = 200, added = 50, size = 0, name = ""),
+            position(6, "z", MediaKind.IMAGE, instant = 100, added = 60, size = 0, name = ""),
+        )
+        assertEquals(listOf(6L, 5L, 3L, 2L, 1L, 4L), ids(added, MediaSortField.DATE_ADDED, TimelineDirection.NEWEST_FIRST))
+        assertEquals(listOf(4L, 1L, 2L, 3L, 5L, 6L), ids(added, MediaSortField.DATE_ADDED, TimelineDirection.OLDEST_FIRST))
+
+        val named = listOf(
+            position(1, "a", MediaKind.VIDEO, instant = 0, added = 0, size = 0, name = "same"),
+            position(2, "a", MediaKind.IMAGE, instant = 0, added = 0, size = 0, name = "same"),
+            position(3, "a", MediaKind.IMAGE, instant = 0, added = 0, size = 0, name = "same"),
+            position(4, "b", MediaKind.IMAGE, instant = 0, added = 0, size = 0, name = "same"),
+            position(5, "a", MediaKind.IMAGE, instant = 0, added = 0, size = 0, name = "zzz"),
+            position(6, "z", MediaKind.IMAGE, instant = 0, added = 0, size = 0, name = "aaa"),
+        )
+        assertEquals(listOf(6L, 3L, 2L, 1L, 4L, 5L), ids(named, MediaSortField.NAME, TimelineDirection.NEWEST_FIRST))
+        assertEquals(listOf(5L, 4L, 1L, 2L, 3L, 6L), ids(named, MediaSortField.NAME, TimelineDirection.OLDEST_FIRST))
+
+        val sized = listOf(
+            position(1, "a", MediaKind.VIDEO, instant = 0, added = 0, size = 10, name = ""),
+            position(2, "a", MediaKind.IMAGE, instant = 0, added = 0, size = 10, name = ""),
+            position(3, "a", MediaKind.IMAGE, instant = 0, added = 0, size = 10, name = ""),
+            position(4, "b", MediaKind.IMAGE, instant = 0, added = 0, size = 10, name = ""),
+            position(5, "a", MediaKind.IMAGE, instant = 0, added = 0, size = 20, name = ""),
+            position(6, "z", MediaKind.IMAGE, instant = 0, added = 0, size = 5, name = ""),
+        )
+        assertEquals(listOf(5L, 4L, 1L, 2L, 3L, 6L), ids(sized, MediaSortField.SIZE, TimelineDirection.NEWEST_FIRST))
+        assertEquals(listOf(6L, 3L, 2L, 1L, 4L, 5L), ids(sized, MediaSortField.SIZE, TimelineDirection.OLDEST_FIRST))
     }
 
     @Test

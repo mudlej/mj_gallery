@@ -47,11 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -437,13 +435,9 @@ private fun AlbumCard(
     onTogglePin: ((AlbumId, Boolean) -> Unit)?,
 ) {
     val locale = LocalConfiguration.current.locales[0]
-    val haptics = LocalHapticFeedback.current
     val optionsLabel = stringResource(R.string.browse_album_options)
     var options by remember { mutableStateOf(false) }
-    val showOptions = {
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        options = true
-    }
+    val showOptions = { options = true }
     val optionItems = listOfNotNull(
         onTogglePin?.let { toggle ->
             MjOverflowItem(
@@ -574,7 +568,7 @@ internal fun AlbumId.displayContext(): String {
         .split('/')
         .filter(String::isNotEmpty)
         .joinToString("/") { bidi.unicodeWrap(it) }
-    return "$path - ${bidi.unicodeWrap(volumeName)}"
+    return stringResource(R.string.browse_folder_context, volumeLabel(volumeName), path)
 }
 
 internal fun AlbumId.stableKey() = "${volumeName.length}:$volumeName:${relativePath.length}:$relativePath"

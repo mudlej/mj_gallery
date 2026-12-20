@@ -61,6 +61,17 @@ class PickImageTest {
         assertTrue(mixed.external)
     }
 
+    @Test fun `null and blank extra mime types are ignored`() {
+        val filtered = PickRequest.of(Intent.ACTION_GET_CONTENT, "image/*", arrayOf("image/jpeg", null, "", "  "), false)
+        assertTrue(filtered.accepts(tile(MediaKind.IMAGE, "image/jpeg")))
+        assertFalse(filtered.accepts(tile(MediaKind.IMAGE, "image/png")))
+        assertFalse(filtered.accepts(tile(MediaKind.VIDEO, "video/mp4")))
+
+        val fallback = PickRequest.of(Intent.ACTION_GET_CONTENT, "video/*", arrayOf(null, "", "  "), false)
+        assertTrue(fallback.accepts(tile(MediaKind.VIDEO, "video/mp4")))
+        assertFalse(fallback.accepts(tile(MediaKind.IMAGE, "image/png")))
+    }
+
     @Test fun `mime patterns match by type and wildcard`() {
         assertTrue(mimeMatches("image/*", "image/HEIC"))
         assertFalse(mimeMatches("image/jpeg", "image/png"))

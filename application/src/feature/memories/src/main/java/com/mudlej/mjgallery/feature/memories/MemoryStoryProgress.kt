@@ -27,9 +27,10 @@ import com.mudlej.mjgallery.design.MjMediaOverlay
 const val MEMORY_STORY_PROGRESS_TEST_TAG = "memory-story-progress"
 
 internal const val STORY_SEGMENT_LIMIT = 30
+internal const val MEMORY_STORY_PROGRESS_TRACK_ALPHA = 0.65f
 private const val SETTLE_FRAMES = 30
 private val Played = MjMediaOverlay.content
-private val Track = MjMediaOverlay.content.copy(alpha = 0.35f)
+private val Track = MjMediaOverlay.content.copy(alpha = MEMORY_STORY_PROGRESS_TRACK_ALPHA)
 private val TrackHeight = 4.dp
 private val CurrentHeight = 6.dp
 private val SegmentGap = 4.dp

@@ -39,7 +39,7 @@ sealed interface FolderEntry {
         override val stableKey get() = id.stableKey
     }
 
-    data class Media(val item: TimelinePageItem, val directItemCount: Int) : FolderEntry {
+    data class Media(val item: TimelinePageItem, val directItemCount: Int, val dayPosition: Int = 0) : FolderEntry {
         override val stableKey get() = item.media.key.folderMediaKey()
     }
 }
