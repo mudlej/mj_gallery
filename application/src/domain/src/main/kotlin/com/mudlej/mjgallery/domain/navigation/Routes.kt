@@ -150,7 +150,7 @@ fun List<SecondaryRouteDescriptor>.isValidForRoot(root: RootDestination): Boolea
     SearchRouteDescriptor in this -> false
     FavoritesRouteDescriptor in this -> root == RootDestination.MEMORIES && size == 1
     firstOrNull() is FolderRouteDescriptor -> root == RootDestination.FOLDERS && isFolderChain(fromVolumeRoot = true)
-    singleOrNull() is AlbumRouteDescriptor -> root == RootDestination.ALBUMS
+    singleOrNull() is AlbumRouteDescriptor -> root in setOf(RootDestination.ALBUMS, RootDestination.MEMORIES)
     singleOrNull() == HiddenRouteDescriptor -> root == RootDestination.TRASH
     else -> isValidSecondaryRouteStack()
 }

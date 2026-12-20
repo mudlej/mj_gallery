@@ -23,6 +23,7 @@ import com.mudlej.mjgallery.preferences.MediaGridSurface
 import com.mudlej.mjgallery.preferences.MediaSortSurface
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.domain.media.MediaViewingRequest
+import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.ViewerReturnRequest
 import com.mudlej.mjgallery.domain.media.ViewerReturnReceipt
 import com.mudlej.mjgallery.domain.media.MediaCollection
@@ -112,6 +113,8 @@ fun TimelineRoute(
     pick: MediaPick? = null,
     onLock: MediaLockAction? = null,
     onFavorite: MediaFavoriteAction? = null,
+    focus: TimelinePosition? = null,
+    onFocusPlaced: () -> Unit = {},
 ) {
     val legacyState: LegacyTimelineSavedState? = legacyViewModelStoreOwner?.let { owner ->
         viewModel(viewModelStoreOwner = owner, key = LEGACY_TIMELINE_ACTIVITY_VIEW_MODEL_KEY) {
@@ -166,6 +169,14 @@ fun TimelineRoute(
     LaunchedEffect(viewerReturn) {
         if (viewerReturn == null) model.cancelViewerReturn()
         viewerReturn?.takeUnless { it.pinnedIn(stripScope) }?.let(model::returnFromViewer)
+    }
+    val focusQuery = content?.generationIdentity?.query
+    var focusRequested by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(album, focus, focusQuery) {
+        if (album == null || focus == null || focusQuery == null || focusRequested) return@LaunchedEffect
+        focusRequested = true
+        model.returnFromViewer(albumJumpBackRequest(album, focusQuery, focus))
+        onFocusPlaced()
     }
     val collectionIdentity = attachment?.let { receipt ->
         content?.generationIdentity?.let {
@@ -363,7 +374,7 @@ fun TimelineRoute(
     albumDetails?.let { AlbumDetailsSheet(it) }
     album?.takeIf { pick == null }?.let { opened ->
         AlbumJumpBackPrompt(viewModel(key = "mj.album.jump-back", factory = hiltViewModelFactory), opened, visibleMedia,
-            snackbar, viewerReturn, preferences.isOn(AppToggle.ALBUM_JUMP_BACK)) { position ->
+            snackbar, viewerReturn, enabled = preferences.isOn(AppToggle.ALBUM_JUMP_BACK) && focus == null && !focusRequested) { position ->
             (model.presentation.value.state as? TimelineScreenState.Content)?.generationIdentity?.query?.let {
                 model.returnFromViewer(albumJumpBackRequest(opened, it, position))
             }

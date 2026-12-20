@@ -134,6 +134,8 @@ class MemoryStoryViewModel internal constructor(
     private var gifViewport: Any? = null
     private var closed = source == null
     private var entered = false
+    private var menuOpen = false
+    private var overlayOpen = false
     private var surfaceKey: MediaKey? = null
     private val seenKeys = mutableSetOf<MediaKey>()
     private var reconciling = false
@@ -172,6 +174,9 @@ class MemoryStoryViewModel internal constructor(
     fun togglePlay() { machine.togglePlay(); reconcile() }
     fun holdStarted() { machine.holdStarted(); reconcile() }
     fun holdEnded() { machine.holdEnded(); reconcile() }
+    fun menuShown(open: Boolean) { menuOpen = open; machine.covered(menuOpen || overlayOpen); reconcile() }
+    fun overlayShown(open: Boolean) { overlayOpen = open; machine.covered(menuOpen || overlayOpen); reconcile() }
+    fun leave(key: MediaKey) { if (machine.state.item?.key == key) next() }
     fun zoomChanged(key: MediaKey, zoomed: Boolean) { machine.zoomChanged(key, zoomed); reconcile() }
     fun dragStarted() { machine.dragStarted(); reconcile() }
     fun dragEnded() { machine.dragEnded(); reconcile() }

@@ -53,6 +53,14 @@
     <string name="memories_story_unmute">إلغاء كتم الصوت</string>
     <string name="memories_story_share">مشاركة</string>
     <string name="memories_story_open_in_viewer">فتح في العارض</string>
+    <string name="memories_story_favorite_add">إضافة إلى المفضلة</string>
+    <string name="memories_story_favorite_remove">إزالة من المفضلة</string>
+    <string name="memories_story_details">التفاصيل</string>
+    <string name="memories_story_wallpaper">تعيين كخلفية</string>
+    <string name="memories_story_hide">إخفاء</string>
+    <string name="memories_story_trash">نقل إلى المهملات</string>
+    <string name="memories_story_open_in_album">فتح في الألبوم</string>
+    <string name="memories_story_album_unavailable">لا يمكن فتح هذا الألبوم الآن</string>
     <string name="memories_story_unavailable">لم يعد هذا العنصر متاحًا</string>
     <string name="memories_story_loading">جارٍ التحميل</string>
     <string name="memories_story_position">العنصر %1$s من %2$s</string>

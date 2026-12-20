@@ -85,6 +85,7 @@ internal fun MemoryStoryHeader(
     progress: () -> Float,
     onToggleMute: () -> Unit,
     onClose: () -> Unit,
+    menu: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val insets = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
@@ -109,6 +110,7 @@ internal fun MemoryStoryHeader(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     StoryCounter(labels.counter, Modifier.weight(1f))
                     StoryMuteButton(state, onToggleMute)
+                    menu()
                     StoryIconButton(Icons.Rounded.Close, stringRes(R.string.memories_story_close), onClick = onClose)
                 }
             }
@@ -117,6 +119,7 @@ internal fun MemoryStoryHeader(
                 StoryHeaderTitle(labels, Modifier.weight(1f))
                 StoryCounter(labels.counter, Modifier.padding(start = 12.dp))
                 StoryMuteButton(state, onToggleMute)
+                menu()
                 StoryIconButton(Icons.Rounded.Close, stringRes(R.string.memories_story_close), onClick = onClose)
             }
         }
@@ -223,7 +226,7 @@ private fun StoryPlayButton(playing: Boolean, enabled: Boolean, onClick: () -> U
 }
 
 @Composable
-private fun StoryIconButton(
+internal fun StoryIconButton(
     icon: ImageVector,
     label: String,
     onClick: () -> Unit,

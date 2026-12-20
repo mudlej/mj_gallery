@@ -149,9 +149,27 @@ interface AlbumDao {
         kind: MediaKind,
         mediaStoreIdSortValue: Long,
     ): Int
+
+    @Query(
+        """
+        SELECT relativePath, timelineInstant, dateAdded, size, nameSortKey
+        FROM media_item
+        WHERE volumeName = :volumeName AND kind = :kind AND mediaStoreId = :mediaStoreId
+        LIMIT 1
+        """,
+    )
+    suspend fun placeRow(volumeName: String, kind: MediaKind, mediaStoreId: Long): AlbumPlaceRow?
 }
 
 data class AlbumDayRow(val timelineInstant: Long, val timelineSortInstant: Long, val dateAddedSortValue: Long,
     val kind: MediaKind, val mediaStoreIdSortValue: Long)
 
 data class AlbumDetailsRow(val photos: Int, val videos: Int, val bytes: Long, val oldestInstant: Long?, val newestInstant: Long?)
+
+data class AlbumPlaceRow(
+    val relativePath: String?,
+    val timelineInstant: Long,
+    val dateAdded: Long,
+    val size: Long,
+    val nameSortKey: String,
+)

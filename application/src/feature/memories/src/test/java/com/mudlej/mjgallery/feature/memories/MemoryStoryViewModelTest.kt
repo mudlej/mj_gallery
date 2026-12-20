@@ -385,6 +385,51 @@ class MemoryStoryViewModelTest {
     }
 
     @Test
+    fun `opening the menu pauses the story and closing it resumes`() {
+        val model = open(photos)
+        assertTrue(model.state.value.advancing)
+        model.menuShown(true)
+        assertTrue(model.state.value.playing)
+        assertFalse(model.state.value.advancing)
+        scheduler.advanceTimeBy(60_000)
+        scheduler.runCurrent()
+        assertEquals(photos[0], model.state.value.item)
+        model.menuShown(false)
+        assertTrue(model.state.value.advancing)
+        scheduler.advanceTimeBy(5_000)
+        show(model)
+        assertEquals(photos[1], model.state.value.item)
+    }
+
+    @Test
+    fun `closing the menu while an overlay is open keeps the story paused`() {
+        val model = open(photos)
+        model.menuShown(true)
+        model.overlayShown(true)
+        model.menuShown(false)
+        assertTrue(model.state.value.playing)
+        assertFalse(model.state.value.advancing)
+        scheduler.advanceTimeBy(60_000)
+        scheduler.runCurrent()
+        assertEquals(photos[0], model.state.value.item)
+        model.overlayShown(false)
+        assertTrue(model.state.value.advancing)
+        scheduler.advanceTimeBy(5_000)
+        show(model)
+        assertEquals(photos[1], model.state.value.item)
+    }
+
+    @Test
+    fun `leaving the current item moves to the next and another key does nothing`() {
+        val model = open(photos)
+        model.leave(photos[1].key)
+        assertEquals(photos[0], model.state.value.item)
+        model.leave(photos[0].key)
+        show(model)
+        assertEquals(photos[1], model.state.value.item)
+    }
+
+    @Test
     fun `zoom pauses advancing and unzoom resumes it`() {
         val model = open(photos)
         assertTrue(model.state.value.advancing)

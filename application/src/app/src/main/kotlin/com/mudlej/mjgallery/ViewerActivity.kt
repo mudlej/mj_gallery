@@ -124,15 +124,6 @@ class ViewerActivity : AppCompatActivity() {
         }
     }
 
-    private fun setAsWallpaper(item: MediaTile) {
-        val uri = android.provider.MediaStore.Images.Media.getContentUri(item.key.volumeName, item.key.mediaStoreId)
-        val title = getString(com.mudlej.mjgallery.feature.viewer.R.string.viewer_wallpaper)
-        try {
-            startActivity(com.mudlej.mjgallery.integration.wallpaperIntent(this, uri, item.mimeType, title))
-        } catch (_: android.content.ActivityNotFoundException) {
-        }
-    }
-
     private fun edit(item: MediaTile) {
         if (editing) return
         editing = true
@@ -232,7 +223,7 @@ class ViewerActivity : AppCompatActivity() {
                                     animatedEditable = eligibility::canEdit,
                                     pinned = pinned,
                                     onTogglePin = togglePin,
-                                    onWallpaper = ::setAsWallpaper,
+                                    onWallpaper = { com.mudlej.mjgallery.integration.setAsWallpaper(this@ViewerActivity, it) },
                                     favorite = favorite,
                                     onToggleFavorite = toggleFavorite,
                                     guardHide = { item, hide -> pinGuard.items(listOf(item.key)) { removal ->

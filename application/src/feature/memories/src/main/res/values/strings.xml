@@ -37,6 +37,14 @@
     <string name="memories_story_unmute">Unmute</string>
     <string name="memories_story_share">Share</string>
     <string name="memories_story_open_in_viewer">Open in Viewer</string>
+    <string name="memories_story_favorite_add">Add to favorites</string>
+    <string name="memories_story_favorite_remove">Remove from favorites</string>
+    <string name="memories_story_details">Details</string>
+    <string name="memories_story_wallpaper">Set as wallpaper</string>
+    <string name="memories_story_hide">Hide</string>
+    <string name="memories_story_trash">Move to Trash</string>
+    <string name="memories_story_open_in_album">Open in album</string>
+    <string name="memories_story_album_unavailable">This album can\'t be opened right now</string>
     <string name="memories_story_unavailable">This item is no longer available</string>
     <string name="memories_story_loading">Loading</string>
     <string name="memories_story_position">Item %1$s of %2$s</string>

@@ -213,4 +213,16 @@ class RoutesTest {
         val stored = Json.encodeToString<List<SecondaryRouteDescriptor>>(listOf(FavoritesRouteDescriptor))
         assertEquals(listOf(FavoritesRouteDescriptor), Json.decodeFromString<List<SecondaryRouteDescriptor>>(stored))
     }
+
+    @Test
+    fun `an album opens alone under Memories as well as Albums`() {
+        val album = listOf(AlbumRouteDescriptor(AlbumId("external_primary", "DCIM/Camera/")))
+
+        assertTrue(album.isValidForRoot(RootDestination.ALBUMS))
+        assertTrue(album.isValidForRoot(RootDestination.MEMORIES))
+        for (root in listOf(RootDestination.TIMELINE, RootDestination.FOLDERS, RootDestination.TRASH)) {
+            assertFalse(album.isValidForRoot(root), "$root")
+        }
+        assertFalse(album.isValidSecondaryRouteStack())
+    }
 }

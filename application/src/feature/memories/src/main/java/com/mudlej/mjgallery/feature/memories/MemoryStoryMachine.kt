@@ -67,6 +67,7 @@ internal class MemoryStoryMachine(
     private var playRequested = !startPaused
     private var pausedByUnavailable = false
     private var held = false
+    private var coveredFlag = false
     private var dragging = false
     private var zoomed = false
     private var hostActive = false
@@ -88,7 +89,7 @@ internal class MemoryStoryMachine(
     private val available get() = item != null && present && !failed
 
     private val advancing
-        get() = available && displayed && playRequested && !held && !dragging && !zoomed && hostActive && !closing && !ended
+        get() = available && displayed && playRequested && !held && !coveredFlag && !dragging && !zoomed && hostActive && !closing && !ended
 
     val state: StorySnapshot
         get() = StorySnapshot(
@@ -206,6 +207,7 @@ internal class MemoryStoryMachine(
 
     fun holdStarted() { held = true; sync() }
     fun holdEnded() { held = false; sync() }
+    fun covered(value: Boolean) { coveredFlag = value; sync() }
     fun dragStarted() { dragging = true; sync() }
     fun dragEnded() { dragging = false; sync() }
     fun zoomChanged(key: MediaKey, zoomed: Boolean) {

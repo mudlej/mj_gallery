@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.integration
 
+import android.app.Activity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,12 +9,15 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mudlej.mjgallery.MemoryStoryActivity
+import com.mudlej.mjgallery.domain.media.AlbumId
+import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.feature.memories.MemoryStoryOpeningViewModel
 import com.mudlej.mjgallery.library.MemoryCard
 import java.time.LocalDate
@@ -27,12 +31,19 @@ internal class MemoryStoryNavigation(
 internal fun rememberMemoryStoryNavigation(
     activity: ComponentActivity,
     factory: ViewModelProvider.Factory,
+    onOpenAlbum: (AlbumId, TimelinePosition) -> Unit,
 ): MemoryStoryNavigation {
     val opening: MemoryStoryOpeningViewModel = viewModel(viewModelStoreOwner = activity, factory = factory)
     val bars = remember(activity) { WindowCompat.getInsetsController(activity.window, activity.window.decorView) }
+    val openAlbum by rememberUpdatedState(onOpenAlbum)
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         opening.finished()
         bars.show(WindowInsetsCompat.Type.statusBars())
+        if (it.resultCode == Activity.RESULT_OK) {
+            it.data?.getStringArrayListExtra(ALBUM_OPEN_EXTRA)?.let(::decodeAlbumOpen)?.let { place ->
+                openAlbum(place.album, place.position)
+            }
+        }
     }
     DisposableEffect(opening, bars) {
         onDispose { if (opening.abandoned()) bars.show(WindowInsetsCompat.Type.statusBars()) }

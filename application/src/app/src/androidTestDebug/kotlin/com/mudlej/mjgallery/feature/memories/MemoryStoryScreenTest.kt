@@ -357,11 +357,35 @@ class MemoryStoryScreenTest {
         compose.onNodeWithTag(ZOOM_TEST_TAG).assertDoesNotExist()
     }
 
-    private fun show(state: MemoryStoryState, zoom: StoryZoomRenderer? = null) =
-        compose.setContent { Localized("en-US", LayoutDirection.Ltr) { Story(state, zoom) } }
+    @Test
+    fun theMenuButtonOffersTheItemActionsInOrderAndReportsTheChoice() {
+        val picked = mutableListOf<String>()
+        show(state(PHOTO, 3, 9), favorite = false, onMenuAction = { action, item -> picked += "$action ${item.key.mediaStoreId}" })
+
+        compose.onNodeWithTag(MEMORY_STORY_MENU_TEST_TAG).assertIsDisplayed().performClick()
+        val labels = listOf("Add to favorites", "Details", "Set as wallpaper", "Hide", "Move to Trash", "Open in album")
+        labels.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        val tops = labels.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(tops.sorted(), tops)
+        compose.onNodeWithText("Details").performClick()
+        compose.waitForIdle()
+        compose.runOnIdle { assertEquals(listOf("DETAILS 7"), picked) }
+    }
+
+    private fun show(
+        state: MemoryStoryState,
+        zoom: StoryZoomRenderer? = null,
+        favorite: Boolean? = null,
+        onMenuAction: (MemoryStoryMenuAction, MediaTile) -> Unit = { _, _ -> },
+    ) = compose.setContent { Localized("en-US", LayoutDirection.Ltr) { Story(state, zoom, favorite, onMenuAction) } }
 
     @Composable
-    private fun Story(state: MemoryStoryState, zoom: StoryZoomRenderer? = null) {
+    private fun Story(
+        state: MemoryStoryState,
+        zoom: StoryZoomRenderer? = null,
+        favorite: Boolean? = null,
+        onMenuAction: (MemoryStoryMenuAction, MediaTile) -> Unit = { _, _ -> },
+    ) {
         MjGalleryTheme(themeMode = MjThemeMode.DARK, palette = MjPalette.VIOLET) {
             MaterialTheme(colorScheme = darkColorScheme(), typography = MaterialTheme.typography) {
                 MemoryStoryScreen(
@@ -373,6 +397,8 @@ class MemoryStoryScreenTest {
                     gif = null,
                     zoom = zoom,
                     onExited = {},
+                    favorite = favorite,
+                    onMenuAction = onMenuAction,
                     touchExploration = false,
                 )
             }

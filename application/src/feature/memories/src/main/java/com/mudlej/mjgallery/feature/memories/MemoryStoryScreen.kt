@@ -115,6 +115,8 @@ fun MemoryStoryRoute(
     onShare: (MediaTile) -> Unit,
     onOpenInViewer: (MediaTile) -> Unit,
     onExited: () -> Unit,
+    favorite: Boolean? = null,
+    onMenuAction: (MemoryStoryMenuAction, MediaTile) -> Unit = { _, _ -> },
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val share by rememberUpdatedState(onShare)
@@ -143,7 +145,10 @@ fun MemoryStoryRoute(
         )
     }
     val engines by model.engines.collectAsStateWithLifecycle()
-    MemoryStoryScreen(state, model::progress, actions, images, engines.video, engines.gif, zoom = zoom, onExited = onExited)
+    MemoryStoryScreen(
+        state, model::progress, actions, images, engines.video, engines.gif, zoom = zoom, onExited = onExited,
+        favorite = favorite, onMenuAction = onMenuAction, onMenuShown = model::menuShown,
+    )
 }
 
 @Composable
@@ -156,6 +161,9 @@ fun MemoryStoryScreen(
     gif: AnimatedMediaEngine?,
     zoom: StoryZoomRenderer? = null,
     onExited: () -> Unit,
+    favorite: Boolean? = null,
+    onMenuAction: (MemoryStoryMenuAction, MediaTile) -> Unit = { _, _ -> },
+    onMenuShown: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     touchExploration: Boolean = rememberTouchExploration(),
 ) {
@@ -292,6 +300,15 @@ fun MemoryStoryScreen(
                     progress = progress,
                     onToggleMute = actions.toggleMute,
                     onClose = actions.close,
+                    menu = {
+                        MemoryStoryMenu(
+                            item = state.item,
+                            favorite = favorite,
+                            unavailable = state.unavailable,
+                            onAction = onMenuAction,
+                            onShown = onMenuShown,
+                        )
+                    },
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
                 MemoryStoryControls(
