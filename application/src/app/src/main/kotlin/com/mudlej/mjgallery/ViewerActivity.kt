@@ -231,7 +231,7 @@ class ViewerActivity : AppCompatActivity() {
                                 ViewerScreen(model, images, stills, ::chrome, ::closeViewer, initialFrame = transferred,
                                     onPresented = { state, fit -> presented = state to fit },
                                     onShare = { sharing.review(listOf(it), hiddenAccess.unlocked.takeIf { hidden }) },
-                                    onMutation = { action, item -> mutations.review(action, listOf(item)) },
+                                    onMutation = { action, item -> if (!pinGuard.busy) mutations.review(action, listOf(item)) },
                                     onTransfer = { action, item -> transfers.begin(action, listOf(item)) },
                                     onDetails = details::show,
                                     onEdit = ::edit,

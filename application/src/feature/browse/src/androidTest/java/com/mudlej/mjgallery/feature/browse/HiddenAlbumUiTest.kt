@@ -1,5 +1,9 @@
 package com.mudlej.mjgallery.feature.browse
 
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.CompositionLocalProvider
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -103,6 +107,22 @@ class HiddenAlbumUiTest {
         compose.onNodeWithTag("pin-guard-remove").performClick()
         compose.onNodeWithTag("hide-album-confirm").performClick()
         compose.runOnIdle { assertEquals(listOf(false, true), choices) }
+    }
+
+    @Test
+    fun aLongAlbumNameInLargeTextStillLeavesTheBoxReachable() {
+        val choices = mutableListOf<Boolean>()
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density * 1.5f, 2f)) {
+                MjGalleryTheme {
+                    HideAlbumConfirmation(AlbumChangeRequest(trips, "a".repeat(255), 4), AlbumMarks.PIN, onDismiss = {}) { choices += it }
+                }
+            }
+        }
+        compose.onNodeWithTag("pin-guard-remove").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithTag("hide-album-confirm").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(listOf(true), choices) }
     }
 
     @Test

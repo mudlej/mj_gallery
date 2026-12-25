@@ -11,6 +11,7 @@ import com.mudlej.mjgallery.domain.media.PinScope
 import com.mudlej.mjgallery.library.FolderEntry
 import com.mudlej.mjgallery.library.Pins
 import com.mudlej.mjgallery.library.TimelineReaderFailure
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -58,6 +60,21 @@ class PinGuardTest {
         assertEquals(listOf<PinRemoval?>(null), runs)
         assertNull(model.asking.value)
         assertTrue(pins.writes.isEmpty())
+    }
+
+    @Test
+    fun `the guard is busy from the lookup until the choice`() {
+        val gate = CompletableDeferred<Unit>()
+        val model = PinGuardViewModel(FakePins(pinned = setOf(a), gate = gate))
+        assertFalse(model.busy)
+        model.items(listOf(a)) { }
+        assertNull(model.asking.value)
+        assertTrue(model.busy)
+        gate.complete(Unit)
+        assertEquals(PinGuardAsk(pinned = 1, total = 1), model.asking.value)
+        assertTrue(model.busy)
+        model.dismiss()
+        assertFalse(model.busy)
     }
 
     @Test
@@ -196,6 +213,7 @@ class PinGuardTest {
         private val shortcut: Boolean = false,
         private val failing: Boolean = false,
         private val failingWrites: Boolean = false,
+        private val gate: CompletableDeferred<Unit>? = null,
     ) : Pins {
         val writes = mutableListOf<Any>()
         val albumUnpins = mutableListOf<AlbumId>()
@@ -206,6 +224,7 @@ class PinGuardTest {
         private fun write(what: Any) { if (failingWrites) throw SQLiteException("busy"); writes += what }
 
         override suspend fun pinnedAmong(keys: Collection<MediaKey>): Set<MediaKey> {
+            gate?.await()
             read()
             return keys.filterTo(HashSet()) { it in pinned }
         }

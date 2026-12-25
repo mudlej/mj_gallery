@@ -83,6 +83,7 @@ class PinGuardViewModel @Inject constructor(private val pins: Pins) : ViewModel(
     private class Pending(val removal: PinRemoval, val proceed: PinGuardedAction)
     private var pending: Pending? = null
     private var checking = false
+    val busy: Boolean get() = checking || pending != null
 
     fun items(keys: List<MediaKey>, name: String? = null, proceed: PinGuardedAction) = guard(proceed) {
         val pinned = pins.pinnedAmong(keys)
@@ -138,7 +139,7 @@ class PinGuardViewModel @Inject constructor(private val pins: Pins) : ViewModel(
     }
 
     private fun guard(proceed: PinGuardedAction, lookup: suspend () -> Pair<PinGuardAsk, PinRemoval>?) {
-        if (checking || pending != null) return
+        if (busy) return
         checking = true
         viewModelScope.launch {
             val found = try {

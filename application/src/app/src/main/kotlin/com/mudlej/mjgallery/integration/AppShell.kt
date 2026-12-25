@@ -403,7 +403,7 @@ internal fun AppShell(
                     else if (!active && searchOwner == owner) searchOwner = null
                 },
                 onShare = { items -> sharing.review(items, hiddenAccess.unlocked.takeIf { it.value }) },
-                onMutation = { action, items -> mutations.review(action, items) },
+                onMutation = { action, items -> if (!pinGuard.busy) mutations.review(action, items) },
                 onTransfer = { kind, items, accepted -> transfers.model.begin(kind, items) { accepted() } },
                 onHide = { items, done -> pinGuard.items(items.map { it.key }, items.singleOrNull()?.displayName) { removal ->
                     hiding.hide(items) { hidden ->
