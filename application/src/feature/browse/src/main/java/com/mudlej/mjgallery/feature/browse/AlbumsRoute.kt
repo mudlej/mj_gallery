@@ -147,8 +147,8 @@ fun AlbumsRoute(
     }
     AlbumDetailsSheet(details)
     val hiding = hideRequest
-    if (hiding != null && onHideAlbum != null) HideAlbumConfirmation(hiding, onDismiss = { hideRequest = null }) {
+    if (hiding != null && onHideAlbum != null) HideAlbumWithPins(hiding, hiltViewModelFactory, onDismiss = { hideRequest = null }) { removal ->
         hideRequest = null
-        onHideAlbum(hiding.album)
+        onHideAlbum(hiding.album, removal)
     }
 }

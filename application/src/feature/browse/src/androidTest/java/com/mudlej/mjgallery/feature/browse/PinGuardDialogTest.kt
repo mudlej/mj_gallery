@@ -3,12 +3,18 @@ package com.mudlej.mjgallery.feature.browse
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -31,18 +37,19 @@ class PinGuardDialogTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val a = requireNotNull(MediaKey.create("external_primary", MediaKind.IMAGE, 1).getOrNull())
-    private val album = AlbumId("external_primary", "Pictures/Trips/")
 
     @Test
-    fun keepIsTheConfirmChoiceAndRunsTheActionWithThePinsInPlace() {
+    fun hideSaysThePhotoIsPinnedAndKeepsThePinWhenTheBoxIsLeftUnticked() {
         val pins = RecordingPins(pinned = setOf(a))
         val model = guardOf(compose.activity, pins)
         show(compose.activity, model)
         val runs = mutableListOf<PinRemoval?>()
-        compose.runOnUiThread { model.items(listOf(a)) { runs += it } }
-        compose.onNodeWithText("Pinned item").assertIsDisplayed()
-        compose.onNodeWithText("Remove pin").assertIsDisplayed()
-        compose.onNodeWithTag("pin-guard-keep").assertIsDisplayed().performClick()
+        compose.runOnUiThread { model.items(listOf(a), "IMG_1.jpg") { runs += it } }
+        compose.onNodeWithText("Hide from gallery?").assertIsDisplayed()
+        compose.onNodeWithText("IMG_1.jpg").assertIsDisplayed()
+        compose.onNodeWithText("This item is pinned.").assertIsDisplayed()
+        compose.onNodeWithTag("pin-guard-remove").assertIsDisplayed().assertIsOff()
+        compose.onNodeWithTag("pin-guard-hide").assertIsDisplayed().performClick()
         compose.waitForIdle()
         assertEquals(listOf<PinRemoval?>(null), runs)
         assertTrue(pins.writes.isEmpty())
@@ -59,39 +66,43 @@ class PinGuardDialogTest {
         compose.waitForIdle()
         assertEquals(0, ran)
         assertTrue(pins.writes.isEmpty())
-        compose.onNodeWithTag("pin-guard-keep").assertDoesNotExist()
+        compose.onNodeWithTag("pin-guard-hide").assertDoesNotExist()
     }
 
     @Test
-    fun rotationKeepsThePendingChoiceAndRemoveRunsItOnce() {
+    fun rotationKeepsTheTickedBoxAndHideRunsOnceWithThePinRemoval() {
         val pins = RecordingPins(pinned = setOf(a))
         val first = guardOf(compose.activity, pins)
         show(compose.activity, first)
         val runs = mutableListOf<PinRemoval?>()
         compose.runOnUiThread { first.items(listOf(a)) { runs += it } }
-        compose.onNodeWithTag("pin-guard-remove").assertIsDisplayed()
+        compose.onNodeWithTag("pin-guard-remove").assertIsDisplayed().performClick()
         compose.activityRule.scenario.recreate()
         compose.activityRule.scenario.onActivity { activity ->
             assertSame(first, guardOf(activity, pins))
             show(activity, first)
         }
-        compose.onNodeWithTag("pin-guard-remove").assertIsDisplayed().performClick()
+        compose.onNodeWithTag("pin-guard-remove").assertIsOn()
+        compose.onNodeWithTag("pin-guard-hide").performClick()
         compose.waitForIdle()
         assertEquals(listOf<PinRemoval?>(PinRemoval.Items(listOf(a))), runs)
         assertTrue(pins.writes.isEmpty())
     }
 
     @Test
-    fun aShortcutOnlyAlbumSaysShortcut() {
-        val pins = RecordingPins(directory = true, shortcut = true)
-        val model = guardOf(compose.activity, pins)
-        show(compose.activity, model)
-        val runs = mutableListOf<PinRemoval?>()
-        compose.runOnUiThread { model.album(album) { runs += it } }
-        compose.onNodeWithText("Album with a shortcut").assertIsDisplayed()
-        compose.onNodeWithText("Remove shortcut").performClick()
-        compose.waitForIdle()
-        assertEquals(listOf<PinRemoval?>(PinRemoval.Shortcut(FolderId(album.volumeName, album.relativePath))), runs)
+    fun aLongNameInLargeTextStillLeavesTheBoxReachable() {
+        val model = guardOf(compose.activity, RecordingPins(pinned = setOf(a)))
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density * 1.5f, 2f)) {
+                    MjGalleryTheme { PinGuardDialog(model, remember { SnackbarHostState() }) }
+                }
+            }
+            model.items(listOf(a), "a".repeat(251) + ".jpg") {}
+        }
+        compose.onNodeWithTag("pin-guard-remove").performScrollTo().assertIsDisplayed().performClick().assertIsOn()
+        compose.onNodeWithTag("pin-guard-hide").assertIsDisplayed()
     }
 
     private fun show(activity: ComponentActivity, model: PinGuardViewModel) {

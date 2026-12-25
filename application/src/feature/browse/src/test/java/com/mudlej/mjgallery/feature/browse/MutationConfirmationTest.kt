@@ -49,7 +49,7 @@ class MutationConfirmationTest {
     @Test fun `one item Trash asks with the opt-out and does not accept until confirmed`() = runBlocking {
         val coordinator = ReviewCoordinator()
         val store = ConfirmStore()
-        val model = MediaMutationViewModel(coordinator, SavedStateHandle(), store)
+        val model = MediaMutationViewModel(coordinator, SavedStateHandle(), store, PinsRecorder())
         try {
             model.review(MutationAction.TRASH, listOf(tile(1)))
             val review = model.state.value as MediaMutationState.Review
@@ -65,7 +65,7 @@ class MutationConfirmationTest {
     @Test fun `ticking the box writes the preference only on confirm`() = runBlocking {
         val coordinator = ReviewCoordinator()
         val store = ConfirmStore()
-        val model = MediaMutationViewModel(coordinator, SavedStateHandle(), store)
+        val model = MediaMutationViewModel(coordinator, SavedStateHandle(), store, PinsRecorder())
         try {
             model.review(MutationAction.TRASH, listOf(tile(1), tile(2)))
             model.setDontAskAgain(true)
@@ -86,7 +86,7 @@ class MutationConfirmationTest {
     @Test fun `opted out Trash proceeds at once for one or many`() = runBlocking {
         for (count in listOf(1, 3)) {
             val coordinator = ReviewCoordinator()
-            val model = MediaMutationViewModel(coordinator, SavedStateHandle(), ConfirmStore(confirmTrash = false))
+            val model = MediaMutationViewModel(coordinator, SavedStateHandle(), ConfirmStore(confirmTrash = false), PinsRecorder())
             try {
                 model.review(MutationAction.TRASH, (1..count).map { tile(it.toLong()) })
                 assertEquals(1, coordinator.accepts)
@@ -97,7 +97,7 @@ class MutationConfirmationTest {
 
     @Test fun `subset review is shown even when opted out and never offers the opt-out`() = runBlocking {
         val coordinator = ReviewCoordinator(rejectSecond = true)
-        val model = MediaMutationViewModel(coordinator, SavedStateHandle(), ConfirmStore(confirmTrash = false))
+        val model = MediaMutationViewModel(coordinator, SavedStateHandle(), ConfirmStore(confirmTrash = false), PinsRecorder())
         try {
             model.review(MutationAction.TRASH, listOf(tile(1), tile(2)))
             val review = model.state.value as MediaMutationState.Review
@@ -111,7 +111,7 @@ class MutationConfirmationTest {
 
     @Test fun `subset review with the opt-out still on never offers the checkbox`() = runBlocking {
         val coordinator = ReviewCoordinator(rejectSecond = true)
-        val model = MediaMutationViewModel(coordinator, SavedStateHandle(), ConfirmStore())
+        val model = MediaMutationViewModel(coordinator, SavedStateHandle(), ConfirmStore(), PinsRecorder())
         try {
             model.review(MutationAction.TRASH, listOf(tile(1), tile(2)))
             assertFalse((model.state.value as MediaMutationState.Review).offersOptOut)
@@ -122,7 +122,7 @@ class MutationConfirmationTest {
         for (action in listOf(MutationAction.RESTORE, MutationAction.PERMANENT_DELETE)) {
             val coordinator = ReviewCoordinator()
             val store = ConfirmStore(confirmTrash = false)
-            val model = MediaMutationViewModel(coordinator, SavedStateHandle(), store)
+            val model = MediaMutationViewModel(coordinator, SavedStateHandle(), store, PinsRecorder())
             try {
                 model.review(action, listOf(tile(1)))
                 val review = model.state.value as MediaMutationState.Review

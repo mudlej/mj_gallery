@@ -231,10 +231,7 @@ class ViewerActivity : AppCompatActivity() {
                                 ViewerScreen(model, images, stills, ::chrome, ::closeViewer, initialFrame = transferred,
                                     onPresented = { state, fit -> presented = state to fit },
                                     onShare = { sharing.review(listOf(it), hiddenAccess.unlocked.takeIf { hidden }) },
-                                    onMutation = { action, item ->
-                                        if (action != com.mudlej.mjgallery.library.MutationAction.TRASH) mutations.review(action, listOf(item))
-                                        else pinGuard.items(listOf(item.key)) { removal -> mutations.review(action, listOf(item), unpinChanged = removal != null) }
-                                    },
+                                    onMutation = { action, item -> if (!pinGuard.busy) mutations.review(action, listOf(item)) },
                                     onTransfer = { action, item -> transfers.begin(action, listOf(item)) },
                                     onDetails = details::show,
                                     onEdit = ::edit,
@@ -247,7 +244,7 @@ class ViewerActivity : AppCompatActivity() {
                                     onOpenInAlbum = ::openInAlbum.takeIf { callingActivity != null },
                                     favorite = favorite,
                                     onToggleFavorite = toggleFavorite,
-                                    guardHide = { item, hide -> pinGuard.items(listOf(item.key)) { removal ->
+                                    guardHide = { item, hide -> pinGuard.items(listOf(item.key), item.displayName) { removal ->
                                         hide { removal?.let(pinGuard::removePins) }
                                     } })
                                 MjSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding()

@@ -403,20 +403,15 @@ internal fun AppShell(
                     else if (!active && searchOwner == owner) searchOwner = null
                 },
                 onShare = { items -> sharing.review(items, hiddenAccess.unlocked.takeIf { it.value }) },
-                onMutation = { action, items ->
-                    if (action != com.mudlej.mjgallery.library.MutationAction.TRASH) mutations.review(action, items)
-                    else pinGuard.items(items.map { it.key }) { removal -> mutations.review(action, items, unpinChanged = removal != null) }
-                },
+                onMutation = { action, items -> if (!pinGuard.busy) mutations.review(action, items) },
                 onTransfer = { kind, items, accepted -> transfers.model.begin(kind, items) { accepted() } },
-                onHide = { items, done -> pinGuard.items(items.map { it.key }) { removal ->
+                onHide = { items, done -> pinGuard.items(items.map { it.key }, items.singleOrNull()?.displayName) { removal ->
                     hiding.hide(items) { hidden ->
                         done()
                         (removal as? com.mudlej.mjgallery.feature.browse.PinRemoval.Items)?.limitedTo(hidden)?.let(pinGuard::removePins)
                     }
                 } },
-                onHideAlbum = { album -> pinGuard.album(album) { removal ->
-                    hiding.hideAlbum(album) { removal?.let(pinGuard::removePins) }
-                } },
+                onHideAlbum = { album, removal -> hiding.hideAlbum(album) { removal?.let(pinGuard::removePins) } },
                 onDetails = details::show,
                 onFavorite = favoriting::set,
                 onLock = shareLocking?.let { locking -> { lock ->

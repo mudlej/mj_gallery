@@ -69,7 +69,7 @@ class TrashAndMutationTest {
 
     @Test fun `recovered pending operation never automatically asks Android again`() = runBlocking {
         val coordinator = Coordinator()
-        val model = MediaMutationViewModel(coordinator, SavedStateHandle(mapOf("mutation.operation" to coordinator.id.value)), ConfirmStore())
+        val model = MediaMutationViewModel(coordinator, SavedStateHandle(mapOf("mutation.operation" to coordinator.id.value)), ConfirmStore(), PinsRecorder())
         try {
             assertTrue(model.state.value is MediaMutationState.Operation)
             model.requestConsent()
@@ -85,7 +85,7 @@ class TrashAndMutationTest {
             MutationPhase.COMPLETE, listOf(MutationItemResult(item(1, null).media.key, "1.jpg",
                 MutationItemStatus.CHANGED, MutationReason.NONE)))
         val saved = SavedStateHandle(mapOf("mutation.operation" to coordinator.id.value))
-        val model = MediaMutationViewModel(coordinator, saved, ConfirmStore())
+        val model = MediaMutationViewModel(coordinator, saved, ConfirmStore(), PinsRecorder())
         try {
             assertEquals(MediaMutationState.Idle, model.state.value)
             assertEquals(coordinator.operation.value, model.completion.value)
@@ -110,7 +110,7 @@ class TrashAndMutationTest {
                 coordinator.operation.value = MutationOperation(coordinator.id, MutationAction.TRASH,
                     if (status == MutationItemStatus.UNRESOLVED) MutationPhase.UNRESOLVED
                     else if (includeSuccess) MutationPhase.PARTIAL else MutationPhase.COMPLETE, items)
-                val model = MediaMutationViewModel(coordinator, SavedStateHandle(mapOf("mutation.operation" to coordinator.id.value)), ConfirmStore())
+                val model = MediaMutationViewModel(coordinator, SavedStateHandle(mapOf("mutation.operation" to coordinator.id.value)), ConfirmStore(), PinsRecorder())
                 try {
                     assertEquals(MediaMutationState.Operation(coordinator.operation.value!!), model.state.value)
                     assertNull(model.completion.value)
@@ -127,7 +127,7 @@ class TrashAndMutationTest {
             "mutation.launch.operation" to coordinator.id.value,
             "mutation.launch.batch" to 3,
             "mutation.launch.token" to "launch-1",
-        )), ConfirmStore())
+        )), ConfirmStore(), PinsRecorder())
         try {
             model.consentResult(false)
             model.consentResult(true)
@@ -144,7 +144,7 @@ class TrashAndMutationTest {
             "mutation.launch.batch" to 4,
             "mutation.launch.token" to "launch-after-close",
         ))
-        val model = MediaMutationViewModel(coordinator, handle, ConfirmStore())
+        val model = MediaMutationViewModel(coordinator, handle, ConfirmStore(), PinsRecorder())
         val owner = ViewModelStore()
         owner.put("mutation", model)
         owner.clear()
@@ -157,7 +157,7 @@ class TrashAndMutationTest {
 
     @Test fun `storage observation failure retains operation and retry is explicit`() = runBlocking {
         val coordinator = Coordinator()
-        val model = MediaMutationViewModel(coordinator, SavedStateHandle(mapOf("mutation.operation" to coordinator.id.value)), ConfirmStore())
+        val model = MediaMutationViewModel(coordinator, SavedStateHandle(mapOf("mutation.operation" to coordinator.id.value)), ConfirmStore(), PinsRecorder())
         try {
             val previous = model.state.value
             coordinator.observationFailure.value = MutationFailure.STORAGE_UNAVAILABLE
@@ -172,7 +172,7 @@ class TrashAndMutationTest {
 
     @Test fun `preparation failure needs explicit retry and dismiss cancels outstanding review`() = runBlocking {
         val coordinator = Coordinator()
-        val model = MediaMutationViewModel(coordinator, SavedStateHandle(), ConfirmStore())
+        val model = MediaMutationViewModel(coordinator, SavedStateHandle(), ConfirmStore(), PinsRecorder())
         try {
             val tile = item(1, null).media
             model.review(MutationAction.PERMANENT_DELETE, listOf(tile, tile))
