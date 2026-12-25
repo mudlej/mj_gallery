@@ -71,6 +71,32 @@ class TrashPageLayoutTest {
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("trash-search").fetchSemanticsNodes().isEmpty() }
     }
 
+    @Test fun changingTheOrderKeepsTheShownItemsUntilTheNewOrderIsLoaded() {
+        val loaded = TrashSnapshot(true, 1, false, 1, null)
+        val first = TrashPresentation(1, snapshot = loaded, pages = flowOf(PagingData.from(listOf(item(1, today, null)))))
+        val presentation = mutableStateOf(first)
+        lateinit var shown: ShownTrash
+        compose.setContent {
+            val current = presentation.value
+            shown = rememberShownTrash(current,
+                PagingCollection(current.generation, current.pages).collectAsPresentedPagingCollection().items)
+        }
+        compose.waitUntil(5_000) { shown.items.itemCount == 1 }
+
+        val sorted = TrashPresentation(2, field = TrashSortField.NAME)
+        presentation.value = sorted
+        compose.waitForIdle()
+        assertEquals(1L, shown.presentation.generation)
+        assertEquals(1, shown.items.itemCount)
+
+        presentation.value = sorted.copy(snapshot = loaded, pages = flowOf(PagingData.from(listOf(item(2, today, null)))))
+        compose.waitUntil(5_000) { shown.presentation.generation == 2L && shown.items.itemCount == 1 }
+
+        presentation.value = TrashPresentation(3, query = "cat")
+        compose.waitForIdle()
+        assertEquals(3L, shown.presentation.generation)
+    }
+
     @Test fun searchingWithNoMatchesShowsNoMatchesBodyAndDeleteMatchesLabel() {
         val query = mutableStateOf("zzz")
         show(emptyList(), query = query)

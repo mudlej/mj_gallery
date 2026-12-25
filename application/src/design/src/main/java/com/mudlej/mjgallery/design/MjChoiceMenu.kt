@@ -30,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,7 +38,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 
 data class MjChoice(val label: String, val selected: Boolean, val icon: ImageVector? = null, val onClick: () -> Unit)
 
@@ -57,8 +55,6 @@ fun MjChoiceMenu(
     Box(modifier) { MjTopAppBarIconButton(glyph, contentDescription, onClick = { expanded = true }) }
     if (!expanded) return
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    var dismissed by remember { mutableStateOf(false) }
     MjModalSheet({ expanded = false }, state = state) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val fits = rememberPairFit(maxWidth)
@@ -80,17 +76,10 @@ fun MjChoiceMenu(
                     }
                     rows.forEachIndexed { index, row ->
                         val position = mjGroupPosition(index, rows.size)
-                        val choose = { choice: MjChoice ->
-                            if (!dismissed) {
-                                dismissed = true
-                                scope.launch { state.hide() }.invokeOnCompletion { expanded = false }
-                                choice.onClick()
-                            }
-                        }
-                        if (row.size == 1) ChoiceCell(row.single(), position.shape(), Modifier.fillMaxWidth(), paired = false, choose)
+                        if (row.size == 1) ChoiceCell(row.single(), position.shape(), Modifier.fillMaxWidth(), paired = false)
                         else Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(MjGroupRowGap)) {
                             row.forEachIndexed { at, choice ->
-                                ChoiceCell(choice, position.cellShape(at, row.size), Modifier.weight(1f).fillMaxHeight(), paired = true, choose)
+                                ChoiceCell(choice, position.cellShape(at, row.size), Modifier.weight(1f).fillMaxHeight(), paired = true)
                             }
                         }
                     }
@@ -101,14 +90,14 @@ fun MjChoiceMenu(
 }
 
 @Composable
-private fun ChoiceCell(choice: MjChoice, shape: Shape, modifier: Modifier, paired: Boolean, onChoose: (MjChoice) -> Unit) {
+private fun ChoiceCell(choice: MjChoice, shape: Shape, modifier: Modifier, paired: Boolean) {
     val content = if (choice.selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
     val icon = if (choice.selected) Icons.Rounded.Check else choice.icon
     Row(
         modifier
             .clip(shape)
             .background(if (choice.selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest)
-            .selectable(selected = choice.selected, role = Role.RadioButton) { onChoose(choice) }
+            .selectable(selected = choice.selected, role = Role.RadioButton, onClick = choice.onClick)
             .heightIn(min = 56.dp)
             .padding(start = if (paired) PairStart else 20.dp, end = if (paired) PairEnd else 20.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

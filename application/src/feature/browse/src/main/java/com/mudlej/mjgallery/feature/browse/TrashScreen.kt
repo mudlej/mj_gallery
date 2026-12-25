@@ -109,6 +109,7 @@ internal fun TrashScreen(
     onSelectAll: () -> Unit = {},
     onEmptyTrash: () -> Unit = {},
     toggles: TrashDayToggles? = null,
+    order: Pair<TrashSortField, TimelineDirection> = presentation.field to presentation.direction,
 ) {
     val snapshot = presentation.snapshot
     var searchOpen by rememberSaveable { mutableStateOf(presentation.query.isNotEmpty()) }
@@ -146,13 +147,13 @@ internal fun TrashScreen(
                             else R.string.browse_trash_delete_matches), populated, Icons.Rounded.DeleteForever, destructive = true, onClick = onEmptyTrash),
                         MjOverflowItem(stringResource(com.mudlej.mjgallery.design.R.string.design_settings), icon = Icons.Rounded.Settings, onClick = onOpenSettings),
                     )
-                    if (searching) TrashSearchBar(presentation, overflow, closeSearch, onSearch, onSort)
+                    if (searching) TrashSearchBar(presentation, order, overflow, closeSearch, onSearch, onSort)
                     else MjTopAppBar(title, collapsed = headerScroll::collapsed, actions = {
                         if (snapshot?.limitedAccess == true) MjTopAppBarIconButton(MjIconGlyph.MANAGE_ACCESS,
                             stringResource(R.string.browse_albums_change_access), onRequestAccess)
                         MjTopAppBarIconButton(MjIconGlyph.SEARCH, stringResource(R.string.browse_trash_search),
                             { searchOpen = true }, Modifier.testTag("trash-search-open"))
-                        TrashSortMenu(presentation.field, presentation.direction, onSort)
+                        TrashSortMenu(order.first, order.second, onSort)
                         MjOverflowMenu(overflow, Modifier.testTag("trash-overflow"), inTopAppBar = true)
                     })
                     if (populated && !large) TrashSummaryStrip(requireNotNull(snapshot), presentation.query.isNotEmpty(),
@@ -206,7 +207,7 @@ private fun rememberTrashClock(): Long {
 }
 
 @Composable
-private fun TrashSearchBar(presentation: TrashPresentation, overflow: List<MjOverflowItem>, onClose: () -> Unit,
+private fun TrashSearchBar(presentation: TrashPresentation, order: Pair<TrashSortField, TimelineDirection>, overflow: List<MjOverflowItem>, onClose: () -> Unit,
     onSearch: (String) -> Unit, onSort: (TrashSortField, TimelineDirection) -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (presentation.query.isEmpty()) focus.requestFocus() }
@@ -226,7 +227,7 @@ private fun TrashSearchBar(presentation: TrashPresentation, overflow: List<MjOve
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
             ))
-        TrashSortMenu(presentation.field, presentation.direction, onSort)
+        TrashSortMenu(order.first, order.second, onSort)
         MjOverflowMenu(overflow, Modifier.testTag("trash-overflow"), inTopAppBar = true)
     }
 }

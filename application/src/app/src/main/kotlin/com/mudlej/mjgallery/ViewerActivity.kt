@@ -215,7 +215,10 @@ class ViewerActivity : AppCompatActivity() {
                     val current = favoriteState?.takeIf { it.first == key }?.second
                     val viewer = model
                     if (key == null) null
-                    else { { if (current != null) favoriteModel.set(listOf(key), !current) { if (current) viewer.favoriteRemoved(key) } } }
+                    else { {
+                        if (current == true) viewer.unfavoriting(key)
+                        if (current != null) favoriteModel.set(listOf(key), !current)
+                    } }
                 }
                 val favoritesToOpen by favoriteModel.favoritesToOpen.collectAsState()
                 LaunchedEffect(favoritesToOpen) {

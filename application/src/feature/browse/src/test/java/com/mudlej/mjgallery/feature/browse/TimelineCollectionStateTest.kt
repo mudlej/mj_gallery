@@ -109,6 +109,34 @@ class TimelineCollectionStateTest {
         assertEquals(MediaSortField.NAME, content(model).generationIdentity.query.field)
     }
 
+    @Test fun `changing the order keeps the shown items until the new order is read`() {
+        val model = model()
+        val shown = content(model)
+        val gate = CompletableDeferred<Unit>()
+        reader.gate = gate
+        model.updateSort(MediaSortField.NAME, TimelineDirection.OLDEST_FIRST)
+        val waiting = content(model)
+        assertEquals(shown.generationIdentity, waiting.generationIdentity)
+        assertEquals(shown.initialItems, waiting.initialItems)
+        assertTrue(waiting.contentOutdated)
+        assertFalse(waiting.refreshing)
+        gate.complete(Unit)
+        val sorted = content(model)
+        assertEquals(MediaSortField.NAME, sorted.generationIdentity.query.field)
+        assertFalse(sorted.contentOutdated)
+    }
+
+    @Test fun `an order that cannot be read ends in the unavailable state and not in the old order`() {
+        val model = model()
+        content(model)
+        reader.failure = TimelineReaderFailure.STALE_GENERATION
+        model.updateSort(MediaSortField.NAME, TimelineDirection.OLDEST_FIRST)
+        assertEquals(TimelineScreenState.Unavailable, model.presentation.value.state)
+        reader.failure = null
+        model.retry()
+        assertEquals(MediaSortField.NAME, content(model).generationIdentity.query.field)
+    }
+
     @Test fun `an order that never becomes ready ends in the unavailable state with retry`() {
         reader.failure = TimelineReaderFailure.NOT_READY
         val model = TimelineViewModel(library, reader, SavedStateHandle(), album, grace = 50).also(models::add)

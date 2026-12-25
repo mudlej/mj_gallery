@@ -25,6 +25,9 @@ internal fun TimelineUiPresentation.matchesAnchor(
         it.presentationRevision == anchor.presentationRevision && it.matches(library)
 } == true
 
+internal fun TimelineQuery.sameExceptSort(other: TimelineQuery): Boolean =
+    copy(direction = other.direction, field = other.field) == other
+
 internal fun TimelineScreenState.requiredAccessKinds(): Set<MediaAccessKind> = when (this) {
     is TimelineScreenState.PermissionRequired -> scope.missingKinds()
     is TimelineScreenState.Content -> scope.missingKinds()
