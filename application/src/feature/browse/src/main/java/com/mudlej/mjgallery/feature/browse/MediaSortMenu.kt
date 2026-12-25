@@ -137,7 +137,7 @@ internal class MediaSortOrderModel(
             writes.withLock {
                 if (store.updateSort(surface, target.first, target.second) is Either.Left) {
                     failures.trySend(Unit)
-                    if (requested == target) requested = order.value
+                    if (requested === target) requested = order.value
                 }
             }
         }
