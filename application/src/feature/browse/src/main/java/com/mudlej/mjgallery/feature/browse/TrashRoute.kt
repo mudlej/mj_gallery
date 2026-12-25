@@ -59,8 +59,8 @@ fun TrashRoute(
     val preview = rememberSelectableMediaPreview(previewRenderer, selection, MediaSelectionScope.Trash(presentation.query),
         onOpenMedia?.let { open -> { tile ->
             model.opened(tile)
-            open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Trash(presentation.query, presentation.field),
-                presentation.direction), tile))
+            open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Trash(shown.presentation.query, shown.presentation.field),
+                shown.presentation.direction), tile))
         } })
     val scope = rememberCoroutineScope()
     val selectionScope = MediaSelectionScope.Trash(presentation.query)
@@ -97,14 +97,18 @@ internal class ShownTrash(val presentation: TrashPresentation, val items: LazyPa
 internal fun rememberShownTrash(presentation: TrashPresentation, items: LazyPagingItems<TrashItem>): ShownTrash {
     val latest = ShownTrash(presentation, items)
     val previous = remember { arrayOf(latest) }
+    val sorting = remember { booleanArrayOf(false) }
     val kept = previous[0].takeIf {
         it.presentation.query == presentation.query && it.presentation.snapshot?.initialized == true && !it.presentation.failed &&
-            (it.presentation.field != presentation.field || it.presentation.direction != presentation.direction)
+            (sorting[0] || it.presentation.field != presentation.field || it.presentation.direction != presentation.direction)
     }
     val loading = !presentation.failed && (presentation.snapshot == null ||
         presentation.snapshot.initialized && presentation.snapshot.count > 0 &&
         items.itemCount == 0 && items.loadState.refresh !is LoadState.Error)
     val shown = if (kept != null && loading) kept else latest
-    SideEffect { previous[0] = shown }
+    SideEffect {
+        previous[0] = shown
+        sorting[0] = shown !== latest
+    }
     return shown
 }

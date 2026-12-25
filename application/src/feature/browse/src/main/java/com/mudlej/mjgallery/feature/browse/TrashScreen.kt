@@ -91,7 +91,7 @@ internal fun TrashScreen(
     selection: MediaSelectionState,
     preview: TimelinePreview,
     onSearch: (String) -> Unit,
-    onSort: (TrashSortField, TimelineDirection) -> Unit,
+    onSort: (TrashSortField?, TimelineDirection) -> Unit,
     onRetry: () -> Unit,
     onPlaced: (Long) -> Unit,
     onTerminalPlaced: (Long) -> Unit,
@@ -208,7 +208,7 @@ private fun rememberTrashClock(): Long {
 
 @Composable
 private fun TrashSearchBar(presentation: TrashPresentation, order: Pair<TrashSortField, TimelineDirection>, overflow: List<MjOverflowItem>, onClose: () -> Unit,
-    onSearch: (String) -> Unit, onSort: (TrashSortField, TimelineDirection) -> Unit) {
+    onSearch: (String) -> Unit, onSort: (TrashSortField?, TimelineDirection) -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (presentation.query.isEmpty()) focus.requestFocus() }
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp),

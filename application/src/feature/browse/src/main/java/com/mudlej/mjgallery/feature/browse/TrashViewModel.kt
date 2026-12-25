@@ -82,6 +82,7 @@ internal class TrashViewModel internal constructor(
     private var lastOpened = savedState.get<ByteArray>(OPENED)?.let { MediaKeyCodec().decode(it).getOrNull() }
     private var order: TrashOrder? = null
     private var storedOrder: TrashOrder? = null
+    private var requestedOrder: TrashOrder? = null
     private var pendingTarget: Pair<TrashPosition?, Int> = viewport to viewportOffset
     private val writes = Mutex()
 
@@ -94,6 +95,7 @@ internal class TrashViewModel internal constructor(
                     (stored?.trashSortDirection ?: TimelineDirection.NEWEST_FIRST)
                 if (next == storedOrder) return@collect
                 storedOrder = next
+                if (!writes.isLocked) requestedOrder = next
                 apply(next)
             }
         }
@@ -101,11 +103,14 @@ internal class TrashViewModel internal constructor(
 
     private val query get() = presentation.value.query
 
-    fun sort(field: TrashSortField, direction: TimelineDirection) {
-        if (order == field to direction) return
+    fun sort(field: TrashSortField?, direction: TimelineDirection) {
+        val requested = requestedOrder ?: return
+        val target = (field ?: requested.first) to direction
+        if (field == requested.first || target == requested) return
+        requestedOrder = target
         viewModelScope.launch {
             writes.withLock {
-                if (preferences.updateTrashSort(field, direction) is Either.Left) apply(field to direction)
+                if (preferences.updateTrashSort(target.first, target.second) is Either.Left) apply(target)
             }
         }
     }

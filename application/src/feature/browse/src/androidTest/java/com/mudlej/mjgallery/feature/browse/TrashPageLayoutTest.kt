@@ -89,6 +89,13 @@ class TrashPageLayoutTest {
         assertEquals(1L, shown.presentation.generation)
         assertEquals(1, shown.items.itemCount)
 
+        presentation.value = TrashPresentation(2, field = first.field)
+        compose.waitForIdle()
+        assertEquals(1L, shown.presentation.generation)
+        presentation.value = sorted
+        compose.waitForIdle()
+        assertEquals(1L, shown.presentation.generation)
+
         presentation.value = sorted.copy(snapshot = loaded, pages = flowOf(PagingData.from(listOf(item(2, today, null)))))
         compose.waitUntil(5_000) { shown.presentation.generation == 2L && shown.items.itemCount == 1 }
 

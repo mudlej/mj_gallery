@@ -137,10 +137,11 @@ fun FoldersRoute(
     }
     val selection = rememberMediaSelection(hiltViewModelFactory, visible, onSelectionChanged)
     val selectionState by selection.state.collectAsStateWithLifecycle()
+    val shownQuery = (presentation.state as? FoldersState.Content)?.identity?.query ?: query
     val preview = rememberSelectableMediaPreview(previewRenderer, selection,
         MediaSelectionScope.Folder(folder), onOpenMedia?.let { open ->
             { tile -> open(MediaViewingRequest(MediaCollection(MediaCollectionMembership.Folder(
-                FolderId(tile.key.volumeName, folder?.relativePath.orEmpty())), sort.direction, sort.field), tile)) }
+                FolderId(tile.key.volumeName, folder?.relativePath.orEmpty())), shownQuery.direction, shownQuery.field), tile)) }
         })
     val loadedPreferences by preferenceStore.state.collectAsStateWithLifecycle(
         PreferenceLoadState.Ready(initialPreferences),

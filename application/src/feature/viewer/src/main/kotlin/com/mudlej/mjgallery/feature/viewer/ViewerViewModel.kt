@@ -110,7 +110,6 @@ class ViewerViewModel internal constructor(
     private var unavailable = saved.get<Boolean>("viewer.unavailable") ?: false
     private var leftByChange: com.mudlej.mjgallery.domain.media.MediaKey? = null
     private var advanceAfterRemoval = saved.get<Boolean>("viewer.advanceAfterRemoval") ?: false
-    private var keepsUnfavorited = saved.get<Boolean>("viewer.keepsUnfavorited") ?: false
     private val retention = PinnedViewerRetention()
     private var anchors = emptyList<ViewerPage>()
     private var anchorsFirst = 0
@@ -163,7 +162,6 @@ class ViewerViewModel internal constructor(
         if (settled.key == leftByChange) return
         val page = state.pages.firstOrNull { it.media.key == settled.key }
         val source = page?.media ?: settled
-        keepUnfavorited(false)
         advanceAfterRemoval = false
         saved["viewer.advanceAfterRemoval"] = false
         unavailable = false
@@ -232,16 +230,6 @@ class ViewerViewModel internal constructor(
 
     fun hide(onHidden: () -> Unit = {}, guarded: com.mudlej.mjgallery.domain.media.MediaKey? = null) =
         changeHidden(ViewerMessage.HIDE_FAILED, onHidden, guarded) { hidden.hide(it) }
-
-    fun unfavoriting(key: com.mudlej.mjgallery.domain.media.MediaKey) {
-        val request = state.value.request ?: return
-        if (request.collection.membership == MediaCollectionMembership.Favorites && request.item.key == key) keepUnfavorited(true)
-    }
-
-    private fun keepUnfavorited(keep: Boolean) {
-        keepsUnfavorited = keep
-        saved["viewer.keepsUnfavorited"] = keep
-    }
 
     fun requestUnhide() {
         if (closed || state.value.request?.collection?.membership?.unhidesItems() != true) return
@@ -381,12 +369,11 @@ class ViewerViewModel internal constructor(
                             return@collect
                         }
                         if (leftByChange != null && (window.before + window.after).any { it.key == leftByChange }) leftByChange = null
-                        val kept = window.current == null && keepsUnfavorited
-                        if (kept) unavailable = false
-                        else if (window.current == null) unavailable = true
+                        val shown = window.current ?: window.left
+                        if (shown == null) unavailable = true
                         else if (request.collection.membership is MediaCollectionMembership.Pinned) unavailable = false
                         saved["viewer.unavailable"] = unavailable
-                        val current = if (unavailable || kept) request.item else checkNotNull(window.current)
+                        val current = if (unavailable) request.item else checkNotNull(shown)
                         val updated = request.copy(item = current)
                         val pages = window.before.map { ViewerPage(it) } +
                             ViewerPage(current, if (unavailable) ViewerPageAvailability.UNAVAILABLE else ViewerPageAvailability.AVAILABLE) +

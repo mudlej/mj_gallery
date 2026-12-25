@@ -181,12 +181,14 @@ internal class FavoriteRows(private val dao: FavoritesDao, private val revision:
     suspend fun atOrAfter(position: TimelinePosition, limit: Int) = dao.rows(sql.atOrAfter(position, limit)).map { it.sorted() }
     suspend fun before(position: TimelinePosition, limit: Int) = dao.rows(sql.before(position, limit)).map { it.sorted() }
     suspend fun exact(key: MediaKey): SortedRow? = dao.row(sql.exact(key))?.sorted()
+    suspend fun visible(key: MediaKey): SortedRow? = dao.row(sql.visible(key))?.sorted()
     suspend fun exactIds(volumeName: String, kind: MediaKind, ids: List<Long>): List<SortedRow> =
         dao.rows(sql.exactIds(volumeName, kind, ids)).map { it.sorted() }
 
     suspend fun window(anchor: TimelinePosition): ViewerWindow {
         val row = exact(anchor.key)
-        val position = row?.position ?: anchor
+        val left = if (row == null) visible(anchor.key) else null
+        val position = (row ?: left)?.position ?: anchor
         return ViewerWindow(
             before = before(position, FAVORITE_VIEWER_SIDE).asReversed().map(SortedRow::media),
             current = row?.media,
@@ -194,6 +196,7 @@ internal class FavoriteRows(private val dao: FavoritesDao, private val revision:
             ordinal = ordinal(position),
             count = count(),
             revision = revision,
+            left = left?.media,
         )
     }
 }

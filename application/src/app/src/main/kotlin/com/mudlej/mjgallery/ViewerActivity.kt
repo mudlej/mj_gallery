@@ -213,12 +213,8 @@ class ViewerActivity : AppCompatActivity() {
                 val toggleFavorite = remember(favoriteTarget, favoriteState) {
                     val key = favoriteTarget
                     val current = favoriteState?.takeIf { it.first == key }?.second
-                    val viewer = model
                     if (key == null) null
-                    else { {
-                        if (current == true) viewer.unfavoriting(key)
-                        if (current != null) favoriteModel.set(listOf(key), !current)
-                    } }
+                    else { { if (current != null) favoriteModel.set(listOf(key), !current) } }
                 }
                 val favoritesToOpen by favoriteModel.favoritesToOpen.collectAsState()
                 LaunchedEffect(favoritesToOpen) {

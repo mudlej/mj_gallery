@@ -39,9 +39,11 @@ class MediaSortMenuTest {
         compose.setContent {
             MjGalleryTheme {
                 MediaSortMenu(MediaSortControl(field, direction, MediaSortSurface.ALBUM_CONTENT.fields()) { f, d ->
-                    chosen += f to d
-                    field = f
-                    direction = d
+                    if (f != field) {
+                        field = f ?: field
+                        direction = d
+                        chosen += field to d
+                    }
                 })
             }
         }

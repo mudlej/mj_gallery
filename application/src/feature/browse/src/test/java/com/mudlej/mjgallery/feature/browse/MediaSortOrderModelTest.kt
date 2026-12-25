@@ -58,6 +58,24 @@ class MediaSortOrderModelTest {
     }
 
     @Test
+    fun `an order chosen before the field is stored keeps the new field`() {
+        val store = FakeStore()
+        val model = MediaSortOrderModel(MediaSortSurface.ALBUM_CONTENT, store, AppPreferences())
+
+        model.select(MediaSortField.NAME, TimelineDirection.NEWEST_FIRST)
+        model.select(null, TimelineDirection.OLDEST_FIRST)
+        model.select(MediaSortField.NAME, TimelineDirection.NEWEST_FIRST)
+        model.select(MediaSortField.DATE_TAKEN, TimelineDirection.NEWEST_FIRST)
+
+        assertEquals(listOf(
+            MediaSortField.NAME to TimelineDirection.NEWEST_FIRST,
+            MediaSortField.NAME to TimelineDirection.OLDEST_FIRST,
+            MediaSortField.DATE_TAKEN to TimelineDirection.NEWEST_FIRST,
+        ), store.writes)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
     fun `a failed write reports a failure and keeps the shown order`() {
         val store = FakeStore(failing = true)
         val model = MediaSortOrderModel(MediaSortSurface.TIMELINE, store,

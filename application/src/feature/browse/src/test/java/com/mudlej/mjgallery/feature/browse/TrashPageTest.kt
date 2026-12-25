@@ -33,6 +33,7 @@ import com.mudlej.mjgallery.preferences.PreferenceUpdateFailure
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,6 +103,20 @@ class TrashPageTest {
 
         model.sort(TrashSortField.NAME, TimelineDirection.NEWEST_FIRST)
         assertEquals(1, store.writes.size)
+        model.viewModelScope.cancel()
+    }
+
+    @Test fun `an order chosen before the field is stored keeps the new field`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val store = TrashStore(gate = gate)
+        val model = model(Reader(listOf(item(1))), store)
+        model.sort(TrashSortField.NAME, TimelineDirection.NEWEST_FIRST)
+        model.sort(null, TimelineDirection.OLDEST_FIRST)
+        assertEquals(TrashSortField.DATE_DELETED, model.presentation.value.field)
+        gate.complete(Unit)
+        assertEquals(listOf(TrashSortField.NAME to TimelineDirection.NEWEST_FIRST, TrashSortField.NAME to TimelineDirection.OLDEST_FIRST),
+            store.writes)
+        assertEquals(TrashSortField.NAME to TimelineDirection.OLDEST_FIRST, model.presentation.value.let { it.field to it.direction })
         model.viewModelScope.cancel()
     }
 
@@ -186,12 +201,14 @@ class TrashPageTest {
         field: TrashSortField = TrashSortField.DATE_DELETED,
         direction: TimelineDirection = TimelineDirection.NEWEST_FIRST,
         private val failing: Boolean = false,
+        private val gate: CompletableDeferred<Unit>? = null,
         private val base: ConfirmStore = ConfirmStore(),
     ) : PreferenceStore by base {
         override val state = MutableStateFlow<PreferenceLoadState>(
             PreferenceLoadState.Ready(AppPreferences(trashSortField = field, trashSortDirection = direction)))
         val writes = mutableListOf<Pair<TrashSortField, TimelineDirection>>()
         override suspend fun updateTrashSort(field: TrashSortField, direction: TimelineDirection): Either<PreferenceUpdateFailure, Unit> {
+            gate?.await()
             writes += field to direction
             if (failing) return PreferenceUpdateFailure(PreferenceFailureCode.WRITE_REJECTED,
                 requireNotNull(com.mudlej.mjgallery.domain.diagnostics.DiagnosticId.create("trash-test").getOrNull())).left()

@@ -27,8 +27,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -45,6 +45,7 @@ class ViewerFavoriteRemovalTest {
     private val older = tile(2, 1_000)
     private val favorites = MediaCollectionMembership.Favorites
     private val rows = MutableStateFlow(listOf(newer, older))
+    private val library = MutableStateFlow(listOf(newer, older))
 
     @BeforeEach fun mainDispatcher() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
     @AfterEach fun resetDispatcher() { Dispatchers.resetMain() }
@@ -54,7 +55,6 @@ class ViewerFavoriteRemovalTest {
         val model = model()
         model.open(request(favorites, newer))
 
-        model.unfavoriting(newer.key)
         rows.value = listOf(older)
 
         val kept = model.state.value
@@ -76,7 +76,6 @@ class ViewerFavoriteRemovalTest {
         val model = model()
         model.open(request(favorites, newer))
 
-        model.unfavoriting(newer.key)
         rows.value = emptyList()
 
         assertFalse(model.state.value.exitRequested)
@@ -89,26 +88,24 @@ class ViewerFavoriteRemovalTest {
     }
 
     @Test
-    fun `an unfavorited photo survives recreation and a photo removed elsewhere is unavailable`() {
-        val saved = SavedStateHandle()
-        val first = model(saved)
-        first.open(request(favorites, newer))
-        first.unfavoriting(newer.key)
-        first.close()
+    fun `a photo that left the library is unavailable, before or after it was unfavorited`() {
+        val model = model()
+        model.open(request(favorites, newer))
         rows.value = listOf(older)
+        assertEquals(ViewerPageAvailability.AVAILABLE, model.state.value.pages.first().availability)
 
-        val restored = model(saved)
-        restored.open(request(favorites, newer))
-        assertEquals(ViewerPageAvailability.AVAILABLE, restored.state.value.pages.first().availability)
-        restored.close()
+        library.value = listOf(older)
+        assertEquals(ViewerPageAvailability.UNAVAILABLE, model.state.value.pages.first().availability)
+        model.close()
 
+        rows.value = listOf(newer, older)
         val other = model()
         other.open(request(favorites, newer))
         assertEquals(ViewerPageAvailability.UNAVAILABLE, other.state.value.pages.first().availability)
         other.close()
     }
 
-    private fun model(saved: SavedStateHandle = SavedStateHandle()) = ViewerViewModel(saved, Reader(), NoHidden,
+    private fun model() = ViewerViewModel(SavedStateHandle(), Reader(), NoHidden,
         { error("No video in this test") }, { error("No animation in this test") }, Previews, { null })
 
     private fun request(membership: MediaCollectionMembership, item: MediaTile) =
@@ -123,10 +120,13 @@ class ViewerFavoriteRemovalTest {
         override fun observe(collection: MediaCollection, anchor: TimelinePosition):
             Flow<Either<TimelineReaderFailure, ViewerWindow>> {
             check(collection.membership == favorites)
-            return rows.map { media ->
+            return combine(rows, library) { favorites, visible ->
+                val media = favorites.filter { it in visible }
+                val current = media.firstOrNull { it.key == anchor.key }
                 val before = media.filter { it.timelineInstant > anchor.timelineInstant }
-                ViewerWindow(before, media.firstOrNull { it.key == anchor.key },
-                    media.filter { it.timelineInstant < anchor.timelineInstant }, before.size, media.size, 1).right()
+                ViewerWindow(before, current,
+                    media.filter { it.timelineInstant < anchor.timelineInstant }, before.size, media.size, 1,
+                    left = visible.firstOrNull { it.key == anchor.key && current == null }).right()
             }
         }
     }
