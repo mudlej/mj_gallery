@@ -18,7 +18,7 @@ record-toolchain:
 setup:
     @just --justfile "{{ application_justfile }}" setup
 
-# Build debug [scope], or the complete unsigned universal release app; release all also builds one APK per ABI and the Play bundle. Mode is required.
+# Build debug [scope], dev (the release build as its own app, MJ Gallery (Dev)), or the complete unsigned universal release app; release all also builds one APK per ABI and the Play bundle. Mode is required.
 [positional-arguments]
 build mode *args:
     @just --justfile "{{ application_justfile }}" build "$@"

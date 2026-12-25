@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="design_build_mark" translatable="false" />
     <string name="design_nav_timeline">Timeline</string>
     <string name="design_nav_albums">Albums</string>
     <string name="design_nav_folders">Folders</string>

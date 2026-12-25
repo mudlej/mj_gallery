@@ -6,7 +6,7 @@ root := justfile_directory()
 gradlew := root + "/gradlew"
 
 # Lifecycle tasks whose resolved inputs cover the Stage 0 workstation and connected gates.
-dependency_input_tasks := ":app:assembleDebug :app:assembleDebugAndroidTest :app:assembleBenchmark :app:assembleRelease :benchmark:assembleBenchmark :preferences:assembleDebugAndroidTest :diagnostics:assembleDebugAndroidTest :library:assembleDebugAndroidTest :media:assembleDebugAndroidTest :feature:browse:assembleDebugAndroidTest :feature:settings:assembleDebugAndroidTest :app:testDebugUnitTest :domain:testDebugUnitTest :preferences:testDebugUnitTest :diagnostics:testDebugUnitTest :library:testDebugUnitTest :media:testDebugUnitTest :design:testDebugUnitTest :feature:browse:testDebugUnitTest :feature:viewer:testDebugUnitTest :feature:memories:testDebugUnitTest :feature:editor:testDebugUnitTest :feature:settings:testDebugUnitTest :app:lintDebug :domain:lintDebug :preferences:lintDebug :diagnostics:lintDebug :library:lintDebug :media:lintDebug :design:lintDebug :feature:browse:lintDebug :feature:viewer:lintDebug :feature:memories:lintDebug :feature:editor:lintDebug :feature:settings:lintDebug"
+dependency_input_tasks := ":app:assembleDebug :app:assembleDebugAndroidTest :app:assembleBenchmark :app:assembleDev :app:assembleRelease :benchmark:assembleBenchmark :preferences:assembleDebugAndroidTest :diagnostics:assembleDebugAndroidTest :library:assembleDebugAndroidTest :media:assembleDebugAndroidTest :feature:browse:assembleDebugAndroidTest :feature:settings:assembleDebugAndroidTest :app:testDebugUnitTest :domain:testDebugUnitTest :preferences:testDebugUnitTest :diagnostics:testDebugUnitTest :library:testDebugUnitTest :media:testDebugUnitTest :design:testDebugUnitTest :feature:browse:testDebugUnitTest :feature:viewer:testDebugUnitTest :feature:memories:testDebugUnitTest :feature:editor:testDebugUnitTest :feature:settings:testDebugUnitTest :app:lintDebug :domain:lintDebug :preferences:lintDebug :diagnostics:lintDebug :library:lintDebug :media:lintDebug :design:lintDebug :feature:browse:lintDebug :feature:viewer:lintDebug :feature:memories:lintDebug :feature:editor:lintDebug :feature:settings:lintDebug"
 
 default:
     @just --list
@@ -25,7 +25,7 @@ setup: environment
     @"{{ gradlew }}" -p "{{ root }}" help --stacktrace
     @python3 "{{ root }}/scripts/check-supply-chain-policy.py" --bootstrap
 
-# Build debug [scope], or the complete unsigned universal release app; release all also builds one APK per ABI and the Play bundle. Mode is required.
+# Build debug [scope], dev (the release build as its own app, MJ Gallery (Dev)), or the complete unsigned universal release app; release all also builds one APK per ABI and the Play bundle. Mode is required.
 [positional-arguments]
 build mode *args:
     @bash "{{ root }}/../harness/scripts/run-gradle-command.sh" build "$@"

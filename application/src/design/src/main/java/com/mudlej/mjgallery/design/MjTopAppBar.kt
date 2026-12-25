@@ -1,5 +1,7 @@
 package com.mudlej.mjgallery.design
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
@@ -31,6 +33,7 @@ import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -39,11 +42,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,27 +94,29 @@ fun MjTopAppBar(
     var compact by remember(title, compactTitle) { mutableStateOf(false) }
     TopAppBar(
         title = {
-            Text(
-                text = if (compact && compactTitle != null) compactTitle else title,
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier
-                    .testTag(MJ_TOP_APP_BAR_TITLE_TAG)
-                    .then(
-                        if (collapsed == null) Modifier else Modifier.graphicsLayer {
-                            val shown = ((collapsed() - 0.55f) / 0.45f).coerceIn(0f, 1f)
-                            alpha = shown
-                            translationY = (1f - shown) * 10.dp.toPx()
-                        },
-                    )
-                    .then(
-                        if (titleContentDescription == null) Modifier else Modifier.semantics {
-                            contentDescription = titleContentDescription
-                        },
-                    ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                onTextLayout = { if (compactTitle != null && !compact && it.hasVisualOverflow) compact = true },
-            )
+            MjBuildMarked(shown = compactTitle == null) {
+                Text(
+                    text = if (compact && compactTitle != null) compactTitle else title,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier
+                        .testTag(MJ_TOP_APP_BAR_TITLE_TAG)
+                        .then(
+                            if (collapsed == null) Modifier else Modifier.graphicsLayer {
+                                val shown = ((collapsed() - 0.55f) / 0.45f).coerceIn(0f, 1f)
+                                alpha = shown
+                                translationY = (1f - shown) * 10.dp.toPx()
+                            },
+                        )
+                        .then(
+                            if (titleContentDescription == null) Modifier else Modifier.semantics {
+                                contentDescription = titleContentDescription
+                            },
+                        ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (compactTitle != null && !compact && it.hasVisualOverflow) compact = true },
+                )
+            }
         },
         modifier = modifier,
         navigationIcon = { navigation?.invoke() },
@@ -120,6 +127,27 @@ fun MjTopAppBar(
         ),
         windowInsets = WindowInsets(0, 0, 0, 0),
     )
+}
+
+@Composable
+private fun MjBuildMarked(shown: Boolean, title: @Composable () -> Unit) {
+    val mark = stringResource(R.string.design_build_mark)
+    if (!shown || mark.isEmpty()) return title()
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        ) {
+            Text(
+                text = mark,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                maxLines = 1,
+            )
+        }
+        title()
+    }
 }
 
 @Composable

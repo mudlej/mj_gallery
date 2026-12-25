@@ -13,6 +13,11 @@ val debugVersionCode = providers.gradleProperty("mjDebugVersionCode")
     }
     .orElse(1)
 
+val devBuild = providers.gradleProperty("mjDevBuild").orNull?.let { raw ->
+    raw.toIntOrNull()?.takeIf { it > 0 }
+        ?: throw GradleException("mjDevBuild must be a positive Int")
+}
+
 val releaseAbis = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
 val onlyAbi = providers.gradleProperty("mjAbi").orNull?.also { abi ->
     require(abi in releaseAbis) { "mjAbi must be one of $releaseAbis" }
@@ -113,6 +118,13 @@ android {
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
         }
+        create("dev") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev" + devBuild?.let { ".$it" }.orEmpty()
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 }
 
@@ -138,6 +150,11 @@ androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.outputs.forEach { output ->
             output.versionCode.set(debugVersionCode)
+        }
+    }
+    onVariants(selector().withBuildType("dev")) { variant ->
+        variant.outputs.forEach { output ->
+            output.versionCode.set(devBuild ?: 1)
         }
     }
     onVariants(selector().withBuildType("release")) { variant ->

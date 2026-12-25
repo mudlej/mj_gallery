@@ -6,6 +6,10 @@ on:
       ref:
         type: string
         default: ""
+      dev-build:
+        description: Number of the dev build to make too, empty for none
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -95,6 +99,18 @@ jobs:
           name: unsigned-apks
           path: work/dist/
           retention-days: 14
+          if-no-files-found: error
+      - name: Dev APK
+        if: inputs.dev-build != ''
+        env:
+          ORG_GRADLE_PROJECT_mjDevBuild: ${{ inputs.dev-build }}
+        run: just build dev
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.dev-build != ''
+        with:
+          name: dev-apk
+          path: application/src/app/build/outputs/apk/dev/app-dev.apk
+          retention-days: 3
           if-no-files-found: error
       - name: F-Droid's one-ABI build matches the ABI APK
         if: inputs.ref != ''

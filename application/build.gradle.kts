@@ -8,6 +8,7 @@ private val ARCHITECTURE_LIFECYCLE_TASK_NAMES = setOf(
     "assembleDebug",
     "assembleDebugAndroidTest",
     "assembleBenchmark",
+    "assembleDev",
     "assembleRelease",
     "assembleReleaseAndroidTest",
     "connectedDebugAndroidTest",
