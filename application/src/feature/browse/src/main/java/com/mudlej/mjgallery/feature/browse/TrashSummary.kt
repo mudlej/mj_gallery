@@ -156,7 +156,7 @@ private fun TrashSortField.directionLabels(): Pair<Int, Int> = when (this) {
 }
 
 @Composable
-internal fun TrashSortMenu(field: TrashSortField, direction: TimelineDirection, onSort: (TrashSortField, TimelineDirection) -> Unit) {
+internal fun TrashSortMenu(field: TrashSortField, direction: TimelineDirection, onSort: (TrashSortField?, TimelineDirection) -> Unit) {
     val (first, second) = field.directionLabels()
     val (firstIcon, secondIcon) = orderIcons(ascendingFirst = field == TrashSortField.NAME || field == TrashSortField.EXPIRING)
     MjChoiceMenu(
@@ -165,15 +165,15 @@ internal fun TrashSortMenu(field: TrashSortField, direction: TimelineDirection, 
         groups = listOf(
             MjChoiceGroup(stringResource(R.string.browse_sort_by), TrashSortField.entries.map { option ->
                 MjChoice(stringResource(option.label()), option == field, option.icon()) {
-                    if (option != field) onSort(option, TimelineDirection.NEWEST_FIRST)
+                    onSort(option, TimelineDirection.NEWEST_FIRST)
                 }
             }),
             MjChoiceGroup(stringResource(R.string.browse_sort_order), listOf(
                 MjChoice(stringResource(first), direction == TimelineDirection.NEWEST_FIRST, firstIcon) {
-                    onSort(field, TimelineDirection.NEWEST_FIRST)
+                    onSort(null, TimelineDirection.NEWEST_FIRST)
                 },
                 MjChoice(stringResource(second), direction == TimelineDirection.OLDEST_FIRST, secondIcon) {
-                    onSort(field, TimelineDirection.OLDEST_FIRST)
+                    onSort(null, TimelineDirection.OLDEST_FIRST)
                 },
             )),
         ),

@@ -231,23 +231,6 @@ class ViewerViewModel internal constructor(
     fun hide(onHidden: () -> Unit = {}, guarded: com.mudlej.mjgallery.domain.media.MediaKey? = null) =
         changeHidden(ViewerMessage.HIDE_FAILED, onHidden, guarded) { hidden.hide(it) }
 
-    fun favoriteRemoved(key: com.mudlej.mjgallery.domain.media.MediaKey) {
-        val current = state.value
-        val request = current.request ?: return
-        if (closed || current.exitRequested || request.collection.membership != MediaCollectionMembership.Favorites ||
-            request.item.key != key) return
-        val index = current.pages.indexOfFirst { it.media.key == key }
-        val next = current.pages.getOrNull(index + 1)?.media ?: current.pages.getOrNull(index - 1)?.media
-        retention.forget(key)
-        if (next == null) {
-            playback.select(null)
-            mutableState.value = current.copy(exitRequested = true)
-            return
-        }
-        leftByChange = key
-        select(next)
-    }
-
     fun requestUnhide() {
         if (closed || state.value.request?.collection?.membership?.unhidesItems() != true) return
         confirmUnhide(true)
@@ -386,10 +369,11 @@ class ViewerViewModel internal constructor(
                             return@collect
                         }
                         if (leftByChange != null && (window.before + window.after).any { it.key == leftByChange }) leftByChange = null
-                        if (window.current == null) unavailable = true
+                        val shown = window.current ?: window.left
+                        if (shown == null) unavailable = true
                         else if (request.collection.membership is MediaCollectionMembership.Pinned) unavailable = false
                         saved["viewer.unavailable"] = unavailable
-                        val current = if (unavailable) request.item else checkNotNull(window.current)
+                        val current = if (unavailable) request.item else checkNotNull(shown)
                         val updated = request.copy(item = current)
                         val pages = window.before.map { ViewerPage(it) } +
                             ViewerPage(current, if (unavailable) ViewerPageAvailability.UNAVAILABLE else ViewerPageAvailability.AVAILABLE) +

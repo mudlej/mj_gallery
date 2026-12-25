@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.mudlej.mjgallery.design.MjGalleryTheme
@@ -31,16 +32,18 @@ class MediaSortMenuTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun menuMarksTheShownOrderAndAChoiceClosesItAndReportsTheNewOrder() {
+    fun menuMarksTheShownOrderAndStaysOpenWhileOrdersAreChosen() {
         val chosen = mutableListOf<Pair<MediaSortField, TimelineDirection>>()
         var field by mutableStateOf(MediaSortField.DATE_TAKEN)
         var direction by mutableStateOf(TimelineDirection.NEWEST_FIRST)
         compose.setContent {
             MjGalleryTheme {
                 MediaSortMenu(MediaSortControl(field, direction, MediaSortSurface.ALBUM_CONTENT.fields()) { f, d ->
-                    chosen += f to d
-                    field = f
-                    direction = d
+                    if (f != field) {
+                        field = f ?: field
+                        direction = d
+                        chosen += field to d
+                    }
                 })
             }
         }
@@ -53,24 +56,20 @@ class MediaSortMenuTest {
         listOf("Date added", "Name", "Size").forEach { compose.onNodeWithText(it).assertIsNotSelected() }
         compose.onNodeWithText("Newest first").assertIsSelected()
         compose.onNodeWithText("Oldest first").assertIsNotSelected().performClick()
-        compose.onNodeWithText("Oldest first").assertDoesNotExist()
-
-        compose.onNodeWithContentDescription("Sort").performClick()
+        compose.onNodeWithText("Oldest first").assertIsSelected()
         compose.onNodeWithText("Name").performClick()
-        compose.onNodeWithContentDescription("Sort").performClick()
         compose.onNodeWithText("Name").assertIsSelected()
         compose.onNodeWithText("A to Z").assertIsSelected()
         compose.onNodeWithText("Z to A").assertIsNotSelected().performClick()
-
-        compose.onNodeWithContentDescription("Sort").performClick()
         compose.onNodeWithText("Size").performClick()
-        compose.onNodeWithContentDescription("Sort").performClick()
         compose.onNodeWithText("Largest first").assertIsSelected()
         compose.onNodeWithText("Smallest first").assertIsNotSelected()
         compose.onNodeWithText("Date added").performClick()
-        compose.onNodeWithContentDescription("Sort").performClick()
         compose.onNodeWithText("Newest first").assertIsSelected()
         compose.onNodeWithText("Date added").assertIsSelected().performClick()
+
+        Espresso.pressBack()
+        compose.onNodeWithText("Date added").assertDoesNotExist()
 
         assertEquals(listOf(
             MediaSortField.DATE_TAKEN to TimelineDirection.OLDEST_FIRST,
@@ -103,7 +102,6 @@ class MediaSortMenuTest {
         compose.onNodeWithText("تاريخ الإضافة").assertIsNotSelected().performClick()
 
         field = MediaSortField.DATE_TAKEN
-        compose.onNodeWithContentDescription("ترتيب").performClick()
         compose.onNodeWithText("تاريخ الالتقاط").assertIsSelected()
         compose.onNodeWithText("تاريخ الإضافة").assertIsNotSelected()
         compose.onNodeWithText("الاسم").assertDoesNotExist()

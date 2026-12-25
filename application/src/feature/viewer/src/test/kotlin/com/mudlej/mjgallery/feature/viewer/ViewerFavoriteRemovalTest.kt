@@ -26,7 +26,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -43,56 +44,68 @@ class ViewerFavoriteRemovalTest {
     private val newer = tile(1, 2_000)
     private val older = tile(2, 1_000)
     private val favorites = MediaCollectionMembership.Favorites
+    private val rows = MutableStateFlow(listOf(newer, older))
+    private val library = MutableStateFlow(listOf(newer, older))
 
     @BeforeEach fun mainDispatcher() { Dispatchers.setMain(UnconfinedTestDispatcher()) }
     @AfterEach fun resetDispatcher() { Dispatchers.resetMain() }
 
     @Test
-    fun `removing the shown favorite moves to the next one`() {
-        val model = model(favorites)
+    fun `an unfavorited photo stays until the user swipes away`() {
+        val model = model()
         model.open(request(favorites, newer))
 
-        model.favoriteRemoved(newer.key)
+        rows.value = listOf(older)
 
-        assertEquals(older.key, model.state.value.request?.item?.key)
+        val kept = model.state.value
+        assertEquals(newer.key, kept.request?.item?.key)
+        assertEquals(listOf(newer.key, older.key), kept.pages.map { it.media.key })
+        assertTrue(kept.pages.all { it.availability == ViewerPageAvailability.AVAILABLE })
+        assertEquals(2, kept.count)
+
+        model.select(older)
+
+        assertEquals(listOf(older.key), model.state.value.pages.map { it.media.key })
+        assertEquals(1, model.state.value.count)
+        model.close()
+    }
+
+    @Test
+    fun `the last favorite stays open and can be favorited again`() {
+        rows.value = listOf(newer)
+        val model = model()
+        model.open(request(favorites, newer))
+
+        rows.value = emptyList()
+
         assertFalse(model.state.value.exitRequested)
+        assertEquals(listOf(ViewerPage(newer)), model.state.value.pages)
+
+        rows.value = listOf(newer)
+        assertEquals(listOf(ViewerPage(newer)), model.state.value.pages)
+        assertEquals(1, model.state.value.count)
         model.close()
     }
 
     @Test
-    fun `removing the last favorite closes the viewer`() {
-        val model = model(favorites, window = { anchor -> if (anchor == newer.key) ViewerWindow(emptyList(), newer, emptyList(), 0, 1, 1) else null })
+    fun `a photo that left the library is unavailable, before or after it was unfavorited`() {
+        val model = model()
         model.open(request(favorites, newer))
+        rows.value = listOf(older)
+        assertEquals(ViewerPageAvailability.AVAILABLE, model.state.value.pages.first().availability)
 
-        model.favoriteRemoved(newer.key)
-
-        assertTrue(model.state.value.exitRequested)
+        library.value = listOf(older)
+        assertEquals(ViewerPageAvailability.UNAVAILABLE, model.state.value.pages.first().availability)
         model.close()
-    }
 
-    @Test
-    fun `a favorite removed outside Favorites or for another item keeps the viewer where it is`() {
-        val timeline = model(MediaCollectionMembership.Timeline)
-        timeline.open(request(MediaCollectionMembership.Timeline, newer))
-        timeline.favoriteRemoved(newer.key)
-        assertEquals(newer.key, timeline.state.value.request?.item?.key)
-        assertFalse(timeline.state.value.exitRequested)
-        timeline.close()
-
-        val other = model(favorites)
+        rows.value = listOf(newer, older)
+        val other = model()
         other.open(request(favorites, newer))
-        other.favoriteRemoved(older.key)
-        assertEquals(newer.key, other.state.value.request?.item?.key)
-        assertFalse(other.state.value.exitRequested)
+        assertEquals(ViewerPageAvailability.UNAVAILABLE, other.state.value.pages.first().availability)
         other.close()
     }
 
-    private fun model(
-        membership: MediaCollectionMembership,
-        window: (MediaKey) -> ViewerWindow? = { anchor ->
-            if (anchor == newer.key) ViewerWindow(emptyList(), newer, listOf(older), 0, 2, 1) else null
-        },
-    ) = ViewerViewModel(SavedStateHandle(), Reader(membership, window), NoHidden,
+    private fun model() = ViewerViewModel(SavedStateHandle(), Reader(), NoHidden,
         { error("No video in this test") }, { error("No animation in this test") }, Previews, { null })
 
     private fun request(membership: MediaCollectionMembership, item: MediaTile) =
@@ -103,14 +116,18 @@ class ViewerFavoriteRemovalTest {
         "$id.jpg", "image/jpeg", 20, 30, 0, instant, instant, 1, 100,
     )
 
-    private class Reader(
-        private val membership: MediaCollectionMembership,
-        private val window: (MediaKey) -> ViewerWindow?,
-    ) : ViewerReader {
+    private inner class Reader : ViewerReader {
         override fun observe(collection: MediaCollection, anchor: TimelinePosition):
             Flow<Either<TimelineReaderFailure, ViewerWindow>> {
-            check(collection.membership == membership)
-            return window(anchor.key)?.let { flowOf(it.right()) } ?: flow { awaitCancellation() }
+            check(collection.membership == favorites)
+            return combine(rows, library) { favorites, visible ->
+                val media = favorites.filter { it in visible }
+                val current = media.firstOrNull { it.key == anchor.key }
+                val before = media.filter { it.timelineInstant > anchor.timelineInstant }
+                ViewerWindow(before, current,
+                    media.filter { it.timelineInstant < anchor.timelineInstant }, before.size, media.size, 1,
+                    left = visible.firstOrNull { it.key == anchor.key && current == null }).right()
+            }
         }
     }
 

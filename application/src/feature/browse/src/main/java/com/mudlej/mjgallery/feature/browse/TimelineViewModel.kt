@@ -147,9 +147,9 @@ internal class TimelineViewModel private constructor(
                     returnPlacement.pending?.let { target = TimelineTarget.Media(it.position.key, it.position) }
                     val retaining = previous != null && previous.visibility != null &&
                         previous.visibility == library.visibility && previous.scope == library.scope &&
-                        previous.generationIdentity.query == capturedQuery
+                        previous.generationIdentity.query.sameExceptSort(capturedQuery)
                     mutablePresentation.value = if (retaining) presentation.value.copy(state = requireNotNull(previous).copy(
-                        refreshing = true, contentOutdated = true, navigationIndex = null,
+                        refreshing = previous.refreshing || previous.generationIdentity.query == capturedQuery, contentOutdated = true, navigationIndex = null,
                         navigationRequest = null, settledPlacement = null, navigationUnavailable = false,
                     )) else EMPTY_TIMELINE_PRESENTATION.copy(state = TimelineScreenState.Opening)
                     preparation = launch {
@@ -328,7 +328,7 @@ internal class TimelineViewModel private constructor(
             if (generation == null || resolved == null || !generation.matchesOpening(library, capturedQuery, membership, navigation)) {
                 returnPlacement.fallback()
                 val current = presentation.value.state as? TimelineScreenState.Content
-                if (current != null && opened.leftOrNull() !in setOf(TimelineReaderFailure.NOT_READY, TimelineReaderFailure.DATABASE_UNAVAILABLE)) updateContent { it.copy(
+                if (current?.generationIdentity?.query == capturedQuery && opened.leftOrNull() !in setOf(TimelineReaderFailure.NOT_READY, TimelineReaderFailure.DATABASE_UNAVAILABLE)) updateContent { it.copy(
                     navigationRequest = navigation?.copy(status = TimelineNavigationStatus.FAILED),
                     settledPlacement = null, navigationFailed = true, refreshing = false,
                 ) }

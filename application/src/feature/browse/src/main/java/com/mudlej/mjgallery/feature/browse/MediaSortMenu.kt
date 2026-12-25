@@ -48,7 +48,7 @@ data class MediaSortControl(
     val field: MediaSortField,
     val direction: TimelineDirection,
     val fields: List<MediaSortField> = listOf(MediaSortField.DATE_TAKEN),
-    val onChanged: (MediaSortField, TimelineDirection) -> Unit,
+    val onChanged: (MediaSortField?, TimelineDirection) -> Unit,
 )
 
 @Composable
@@ -61,15 +61,15 @@ internal fun MediaSortMenu(control: MediaSortControl, modifier: Modifier = Modif
         groups = listOf(
             MjChoiceGroup(stringResource(R.string.browse_sort_by), control.fields.map { field ->
                 MjChoice(stringResource(field.label()), control.field == field, field.icon()) {
-                    if (field != control.field) control.onChanged(field, TimelineDirection.NEWEST_FIRST)
+                    control.onChanged(field, TimelineDirection.NEWEST_FIRST)
                 }
             }),
             MjChoiceGroup(stringResource(R.string.browse_sort_order), listOf(
                 MjChoice(stringResource(first), control.direction == TimelineDirection.NEWEST_FIRST, firstIcon) {
-                    control.onChanged(control.field, TimelineDirection.NEWEST_FIRST)
+                    control.onChanged(null, TimelineDirection.NEWEST_FIRST)
                 },
                 MjChoice(stringResource(second), control.direction == TimelineDirection.OLDEST_FIRST, secondIcon) {
-                    control.onChanged(control.field, TimelineDirection.OLDEST_FIRST)
+                    control.onChanged(null, TimelineDirection.OLDEST_FIRST)
                 },
             )),
         ),
@@ -116,19 +116,30 @@ internal class MediaSortOrderModel(
     private val failures = Channel<Unit>(Channel.CONFLATED)
     val writeFailed: Flow<Unit> = failures.receiveAsFlow()
     private val writes = Mutex()
+    private var requested = mutableOrder.value
 
     init {
         viewModelScope.launch {
             store.state.collect { loaded ->
-                (loaded as? PreferenceLoadState.Ready)?.preferences?.let { mutableOrder.value = it.sortField(surface) to it.sortDirection(surface) }
+                (loaded as? PreferenceLoadState.Ready)?.preferences?.let {
+                    mutableOrder.value = it.sortField(surface) to it.sortDirection(surface)
+                    if (!writes.isLocked) requested = mutableOrder.value
+                }
             }
         }
     }
 
-    fun select(field: MediaSortField, direction: TimelineDirection) {
-        if (field to direction == order.value) return
+    fun select(field: MediaSortField?, direction: TimelineDirection) {
+        val target = (field ?: requested.first) to direction
+        if (field == requested.first || target == requested) return
+        requested = target
         viewModelScope.launch {
-            writes.withLock { if (store.updateSort(surface, field, direction) is Either.Left) failures.trySend(Unit) }
+            writes.withLock {
+                if (store.updateSort(surface, target.first, target.second) is Either.Left) {
+                    failures.trySend(Unit)
+                    if (requested === target) requested = order.value
+                }
+            }
         }
     }
 }

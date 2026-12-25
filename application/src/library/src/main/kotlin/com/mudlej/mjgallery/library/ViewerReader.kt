@@ -28,6 +28,7 @@ data class ViewerWindow(
     val count: Int,
     val revision: Long,
     val anchorMember: Boolean = true,
+    val left: MediaTile? = null,
 )
 
 interface ViewerReader {

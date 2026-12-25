@@ -134,7 +134,7 @@ class FavoritesTest {
     }
 
     @Test fun theViewerAndTheSelectionReadTheSameFavorites(): Unit = runBlocking {
-        fixture.publish(rows)
+        fixture.publish(rows + inactive)
         val expected = expected()
         val anchor = position(expected[expected.size / 2].mediaStoreId)
         val reader = RoomViewerReader(database)
@@ -147,9 +147,14 @@ class FavoritesTest {
         favorites.applied(listOf(anchor.key), false)
         val after = reader.observe(collection, anchor).first().getOrNull()!!
         assertNull(after.current)
+        assertEquals(anchor.key, after.left?.key)
         assertEquals(expected.size - 1, after.count)
         assertFalse(anchor.key in RoomMediaSelectionReader(database).observe(MediaSelectionScope.Favorites, all).first()
             .getOrNull()!!.map { it.key })
+
+        RoomHiddenMedia(database) {}.hide(listOf(anchor.key))
+        assertNull(reader.observe(collection, anchor).first().getOrNull()!!.left)
+        for (row in inactive) assertNull(reader.observe(collection, position(row.mediaStoreId)).first().getOrNull()!!.left)
     }
 
     private suspend fun assertEveryRead(state: String) {

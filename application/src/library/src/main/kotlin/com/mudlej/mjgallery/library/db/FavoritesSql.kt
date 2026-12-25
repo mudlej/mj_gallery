@@ -52,6 +52,10 @@ internal class FavoritesSql(private val revision: Long) {
         query("$SELECT_KEYED AND m.volumeName = ? AND m.kind = ? AND m.mediaStoreId = ? LIMIT 1",
             listOf(key.volumeName, key.kind.name, key.mediaStoreId))
 
+    fun visible(key: MediaKey): SupportSQLiteQuery =
+        query("$SELECT_VISIBLE AND m.volumeName = ? AND m.kind = ? AND m.mediaStoreId = ? LIMIT 1",
+            listOf(key.volumeName, key.kind.name, key.mediaStoreId))
+
     fun exactIds(volumeName: String, kind: MediaKind, ids: List<Long>): SupportSQLiteQuery =
         query("$SELECT_KEYED AND m.volumeName = ? AND m.kind = ? AND m.mediaStoreId IN (${ids.joinToString(",") { "?" }})",
             listOf(volumeName, kind.name) + ids)
@@ -79,6 +83,7 @@ internal class FavoritesSql(private val revision: Long) {
 
         val RANGE = favorites(TimelineSql.ACTIVE_ROWS, indexed = true)
         val SELECT_RANGE = favorites(TimelineSql.SELECT_ACTIVE, indexed = true)
+        val SELECT_VISIBLE = TimelineSql.SELECT_ACTIVE.replace(":expectedRevision", "?") + " "
         val SELECT_KEYED = favorites(TimelineSql.SELECT_ACTIVE, indexed = false)
     }
 }

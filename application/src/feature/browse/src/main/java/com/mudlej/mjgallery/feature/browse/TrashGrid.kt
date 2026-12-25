@@ -138,7 +138,7 @@ internal fun TrashGrid(presentation: TrashPresentation, items: LazyPagingItems<T
             .coerceAtLeast(1)
         VisiblePagingHints(items, grid, true) { (entries.getOrNull(it) as? TrashGridEntry.Media)?.sourceIndex }
         LazyVerticalGrid(GridCells.Fixed(columns), state = grid,
-            modifier = Modifier.fillMaxSize().mjUnderHeader(headerScroll).alpha(if (presentation.positioned) 1f else 0f).testTag("trash-grid"),
+            modifier = Modifier.fillMaxSize().mjUnderHeader(headerScroll).alpha(if (presentation.positioned || presentation.anchor == null) 1f else 0f).testTag("trash-grid"),
             contentPadding = PaddingValues(start = padding, end = padding, top = 0.dp, bottom = bottom.coerceAtLeast(4f).dp),
             horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
             items(entries.size, key = { index -> when (val entry = entries[index]) {

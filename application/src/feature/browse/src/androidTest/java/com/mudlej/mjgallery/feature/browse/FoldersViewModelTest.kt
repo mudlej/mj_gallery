@@ -11,6 +11,7 @@ import arrow.core.right
 import com.mudlej.mjgallery.domain.media.FolderId
 import com.mudlej.mjgallery.domain.media.MediaAccessScope
 import com.mudlej.mjgallery.domain.media.MediaGrant
+import com.mudlej.mjgallery.domain.media.MediaSortField
 import com.mudlej.mjgallery.library.FolderEntry
 import com.mudlej.mjgallery.library.FolderGeneration
 import com.mudlej.mjgallery.library.FolderPageItem
@@ -127,6 +128,28 @@ class FoldersViewModelTest {
             fixture.reader.failure = null
             instrumentation.runOnMainSync { fixture.model.retry() }
             assertEquals(-47, fixture.content(2).anchor.pixelOffset)
+        } finally { fixture.close() }
+    }
+
+    @Test fun changingTheOrderKeepsTheShownItemsUntilTheNewOrderIsRead() = runBlocking<Unit> {
+        val fixture = Fixture()
+        try {
+            val first = fixture.content()
+            fixture.reader.blockAfterFirst = true
+            val sorted = query.copy(field = MediaSortField.NAME)
+            instrumentation.runOnMainSync { fixture.model.detach(); fixture.model.attach(sorted) }
+            withTimeout(5_000) { fixture.reader.blocked.await() }
+            val waiting = fixture.model.presentation.value.state as FoldersState.Content
+            assertEquals(first.identity, waiting.identity)
+            assertTrue(waiting.outdated)
+            assertFalse(waiting.refreshing)
+            fixture.reader.release.complete(Unit)
+            withTimeout(5_000) {
+                fixture.model.presentation.first { (it.state as? FoldersState.Content)?.identity?.query == sorted }
+            }
+            fixture.reader.failure = FolderReaderFailure.DATABASE_BUSY
+            instrumentation.runOnMainSync { fixture.model.attach(query) }
+            withTimeout(5_000) { fixture.model.presentation.first { it.state == FoldersState.Unavailable } }
         } finally { fixture.close() }
     }
 

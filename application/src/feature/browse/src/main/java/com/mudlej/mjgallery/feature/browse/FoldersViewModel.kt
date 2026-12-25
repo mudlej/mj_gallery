@@ -133,16 +133,18 @@ internal class FoldersViewModel private constructor(
             return
         }
         val current = presentation.value.state as? FoldersState.Content
+        val sameQuery = current?.identity?.query == attached?.query
         val retaining = current != null && current.visibility != null && current.visibility == library.visibility &&
-            current.scope == library.scope && current.identity.query == attached?.query
+            current.scope == library.scope && attached != null &&
+            current.identity.query.copy(direction = attached.query.direction, field = attached.query.field) == attached.query
         val order = pinOrder.value
-        val unchanged = retaining && viewerReturn.pending == null && current.identity.revision == library.presentationRevision &&
+        val unchanged = retaining && sameQuery && viewerReturn.pending == null && current.identity.revision == library.presentationRevision &&
             !current.outdated && !current.refreshFailed
         if (unchanged && openedPinOrder == order) return
         if (unchanged && anchor?.target?.fallbackOrdinal == 0) anchor = null
         retire()
         mutablePresentation.value = if (retaining) presentation.value.copy(state = current.copy(outdated = true,
-            refreshing = if (unchanged) current.refreshing else attached.active)) else EMPTY_FOLDERS
+            refreshing = if (unchanged || !sameQuery) current.refreshing else attached.active)) else EMPTY_FOLDERS
         if (attached?.active != true) return
         viewerReturn.resolving()
         var requested: FolderViewport?
@@ -167,7 +169,7 @@ internal class FoldersViewModel private constructor(
         if (opened == null) {
             val kept = presentation.value.state as? FoldersState.Content
             mutablePresentation.value = if (viewerReturn.pending != null) EMPTY_FOLDERS.copy(state = FoldersState.Unavailable)
-            else if (retaining && kept != null && result.leftOrNull() in setOf(
+            else if (retaining && sameQuery && kept != null && result.leftOrNull() in setOf(
                     FolderReaderFailure.DATABASE_BUSY, FolderReaderFailure.DATABASE_IO, FolderReaderFailure.DATABASE_FULL,
                 )) presentation.value.copy(state = kept.copy(refreshFailed = true, refreshing = false, outdated = true))
             else EMPTY_FOLDERS.copy(state = if (result.leftOrNull() == FolderReaderFailure.NOT_READY && !library.refreshFailed)

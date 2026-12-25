@@ -23,6 +23,7 @@ import com.mudlej.mjgallery.domain.navigation.RootDestination
 import com.mudlej.mjgallery.domain.navigation.SecondaryRouteDescriptor
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -58,6 +59,42 @@ class MediaSortOrderModelTest {
     }
 
     @Test
+    fun `an order chosen before the field is stored keeps the new field`() {
+        val store = FakeStore()
+        val model = MediaSortOrderModel(MediaSortSurface.ALBUM_CONTENT, store, AppPreferences())
+
+        model.select(MediaSortField.NAME, TimelineDirection.NEWEST_FIRST)
+        model.select(null, TimelineDirection.OLDEST_FIRST)
+        model.select(MediaSortField.NAME, TimelineDirection.NEWEST_FIRST)
+        model.select(MediaSortField.DATE_TAKEN, TimelineDirection.NEWEST_FIRST)
+
+        assertEquals(listOf(
+            MediaSortField.NAME to TimelineDirection.NEWEST_FIRST,
+            MediaSortField.NAME to TimelineDirection.OLDEST_FIRST,
+            MediaSortField.DATE_TAKEN to TimelineDirection.NEWEST_FIRST,
+        ), store.writes)
+        model.viewModelScope.cancel()
+    }
+
+    @Test
+    fun `an older failed write keeps the same field chosen again later`() {
+        val written = List(4) { CompletableDeferred<Boolean>() }
+        val store = FakeStore(written = written)
+        val model = MediaSortOrderModel(MediaSortSurface.ALBUM_CONTENT, store, AppPreferences())
+
+        model.select(MediaSortField.NAME, TimelineDirection.NEWEST_FIRST)
+        model.select(MediaSortField.DATE_ADDED, TimelineDirection.NEWEST_FIRST)
+        model.select(MediaSortField.NAME, TimelineDirection.NEWEST_FIRST)
+        written.first().complete(false)
+        model.select(null, TimelineDirection.OLDEST_FIRST)
+        written.forEach { it.complete(true) }
+
+        assertEquals(4, store.writes.size)
+        assertEquals(MediaSortField.NAME to TimelineDirection.OLDEST_FIRST, store.writes.last())
+        model.viewModelScope.cancel()
+    }
+
+    @Test
     fun `a failed write reports a failure and keeps the shown order`() {
         val store = FakeStore(failing = true)
         val model = MediaSortOrderModel(MediaSortSurface.TIMELINE, store,
@@ -73,14 +110,18 @@ class MediaSortOrderModelTest {
         model.viewModelScope.cancel()
     }
 
-    private class FakeStore(private val failing: Boolean = false) : PreferenceStore {
+    private class FakeStore(
+        private val failing: Boolean = false,
+        private val written: List<CompletableDeferred<Boolean>> = emptyList(),
+    ) : PreferenceStore {
         override val state = MutableStateFlow<PreferenceLoadState>(PreferenceLoadState.Loading)
         val writes = mutableListOf<Pair<MediaSortField, TimelineDirection>>()
 
         override suspend fun updateSort(surface: MediaSortSurface, field: MediaSortField, direction: TimelineDirection):
             Either<PreferenceUpdateFailure, Unit> {
             writes += field to direction
-            return if (failing) PreferenceUpdateFailure(PreferenceFailureCode.WRITE_REJECTED,
+            val failed = written.getOrNull(writes.lastIndex)?.await()?.not() ?: failing
+            return if (failed) PreferenceUpdateFailure(PreferenceFailureCode.WRITE_REJECTED,
                 requireNotNull(DiagnosticId.create("sort-write").getOrNull())).left() else Unit.right()
         }
 
