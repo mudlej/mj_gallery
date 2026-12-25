@@ -81,7 +81,7 @@ class HiddenAlbumUiTest {
         var dismissed = 0
         compose.setContent {
             MjGalleryTheme {
-                HideAlbumConfirmation(AlbumChangeRequest(trips, "Trips", 4), onDismiss = { dismissed++ }) { confirmed++ }
+                HideAlbumConfirmation(AlbumChangeRequest(trips, "Trips", 4), null, onDismiss = { dismissed++ }) { confirmed++ }
             }
         }
         compose.onNodeWithText("Hide Trips?").assertIsDisplayed()
@@ -89,6 +89,20 @@ class HiddenAlbumUiTest {
         compose.onNodeWithText("Cancel").performClick()
         compose.onNodeWithTag("hide-album-confirm").performClick()
         compose.runOnIdle { assertEquals(1 to 1, confirmed to dismissed) }
+    }
+
+    @Test
+    fun hidingAPinnedAlbumSaysSoAndTheBoxRemovesThePin() {
+        val choices = mutableListOf<Boolean>()
+        compose.setContent {
+            MjGalleryTheme { HideAlbumConfirmation(AlbumChangeRequest(trips, "Trips", 4), AlbumMarks.SHORTCUT, onDismiss = {}) { choices += it } }
+        }
+        compose.onNodeWithText("This album's folder has a shortcut in Folders.").assertIsDisplayed()
+        compose.onNodeWithText("Remove shortcut").assertIsDisplayed()
+        compose.onNodeWithTag("hide-album-confirm").performClick()
+        compose.onNodeWithTag("pin-guard-remove").performClick()
+        compose.onNodeWithTag("hide-album-confirm").performClick()
+        compose.runOnIdle { assertEquals(listOf(false, true), choices) }
     }
 
     @Test

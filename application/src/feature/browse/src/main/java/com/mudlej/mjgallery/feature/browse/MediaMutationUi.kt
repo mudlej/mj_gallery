@@ -162,6 +162,7 @@ fun MediaMutationDialogs(
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(BidiFormatter.getInstance().unicodeWrap(current.review.items.single().displayName),
                         modifier = Modifier.testTag("mutation-item-name"))
+                    PinnedTrashNote(current.pinned, single = true)
                     if (current.offersOptOut) DontAskAgain(current.dontAskAgain, model::setDontAskAgain)
                 } else Column(Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -194,7 +195,8 @@ fun MediaMutationDialogs(
                         }
                     }
                     if (items.size == 1) Text(BidiFormatter.getInstance().unicodeWrap(items.single().displayName))
-                    Text(when (action) {
+                    if (action == MutationAction.TRASH) PinnedTrashNote(current.pinned, single = items.size == 1)
+                    if (action != MutationAction.TRASH || current.pinned == 0) Text(when (action) {
                         MutationAction.TRASH -> stringResource(R.string.browse_mutation_trash_notice)
                         MutationAction.RESTORE -> stringResource(R.string.browse_mutation_restore_notice)
                         MutationAction.PERMANENT_DELETE -> pluralStringResource(R.plurals.browse_mutation_delete_notice, items.size)
@@ -251,12 +253,25 @@ internal fun mutationIsSimpleReview(action: MutationAction, availableCount: Int,
     action != MutationAction.PERMANENT_DELETE && availableCount == 1 && rejectedCount == 0
 
 @Composable
-private fun DontAskAgain(checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("mutation-dont-ask")
+private fun DontAskAgain(checked: Boolean, onChange: (Boolean) -> Unit) =
+    CheckRow(stringResource(R.string.browse_confirm_dont_ask), checked, "mutation-dont-ask", onChange)
+
+@Composable
+private fun PinnedTrashNote(pinned: Int, single: Boolean) {
+    if (pinned == 0) return
+    val numbers = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
+    val which = if (single) stringResource(R.string.browse_pin_guard_item)
+        else pluralStringResource(R.plurals.browse_pin_guard_items, pinned, numbers.format(pinned))
+    Text("$which ${pluralStringResource(R.plurals.browse_pin_guard_trash_unpins, pinned)}", modifier = Modifier.testTag("mutation-pinned"))
+}
+
+@Composable
+internal fun CheckRow(label: String, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag)
         .toggleable(checked, role = Role.Checkbox, onValueChange = onChange),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Checkbox(checked = checked, onCheckedChange = null)
-        Text(stringResource(R.string.browse_confirm_dont_ask), style = MaterialTheme.typography.bodyMedium)
+        Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

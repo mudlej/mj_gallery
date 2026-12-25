@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -46,27 +47,47 @@ class PinGuardTest {
     }
 
     @Test
-    fun `keep runs the action with the pins in place`() {
+    fun `trash only counts the pinned items, never asks and never writes`() {
+        val runs = mutableListOf<Int>()
+        val pinsWithB = FakePins(pinned = setOf(b))
+        val model = PinGuardViewModel(pinsWithB)
+        model.trash(listOf(a, b)) { runs += it }
+        PinGuardViewModel(FakePins()).trash(listOf(a)) { runs += it }
+        PinGuardViewModel(FakePins(failing = true)).trash(listOf(a)) { runs += it }
+        assertEquals(listOf(1, 0, 0), runs)
+        assertNull(model.asking.value)
+        assertTrue(pinsWithB.writes.isEmpty())
+    }
+
+    @Test
+    fun `hiding with the box unticked runs the action with the pins in place`() {
         val pins = FakePins(pinned = setOf(b))
         val model = PinGuardViewModel(pins)
         val runs = mutableListOf<PinRemoval?>()
         model.items(listOf(a, b)) { runs += it }
-        assertEquals(PinGuardAsk.Items(1), model.asking.value)
+        assertEquals(PinGuardAsk(pinned = 1, total = 2), model.asking.value)
         assertTrue(runs.isEmpty())
-        model.keep()
+        model.hide(removePins = false)
         assertEquals(listOf<PinRemoval?>(null), runs)
         assertNull(model.asking.value)
         assertTrue(pins.writes.isEmpty())
     }
 
     @Test
-    fun `remove hands the pinned items to the action and removes nothing before the action reports success`() {
+    fun `a single item carries its name for the dialog`() {
+        val model = PinGuardViewModel(FakePins(pinned = setOf(a)))
+        model.items(listOf(a), "IMG_1.jpg") { }
+        assertEquals(PinGuardAsk(pinned = 1, total = 1, name = "IMG_1.jpg"), model.asking.value)
+    }
+
+    @Test
+    fun `hiding with the box ticked hands the pinned items to the action and removes nothing before it reports success`() {
         val pins = FakePins(pinned = setOf(a, b))
         val model = PinGuardViewModel(pins)
         val runs = mutableListOf<PinRemoval?>()
         model.items(listOf(a, b, key(3))) { runs += it }
-        assertEquals(PinGuardAsk.Items(2), model.asking.value)
-        model.remove()
+        assertEquals(PinGuardAsk(pinned = 2, total = 3), model.asking.value)
+        model.hide(removePins = true)
         assertEquals(listOf<PinRemoval?>(PinRemoval.Items(listOf(a, b))), runs)
         assertTrue(pins.writes.isEmpty())
         model.removePins(runs.single()!!)
@@ -80,8 +101,8 @@ class PinGuardTest {
         var ran = 0
         model.items(listOf(a)) { ran++ }
         model.dismiss()
-        model.keep()
-        model.remove()
+        model.hide(removePins = false)
+        model.hide(removePins = true)
         assertEquals(0, ran)
         assertNull(model.asking.value)
         assertTrue(pins.writes.isEmpty())
@@ -94,86 +115,49 @@ class PinGuardTest {
         val runs = mutableListOf<PinRemoval?>()
         model.items(listOf(a)) { runs += it }
         model.items(listOf(a)) { runs += PinRemoval.Items(emptyList()) }
-        assertEquals(PinGuardAsk.Items(1), model.asking.value)
-        model.remove()
-        model.remove()
-        model.keep()
+        assertEquals(PinGuardAsk(pinned = 1, total = 1), model.asking.value)
+        model.hide(removePins = true)
+        model.hide(removePins = true)
+        model.hide(removePins = false)
         assertEquals(listOf<PinRemoval?>(PinRemoval.Items(listOf(a))), runs)
     }
 
     @Test
-    fun `an album pin asks about the album and remove clears the directory`() {
+    fun `an album pin is reported and removing clears the album pin`() {
         val pins = FakePins(directory = true, albumPin = true)
         val model = PinGuardViewModel(pins)
-        val runs = mutableListOf<PinRemoval?>()
-        model.album(album) { runs += it }
-        assertEquals(PinGuardAsk.Album(AlbumMarks.PIN), model.asking.value)
-        model.remove()
-        assertEquals(listOf<PinRemoval?>(PinRemoval.Directory(album, AlbumMarks.PIN)), runs)
-        model.removePins(runs.single()!!)
+        assertEquals(AlbumMarks.PIN, runBlocking { model.albumMarks(album) })
+        model.removeAlbumPins(album)
         assertEquals(listOf(album), pins.albumUnpins)
     }
 
     @Test
-    fun `a folder pin on the album's folder says so`() {
-        val model = PinGuardViewModel(FakePins(directory = true, folderPin = true))
-        model.album(album) { }
-        assertEquals(PinGuardAsk.Album(AlbumMarks.FOLDER_PIN), model.asking.value)
-    }
-
-    @Test
-    fun `a pin plus a shortcut asks about both`() {
-        val model = PinGuardViewModel(FakePins(directory = true, albumPin = true, shortcut = true))
-        val runs = mutableListOf<PinRemoval?>()
-        model.album(album) { runs += it }
-        assertEquals(PinGuardAsk.Album(AlbumMarks.PIN_AND_SHORTCUT), model.asking.value)
-        model.remove()
-        assertEquals(listOf<PinRemoval?>(PinRemoval.Directory(album, AlbumMarks.PIN_AND_SHORTCUT)), runs)
-    }
-
-    @Test
-    fun `a shortcut alone is called a shortcut and remove takes only the shortcut`() {
+    fun `a shortcut alone is reported as a shortcut and removing takes only the shortcut`() {
         val pins = FakePins(directory = true, shortcut = true)
         val model = PinGuardViewModel(pins)
-        val runs = mutableListOf<PinRemoval?>()
-        model.album(album) { runs += it }
-        assertEquals(PinGuardAsk.Album(AlbumMarks.SHORTCUT), model.asking.value)
-        model.remove()
-        assertEquals(listOf<PinRemoval?>(PinRemoval.Shortcut(folder)), runs)
-        model.removePins(runs.single()!!)
+        assertEquals(AlbumMarks.SHORTCUT, runBlocking { model.albumMarks(album) })
+        model.removeAlbumPins(album)
         assertEquals(listOf(folder), pins.shortcutRemovals)
+        assertTrue(pins.albumUnpins.isEmpty())
     }
 
     @Test
-    fun `a default pinned album without a manual pin goes ahead without asking`() {
+    fun `a default pinned album without a manual pin has no marks and removing writes nothing`() {
         val pins = FakePins(directory = true)
         val model = PinGuardViewModel(pins)
-        var ran = 0
-        model.album(album) { ran++ }
-        assertEquals(1, ran)
-        assertNull(model.asking.value)
+        assertNull(runBlocking { model.albumMarks(album) })
+        model.removeAlbumPins(album)
         assertTrue(pins.writes.isEmpty())
+        assertTrue(pins.albumUnpins.isEmpty())
     }
 
     @Test
-    fun `a default pinned album pinned by hand asks`() {
-        val model = PinGuardViewModel(FakePins(directory = true, albumPin = true))
-        model.album(album) { }
-        assertEquals(PinGuardAsk.Album(AlbumMarks.PIN), model.asking.value)
-    }
-
-    @Test
-    fun `every mark combination asks for those marks and remove clears exactly them`() {
+    fun `every mark combination is reported and removing clears exactly those marks`() {
         for (marks in AlbumMarks.entries) {
             val pins = FakePins(directory = true, albumPin = marks.albumPin, folderPin = marks.folderPin, shortcut = marks.shortcut)
             val model = PinGuardViewModel(pins)
-            val runs = mutableListOf<PinRemoval?>()
-            model.album(album) { runs += it }
-            assertEquals(PinGuardAsk.Album(marks), model.asking.value, "$marks")
-            model.remove()
-            val expected = if (marks == AlbumMarks.SHORTCUT) PinRemoval.Shortcut(folder) else PinRemoval.Directory(album, marks)
-            assertEquals(listOf<PinRemoval?>(expected), runs, "$marks")
-            model.removePins(runs.single()!!)
+            assertEquals(marks, runBlocking { model.albumMarks(album) }, "$marks")
+            model.removeAlbumPins(album)
             assertEquals(if (marks.albumPin) listOf(album) else emptyList(), pins.albumUnpins, "$marks")
             assertEquals(if (marks.folderPin) listOf(folder) else emptyList(), pins.folderUnpins, "$marks")
             assertEquals(if (marks.shortcut) listOf(folder) else emptyList(), pins.shortcutRemovals, "$marks")
@@ -182,14 +166,16 @@ class PinGuardTest {
 
     @Test
     fun `a failed pin lookup never blocks the action and removes nothing`() {
-        val pins = FakePins(pinned = setOf(a), failing = true)
+        val pins = FakePins(pinned = setOf(a), directory = true, albumPin = true, failing = true)
         val model = PinGuardViewModel(pins)
         val runs = mutableListOf<PinRemoval?>()
         model.items(listOf(a)) { runs += it }
-        model.album(album) { runs += it }
-        assertEquals(listOf<PinRemoval?>(null, null), runs)
+        assertEquals(listOf<PinRemoval?>(null), runs)
+        assertNull(runBlocking { model.albumMarks(album) })
+        model.removeAlbumPins(album)
         assertNull(model.asking.value)
         assertTrue(pins.writes.isEmpty())
+        assertTrue(pins.albumUnpins.isEmpty())
     }
 
     @Test
@@ -198,7 +184,7 @@ class PinGuardTest {
         val model = PinGuardViewModel(pins)
         val runs = mutableListOf<PinRemoval?>()
         model.items(listOf(a, b)) { runs += it }
-        model.remove()
+        model.hide(removePins = true)
         val removal = runs.single() as PinRemoval.Items
         var finished = 0
         model.removePins(removal.limitedTo(emptyList())) { finished++ }

@@ -1,10 +1,15 @@
 package com.mudlej.mjgallery.feature.browse
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -15,10 +20,13 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mudlej.mjgallery.domain.media.AlbumId
 import java.text.NumberFormat
 
-typealias AlbumHideAction = (AlbumId) -> Unit
+typealias AlbumHideAction = (album: AlbumId, removePins: Boolean) -> Unit
 
 internal data class AlbumChangeRequest(val album: AlbumId, val name: String, val count: Int)
 
@@ -36,17 +44,43 @@ internal fun rememberAlbumChangeRequest(): MutableState<AlbumChangeRequest?> =
     rememberSaveable(saver = AlbumChangeRequestSaver) { mutableStateOf(null) }
 
 @Composable
-internal fun HideAlbumConfirmation(request: AlbumChangeRequest, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun HideAlbumWithPins(
+    request: AlbumChangeRequest,
+    hiltViewModelFactory: ViewModelProvider.Factory,
+    onDismiss: () -> Unit,
+    onConfirm: (removePins: Boolean) -> Unit,
+) {
+    val pins: PinGuardViewModel = viewModel(key = "mj.album.hide.pins", factory = hiltViewModelFactory)
+    val lookup by produceState<AlbumMarksLookup?>(null, request.album) { value = AlbumMarksLookup(pins.albumMarks(request.album)) }
+    lookup?.let { HideAlbumConfirmation(request, it.marks, onDismiss, onConfirm) }
+}
+
+private class AlbumMarksLookup(val marks: AlbumMarks?)
+
+@Composable
+internal fun HideAlbumConfirmation(
+    request: AlbumChangeRequest,
+    marks: AlbumMarks?,
+    onDismiss: () -> Unit,
+    onConfirm: (removePins: Boolean) -> Unit,
+) {
     val number = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0]).format(request.count)
-    AlbumChangeConfirmation(
-        title = stringResource(R.string.browse_confirm_hide_album_title, request.name),
-        message = pluralStringResource(R.plurals.browse_confirm_hide_album_message, request.count, number,
-            stringResource(R.string.browse_title_hidden)),
-        confirm = stringResource(R.string.browse_hide),
-        confirmTag = "hide-album-confirm",
-        onDismiss = onDismiss,
-        onConfirm = onConfirm,
-    )
+    var remove by rememberSaveable(request.album) { mutableStateOf(false) }
+    val pinText = marks?.let { albumMarksText(it) }
+    AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.semantics { testTagsAsResourceId = true },
+        title = { Text(stringResource(R.string.browse_confirm_hide_album_title, request.name)) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(pluralStringResource(R.plurals.browse_confirm_hide_album_message, request.count, number,
+                stringResource(R.string.browse_title_hidden)))
+            pinText?.let { (statement, label) ->
+                Text(statement)
+                CheckRow(label, remove, "pin-guard-remove") { remove = it }
+            }
+        } },
+        confirmButton = { TextButton(onClick = { onConfirm(remove && marks != null) }, modifier = Modifier.testTag("hide-album-confirm")) {
+            Text(stringResource(R.string.browse_hide))
+        } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.browse_share_cancel)) } })
 }
 
 @Composable

@@ -41,6 +41,7 @@ internal sealed interface MediaMutationState {
         val names: Map<MediaKey, String> = emptyMap(),
         val offersOptOut: Boolean = false,
         val dontAskAgain: Boolean = false,
+        val pinned: Int = 0,
     ) : MediaMutationState
     data class Failure(val action: MutationAction, val keys: List<MediaKey>, val reason: MutationFailure) : MediaMutationState
     data class Operation(val operation: MutationOperation) : MediaMutationState
@@ -65,6 +66,7 @@ class MediaMutationViewModel @Inject constructor(
     private val mutableUnpin = MutableStateFlow<MutationChangedItems?>(null)
     val unpinRequest = mutableUnpin.asStateFlow()
     private var unpinNext = false
+    private var pinnedNext = 0
     private val unpinOffered = HashMap<OperationId, HashSet<MediaKey>>()
     private val unpinLatest = LinkedHashMap<OperationId, MutationOperation>()
     private var work: Job? = null
@@ -82,11 +84,12 @@ class MediaMutationViewModel @Inject constructor(
         savedState.get<String>(OPERATION)?.let { OperationId.create(it).getOrNull() }?.let { observe(it, false) }
     }
 
-    fun review(action: MutationAction, items: List<MediaTile>, unpinChanged: Boolean = false) {
+    fun review(action: MutationAction, items: List<MediaTile>, unpinChanged: Boolean = false, pinned: Int = 0) {
         if (state.value != MediaMutationState.Idle || completion.value != null || items.isEmpty()) return
         knownNames = items.associate { it.key to it.displayName }
         unpinNext = unpinChanged
-        prepare(action, items.map { it.key }.distinct())
+        pinnedNext = pinned
+        prepare(action, items.map { it.key }.distinct(), requireReview = pinned > 0)
     }
 
     private fun prepare(action: MutationAction, keys: List<MediaKey>, requireReview: Boolean = false) {
@@ -104,7 +107,8 @@ class MediaMutationViewModel @Inject constructor(
                     val review = result.value
                     val asks = confirmTrash.value
                     mutableState.value = MediaMutationState.Review(review, request, knownNames,
-                        offersOptOut = asks && mutationOffersOptOut(action, review.items.size, review.rejected.size))
+                        offersOptOut = asks && pinnedNext == 0 && mutationOffersOptOut(action, review.items.size, review.rejected.size),
+                        pinned = pinnedNext)
                     if (!requireReview && !mutationNeedsReview(action, review.items.size, review.rejected.size, asks)) confirm()
                 }
             }
@@ -291,6 +295,7 @@ class MediaMutationViewModel @Inject constructor(
         observing = null
         allowConsent = false
         unpinNext = false
+        pinnedNext = 0
         mutableConsent.value = null
         dispatchReceipt?.complete(false)
         val operation = (state.value as? MediaMutationState.Operation)?.operation

@@ -22,6 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -124,14 +125,15 @@ class TrashUnpinTest {
         } finally { model.dismiss() }
     }
 
-    @Test fun `remove pin in the guard reaches the trash and unpins once it is done`() {
+    @Test fun `trashing a pinned item always asks, even with confirmations off, and unpins once it is done`() {
         val pins = PinsRecorder()
         val guard = PinGuardViewModel(pins)
         val coordinator = Coordinator()
-        val mutations = MediaMutationViewModel(coordinator, SavedStateHandle(), ConfirmStore())
+        val mutations = MediaMutationViewModel(coordinator, SavedStateHandle(), ConfirmStore(confirmTrash = false))
         try {
-            guard.items(listOf(a.key)) { removal -> mutations.review(MutationAction.TRASH, listOf(a), unpinChanged = removal != null) }
-            guard.remove()
+            guard.trash(listOf(a.key)) { pinned -> mutations.review(MutationAction.TRASH, listOf(a), unpinChanged = pinned > 0, pinned = pinned) }
+            assertNull(guard.asking.value)
+            assertEquals(1, (mutations.state.value as MediaMutationState.Review).pinned)
             assertTrue(pins.removed.isEmpty())
             mutations.confirm()
             coordinator.finish(MutationPhase.COMPLETE, a to MutationItemStatus.CHANGED)
@@ -139,6 +141,14 @@ class TrashUnpinTest {
             guard.removePins(PinRemoval.Items(changed.keys)) { mutations.unpinHandled(changed) }
             assertEquals(listOf(a.key), pins.removed)
             assertNull(mutations.unpinRequest.value)
+        } finally { mutations.dismiss() }
+    }
+
+    @Test fun `trashing a pinned item never offers to stop asking`() {
+        val mutations = MediaMutationViewModel(Coordinator(), SavedStateHandle(), ConfirmStore(confirmTrash = true))
+        try {
+            mutations.review(MutationAction.TRASH, listOf(a), unpinChanged = true, pinned = 1)
+            assertFalse((mutations.state.value as MediaMutationState.Review).offersOptOut)
         } finally { mutations.dismiss() }
     }
 
