@@ -202,6 +202,10 @@ os.execv(sys.executable, [sys.executable, str(implementation), *sys.argv[1:]])
     def test_build_release_defaults_to_app(self):
         self.assert_cases([(["build", "release"], [":app:assembleRelease"])])
 
+    def test_build_dev_builds_the_complete_app_only(self):
+        self.assert_cases([(["build", "dev"], [":app:assembleDev"])])
+        self.assert_rejected([["build", "dev", ":app"], ["build", "dev", "all"], ["check", "dev"]])
+
     def test_build_release_all_builds_abi_apks_then_the_universal_apk_and_bundle(self):
         outputs = self.application / "src/app/build/outputs"
         for frontend in FRONTENDS:

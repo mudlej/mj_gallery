@@ -17,7 +17,10 @@ case "$operation" in
     (( $# > 0 )) || fail "$operation requires an explicit mode. Use: just $operation debug"
     mode="$1"
     shift
-    [[ "$mode" == debug || "$mode" == release ]] || fail "Mode must be debug or release."
+    [[ "$mode" == debug || "$mode" == dev || "$mode" == release ]] || fail "Mode must be debug, dev or release."
+    if [[ "$operation" == check && "$mode" == dev ]]; then
+      fail "check dev is unavailable. Only check debug is supported."
+    fi
     if [[ "$operation" == check && "$mode" == release ]]; then
       fail "check release is unavailable. Only check debug is supported."
     fi
@@ -37,6 +40,9 @@ if [[ "$mode" == release ]]; then
     shift
   fi
   (( $# == 0 )) || fail "build release builds the complete app and accepts only all, for the four ABI APKs too."
+fi
+if [[ "$mode" == dev ]]; then
+  (( $# == 0 )) || fail "build dev builds the complete app and accepts no scope."
 fi
 max_arguments=1
 [[ "$operation" == test ]] && max_arguments=2
