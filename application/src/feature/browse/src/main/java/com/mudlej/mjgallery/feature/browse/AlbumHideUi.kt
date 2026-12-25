@@ -2,12 +2,15 @@ package com.mudlej.mjgallery.feature.browse
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +29,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mudlej.mjgallery.domain.media.AlbumId
 import java.text.NumberFormat
 
-typealias AlbumHideAction = (album: AlbumId, removePins: Boolean) -> Unit
+typealias AlbumHideAction = (album: AlbumId, removal: PinRemoval?) -> Unit
 
 internal data class AlbumChangeRequest(val album: AlbumId, val name: String, val count: Int)
 
@@ -48,14 +51,20 @@ internal fun HideAlbumWithPins(
     request: AlbumChangeRequest,
     hiltViewModelFactory: ViewModelProvider.Factory,
     onDismiss: () -> Unit,
-    onConfirm: (removePins: Boolean) -> Unit,
+    onConfirm: (removal: PinRemoval?) -> Unit,
 ) {
     val pins: PinGuardViewModel = viewModel(key = "mj.album.hide.pins", factory = hiltViewModelFactory)
-    val lookup by produceState<AlbumMarksLookup?>(null, request.album) { value = AlbumMarksLookup(pins.albumMarks(request.album)) }
-    lookup?.let { HideAlbumConfirmation(request, it.marks, onDismiss, onConfirm) }
+    key(request.album) {
+        val lookup by produceState<AlbumMarksLookup?>(null) { value = AlbumMarksLookup(pins.albumMarks(request.album)) }
+        lookup?.let { (marks) ->
+            HideAlbumConfirmation(request, marks, onDismiss) { remove ->
+                onConfirm(marks?.takeIf { remove }?.let { PinRemoval.Directory(request.album, it) })
+            }
+        }
+    }
 }
 
-private class AlbumMarksLookup(val marks: AlbumMarks?)
+private data class AlbumMarksLookup(val marks: AlbumMarks?)
 
 @Composable
 internal fun HideAlbumConfirmation(
@@ -69,7 +78,7 @@ internal fun HideAlbumConfirmation(
     val pinText = marks?.let { albumMarksText(it) }
     AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.semantics { testTagsAsResourceId = true },
         title = { Text(stringResource(R.string.browse_confirm_hide_album_title, request.name)) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(pluralStringResource(R.plurals.browse_confirm_hide_album_message, request.count, number,
                 stringResource(R.string.browse_title_hidden)))
             pinText?.let { (statement, label) ->
@@ -77,7 +86,7 @@ internal fun HideAlbumConfirmation(
                 CheckRow(label, remove, "pin-guard-remove") { remove = it }
             }
         } },
-        confirmButton = { TextButton(onClick = { onConfirm(remove && marks != null) }, modifier = Modifier.testTag("hide-album-confirm")) {
+        confirmButton = { TextButton(onClick = { onConfirm(remove) }, modifier = Modifier.testTag("hide-album-confirm")) {
             Text(stringResource(R.string.browse_hide))
         } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.browse_share_cancel)) } })

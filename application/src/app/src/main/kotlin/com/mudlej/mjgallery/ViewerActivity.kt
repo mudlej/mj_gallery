@@ -231,10 +231,7 @@ class ViewerActivity : AppCompatActivity() {
                                 ViewerScreen(model, images, stills, ::chrome, ::closeViewer, initialFrame = transferred,
                                     onPresented = { state, fit -> presented = state to fit },
                                     onShare = { sharing.review(listOf(it), hiddenAccess.unlocked.takeIf { hidden }) },
-                                    onMutation = { action, item ->
-                                        if (action != com.mudlej.mjgallery.library.MutationAction.TRASH) mutations.review(action, listOf(item))
-                                        else pinGuard.trash(listOf(item.key)) { pinned -> mutations.review(action, listOf(item), unpinChanged = pinned > 0, pinned = pinned) }
-                                    },
+                                    onMutation = { action, item -> mutations.review(action, listOf(item)) },
                                     onTransfer = { action, item -> transfers.begin(action, listOf(item)) },
                                     onDetails = details::show,
                                     onEdit = ::edit,

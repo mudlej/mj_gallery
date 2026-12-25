@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.browse
 
+import android.database.sqlite.SQLiteException
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,7 @@ import com.mudlej.mjgallery.library.MutationItemStatus
 import com.mudlej.mjgallery.library.MutationOperation
 import com.mudlej.mjgallery.library.MutationPhase
 import com.mudlej.mjgallery.library.MutationReview
+import com.mudlej.mjgallery.library.Pins
 import com.mudlej.mjgallery.preferences.PreferenceLoadState
 import com.mudlej.mjgallery.preferences.PreferenceStore
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -42,6 +44,7 @@ internal sealed interface MediaMutationState {
         val offersOptOut: Boolean = false,
         val dontAskAgain: Boolean = false,
         val pinned: Int = 0,
+        val unpin: Boolean = false,
     ) : MediaMutationState
     data class Failure(val action: MutationAction, val keys: List<MediaKey>, val reason: MutationFailure) : MediaMutationState
     data class Operation(val operation: MutationOperation) : MediaMutationState
@@ -54,6 +57,7 @@ class MediaMutationViewModel @Inject constructor(
     private val coordinator: MutationCoordinator,
     private val savedState: SavedStateHandle,
     private val preferences: PreferenceStore,
+    private val pins: Pins,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<MediaMutationState>(MediaMutationState.Idle)
     internal val state = mutableState.asStateFlow()
@@ -65,8 +69,6 @@ class MediaMutationViewModel @Inject constructor(
     internal val consent = mutableConsent.asStateFlow()
     private val mutableUnpin = MutableStateFlow<MutationChangedItems?>(null)
     val unpinRequest = mutableUnpin.asStateFlow()
-    private var unpinNext = false
-    private var pinnedNext = 0
     private val unpinOffered = HashMap<OperationId, HashSet<MediaKey>>()
     private val unpinLatest = LinkedHashMap<OperationId, MutationOperation>()
     private var work: Job? = null
@@ -84,12 +86,10 @@ class MediaMutationViewModel @Inject constructor(
         savedState.get<String>(OPERATION)?.let { OperationId.create(it).getOrNull() }?.let { observe(it, false) }
     }
 
-    fun review(action: MutationAction, items: List<MediaTile>, unpinChanged: Boolean = false, pinned: Int = 0) {
+    fun review(action: MutationAction, items: List<MediaTile>) {
         if (state.value != MediaMutationState.Idle || completion.value != null || items.isEmpty()) return
         knownNames = items.associate { it.key to it.displayName }
-        unpinNext = unpinChanged
-        pinnedNext = pinned
-        prepare(action, items.map { it.key }.distinct(), requireReview = pinned > 0)
+        prepare(action, items.map { it.key }.distinct())
     }
 
     private fun prepare(action: MutationAction, keys: List<MediaKey>, requireReview: Boolean = false) {
@@ -103,16 +103,24 @@ class MediaMutationViewModel @Inject constructor(
                 is Either.Left -> if (sequence == request) {
                     mutableState.value = MediaMutationState.Failure(action, keys, result.value)
                 }
-                is Either.Right -> if (sequence == request) {
+                is Either.Right -> {
                     val review = result.value
+                    val pinned = if (action == MutationAction.TRASH) pinnedCount(review.items.map { it.key }) else 0
+                    if (sequence != request) return@launch
                     val asks = confirmTrash.value
                     mutableState.value = MediaMutationState.Review(review, request, knownNames,
-                        offersOptOut = asks && pinnedNext == 0 && mutationOffersOptOut(action, review.items.size, review.rejected.size),
-                        pinned = pinnedNext)
-                    if (!requireReview && !mutationNeedsReview(action, review.items.size, review.rejected.size, asks)) confirm()
+                        offersOptOut = asks && pinned == 0 && mutationOffersOptOut(action, review.items.size, review.rejected.size),
+                        pinned = pinned ?: 0, unpin = pinned != 0)
+                    if (!requireReview && pinned == 0 && !mutationNeedsReview(action, review.items.size, review.rejected.size, asks)) confirm()
                 }
             }
         }
+    }
+
+    private suspend fun pinnedCount(keys: List<MediaKey>): Int? = try {
+        pins.pinnedAmong(keys).size
+    } catch (_: SQLiteException) {
+        null
     }
 
     internal fun setDontAskAgain(checked: Boolean) {
@@ -128,14 +136,13 @@ class MediaMutationViewModel @Inject constructor(
         }
         mutableState.value = MediaMutationState.Checking(current.review.action)
         val request = sequence
-        val unpin = unpinNext
         viewModelScope.launch {
             when (val result = coordinator.accept(current.review)) {
                 is Either.Left -> if (sequence == request) mutableState.value = MediaMutationState.Failure(
                     current.review.action, current.review.items.map { it.key }, result.value,
                 )
                 is Either.Right -> if (sequence == request) {
-                    if (unpin) {
+                    if (current.unpin) {
                         savedState[UNPIN_OPERATIONS] = ArrayList(unpinOperations() + result.value.value)
                         unpinOffered.remove(result.value)
                     }
@@ -196,7 +203,6 @@ class MediaMutationViewModel @Inject constructor(
         allowConsent = false
         savedState.remove<String>(OPERATION)
         mutableCompletion.value = null
-        unpinNext = false
         viewModelScope.launch { coordinator.acknowledge(id) }
     }
 
@@ -262,7 +268,6 @@ class MediaMutationViewModel @Inject constructor(
 
     internal fun showHistory() { if (state.value == MediaMutationState.Idle) mutableState.value = MediaMutationState.History }
     internal fun showOperation(operation: MutationOperation) {
-        unpinNext = operation.id.value in unpinOperations()
         observe(operation.id, false)
     }
 
@@ -294,8 +299,6 @@ class MediaMutationViewModel @Inject constructor(
         observing?.cancel()
         observing = null
         allowConsent = false
-        unpinNext = false
-        pinnedNext = 0
         mutableConsent.value = null
         dispatchReceipt?.complete(false)
         val operation = (state.value as? MediaMutationState.Operation)?.operation

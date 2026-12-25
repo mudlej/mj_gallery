@@ -3,6 +3,8 @@ package com.mudlej.mjgallery.feature.browse
 import android.database.sqlite.SQLiteException
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -50,7 +52,6 @@ sealed interface PinRemoval {
         fun limitedTo(changed: Collection<MediaKey>): Items = changed.toHashSet().let { done -> Items(keys.filter { it in done }) }
     }
     data class Directory(val album: AlbumId, val marks: AlbumMarks) : PinRemoval
-    data class Shortcut(val folder: FolderId) : PinRemoval
 }
 
 enum class AlbumMarks(val albumPin: Boolean, val folderPin: Boolean, val shortcut: Boolean) {
@@ -89,43 +90,16 @@ class PinGuardViewModel @Inject constructor(private val pins: Pins) : ViewModel(
         else PinGuardAsk(pinned.size, keys.size, name.takeIf { keys.size == 1 }) to PinRemoval.Items(keys.filter { it in pinned })
     }
 
-    fun trash(keys: List<MediaKey>, proceed: (pinned: Int) -> Unit) {
-        if (checking || pending != null) return
-        checking = true
-        viewModelScope.launch {
-            val pinned = try {
-                pins.pinnedAmong(keys).size
-            } catch (_: SQLiteException) {
-                0
-            } finally {
-                checking = false
-            }
-            proceed(pinned)
-        }
-    }
-
     suspend fun albumMarks(album: AlbumId): AlbumMarks? = try {
-        albumRemoval(album)?.first
-    } catch (_: SQLiteException) {
-        null
-    }
-
-    fun removeAlbumPins(album: AlbumId) {
-        viewModelScope.launch {
-            val removal = try { albumRemoval(album)?.second } catch (_: SQLiteException) { null }
-            removal?.let(::removePins)
-        }
-    }
-
-    private suspend fun albumRemoval(album: AlbumId): Pair<AlbumMarks, PinRemoval>? {
-        if (!pins.directoryPinned(album)) return null
         val folder = FolderId(album.volumeName, album.relativePath)
-        val marks = AlbumMarks.of(
+        if (!pins.directoryPinned(album)) null
+        else AlbumMarks.of(
             albumPin = pins.manualAlbumPinned(album),
             folderPin = pins.folderPinned(folder),
             shortcut = pins.hasShortcut(folder),
-        ) ?: return null
-        return marks to if (marks == AlbumMarks.SHORTCUT) PinRemoval.Shortcut(folder) else PinRemoval.Directory(album, marks)
+        )
+    } catch (_: SQLiteException) {
+        null
     }
 
     fun hide(removePins: Boolean) {
@@ -154,7 +128,6 @@ class PinGuardViewModel @Inject constructor(private val pins: Pins) : ViewModel(
                             if (removal.marks.folderPin) pins.unpinFolder(folder)
                             if (removal.marks.shortcut) pins.removeShortcut(folder)
                         }
-                        is PinRemoval.Shortcut -> pins.removeShortcut(removal.folder)
                     }
                 }
             } catch (_: SQLiteException) {
@@ -212,7 +185,7 @@ fun PinGuardDialog(model: PinGuardViewModel, snackbar: SnackbarHostState) {
     AlertDialog(onDismissRequest = model::dismiss,
         modifier = Modifier.semantics { testTagsAsResourceId = true },
         title = { Text(stringResource(R.string.browse_pin_guard_hide_title)) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(current.name?.let { BidiFormatter.getInstance().unicodeWrap(it) }
                 ?: pluralStringResource(R.plurals.browse_mutation_review_count, current.total, numbers.format(current.total)))
             Text(if (current.total == 1) stringResource(R.string.browse_pin_guard_item)

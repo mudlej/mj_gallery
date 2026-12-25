@@ -215,7 +215,7 @@ internal fun appRouteEntries(backStack: List<AppNavKey>, inputs: AppRouteInputs)
                 onViewerReturnPlaced = inputs.viewer.returnPlaced,
                 album = key.album,
                 onBack = { inputs.pop(null) },
-                onHideAlbum = inputs.onHideAlbum?.let { hide -> { album, unpin -> inputs.pop { hide(album, unpin) } } },
+                onHideAlbum = inputs.onHideAlbum?.let { hide -> { album, removal -> inputs.pop { hide(album, removal) } } },
                 focus = remember(target) { target?.let(::decodeAlbumOpen)?.position },
             )
         }

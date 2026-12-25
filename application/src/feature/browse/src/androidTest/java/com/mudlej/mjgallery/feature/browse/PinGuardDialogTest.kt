@@ -3,7 +3,9 @@ package com.mudlej.mjgallery.feature.browse
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
@@ -11,6 +13,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -83,6 +87,22 @@ class PinGuardDialogTest {
         compose.waitForIdle()
         assertEquals(listOf<PinRemoval?>(PinRemoval.Items(listOf(a))), runs)
         assertTrue(pins.writes.isEmpty())
+    }
+
+    @Test
+    fun aLongNameInLargeTextStillLeavesTheBoxReachable() {
+        val model = guardOf(compose.activity, RecordingPins(pinned = setOf(a)))
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density * 1.5f, 2f)) {
+                    MjGalleryTheme { PinGuardDialog(model, remember { SnackbarHostState() }) }
+                }
+            }
+            model.items(listOf(a), "a".repeat(251) + ".jpg") {}
+        }
+        compose.onNodeWithTag("pin-guard-remove").performScrollTo().assertIsDisplayed().performClick().assertIsOn()
+        compose.onNodeWithTag("pin-guard-hide").assertIsDisplayed()
     }
 
     private fun show(activity: ComponentActivity, model: PinGuardViewModel) {
