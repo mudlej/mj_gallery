@@ -1,5 +1,6 @@
 package com.mudlej.mjgallery.feature.settings
 
+import android.content.res.Resources
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +43,7 @@ import com.mudlej.mjgallery.design.MjSpacing
 import com.mudlej.mjgallery.preferences.CollectionLayout
 import com.mudlej.mjgallery.preferences.GridSetting
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
+import com.mudlej.mjgallery.preferences.maximumColumns
 import java.util.Locale
 
 @Composable
@@ -52,7 +54,9 @@ internal fun GridSizeSection(
     onChange: (GridSetting) -> Unit,
     position: MjGroupPosition,
     modifier: Modifier = Modifier,
+    narrowWidthDp: Int = narrowScreenWidthDp(),
 ) {
+    val narrowMaximum = grid.maximumColumns(TimelineGridProfile.COMPACT, narrowWidthDp)
     var open by rememberSaveable { mutableStateOf(false) }
     SettingsRow(
         position = position,
@@ -62,15 +66,21 @@ internal fun GridSizeSection(
     ) {
         SettingsRowTitle(title)
         Text(
-            text = gridValue(grid),
+            text = gridValue(grid.copy(compact = grid.compact?.coerceAtMost(narrowMaximum))),
             style = MaterialTheme.typography.bodyMediumEmphasized,
             color = MaterialTheme.colorScheme.primary,
         )
     }
-    if (open) GridSizeDialog(title, grid, enabled) { changed ->
+    if (open) GridSizeDialog(title, grid, enabled, narrowMaximum) { changed ->
         open = false
         if (changed != grid) onChange(changed)
     }
+}
+
+@Composable
+private fun narrowScreenWidthDp(): Int {
+    LocalConfiguration.current
+    return Resources.getSystem().configuration.smallestScreenWidthDp
 }
 
 @Composable
@@ -97,6 +107,7 @@ private fun GridSizeDialog(
     title: String,
     saved: GridSetting,
     enabled: Boolean,
+    narrowMaximum: Int,
     onClose: (GridSetting) -> Unit,
 ) {
     var compact by rememberSaveable { mutableStateOf(saved.compact) }
@@ -121,8 +132,8 @@ private fun GridSizeDialog(
                     }
                 }
                 if (layout != CollectionLayout.LIST) {
-                    ColumnsChoice(TimelineGridProfile.COMPACT, saved.maximum(TimelineGridProfile.COMPACT), compact, enabled) { compact = it }
-                    ColumnsChoice(TimelineGridProfile.EXPANDED, saved.maximum(TimelineGridProfile.EXPANDED), expanded, enabled) { expanded = it }
+                    ColumnsChoice(TimelineGridProfile.COMPACT, narrowMaximum, compact?.coerceAtMost(narrowMaximum), enabled) { compact = it }
+                    ColumnsChoice(TimelineGridProfile.EXPANDED, saved.maximumColumns(TimelineGridProfile.EXPANDED, 0), expanded, enabled) { expanded = it }
                 }
             }
         },
@@ -138,9 +149,6 @@ private fun GridSizeDialog(
         },
     )
 }
-
-private fun GridSetting.maximum(profile: TimelineGridProfile): Int =
-    if (surface == null) profile.maximumColumns else MAXIMUM_MEDIA_COLUMNS
 
 @Composable
 private fun ColumnsChoice(
@@ -200,6 +208,5 @@ private fun GridPreview(narrow: Boolean, columns: Int?) {
 }
 
 private const val MINIMUM_COLUMNS = 2
-private const val MAXIMUM_MEDIA_COLUMNS = 10
 private const val AUTOMATIC_NARROW_PREVIEW = 4
 private const val AUTOMATIC_WIDE_PREVIEW = 6

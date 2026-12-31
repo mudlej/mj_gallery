@@ -11,16 +11,19 @@ import com.mudlej.mjgallery.domain.media.TimelinePageItem
 import com.mudlej.mjgallery.domain.media.TimelinePosition
 import com.mudlej.mjgallery.domain.media.TimelineQuery
 import com.mudlej.mjgallery.library.LibraryVisibility
+import com.mudlej.mjgallery.preferences.GRID_SAFE_EDGE_DP
+import com.mudlej.mjgallery.preferences.MEDIA_GRID_GAP_DP
+import com.mudlej.mjgallery.preferences.MEDIA_GRID_PADDING_DP
 import com.mudlej.mjgallery.preferences.MediaGridDensity
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
+import com.mudlej.mjgallery.preferences.fittingGridColumns
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
-import kotlin.math.floor
-internal const val TIMELINE_GRID_HORIZONTAL_PADDING_DP = 4f
-internal const val TIMELINE_GRID_ITEM_GAP_DP = 2f
+internal const val TIMELINE_GRID_HORIZONTAL_PADDING_DP = MEDIA_GRID_PADDING_DP
+internal const val TIMELINE_GRID_ITEM_GAP_DP = MEDIA_GRID_GAP_DP
 internal const val TIMELINE_GRID_AUTOMATIC_TARGET_EDGE_DP = 112f
-internal const val TIMELINE_GRID_SAFE_EDGE_DP = 48f
+internal const val TIMELINE_GRID_SAFE_EDGE_DP = GRID_SAFE_EDGE_DP
 internal const val TIMELINE_NOT_READY_GRACE_MILLIS = 30_000L
 
 
@@ -217,16 +220,7 @@ private fun fitTimelineColumns(
 ): Int {
     require(horizontalPaddingDp.isFinite() && horizontalPaddingDp >= 0f)
     require(itemGapDp.isFinite() && itemGapDp >= 0f)
-    val contentWidth = maxOf(
-        0f,
-        availableWidthDp - 2f * horizontalPaddingDp,
-    )
-    return maxOf(
-        1,
-        floor(
-            (contentWidth + itemGapDp) / (targetEdgeDp + itemGapDp),
-        ).toInt(),
-    )
+    return fittingGridColumns(availableWidthDp, targetEdgeDp, horizontalPaddingDp, itemGapDp)
 }
 
 sealed interface TimelineScreenState {
