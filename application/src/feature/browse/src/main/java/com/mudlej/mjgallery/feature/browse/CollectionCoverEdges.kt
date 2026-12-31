@@ -3,6 +3,8 @@ package com.mudlej.mjgallery.feature.browse
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.mudlej.mjgallery.preferences.AlbumCoverShape
 import com.mudlej.mjgallery.preferences.AlbumCovers
+import com.mudlej.mjgallery.preferences.ALBUMS_GRID_GAP_DP
+import com.mudlej.mjgallery.preferences.ALBUMS_GRID_PADDING_DP
 import com.mudlej.mjgallery.preferences.AppPreferences
 import com.mudlej.mjgallery.preferences.CollectionLayout
 import com.mudlej.mjgallery.preferences.MediaGridDensity
@@ -14,8 +16,8 @@ internal fun albumsGridConfiguration(configured: MediaGridConfiguration, widthDp
         MediaGridConfiguration(requireNotNull(MediaGridDensity.fixed(resolveCollectionGridColumnCount(widthDp))))
     } else configured
 
-internal const val ALBUM_GRID_SIDE_PADDING_DP = 16
-internal const val ALBUM_GRID_GAP_DP = 12
+internal const val ALBUM_GRID_SIDE_PADDING_DP = ALBUMS_GRID_PADDING_DP
+internal const val ALBUM_GRID_GAP_DP = ALBUMS_GRID_GAP_DP
 internal const val ALBUM_GRID_ROW_GAP_DP = 12
 
 internal val LocalAlbumCovers = staticCompositionLocalOf { AlbumCovers() }

@@ -117,7 +117,7 @@ internal fun TimelineGrid(
     BoxWithConstraints(modifier = modifier.fillMaxSize()
         .then(rememberPinnedReturnAnchor(pinnedReturn) { target, placed -> target.body = placed })) {
         val configuredColumns = resolveTimelineColumnCount(maxWidth.value, gridConfiguration)
-        val maximumColumns = resolveTimelineMaximumColumnCount(maxWidth.value, gridConfiguration.profile)
+        val maximumColumns = resolveTimelineMaximumColumnCount(maxWidth.value, gridConfiguration)
         val columns = provisionalColumns?.coerceAtMost(maximumColumns) ?: configuredColumns
         val density = LocalDensity.current
         val padding = with(density) { TIMELINE_GRID_HORIZONTAL_PADDING_DP.dp.roundToPx() }

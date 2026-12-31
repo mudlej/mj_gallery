@@ -105,7 +105,7 @@ internal fun HiddenAlbumGrid(
     val locale = LocalConfiguration.current.locales[0]
     val layoutDirection = LocalLayoutDirection.current
     BoxWithConstraints(modifier.fillMaxSize().testTag("hidden-album-grid")) {
-        val configuration = resolveTimelineGridProfile(maxWidth.value).let { TimelineGridConfiguration(it, columns(it)) }
+        val configuration = resolveTimelineGridProfile(maxWidth.value).let { albumContentGridConfiguration(it, columns(it)) }
         val columnCount = resolveTimelineColumnCount(maxWidth.value, configuration)
         val density = LocalDensity.current
         val padding = with(density) { TIMELINE_GRID_HORIZONTAL_PADDING_DP.dp.roundToPx() }

@@ -2,8 +2,12 @@ package com.mudlej.mjgallery.feature.browse
 
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.preferences.GridSetting
+import com.mudlej.mjgallery.preferences.MediaGridDensity
+import com.mudlej.mjgallery.preferences.MediaGridSurface
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
+import com.mudlej.mjgallery.preferences.maximumColumns
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
@@ -51,6 +55,42 @@ class TimelineGridResolverTest {
                 TimelineGridProfile.COMPACT,
                 TimelineGridColumnChoice.SIX,
             )
+        }
+    }
+
+    @Test
+    fun `album photos accept every saved column count on both screen sizes`() {
+        for (profile in TimelineGridProfile.entries) for (density in MediaGridDensity.entries) {
+            val choice = TimelineGridColumnChoice.valueOf(density.name)
+            val configuration = albumContentGridConfiguration(profile, choice)
+            val expected = density.columns ?: profile.maximumColumns
+
+            assertEquals(expected, resolveTimelineColumnCount(4000f, configuration), "$profile $density")
+            assertEquals(10, resolveTimelineMaximumColumnCount(4000f, configuration), "$profile $density")
+        }
+    }
+
+    @Test
+    fun `album photos show as many columns as fit a phone and automatic matches the Timeline`() {
+        val phone = TimelineGridProfile.COMPACT
+        assertEquals(6, resolveTimelineColumnCount(411f, albumContentGridConfiguration(phone, TimelineGridColumnChoice.SIX)))
+        assertEquals(8, resolveTimelineColumnCount(411f, albumContentGridConfiguration(phone, TimelineGridColumnChoice.TEN)))
+        for (width in listOf(320f, 411f, 599f)) assertEquals(columns(width, phone),
+            resolveTimelineColumnCount(width, albumContentGridConfiguration(phone, TimelineGridColumnChoice.AUTOMATIC)))
+    }
+
+    @Test
+    fun `the highest column count in Settings is what each grid shows`() {
+        val phone = TimelineGridProfile.COMPACT
+        val ten = MediaGridConfiguration(MediaGridDensity.TEN)
+        for (width in 320..599) {
+            fun offered(surface: MediaGridSurface?) = GridSetting(surface, null, null).maximumColumns(phone, width)
+            assertEquals(offered(null), columns(width.toFloat(), phone, TimelineGridColumnChoice.FIVE), "$width")
+            assertEquals(offered(MediaGridSurface.ALBUM_CONTENT),
+                resolveTimelineColumnCount(width.toFloat(), albumContentGridConfiguration(phone, TimelineGridColumnChoice.TEN)), "$width")
+            assertEquals(offered(MediaGridSurface.FOLDER_MEDIA), resolveMediaGridColumnCount(width.toFloat(), ten), "$width")
+            assertEquals(offered(MediaGridSurface.ALBUMS), resolveMediaGridColumnCount(width.toFloat(), ten,
+                ALBUM_GRID_SIDE_PADDING_DP.toFloat(), ALBUM_GRID_GAP_DP.toFloat()), "$width")
         }
     }
 

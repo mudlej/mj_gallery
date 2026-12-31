@@ -23,6 +23,8 @@ import com.mudlej.mjgallery.design.MjLayoutBounds
 import com.mudlej.mjgallery.design.MjRootLayoutRegion
 import com.mudlej.mjgallery.domain.media.TimelineDayIndex
 import com.mudlej.mjgallery.domain.media.TimelineDirection
+import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
+import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -197,6 +199,39 @@ class TimelinePlacementAndGeometryTest {
         assertEquals(REVISION, restored.get().presentationRevision)
         assertEquals(7L, restored.get().position.dateAdded)
         assertEquals(beforeTop, tile.fetchSemanticsNode().boundsInRoot.top, 1f)
+    }
+
+    @Test
+    fun pinchingGoesPastFiveColumnsInAnAlbumButNotOnTheTimeline() = with(fixture) {
+        val phone = TimelineGridProfile.COMPACT
+        val five = TimelineGridColumnChoice.FIVE
+        for ((configuration, expected) in listOf(
+            albumContentGridConfiguration(phone, five) to TimelineGridColumnChoice.SIX,
+            TimelineGridConfiguration(phone, five) to null,
+        )) {
+            val saved = AtomicReference<TimelineGridColumnChoice>()
+            setTimeline(
+                content(itemCount = 30),
+                (1L..30L).mapIndexed { index, id -> item(id, index, startsDay = index == 0) },
+                callbacks = callbacks().copy(onGridColumnsChanged = { _, choice ->
+                    saved.set(choice)
+                    TimelineGridPreferenceWriteResult.SAVED
+                }),
+                gridConfiguration = configuration,
+                modifier = Modifier.width(360.dp).height(700.dp),
+                density = Density(1f),
+            )
+            compose.onNodeWithTag("timeline-grid").performTouchInput {
+                down(0, center - Offset(40f, 0f))
+                down(1, center + Offset(40f, 0f))
+                moveTo(0, center - Offset(32f, 0f))
+                moveTo(1, center + Offset(32f, 0f))
+                up(0)
+                up(1)
+            }
+            compose.waitForIdle()
+            assertEquals(expected, saved.get())
+        }
     }
 
     @Test
