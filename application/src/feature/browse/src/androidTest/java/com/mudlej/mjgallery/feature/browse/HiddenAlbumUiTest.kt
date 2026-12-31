@@ -1,12 +1,15 @@
 package com.mudlej.mjgallery.feature.browse
 
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.CompositionLocalProvider
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -169,6 +172,19 @@ class HiddenAlbumUiTest {
 
         compose.waitUntil(5_000) { compose.onAllNodesWithTag("timeline-day:$oldest").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("240.jpg", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun aHiddenAlbumOpensWithMoreThanFiveColumns() {
+        val items = (0 until 240).map { dated(it + 1L, 1_700_000_000_000L) }
+        compose.setContent {
+            MjGalleryTheme {
+                Box(Modifier.width(411.dp).fillMaxHeight()) {
+                    HiddenAlbumGrid(items, { _, _, _, _, modifier -> Box(modifier) }, { TimelineGridColumnChoice.SIX }, null, { _, _ -> }, Modifier.fillMaxSize())
+                }
+            }
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("timeline-row:6").fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

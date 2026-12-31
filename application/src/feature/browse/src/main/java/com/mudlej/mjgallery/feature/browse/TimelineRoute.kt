@@ -326,11 +326,9 @@ fun TimelineRoute(
                 displayedState is TimelineScreenState.Content) TimelineScreenState.Bootstrapping else displayedState,
             items = paging.items,
             pagingGenerationIdentity = paging.identity?.generationIdentity,
-            gridConfiguration = TimelineGridConfiguration(
-                profile,
-                if (album == null) preferences.timelineGridColumns(profile)
-                else TimelineGridColumnChoice.valueOf(preferences.mediaGridDensity(MediaGridSurface.ALBUM_CONTENT, profile).name),
-            ),
+            gridConfiguration = if (album == null) TimelineGridConfiguration(profile, preferences.timelineGridColumns(profile))
+            else albumContentGridConfiguration(profile,
+                TimelineGridColumnChoice.valueOf(preferences.mediaGridDensity(MediaGridSurface.ALBUM_CONTENT, profile).name)),
             callbacks = callbacks,
             preview = preview,
             selectionBar = if (selectionState.active) { { MediaSelectionBar(selectionState, selection::clear, selection::retry, onShare, onTrash, onTransfer, onHide, onDetails, onLock, pin = selectionPin, favorite = selectionFavorite) } } else null,

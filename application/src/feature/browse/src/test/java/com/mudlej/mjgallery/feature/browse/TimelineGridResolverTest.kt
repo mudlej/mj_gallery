@@ -2,6 +2,7 @@ package com.mudlej.mjgallery.feature.browse
 
 import com.mudlej.mjgallery.domain.media.MediaKey
 import com.mudlej.mjgallery.domain.media.MediaKind
+import com.mudlej.mjgallery.preferences.MediaGridDensity
 import com.mudlej.mjgallery.preferences.TimelineGridColumnChoice
 import com.mudlej.mjgallery.preferences.TimelineGridProfile
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -52,6 +53,27 @@ class TimelineGridResolverTest {
                 TimelineGridColumnChoice.SIX,
             )
         }
+    }
+
+    @Test
+    fun `album photos accept every saved column count on both screen sizes`() {
+        for (profile in TimelineGridProfile.entries) for (density in MediaGridDensity.entries) {
+            val choice = TimelineGridColumnChoice.valueOf(density.name)
+            val configuration = albumContentGridConfiguration(profile, choice)
+            val expected = density.columns ?: profile.maximumColumns
+
+            assertEquals(expected, resolveTimelineColumnCount(4000f, configuration), "$profile $density")
+            assertEquals(10, resolveTimelineMaximumColumnCount(4000f, configuration), "$profile $density")
+        }
+    }
+
+    @Test
+    fun `album photos show as many columns as fit a phone and automatic matches the Timeline`() {
+        val phone = TimelineGridProfile.COMPACT
+        assertEquals(6, resolveTimelineColumnCount(411f, albumContentGridConfiguration(phone, TimelineGridColumnChoice.SIX)))
+        assertEquals(8, resolveTimelineColumnCount(411f, albumContentGridConfiguration(phone, TimelineGridColumnChoice.TEN)))
+        for (width in listOf(320f, 411f, 599f)) assertEquals(columns(width, phone),
+            resolveTimelineColumnCount(width, albumContentGridConfiguration(phone, TimelineGridColumnChoice.AUTOMATIC)))
     }
 
     @Test

@@ -127,11 +127,15 @@ data class TimelineSettledPlacement(
 data class TimelineGridConfiguration(
     val profile: TimelineGridProfile,
     val choice: TimelineGridColumnChoice,
+    val maximumColumns: Int = profile.maximumColumns,
 ) {
     init {
-        require(choice.isValidFor(profile))
+        require((choice.columns ?: 0) <= maximumColumns)
     }
 }
+
+internal fun albumContentGridConfiguration(profile: TimelineGridProfile, choice: TimelineGridColumnChoice) =
+    TimelineGridConfiguration(profile, choice, MediaGridDensity.TEN.columns!!)
 
 @Immutable
 data class MediaGridConfiguration(val density: MediaGridDensity)
@@ -147,10 +151,10 @@ fun resolveTimelineColumnCount(
             availableWidthDp = availableWidthDp,
             targetEdgeDp = TIMELINE_GRID_AUTOMATIC_TARGET_EDGE_DP,
         ),
-    )
+    ).coerceAtMost(configuration.profile.maximumColumns)
     return minOf(
         requested,
-        resolveTimelineMaximumColumnCount(availableWidthDp, configuration.profile),
+        resolveTimelineMaximumColumnCount(availableWidthDp, configuration),
     )
 }
 
@@ -193,11 +197,11 @@ internal fun resolveTimelineTileEdgePx(
 
 internal fun resolveTimelineMaximumColumnCount(
     availableWidthDp: Float,
-    profile: TimelineGridProfile,
+    configuration: TimelineGridConfiguration,
 ): Int {
     require(availableWidthDp.isFinite() && availableWidthDp >= 0f)
     return minOf(
-        profile.maximumColumns,
+        configuration.maximumColumns,
         fitTimelineColumns(
             availableWidthDp = availableWidthDp,
             targetEdgeDp = TIMELINE_GRID_SAFE_EDGE_DP,
